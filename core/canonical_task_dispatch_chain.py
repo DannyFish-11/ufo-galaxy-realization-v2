@@ -78,7 +78,6 @@ Functions::
     get_dispatch_path_catalogue()      — all DispatchChainRecord objects
     classify_dispatch_path(path_kind)  — record for one path kind
     is_canonical_path(path_kind)       — True for the primary_local path
-    is_fallback_path(path_kind)        — True for fallback_local
     is_android_inbound_path(path_kind) — True for android_inbound
     get_primary_dispatch_path()        — record for primary_local
     build_dispatch_chain_snapshot()    — DispatchChainSnapshot
@@ -580,12 +579,6 @@ def is_canonical_path(path_kind: DispatchPathKind) -> bool:
     return record is not None and record.role == DispatchPathRole.canonical
 
 
-def is_fallback_path(path_kind: DispatchPathKind) -> bool:
-    """Return ``True`` when *path_kind* has role :attr:`DispatchPathRole.fallback`."""
-    record = _CATALOGUE_INDEX.get(path_kind)
-    return record is not None and record.role == DispatchPathRole.fallback
-
-
 def is_android_inbound_path(path_kind: DispatchPathKind) -> bool:
     """Return ``True`` when *path_kind* is :attr:`DispatchPathKind.android_inbound`."""
     return path_kind == DispatchPathKind.android_inbound
@@ -647,7 +640,6 @@ __all__ = [
     "get_dispatch_path_catalogue",
     "classify_dispatch_path",
     "is_canonical_path",
-    "is_fallback_path",
     "is_android_inbound_path",
     "get_primary_dispatch_path",
     "build_dispatch_chain_snapshot",

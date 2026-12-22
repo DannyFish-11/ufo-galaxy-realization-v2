@@ -98,12 +98,6 @@ try:
 except ImportError:
     _REGISTRY_AVAILABLE = False
 
-try:
-    from core.routes.projection import MAINLINE_ABNORMAL_PATH_MATRIX_PHASE_A_ALIGNED_PR25
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     import core.runtime as _core_runtime
@@ -242,18 +236,6 @@ class TestGroupA_PR25SentinelsPresent:
 # ---------------------------------------------------------------------------
 # Group B — Projection sentinel
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection not available")
-class TestGroupB_ProjectionSentinel:
-    def test_b1_projection_sentinel_is_string(self):
-        assert isinstance(MAINLINE_ABNORMAL_PATH_MATRIX_PHASE_A_ALIGNED_PR25, str)
-
-    def test_b2_projection_sentinel_is_not_unavailable(self):
-        assert "UNAVAILABLE" not in MAINLINE_ABNORMAL_PATH_MATRIX_PHASE_A_ALIGNED_PR25
-
-    def test_b3_projection_sentinel_contains_v1(self):
-        assert "_V1" in MAINLINE_ABNORMAL_PATH_MATRIX_PHASE_A_ALIGNED_PR25
 
 
 # ---------------------------------------------------------------------------

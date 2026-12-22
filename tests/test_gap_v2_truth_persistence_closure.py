@@ -154,37 +154,6 @@ class TestGroupA_NewPolicySentinels:
 # ---------------------------------------------------------------------------
 
 
-class TestGroupB_GapResolved:
-    """GAP_V2_TRUTH_PERSISTENCE is marked resolved in WORKSTREAM_GAP_REGISTRY."""
-
-    def test_B01_gap_entry_resolved(self):
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY
-
-        gap = next(
-            (e for e in WORKSTREAM_GAP_REGISTRY if e.gap_id == "GAP_V2_TRUTH_PERSISTENCE"),
-            None,
-        )
-        assert gap is not None, "GAP_V2_TRUTH_PERSISTENCE not found in registry"
-        assert gap.resolved is True, "GAP_V2_TRUTH_PERSISTENCE must be resolved=True"
-
-    def test_B02_gap_has_pr_reference(self):
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY
-
-        gap = next(
-            (e for e in WORKSTREAM_GAP_REGISTRY if e.gap_id == "GAP_V2_TRUTH_PERSISTENCE"),
-            None,
-        )
-        assert gap is not None
-        assert gap.resolution_pr, "GAP_V2_TRUTH_PERSISTENCE must have a resolution_pr"
-
-    def test_B03_gap_not_in_open_p0_list(self):
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY, GapSeverity
-
-        open_p0 = [e for e in WORKSTREAM_GAP_REGISTRY if e.severity == GapSeverity.P0 and not e.resolved]
-        gap_ids = [e.gap_id for e in open_p0]
-        assert "GAP_V2_TRUTH_PERSISTENCE" not in gap_ids
-
-
 # ---------------------------------------------------------------------------
 # Group C — Default-on snapshot store wiring
 # ---------------------------------------------------------------------------

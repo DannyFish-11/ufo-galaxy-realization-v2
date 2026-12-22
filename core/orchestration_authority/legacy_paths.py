@@ -1807,31 +1807,6 @@ _register(
         ),
     ),
     # ── Delegated flow canonical gates ───────────────────────────────────
-    LegacyPathEntry(
-        module_path="core.delegated_flow_acceptance_gate.DelegatedFlowAcceptanceGate",
-        status=LegacyPathStatus.ACTIVE,
-        recommendation=(
-            "DelegatedFlowAcceptanceGate is the CANONICAL delegated flow "
-            "accept/reject gate (PR-convergence).  "
-            "All delegated flow accept/reject decisions MUST pass through this gate.  "
-            "Legacy dispatch paths must not bypass it."
-        ),
-        pr_guardrail_added="PR-convergence",
-        notes="Canonical accept/reject gate for delegated execution flows.",
-    ),
-    LegacyPathEntry(
-        module_path="core.delegated_flow_readiness_gate.DelegatedFlowReadinessGate",
-        status=LegacyPathStatus.ACTIVE,
-        recommendation=(
-            "DelegatedFlowReadinessGate is the CANONICAL readiness gate for "
-            "delegated flows (PR-convergence).  "
-            "Readiness verdicts from this gate are the sole authoritative readiness "
-            "input for delegated flows.  Legacy paths must not produce competing "
-            "readiness verdicts."
-        ),
-        pr_guardrail_added="PR-convergence",
-        notes=("Canonical readiness gate.  Android artifact integration via " "participant truth ingress (TRUTH-005)."),
-    ),
     # ── Observation-only audit and operator surfaces ──────────────────────
     LegacyPathEntry(
         module_path="core.android_delegated_runtime_audit.AndroidDelegatedRuntimeAuditRecord",

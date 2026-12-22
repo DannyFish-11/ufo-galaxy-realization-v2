@@ -6,17 +6,6 @@ This module wires the center-side mesh runtime closure path to consume real
 Android participant signals, replacing the V2-only closure semantics that
 previously made ``runtime_closed`` reachable only through internal batch tests.
 
-Problem addressed
------------------
-Prior to this module, ``evaluate_center_runtime_status()`` and
-:class:`~core.mesh.live_mesh_session_coordinator.LiveMeshSessionCoordinator`
-derived all coordinator state from V2-internal operations (batch
-:class:`~core.mesh.live_mesh_runtime_engine.LiveMeshRuntimeEngine` runs or
-manual calls to ``on_participant_result``).  There was no path for real
-Android-originated signals — readiness confirmations, barrier arrival
-notifications, or task completion uplinks — to drive the center-side
-``runtime_closed`` status through live coordination.
-
 This module:
 
 1. Defines :class:`AndroidMeshParticipantSignalKind` — enum for the
@@ -36,23 +25,16 @@ This module:
    driving real coordinator state transitions (pending→ready→working→completed)
    from Android truth.
 
-5. Provides :func:`evaluate_center_runtime_status_with_android_signals` —
-   evaluates the center-side runtime status by first applying all provided
-   Android participant signals to a live coordinator, then calling
-   :func:`~core.mesh.mesh_runtime_center_state.evaluate_center_runtime_status`
-   on the resulting coordinator state.  This is the primary path through which
-   ``runtime_closed`` becomes reachable from real Android participation.
-
-6. Provides :func:`build_android_participation_record` — constructs an
+5. Provides :func:`build_android_participation_record` — constructs an
    :class:`AndroidMeshParticipationRecord` from a list of signals for a given
    device/session, exposing the aggregated Android participation truth for
    operator observability.
 
-7. Provides :func:`classify_android_proof_quality` — classifies the proof
+6. Provides :func:`classify_android_proof_quality` — classifies the proof
    quality of an Android participant's contribution to a mesh session as one
    of ``live``, ``partial``, or ``missing``, based on the signals received.
 
-8. Four policy sentinels and one PR sentinel documenting the authority
+7. Four policy sentinels and one PR sentinel documenting the authority
    boundary and signal routing rules.
 
 Authority boundary
@@ -673,203 +655,6 @@ def apply_android_participation_signal(
 # ---------------------------------------------------------------------------
 
 
-def evaluate_center_runtime_status_with_android_signals(
-    coordinator_state: Any,
-    android_signals: List[AndroidMeshParticipantSignal],
-    *,
-    register_android_devices: bool = True,
-) -> Any:
-    """Evaluate center-side mesh runtime status driven by real Android signals.
-
-    This is the canonical path through which ``runtime_closed`` becomes
-    reachable from real Android participation.
-
-    The function:
-
-    1. Wraps ``coordinator_state`` in a live
-       :class:`~core.mesh.live_mesh_session_coordinator.LiveMeshSessionCoordinator`.
-    2. Optionally registers any Android device IDs not already present as
-       participants (when ``register_android_devices=True``).
-    3. Applies each :class:`AndroidMeshParticipantSignal` in order via
-       :func:`apply_android_participation_signal`, driving real coordinator
-       state transitions.
-    4. Calls :func:`~core.mesh.mesh_runtime_center_state.evaluate_center_runtime_status`
-       on the coordinator's post-signal state.
-    5. Attaches ``android_participation_summary`` and
-       ``android_proof_quality_map`` to the result metadata for observability.
-
-    Parameters
-    ----------
-    coordinator_state:
-        A :class:`~contracts.mesh_session_coordinator.MeshSessionCoordinatorState`
-        providing the baseline coordinator state.  May be ``None``; the
-        function returns a ``pending_participants`` state in that case.
-    android_signals:
-        Ordered list of :class:`AndroidMeshParticipantSignal` instances from
-        Android participants.  Applied in order.
-    register_android_devices:
-        When ``True`` (default), device IDs present in ``android_signals`` but
-        absent from ``coordinator_state.participants`` are registered as
-        participants before signals are applied.  This supports the case where
-        Android devices self-register via signals rather than through a prior
-        coordinator setup phase.
-
-    Returns
-    -------
-    MeshRuntimeCenterState
-        Always returns a valid
-        :class:`~core.mesh.mesh_runtime_center_state.MeshRuntimeCenterState`;
-        never raises.  The ``metadata`` field includes:
-
-        * ``android_participation_summary`` — dict mapping device_id to
-          :class:`AndroidMeshParticipationRecord` summaries.
-        * ``android_proof_quality_map`` — dict mapping device_id to proof
-          quality string (``"live"``, ``"partial"``, or ``"missing"``).
-        * ``android_signals_applied`` — count of signals successfully applied.
-        * ``android_signals_total`` — total number of signals provided.
-    """
-    from core.mesh.mesh_runtime_center_state import (  # noqa: PLC0415
-        MeshRuntimeCenterState,
-        MeshRuntimeCenterStatus,
-        evaluate_center_runtime_status,
-    )
-
-    errors: List[str] = []
-
-    if coordinator_state is None:
-        return MeshRuntimeCenterState(
-            status=MeshRuntimeCenterStatus.pending_participants,
-            errors=["coordinator_state_is_none"],
-            deferred_or_constrained=["no coordinator state provided; android signals cannot be applied"],
-            metadata={
-                "android_participation_summary": {},
-                "android_proof_quality_map": {},
-                "android_signals_applied": 0,
-                "android_signals_total": len(android_signals or []),
-            },
-        )
-
-    try:
-        from core.mesh.live_mesh_session_coordinator import LiveMeshSessionCoordinator  # noqa: PLC0415
-
-        live_coord = LiveMeshSessionCoordinator(coordinator_state)
-    except Exception as exc:
-        errors.append(f"live_coordinator_construction_error:{exc}")
-        _logger.warning("evaluate_center_runtime_status_with_android_signals: %s", exc)
-        return evaluate_center_runtime_status(coordinator_state)
-
-    signals_total = len(android_signals or [])
-    signals_applied = 0
-
-    # --- Optional: register Android devices not already in coordinator ---
-    if register_android_devices and android_signals:
-        try:
-            existing_device_ids: List[str] = [
-                getattr(p, "device_id", "") for p in (getattr(coordinator_state, "participants", []) or [])
-            ]
-            seen_device_ids: List[str] = []
-            for sig in android_signals:
-                did = sig.device_id
-                if did and did not in existing_device_ids and did not in seen_device_ids:
-                    live_coord.add_participant(did, roles=["android_participant"])
-                    seen_device_ids.append(did)
-                    _logger.info(
-                        "android_mesh_signal_adapter: auto-registered android participant=%s session=%s",
-                        did,
-                        sig.session_id,
-                    )
-        except Exception as exc:
-            errors.append(f"android_device_registration_error:{exc}")
-            _logger.warning("evaluate_center_runtime_status_with_android_signals: registration: %s", exc)
-
-    # --- Apply Android signals in order ---
-    participation_records: Dict[str, AndroidMeshParticipationRecord] = {}
-
-    for sig in android_signals or []:
-        did = sig.device_id
-        # Build/update participation record
-        if did not in participation_records:
-            participation_records[did] = AndroidMeshParticipationRecord(
-                device_id=did,
-                session_id=sig.session_id,
-            )
-        participation_records[did].update_from_signal(sig)
-
-        # Apply to coordinator
-        outcome = apply_android_participation_signal(live_coord, sig)
-        if outcome.applied:
-            signals_applied += 1
-        else:
-            errors.append(f"signal_not_applied:{sig.signal_kind.value}:{did}:{outcome.error_reason}")
-
-    # --- Resolve coordinator state for evaluation ---
-    # When all participants are accounted-for (all completed or failed/dropped),
-    # finalize() runs the batch engine which resolves coordinator status to
-    # "completed"/"partial"/"failed" — the statuses that map correctly to
-    # runtime_closed in evaluate_center_runtime_status().  For in-progress
-    # sessions (not all participants done), we use the live state directly so
-    # that barrier_active / runtime_active statuses are correctly reflected.
-    try:
-        if live_coord.is_complete:
-            # All participants accounted-for: finalize to get the canonical
-            # "completed"/"partial"/"failed" coordinator state.
-            final_result = live_coord.finalize()
-            if final_result is not None and hasattr(final_result, "coordinator_state"):
-                post_signal_state = final_result.coordinator_state
-            else:
-                post_signal_state = live_coord.state
-        else:
-            # Session still in progress: use the live intermediate state.
-            post_signal_state = live_coord.state
-    except Exception as exc:
-        errors.append(f"coordinator_state_resolution_error:{exc}")
-        _logger.warning("evaluate_center_runtime_status_with_android_signals: state resolution: %s", exc)
-        post_signal_state = live_coord.state
-
-    try:
-        center_state = evaluate_center_runtime_status(post_signal_state)
-    except Exception as exc:
-        errors.append(f"evaluate_center_runtime_status_error:{exc}")
-        _logger.warning("evaluate_center_runtime_status_with_android_signals: evaluation error: %s", exc)
-        center_state = evaluate_center_runtime_status(coordinator_state)
-
-    # --- Build proof quality map ---
-    proof_quality_map: Dict[str, str] = {}
-    participation_summary: Dict[str, Any] = {}
-    for did, rec in participation_records.items():
-        quality = classify_android_proof_quality(rec)
-        proof_quality_map[did] = quality
-        participation_summary[did] = rec.to_dict()
-
-    # Classify readiness impact based on proof quality
-    readiness_impact_notes: List[str] = []
-    for did, quality in proof_quality_map.items():
-        if quality == _PROOF_QUALITY_MISSING:
-            readiness_impact_notes.append(f"android_proof_missing:{did}")
-        elif quality == _PROOF_QUALITY_PARTIAL:
-            readiness_impact_notes.append(f"android_proof_partial:{did}")
-
-    # --- Attach metadata to center state ---
-    android_metadata: Dict[str, Any] = {
-        "android_participation_summary": participation_summary,
-        "android_proof_quality_map": proof_quality_map,
-        "android_signals_applied": signals_applied,
-        "android_signals_total": signals_total,
-        "android_readiness_impact_notes": readiness_impact_notes,
-        "android_signal_adapter_sentinel": ANDROID_MESH_SIGNAL_ADAPTER_PR2_SENTINEL,
-    }
-    if errors:
-        android_metadata["android_adapter_errors"] = errors
-
-    # Merge metadata into existing center_state metadata
-    merged_metadata = dict(center_state.metadata or {})
-    merged_metadata.update(android_metadata)
-
-    from dataclasses import replace  # noqa: PLC0415
-
-    return replace(center_state, metadata=merged_metadata)
-
-
 # ---------------------------------------------------------------------------
 # Batch helper: apply multiple signals and return all outcomes
 # ---------------------------------------------------------------------------
@@ -935,5 +720,4 @@ __all__ = [
     "build_android_participation_record",
     "classify_android_proof_quality",
     "classify_android_proof_quality_for_signals",
-    "evaluate_center_runtime_status_with_android_signals",
 ]

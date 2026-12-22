@@ -1,43 +1,6 @@
-"""
-core/routes/panel.py
-=====================
-PR-1: Unified Panel API Route — GET /api/v1/panel/unified
+"""core/routes/panel.py —— 桌面面板的读接口(feed)与停止键。
 
-Exposes the single canonical unified runtime/panel aggregation endpoint.
-Downstream consumers (CLI status boards, Windows GUI, Android app, dashboard)
-MUST read from this endpoint instead of fanning out across multiple separate
-operator, projection, and Android-ecosystem endpoints.
-
-Routes
-------
-  GET /api/v1/panel/unified
-      Returns the current :class:`~core.unified_panel_aggregation.UnifiedPanelPayload`
-      as a JSON object.  The payload aggregates all canonical state families:
-
-      - Operator/control-plane projection (task counts, device presence,
-        topology, capability providers, active flow count).
-      - Shell/presence manifestation (desktop_shell_state, presence_tristate,
-        manifestation_summary).
-      - Android runtime/ecosystem state (ecosystem counts + per-device
-        execution-phase digest sourced from android_device_state_store).
-      - Continuum/flow execution state (tri_state_phase, runtime_domain,
-        presence_intensity, coherence).
-      - Execution readiness verdict (READY/BLOCKED/DEGRADED/UNKNOWN).
-      - Active surface spec (SurfaceType for the current interaction mode).
-
-      Query parameters:
-          mode (str, default "chat"): Interaction mode forwarded to
-              SurfaceSelector for the active_surface_spec field.
-
-Design constraints
-------------------
-- **Read-only** — this router never writes state, sends commands, or triggers
-  actions.
-- **Single aggregation surface** — all sub-state is assembled by
-  :mod:`~core.unified_panel_aggregation`, which reads from canonical singletons
-  and does NOT introduce a second truth store.
-- **Graceful degradation** — if any sub-source is unavailable its section is
-  left at default empty/zero values and the endpoint still returns 200.
+只读部分由 :func:`_assemble_panel_feed` 一处聚合;某一段取不到就留空,不让整份 feed 失败。
 """
 
 from __future__ import annotations
@@ -55,11 +18,7 @@ logger = logging.getLogger("Galaxy.Routes.Panel")
 # Authority sentinel
 # ---------------------------------------------------------------------------
 
-PANEL_ROUTES_AUTHORITY: str = (
-    "PANEL_ROUTES_V1: core/routes/panel.py is the canonical owner of the "
-    "/api/v1/panel/* route surface.  All handlers consume "
-    "UnifiedPanelAggregationService projections — no raw subsystem internals."
-)
+PANEL_ROUTES_AUTHORITY: str = "PANEL_ROUTES_V1"
 
 
 def _mesh_participant_status(entry: Any) -> str:
@@ -100,6 +59,12 @@ def _mesh_participant_status(entry: Any) -> str:
         return "active" if getattr(entry, "session_id", None) else "idle"
 
 
+def reset_panel_feed_cache() -> None:
+    """丢掉正在进行的那一次计算的引用 —— 测试用（每个用例一个事件循环）。"""
+    global _panel_feed_task
+    _panel_feed_task = None
+
+
 # ---------------------------------------------------------------------------
 # Router factory
 # ---------------------------------------------------------------------------
@@ -109,12 +74,6 @@ def _mesh_participant_status(entry: Any) -> str:
 #: 只共用「正在进行」的这一次；算完之后的读取一律重新算，不留结果、不引入新的陈旧窗口
 #: （feed 是被状态事件推着刷新的，读到比事件更早的结果会让面板漏掉这次变化）。
 _panel_feed_task: "asyncio.Task | None" = None
-
-
-def reset_panel_feed_cache() -> None:
-    """丢掉正在进行的那一次计算的引用 —— 测试用（每个用例一个事件循环）。"""
-    global _panel_feed_task
-    _panel_feed_task = None
 
 
 async def build_panel_feed() -> dict:
@@ -163,20 +122,13 @@ def _assemble_panel_feed(st: Any) -> dict:
 
     # 相位 / presence —— 只要三个字段，走轻量切片，不跑完整的统一面板聚合
     try:
-        from core.unified_panel_aggregation import build_presence_slice
+        from core.panel_presence import build_presence_slice
 
         feed.update(build_presence_slice())
     except Exception as exc:  # noqa: BLE001
         logger.debug("panel feed: 相位/presence 聚合失败: %s", exc)
 
-    # 修复:build_unified_panel_payload() 算出的 tri_state_phase 走的是
-    # DesktopPresenceRuntime._continuum_state(单例上从未被赋值)→ 兜底走
-    # core.cognitive_field_engine(模块路径本身就是错的,ModuleNotFoundError
-    # 被静默吞掉)这条死路径,结果这个字段【永远是 "silent"】——WS 断线重连
-    # 期间(App.tsx 会退回到 IPC feed)面板因此被错误拉回"待机",跟桌面
-    # 覆盖层实际显示的相位完全脱节。这里改用 GalaxyPresenceBridge 的真实
-    # 实时状态(同一份驱动覆盖层边缘氛围光的状态)覆盖掉上面这个死值，
-    # 让面板与覆盖层从同一个真相来源读数据。
+    # 相位以 GalaxyPresenceBridge 的实时状态为准(它同时驱动覆盖层边缘氛围光),面板与覆盖层读同一个源。
     try:
         from core.lumiv_websocket_bridge import get_current_phase
 
@@ -609,69 +561,10 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
 
     The ``service_manager`` and ``config`` parameters are accepted for
     signature compatibility with all other ``core/routes/`` module factories
-    (see ``core/api_routes.py``).  They are intentionally unused here because
-    this router's only handler delegates entirely to
-    :func:`~core.unified_panel_aggregation.build_unified_panel_payload`, which
-    reads from singleton sources directly.
+    (see ``core/api_routes.py``).  They are intentionally unused here: the
+    handlers read from singleton sources directly.
     """
     router = APIRouter()
-
-    # ------------------------------------------------------------------
-    # GET /api/v1/panel/unified
-    # ------------------------------------------------------------------
-
-    @router.get("/api/v1/panel/unified")
-    async def get_unified_panel(
-        mode: str = Query(default="chat", description="Interaction mode for surface spec"),
-    ) -> JSONResponse:
-        """Return the canonical unified runtime/panel payload.
-
-        Aggregates operator/control-plane, shell/presence, Android ecosystem,
-        continuum/flow execution, execution readiness, and active surface spec
-        into a single :class:`~core.unified_panel_aggregation.UnifiedPanelPayload`.
-
-        This is the **single canonical read endpoint** for panel clients.
-        Prefer this over calling /api/v1/operator/snapshot,
-        /api/v1/projection/runtime, and /api/v1/operator/devices/ecosystem
-        separately.
-
-        Query parameters
-        ----------------
-        mode : str
-            Interaction mode string (``chat``, ``deep_thinking``,
-            ``control_console``, etc.) forwarded to :class:`SurfaceSelector`
-            to set the ``active_surface_spec`` field.  Defaults to ``"chat"``.
-
-        Response schema
-        ---------------
-        The response is the JSON serialisation of
-        :class:`~core.unified_panel_aggregation.UnifiedPanelPayload`.  Key
-        families:
-
-        - ``payload_id``, ``generated_at``, ``schema_version`` — identity
-        - ``active_task_count``, ``active_flow_count``,
-          ``online_device_count``, ... — operator/control-plane
-        - ``desktop_shell_state``, ``presence_tristate``,
-          ``manifestation_summary`` — shell/presence
-        - ``tri_state_phase``, ``runtime_domain``,
-          ``presence_intensity``, ``coherence`` — continuum/flow execution
-        - ``android_ecosystem``, ``android_device_execution_digest`` — Android
-        - ``readiness_verdict``, ``blocked_dimensions`` — execution readiness
-        - ``active_surface_spec`` — surface type for ``mode``
-        - ``_source`` — provenance authority string
-        """
-        try:
-            from core.unified_panel_aggregation import build_unified_panel_payload
-
-            # 18 段聚合是同步的、冷启动要几秒：放工作线程，别占事件循环
-            payload = await asyncio.to_thread(build_unified_panel_payload, mode=mode)
-            return JSONResponse(content=payload.to_dict())
-        except Exception as exc:
-            logger.error("get_unified_panel endpoint error: %s", exc)
-            return JSONResponse(
-                content={"error": str(exc), "authority": PANEL_ROUTES_AUTHORITY},
-                status_code=500,
-            )
 
     @router.post("/api/v1/presence/stop")
     async def stop_presence_activity(

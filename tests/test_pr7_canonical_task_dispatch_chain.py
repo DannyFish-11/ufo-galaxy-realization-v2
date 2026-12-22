@@ -85,22 +85,14 @@ try:
         get_primary_dispatch_path,
         is_android_inbound_path,
         is_canonical_path,
-        is_fallback_path,
     )
 
     _MODULE_AVAILABLE = True
 except ImportError:
     _MODULE_AVAILABLE = False
 
-try:
-    from core.routes.projection import CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 _SKIP_MODULE = pytest.mark.skipif(not _MODULE_AVAILABLE, reason="core.canonical_task_dispatch_chain not available")
-_SKIP_PROJECTION = pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection sentinel not available")
 
 
 # ---------------------------------------------------------------------------
@@ -334,15 +326,6 @@ class TestGroupF_PathPredicates:
 
     def test_f6_blocked_is_not_canonical(self):
         assert is_canonical_path(DispatchPathKind.blocked) is False
-
-    def test_f7_fallback_local_is_fallback(self):
-        assert is_fallback_path(DispatchPathKind.fallback_local) is True
-
-    def test_f8_primary_local_is_not_fallback(self):
-        assert is_fallback_path(DispatchPathKind.primary_local) is False
-
-    def test_f9_remote_handoff_is_not_fallback(self):
-        assert is_fallback_path(DispatchPathKind.remote_handoff) is False
 
     def test_f10_android_inbound_is_android_inbound(self):
         assert is_android_inbound_path(DispatchPathKind.android_inbound) is True
@@ -588,23 +571,3 @@ class TestGroupK_PathGovernanceAssertions:
 # ---------------------------------------------------------------------------
 # Group L — Projection sentinel
 # ---------------------------------------------------------------------------
-
-
-@_SKIP_PROJECTION
-class TestGroupL_ProjectionSentinel:
-    """Projection alignment sentinel is importable and not UNAVAILABLE."""
-
-    def test_l1_projection_sentinel_importable(self):
-        assert CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7 is not None
-
-    def test_l2_projection_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7
-
-    def test_l2b_projection_sentinel_contains_expected_content(self):
-        assert "canonical task dispatch chain" in CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7.lower()
-
-    def test_l3_projection_sentinel_is_string(self):
-        assert isinstance(CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7, str)
-
-    def test_l4_projection_sentinel_contains_pr7(self):
-        assert "PR7" in CANONICAL_TASK_DISPATCH_CHAIN_ALIGNED_PR7

@@ -75,8 +75,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # Helpers / stub implementations
 # ---------------------------------------------------------------------------
@@ -505,137 +503,9 @@ class TestInitializeDiscoveryFromStartup:
 # ---------------------------------------------------------------------------
 
 
-class TestBuildDiscoveryRuntimeSnapshot:
-    def _make_simple_snapshot(self, fab_healthy, fab_offline, disc_present):
-        """Build a snapshot with configurable node sets."""
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        all_fabric = []
-        for nid in fab_healthy:
-            all_fabric.append(_make_stub_fabric_node(nid, "healthy"))
-        for nid in fab_offline:
-            all_fabric.append(_make_stub_fabric_node(nid, "offline"))
-
-        fabric = _make_stub_fabric(all_fabric)
-        discovery = _make_stub_discovery(existing_node_ids=disc_present)
-
-        return build_discovery_runtime_snapshot(fabric, discovery)
-
-    def test_aligned_node(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=["Node_01"],
-            fab_offline=[],
-            disc_present=["Node_01"],
-        )
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].alignment == "aligned"
-        assert snap.healthy_count == 1
-
-    def test_undiscovered_active_node(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=["Node_01"],
-            fab_offline=[],
-            disc_present=[],
-        )
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].alignment == "undiscovered_active"
-        assert snap.undiscovered_active_count == 1
-        assert len(recs["Node_01"].diagnostic_notes) > 0
-
-    def test_discovery_orphan_node(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=[],
-            fab_offline=["Node_01"],
-            disc_present=["Node_01"],
-        )
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].alignment == "discovery_orphan"
-        assert snap.discovery_orphan_count == 1
-
-    def test_inactive_node(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=[],
-            fab_offline=["Node_01"],
-            disc_present=[],
-        )
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].alignment == "inactive"
-
-    def test_counts_match_classifications(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=["Node_01", "Node_02"],
-            fab_offline=["Node_03"],
-            disc_present=["Node_01", "Node_03"],
-        )
-        assert snap.healthy_count == 1  # Node_01 aligned
-        assert snap.undiscovered_active_count == 1  # Node_02 undiscovered
-        assert snap.discovery_orphan_count == 1  # Node_03 orphan
-
-    def test_empty_fabric_and_discovery(self):
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        fabric = _make_stub_fabric([])
-        discovery = _make_stub_discovery()
-
-        snap = build_discovery_runtime_snapshot(fabric, discovery)
-        assert snap.healthy_count == 0
-        assert snap.undiscovered_active_count == 0
-        assert snap.discovery_orphan_count == 0
-        assert snap.participation_records == []
-
-    def test_snapshot_to_dict_serialises(self):
-        snap = self._make_simple_snapshot(
-            fab_healthy=["Node_01"],
-            fab_offline=[],
-            disc_present=["Node_01"],
-        )
-        d = snap.to_dict()
-        assert "participation_records" in d
-        assert "healthy_count" in d
-        assert len(d["participation_records"]) == 1
-
-
 # ---------------------------------------------------------------------------
 # H. build_discovery_runtime_snapshot — launcher_active_nodes
 # ---------------------------------------------------------------------------
-
-
-class TestSnapshotLauncherNodes:
-    def test_in_launcher_active_flagged(self):
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        fabric = _make_stub_fabric([_make_stub_fabric_node("Node_01", "healthy")])
-        discovery = _make_stub_discovery()
-        launcher_active = ["Node_01", "Node_02"]
-
-        snap = build_discovery_runtime_snapshot(fabric, discovery, launcher_active_nodes=launcher_active)
-        assert snap.total_launcher_active == 2
-
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].in_launcher_active is True
-        assert recs["Node_02"].in_launcher_active is True
-
-    def test_nodes_not_in_launcher_not_flagged(self):
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        fabric = _make_stub_fabric([_make_stub_fabric_node("Node_01", "healthy")])
-        discovery = _make_stub_discovery(["Node_01"])
-        snap = build_discovery_runtime_snapshot(fabric, discovery, launcher_active_nodes=["Node_99"])
-
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].in_launcher_active is False
-
-    def test_no_launcher_nodes_provided(self):
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        fabric = _make_stub_fabric([_make_stub_fabric_node("Node_01", "healthy")])
-        discovery = _make_stub_discovery(["Node_01"])
-
-        snap = build_discovery_runtime_snapshot(fabric, discovery)
-        assert snap.total_launcher_active == 0
-
-        recs = {r.node_id: r for r in snap.participation_records}
-        assert recs["Node_01"].in_launcher_active is False
 
 
 # ---------------------------------------------------------------------------
@@ -778,30 +648,3 @@ def asyncio_or_coroutine(func) -> bool:
 # ---------------------------------------------------------------------------
 # K. projection.py sentinel
 # ---------------------------------------------------------------------------
-
-
-class TestProjectionSentinel:
-    def test_sentinel_importable(self):
-        try:
-            from core.routes.projection import NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7
-        except ImportError:
-            pytest.skip("fastapi not available — skipping projection import")
-        assert isinstance(NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7, str)
-        assert len(NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7) > 10
-
-    def test_sentinel_contains_key_terms(self):
-        try:
-            from core.routes.projection import NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7
-        except ImportError:
-            pytest.skip("fastapi not available")
-        text = NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7.lower()
-        assert "discovery" in text
-        assert "UNAVAILABLE" not in NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7
-
-    def test_sentinel_not_unavailable(self):
-        try:
-            from core.routes.projection import NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7
-        except ImportError:
-            pytest.skip("fastapi not available")
-        # Since we created the module, the sentinel should resolve to V1, not UNAVAILABLE
-        assert "UNAVAILABLE" not in NODE_DISCOVERY_RUNTIME_INTEGRATION_ALIGNED_PR7

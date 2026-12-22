@@ -21,8 +21,6 @@ PR-5 through PR-13 (node track) established the canonical runtime foundation:
   (:mod:`core.node_invocation_governance`)
 - Discovery and health wiring
   (:mod:`core.node_discovery_startup_health_closure`)
-- Explicit boundary classification of all node surfaces
-  (:mod:`core.node_final_boundary_enforcement`)
 
 That foundation treats nodes primarily as *callable capability providers*
 that are exposed externally as tools.  This is the correct substrate layer,

@@ -287,8 +287,7 @@ COMMAND_ROUTER_PROBLEM_SPINE_ALIGNMENT_POLICY: str = (
 CANONICAL_TASK_SPINE_INTEGRATED: str = (
     "COMMAND_ROUTER::CANONICAL_TASK_SPINE_V1: CommandRouter.route_envelope() "
     "is the sole system-level dispatch spine for CanonicalTask→TaskEnvelope→"
-    "transport execution. Legacy dispatch shortcuts are blocked by "
-    "core.compat_legacy_path_blocking_canonicalization."
+    "transport execution. Legacy dispatch shortcuts are not allowed."
 )
 
 COMMAND_ROUTER_DUAL_GRAPH_INTEGRATED: str = (

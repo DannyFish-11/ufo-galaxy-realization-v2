@@ -933,16 +933,6 @@ def test_am1_core_runtime_reexports_all_pr7_symbols():
 # ---------------------------------------------------------------------------
 
 
-def test_an1_projection_sentinel_not_unavailable():
-    try:
-        from core.routes.projection import ATTACHED_RUNTIME_SESSION_ALIGNED_PR7
-
-        assert "UNAVAILABLE" not in ATTACHED_RUNTIME_SESSION_ALIGNED_PR7
-        assert "PR7" in ATTACHED_RUNTIME_SESSION_ALIGNED_PR7
-    except ImportError:
-        pytest.skip("projection route not importable in this environment")
-
-
 # ---------------------------------------------------------------------------
 # Group AO–AP — Ring buffer capacity and eviction
 # ---------------------------------------------------------------------------

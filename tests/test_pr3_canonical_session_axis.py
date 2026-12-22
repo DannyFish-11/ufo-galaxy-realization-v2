@@ -492,17 +492,6 @@ def test_invariant_canonical_fields_have_priority_one():
 # ---------------------------------------------------------------------------
 
 
-def test_projection_alignment_sentinel_present():
-    try:
-        from core.routes.projection import CANONICAL_SESSION_AXIS_ALIGNED_PR3
-    except ImportError:
-        pytest.skip("projection route not importable in this environment")
-
-    assert isinstance(CANONICAL_SESSION_AXIS_ALIGNED_PR3, str)
-    assert "CANONICAL_SESSION_AXIS_ALIGNED_PR3" in CANONICAL_SESSION_AXIS_ALIGNED_PR3
-    assert "UNAVAILABLE" not in CANONICAL_SESSION_AXIS_ALIGNED_PR3
-
-
 # ---------------------------------------------------------------------------
 # Documentation presence tests
 # ---------------------------------------------------------------------------

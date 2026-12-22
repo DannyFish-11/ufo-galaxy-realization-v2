@@ -638,20 +638,6 @@ class TestAuthorityBoundaries:
             f"Shell-owned artifacts must only be owned by 'desktop_presence_runtime'; " f"found owners: {shell_owners}"
         )
 
-    def test_architecture_truth_guards_compatible(self):
-        """architecture_truth_guards must be importable alongside production_baseline."""
-        from core.production_baseline import get_production_baseline_registry
-        from tools.architecture.architecture_truth_guards import (
-            BoundaryInvariantGuard,
-            CanonicalTruthOwnershipGuard,
-            run_all_architecture_guards,
-        )
-
-        reg = get_production_baseline_registry()
-        # Both modules must co-exist without import errors.
-        assert reg.is_canonical_primary("unified_control_plan")
-        assert callable(run_all_architecture_guards)
-
 
 # ---------------------------------------------------------------------------
 # 8. Build production baseline summary

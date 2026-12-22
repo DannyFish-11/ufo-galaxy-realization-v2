@@ -34,9 +34,8 @@ the canonical projection compiler::
 Desktop consumers (status board, adapter surface) should use the canonical
 adapter chain rather than assembling state independently:
 
-1. ``GET /api/v1/projection/runtime-truth``  — canonical truth snapshot
-2. ``GET /api/v1/projection/desktop-status-board``  — integrated PR-8 payload
-3. :func:`~core.desktop_consumption_adapter.adapt_integration_payload` — flat view-model
+1. ``GET /api/v1/projection/runtime``  — runtime projection
+2. :func:`~core.desktop_consumption_adapter.adapt_integration_payload` — flat view-model
 
 Do **not** import raw subsystem modules (``multi_llm_router``,
 ``system_resource``, ``oneapi_system_position``) directly inside presentation
@@ -73,11 +72,11 @@ See ``docs/LIMINAL_PROJECTION_ENGINE.md`` and ``docs/MANIFEST_STAGE.md``
 for design rationale.
 """
 
-from .state_space_mapper import LiminalSpaceState, StateSpaceMapper
 from .liminal_space_engine import LiminalSpaceEngine
-from .transition_animator import TransitionAnimator, TransitionPhase, EasingCurve
-from .manifest_stage_state import ManifestStageState, STAGE_READY_THRESHOLD
-from .manifest_stage_controller import ManifestStageController, RETREAT_SOFTENING_THRESHOLD
+from .manifest_stage_controller import RETREAT_SOFTENING_THRESHOLD, ManifestStageController
+from .manifest_stage_state import STAGE_READY_THRESHOLD, ManifestStageState
+from .state_space_mapper import LiminalSpaceState, StateSpaceMapper
+from .transition_animator import EasingCurve, TransitionAnimator, TransitionPhase
 
 __all__ = [
     # Liminal layer (PR-5)

@@ -1551,29 +1551,6 @@ class TestCoreRuntimeReexports:
 # ===========================================================================
 
 
-class TestProjectionSentinel:
-    def test_BP1_sentinel_present_and_not_unavailable(self):
-        try:
-            from core.routes.projection import (
-                ATTACHED_RUNTIME_SESSION_REGISTRY_ALIGNED_PR19,
-            )
-        except ImportError:
-            pytest.skip("projection module not importable in this environment")
-
-        assert ATTACHED_RUNTIME_SESSION_REGISTRY_ALIGNED_PR19
-        assert "UNAVAILABLE" not in ATTACHED_RUNTIME_SESSION_REGISTRY_ALIGNED_PR19
-
-    def test_BP2_sentinel_references_pr19(self):
-        try:
-            from core.routes.projection import (
-                ATTACHED_RUNTIME_SESSION_REGISTRY_ALIGNED_PR19,
-            )
-        except ImportError:
-            pytest.skip("projection module not importable in this environment")
-
-        assert "PR19" in ATTACHED_RUNTIME_SESSION_REGISTRY_ALIGNED_PR19
-
-
 # ===========================================================================
 # BQ — PR19 sentinel contains 'package=19'
 # ===========================================================================

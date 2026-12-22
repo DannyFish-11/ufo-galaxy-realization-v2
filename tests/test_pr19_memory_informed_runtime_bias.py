@@ -197,12 +197,6 @@ class TestGroupA_Sentinels:
         assert "MEMORY_BIAS_PLANNER_GUIDANCE_WIRED_PR19" in MEMORY_BIAS_PLANNER_GUIDANCE_WIRED_PR19
         assert "PR19" in MEMORY_BIAS_PLANNER_GUIDANCE_WIRED_PR19
 
-    def test_A09_projection_alignment_sentinel_exists(self):
-        from core.routes.projection import MEMORY_BIAS_LAYER_ALIGNED_PR19
-
-        assert "PR19" in MEMORY_BIAS_LAYER_ALIGNED_PR19
-        assert "UNAVAILABLE" not in MEMORY_BIAS_LAYER_ALIGNED_PR19
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Group B — MemoryBias derivation

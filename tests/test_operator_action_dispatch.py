@@ -36,12 +36,6 @@ from core.operator_action_contract import (
     build_operator_action_result_from_runtime_result,
 )
 from core.routes.operator import create_router
-from core.unified_panel_aggregation import (
-    UnifiedPanelPayload,
-    get_last_operator_action_result,
-    record_last_operator_action_result,
-    reset_last_operator_action_result,
-)
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -58,13 +52,6 @@ def app():
 @pytest.fixture(scope="module")
 def client(app):
     return TestClient(app, raise_server_exceptions=False)
-
-
-@pytest.fixture(autouse=True)
-def _reset_action_store():
-    reset_last_operator_action_result()
-    yield
-    reset_last_operator_action_result()
 
 
 # ===========================================================================
@@ -635,97 +622,6 @@ class TestNoParallelActionPath:
 # ===========================================================================
 # Section 7: UnifiedPanelPayload integration
 # ===========================================================================
-
-
-class TestUnifiedPanelPayloadIntegration:
-    """Validate that last_operator_action integrates OperatorActionResult into
-    the unified panel surface."""
-
-    def test_unified_panel_payload_has_last_operator_action_field(self):
-        payload = UnifiedPanelPayload()
-        assert hasattr(
-            payload, "last_operator_action"
-        ), "UnifiedPanelPayload must have last_operator_action field (PR-3)"
-        assert isinstance(payload.last_operator_action, dict)
-
-    def test_last_operator_action_empty_by_default(self):
-        reset_last_operator_action_result()
-        payload = UnifiedPanelPayload()
-        assert payload.last_operator_action == {}
-
-    def test_record_and_get_last_operator_action_result(self):
-        reset_last_operator_action_result()
-        result = OperatorActionResult(
-            action_kind="dispatch",
-            accepted=True,
-            runtime_session_id="test_rsid_integration",
-        )
-        record_last_operator_action_result(result)
-        retrieved = get_last_operator_action_result()
-        assert retrieved is result
-        assert retrieved.runtime_session_id == "test_rsid_integration"
-
-    def test_unified_panel_payload_to_dict_includes_last_operator_action(self):
-        payload = UnifiedPanelPayload(last_operator_action={"action_kind": "dispatch", "accepted": True})
-        d = payload.to_dict()
-        assert "last_operator_action" in d
-        assert d["last_operator_action"]["action_kind"] == "dispatch"
-
-    def test_build_payload_includes_last_operator_action_when_recorded(self):
-        from core.unified_panel_aggregation import (
-            UnifiedPanelAggregationService,
-            reset_last_operator_action_result,
-        )
-
-        reset_last_operator_action_result()
-
-        result = OperatorActionResult(
-            action_kind="device_dispatch",
-            accepted=True,
-            runtime_session_id="panel_test_rsid",
-        )
-        record_last_operator_action_result(result)
-
-        svc = UnifiedPanelAggregationService()
-        payload = svc.build_payload()
-        d = payload.to_dict()
-
-        assert "last_operator_action" in d
-        loa = d["last_operator_action"]
-        assert loa.get("action_kind") == "device_dispatch"
-        assert loa.get("accepted") is True
-        assert loa.get("runtime_session_id") == "panel_test_rsid"
-        assert loa.get("operator_entry_mode") == OPERATOR_ACTION_ENTRY_MODE
-
-        reset_last_operator_action_result()
-
-    def test_build_payload_last_operator_action_empty_without_prior_action(self):
-        import os
-        import tempfile
-
-        import core.unified_panel_aggregation as upa
-        from core.unified_panel_aggregation import (
-            UnifiedPanelAggregationService,
-            reset_last_operator_action_result,
-        )
-
-        # 隔离持久化路径:get_last_operator_action_result() 在内存为 None 时会从
-        # 磁盘 _load;若指向默认路径,其它测试/进程遗留的 runtime/panel_last_
-        # operator_action.json 会被恢复,导致"无前置动作应为空"拿到脏数据。
-        # 指向一个唯一且不存在的临时路径,确保恢复不到任何东西。
-        original_path = upa._LAST_OPERATOR_ACTION_STATE_PATH
-        upa._LAST_OPERATOR_ACTION_STATE_PATH = os.path.join(
-            tempfile.gettempdir(), f"panel_empty_{id(self)}_{os.getpid()}.json"
-        )
-        try:
-            reset_last_operator_action_result()
-            svc = UnifiedPanelAggregationService()
-            payload = svc.build_payload()
-            d = payload.to_dict()
-            assert "last_operator_action" in d
-            assert d["last_operator_action"] == {}
-        finally:
-            upa._LAST_OPERATOR_ACTION_STATE_PATH = original_path
 
 
 # ===========================================================================

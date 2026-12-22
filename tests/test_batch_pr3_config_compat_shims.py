@@ -418,21 +418,6 @@ class TestLegacySurfaceInventoryUpdated:
             "RETIRED" in line for line in lines
         ), "launcher/config_manager.py 在 LEGACY_SURFACE_INVENTORY.md 必须标为 RETIRED"
 
-    def test_inventory_row_agrees_with_retirement_registry(self):
-        """两处记录不许各说各话。
-
-        清单是文档、登记表是代码，此前它们只靠人肉同步；这条把"文档说 RETIRED"
-        与"登记表 status==RETIRED"绑在一起，改一处漏一处会当场变红。
-        """
-        from core.compat_surface_retirement import RetirementStatus, get_compat_surface_inventory
-
-        record = next(r for r in get_compat_surface_inventory() if r.surface_id == "launcher_config_manager_legacy")
-        src = _read("docs/migration/LEGACY_SURFACE_INVENTORY.md")
-        row = next(line for line in src.splitlines() if "launcher/config_manager.py" in line)
-        assert (record.status == RetirementStatus.RETIRED) == (
-            "RETIRED" in row
-        ), f"清单行与退役登记表不一致：登记表 status={record.status.value}，清单行={row!r}"
-
     def test_shims_have_pr3_status_column(self):
         src = _read("docs/migration/LEGACY_SURFACE_INVENTORY.md")
         assert "PR-3 Status" in src, (

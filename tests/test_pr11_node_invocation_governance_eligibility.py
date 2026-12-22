@@ -746,33 +746,6 @@ class TestNodeInvocationPR11Sentinels:
 class TestProjectionSentinel:
     """NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11 is importable and not the UNAVAILABLE stub."""
 
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_importable(self) -> None:
-        from core.routes.projection import NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11
-
-        assert "PR11" in NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11
-
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_is_not_unavailable(self) -> None:
-        from core.routes.projection import NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11
-
-        assert "UNAVAILABLE" not in NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11
-
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_contains_governance_terms(self) -> None:
-        from core.routes.projection import NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11
-
-        assert "governance" in NODE_INVOCATION_GOVERNANCE_ALIGNED_PR11.lower()
-
     def test_authority_module_sentinel_directly(self) -> None:
         """PR-11 authority sentinel can be verified without fastapi."""
         from core.node_invocation_governance import NODE_INVOCATION_GOVERNANCE_PR11_SENTINEL

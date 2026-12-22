@@ -110,29 +110,6 @@ def test_runtime_stream_is_observational() -> None:
     assert stream_event["derived_from_authoritative_transition"] is True
 
 
-def test_control_and_coordination_profiles_use_frozen_transition_event_types() -> None:
-    from core.ugcp_control_transfer_profile import (
-        ControlTransferFamily,
-        ControlTransferState,
-        build_control_transfer_truth_event,
-    )
-    from core.ugcp_coordination_profile import (
-        CoordinationLifecycleState,
-        build_coordination_truth_event,
-    )
-
-    transfer_event = build_control_transfer_truth_event(
-        family=ControlTransferFamily.handoff,
-        current_state=ControlTransferState.ready,
-    )
-    coordination_event = build_coordination_truth_event(
-        current_state=CoordinationLifecycleState.active,
-    )
-
-    assert transfer_event.event_type == CanonicalTruthEventType.control_transfer_transition.value
-    assert coordination_event.event_type == CanonicalTruthEventType.coordination_transition.value
-
-
 def test_canonical_session_truth_record_includes_truth_event_semantics_metadata() -> None:
     from core.canonical_session_truth import (
         record_session_truth,

@@ -1,4 +1,4 @@
-"""面板 feed：聚合不占事件循环、并发读取并发读取共用一次计算（不留结果）、只取三个字段不跑 18 段全量聚合。
+"""面板 feed：聚合不占事件循环、并发读取并发读取共用一次计算（不留结果）、在场切片只算三个字段。
 
 真机启动日志：首次 GET /api/v1/panel/feed 耗时 11.5 秒，之后 Electron 每 30 秒一次的兜底对账 1~3 秒；
 这段时间里 /api/perception/desktop/frame、/audio、/chat/stream 全部排队、成批地一起"变慢"。
@@ -100,24 +100,27 @@ def test_one_cancelled_reader_does_not_cancel_the_shared_computation(monkeypatch
     assert asyncio.run(scenario()) == {"done": True}
 
 
-def test_feed_takes_the_three_presence_fields_from_the_light_slice_not_the_full_aggregation(monkeypatch):
-    import core.unified_panel_aggregation as upa
+def test_feed_takes_the_three_presence_fields_from_the_light_slice(monkeypatch):
+    import core.panel_presence as presence
 
-    def boom(*a, **k):
-        raise AssertionError("面板 feed 不该再跑 18 段全量聚合")
-
-    monkeypatch.setattr(upa, "build_unified_panel_payload", boom)
     monkeypatch.setattr(
-        upa, "build_presence_slice", lambda: {"tri_state_phase": "liminal", "presence_intensity": 0.4, "coherence": 0.9}
+        presence,
+        "build_presence_slice",
+        lambda: {"tri_state_phase": "liminal", "presence_intensity": 0.4, "coherence": 0.9},
     )
     feed = panel._assemble_panel_feed(None)
     assert feed["presence_intensity"] == 0.4 and feed["coherence"] == 0.9
 
 
-def test_presence_slice_matches_what_the_full_payload_reports_for_those_fields():
-    from core.unified_panel_aggregation import build_presence_slice, build_unified_panel_payload
+def test_presence_slice_reads_the_live_state_and_falls_back_to_quiet(monkeypatch):
+    import core.panel_presence as presence
+    from core.continuum.types import ContinuumPhase, ContinuumState
 
-    full = build_unified_panel_payload(mode="chat").to_dict()
-    light = build_presence_slice()
-    for k in ("tri_state_phase", "presence_intensity", "coherence"):
-        assert light[k] == full[k], k
+    monkeypatch.setattr(presence, "_live_continuum_state", lambda: ContinuumState(phase=ContinuumPhase.MANIFEST))
+    assert presence.build_presence_slice()["tri_state_phase"] == "manifest"
+
+    def broken():
+        raise RuntimeError("状态读不到")
+
+    monkeypatch.setattr(presence, "_live_continuum_state", broken)
+    assert presence.build_presence_slice() == {"tri_state_phase": "silent", "presence_intensity": 0.0, "coherence": 0.0}

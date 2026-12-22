@@ -75,14 +75,12 @@ KNOWN_SHIM_FILES = {
     # 注：原先这里还豁免了 core/architecture_*.py、core/scenario_harness.py、
     # core/legacy_system_decommission.py 共 8 个文件。它们已作为零可达死代码删除，
     # 白名单条目指向不存在的文件 —— 永远匹配不上，只会让后人误以为这些 shim 还在。
-    "core/legacy_purge_registry.py",  # read-only purge catalogue
     "core/unified/config_manager.py",  # compatibility facade
     "galaxy_gateway/task_decomposer.py",  # legacy; copy in galaxy_gateway/legacy/
     "galaxy_gateway/capability_registry.py",  # legacy; copy in galaxy_gateway/legacy/
     "galaxy_gateway/task_router.py",  # legacy; → galaxy_gateway/routing/
     "galaxy_gateway/handlers/message_handler.py",  # legacy chain-B dispatcher
     # PR-3 convergence — shims identified during session/continuity/authority unification
-    "core/runtime_closure_audit.py",  # PR-3 runtime closure audit shim
     "core/llm/execution_authority.py",  # PR-3 LLM execution authority compat
     "core/schemas/ugcp/shared.py",  # PR-3 UGCP shared schema compat
     "galaxy_gateway/session_roaming.py",  # PR-3 session roaming compat
@@ -122,8 +120,6 @@ APPROVED_IMPORT_FALLBACK_FILES = {
     "galaxy_gateway/routes/tasks.py",
     "galaxy_gateway/routes/llm.py",
     "galaxy_gateway/routes/chat.py",
-    # PR-3 convergence — unified_governance_semantics has a guarded optional dependency
-    "core/unified_governance_semantics.py",  # PR-3: guarded optional dependency
     # projection 路由桥接为合法可选依赖兜底（projection_surface_bridge 不可用时降级 sentinel）
     "core/routes/projection.py",
 }

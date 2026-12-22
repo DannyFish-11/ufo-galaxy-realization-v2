@@ -16,8 +16,6 @@ PR4V2 工程加固测试套件。
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import os
 import sys
 
@@ -231,30 +229,16 @@ class TestAsyncIoBoundaryHardening:
 # ---------------------------------------------------------------------------
 
 
-class TestAuditLayerRelocation:
-    """叙述性审计文件应已迁移到 ``core.audit_layer`` 子包。"""
-
-    def test_audit_layer_package_exists(self):
-        """``core/audit_layer/__init__.py`` 必须存在。"""
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        init_path = os.path.join(repo_root, "core", "audit_layer", "__init__.py")
-        assert os.path.exists(init_path), "core/audit_layer/__init__.py must exist"
-
-    def test_fresh_audit_in_audit_layer(self):
-        """``core.audit_layer.fresh_dual_repo_code_audit`` 必须可导入。"""
-        m = importlib.import_module("core.audit_layer.fresh_dual_repo_code_audit")
-        assert m is not None
-
-    # 此处原有 5 条用例，分别断言
-    # ``comprehensive_joint_dual_repo_audit`` / ``post_closure_dual_repo_reassessment`` /
-    # ``pr993_dual_repo_reevaluation`` 的实现与向后兼容存根可导入。
-    #
-    # 这四个双仓审计产物（含 ``full_current_state_dual_repo_rereading``）已作为零引用
-    # 死代码删除 —— ``core.complete_joint_system_review`` 的 REVIEW_SUPERSEDES 早已声明
-    # 自己取代了它们。「已删除的模块仍可导入」不是要守的性质，这几条随之移除。
-    #
-    # 本类其余用例（audit_layer 包存在、fresh_dual_repo_code_audit 仍在包内）保留 ——
-    # 那两个模块没有被删。
+# 此处原有 5 条用例，分别断言
+# ``comprehensive_joint_dual_repo_audit`` / ``post_closure_dual_repo_reassessment`` /
+# ``pr993_dual_repo_reevaluation`` 的实现与向后兼容存根可导入。
+#
+# 这四个双仓审计产物（含 ``full_current_state_dual_repo_rereading``）已作为零引用
+# 死代码删除 —— ``core.complete_joint_system_review`` 的 REVIEW_SUPERSEDES 早已声明
+# 自己取代了它们。「已删除的模块仍可导入」不是要守的性质，这几条随之移除。
+#
+# 本类其余用例（audit_layer 包存在、fresh_dual_repo_code_audit 仍在包内）保留 ——
+# 那两个模块没有被删。
 
 
 # ---------------------------------------------------------------------------

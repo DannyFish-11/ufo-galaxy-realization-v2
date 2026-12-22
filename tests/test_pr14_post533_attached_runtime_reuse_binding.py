@@ -1035,15 +1035,6 @@ class TestGroupAY_RuntimeReExports:
 # ---------------------------------------------------------------------------
 
 
-class TestGroupAZ_ProjectionSentinel:
-    def test_AZ01_sentinel_present_and_not_unavailable(self):
-        pytest.importorskip("fastapi")
-        from core.routes.projection import ATTACHED_RUNTIME_REUSE_BINDING_ALIGNED_PR14
-
-        assert ATTACHED_RUNTIME_REUSE_BINDING_ALIGNED_PR14
-        assert "UNAVAILABLE" not in ATTACHED_RUNTIME_REUSE_BINDING_ALIGNED_PR14
-
-
 # ---------------------------------------------------------------------------
 # Group BA-BB — ring buffer capacity and eviction
 # ---------------------------------------------------------------------------

@@ -129,7 +129,6 @@ from core.operator_override import (
     apply_execution_policy_override,
     apply_route_override,
     apply_source_override,
-    build_operator_override_snapshot,
     build_override_summary,
     get_operator_override_state,
     reset_operator_override_state,

@@ -73,7 +73,6 @@ from core.device_lifecycle_state import (
     evaluate_device_lifecycle_stage,
     get_lifecycle_record,
     get_stored_lifecycle_record,
-    participation_tier_for_stage,
     record_lifecycle_state,
     reset_lifecycle_store,
     stage_for_participation_tier,
@@ -804,14 +803,6 @@ class TestMappingFunctions:
 
     def test_tier_to_stage_unknown_defaults_to_unregistered(self):
         assert stage_for_participation_tier("unknown_tier") == DeviceLifecycleStage.unregistered
-
-    def test_stage_to_tier_round_trip(self):
-        assert participation_tier_for_stage(DeviceLifecycleStage.unregistered) == "local_only"
-        assert participation_tier_for_stage(DeviceLifecycleStage.registered) == "control_only"
-        assert participation_tier_for_stage(DeviceLifecycleStage.connected) == "fully_attached"
-        assert participation_tier_for_stage(DeviceLifecycleStage.ready) == "dispatch_eligible"
-        assert participation_tier_for_stage(DeviceLifecycleStage.participating) == "distributed_participant"
-        assert participation_tier_for_stage(DeviceLifecycleStage.takeover_eligible) == "dispatch_eligible"
 
 
 # ---------------------------------------------------------------------------

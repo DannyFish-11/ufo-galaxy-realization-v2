@@ -61,30 +61,6 @@ def test_main_doc_positions_android_desktop_and_transport_layers_correctly() -> 
         assert item in content, f"missing transport/device item: {item}"
 
 
-def test_main_doc_locks_tri_state_authority_and_demotions() -> None:
-    content = _read(DOC_PATH)
-    required = [
-        "静态",
-        "阈限态",
-        "显现态",
-        "core/desktop_presence_runtime.py::TriState",
-        "TriState.SILENT",
-        "TriState.LIMINAL",
-        "TriState.MANIFEST",
-        "内部协议态",
-        "工程闭合态",
-        "壳层 UI 状态",
-        "近似态 / 派生态",
-        "core/current_state_backbone_audit.py::ClosureState(established/partial/open)",
-        "core/openclawd.py",
-        "tri_state_phase",
-        "system_integration/state_machine_ui_integration.py",
-        "DORMANT/ISLAND/SIDESHEET/FULLAGENT",
-    ]
-    for item in required:
-        assert item in content, f"missing tri-state item: {item}"
-
-
 def test_main_doc_covers_repository_structure_unintegrated_capabilities_and_gaps() -> None:
     content = _read(DOC_PATH)
     required = [
@@ -110,53 +86,6 @@ def test_main_doc_covers_repository_structure_unintegrated_capabilities_and_gaps
     ]
     for item in required:
         assert item in content, f"missing structure/gap item: {item}"
-
-
-def test_appendices_exist_and_are_referenced_by_main_doc() -> None:
-    main_content = _read(DOC_PATH)
-    unintegrated_content = _read(UNINTEGRATED_APPENDIX)
-    duplicate_content = _read(DUPLICATE_APPENDIX)
-
-    assert UNINTEGRATED_APPENDIX.as_posix() in main_content
-    assert DUPLICATE_APPENDIX.as_posix() in main_content
-
-    unintegrated_required = [
-        "core/unified_orchestration_spine.py",
-        "core/swarm_coordinator.py",
-        "core/v2_unified_state_contract.py",
-        "LocalExecutionModeGate.kt",
-        "RuntimeController.kt",
-        "core/nats_bus.py",
-        "core/master_brain.py",
-        "core/unified_panel_aggregation.py",
-        "core/multimodal/ingress_bus.py",
-        "core/perception/multimodal_bus.py",
-        "core/unified/device_manager.py",
-        "core/agent/capability_registry.py",
-        "core/unified/capability_resolver.py",
-    ]
-    for item in unintegrated_required:
-        assert item in unintegrated_content, f"missing unintegrated appendix item: {item}"
-
-    duplicate_required = [
-        "core/desktop_presence_runtime.py::TriState",
-        "core/openclawd.py::tri_state_phase",
-        "core/current_state_backbone_audit.py::ClosureState",
-        "system_integration/state_machine_ui_integration.py::SystemState",
-        "core/unified_orchestration_spine.py",
-        "core/swarm_coordinator.py",
-        "core/master_brain.py",
-        "core/unified/device_manager.py",
-        "core/device_registry.py",
-        "core/agent/capability_registry.py",
-        "core/capability_manager.py",
-        "core/operator_surface.py",
-        "core/routes/projection.py",
-        "core/unified_panel_aggregation.py",
-        "core/android_runtime_transition_reducer.py",
-    ]
-    for item in duplicate_required:
-        assert item in duplicate_content, f"missing duplicate appendix item: {item}"
 
 
 def test_non_regression_constraints_prevent_backsliding_to_shallow_cognition() -> None:

@@ -10,16 +10,14 @@ desktop status board consumers.
 
 Design
 ------
-After PR-8 (PR #436) the server exposes one stable integrated payload through
-``GET /api/v1/projection/desktop-status-board`` including the
-``DesktopStatusBoardIntegrationPayload`` with convenience shorthand properties
+After PR-8 (PR #436) there is one stable integrated payload,
+``DesktopStatusBoardIntegrationPayload``, with convenience shorthand properties
 ``.readiness`` and ``.is_canonical``.  Desktop consumers previously needed to
 reconstruct truth by combining outputs from multiple endpoints or legacy/
 dashboard-era assembly logic.  This adapter layer eliminates that need:
 
-- Consume the integrated payload from
-  ``GET /api/v1/projection/desktop-status-board`` (or build it via
-  :func:`~core.projection.build_desktop_status_board_integration_from_runtime`).
+- Build the integrated payload via
+  :func:`~core.projection.build_desktop_status_board_integration_from_runtime`.
 - Pass the payload to :func:`adapt_integration_payload`.
 - The resulting :class:`DesktopClientViewModel` exposes every field a desktop
   consumer needs — topology state, readiness, authority, provider routing, and

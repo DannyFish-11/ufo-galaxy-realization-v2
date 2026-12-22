@@ -1,23 +1,6 @@
 """tests/test_panel_tri_state_phase_real_source.py
 =====================================================
-三态系统稳定性排查(用户要求"再全部排查一遍")定位到的严重 bug:
-
-core/unified_panel_aggregation.py::_fill_from_runtime_projection() 读
-DesktopPresenceRuntime 单例的 _continuum_state 属性——但该属性只在每次请求
-新建的临时 RuntimeSession 上被赋值，单例自身从未被赋值过，恒为 None，必然
-走到 _get_continuum_state_fallback()；而后者 import 的
-"core.cognitive_field_engine" 模块路径本身就不存在(真实路径是
-"core.cognitive.cognitive_field_engine")，ModuleNotFoundError 被静默吞掉，
-最终硬编码返回 ContinuumState(phase=SILENT)。
-
-后果:GET /api/v1/panel/feed 的 tri_state_phase 字段【永远是 "silent"】，
-跟桌面覆盖层(走 GalaxyPresenceBridge 的独立、正确通道)实际显示的相位完全
-脱节。WS 断线重连期间(App.tsx 会退回到这个 IPC feed，最长可达 30 秒)，
-面板因此被错误拉回"待机"，即便 AI 其实还在 LIMINAL/MANIFEST。
-
-修复:core.lumiv_websocket_bridge 新增 get_current_phase()，直接读
-GalaxyPresenceBridge._current_mode(驱动桌面覆盖层的同一份实时状态)；
-core/routes/panel.py::get_panel_feed() 用它覆盖掉聚合层算出的死值。
+面板 feed 的相位必须来自 GalaxyPresenceBridge(它同时驱动桌面覆盖层),不能被在场切片里读到的旧值盖回去。
 
 本文件验证:
 1. get_current_phase() 本身随 GalaxyPresenceBridge._current_mode 变化。
@@ -29,7 +12,7 @@ core/routes/panel.py::get_panel_feed() 用它覆盖掉聚合层算出的死值�
 from __future__ import annotations
 
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 
 class TestGetCurrentPhase(unittest.TestCase):
@@ -70,7 +53,7 @@ class TestPanelFeedReflectsRealPhase(unittest.IsolatedAsyncioTestCase):
         return resp.json()["feed"]
 
     async def test_feed_reflects_manifest_even_when_aggregation_layer_says_silent(self):
-        """回归测试的核心:即使 build_unified_panel_payload() 那条死路径仍然
+        """回归测试的核心:即使在场切片那条路径仍然
         算出 "silent"（真机上它确实恒为 silent），最终 feed 里的 tri_state_phase
         也必须是 bridge 的真实值 "manifest"，不能被死路径覆盖回去。"""
         from core.lumiv_websocket_bridge import GalaxyPresenceBridge
@@ -78,9 +61,8 @@ class TestPanelFeedReflectsRealPhase(unittest.IsolatedAsyncioTestCase):
         bridge = GalaxyPresenceBridge.get_instance()
         bridge._current_mode = "manifest"
 
-        mock_payload = MagicMock()
-        mock_payload.to_dict.return_value = {"tri_state_phase": "silent", "presence_intensity": 0.0, "coherence": 0.0}
-        with patch("core.unified_panel_aggregation.build_unified_panel_payload", return_value=mock_payload):
+        stale = {"tri_state_phase": "silent", "presence_intensity": 0.0, "coherence": 0.0}
+        with patch("core.panel_presence.build_presence_slice", return_value=stale):
             feed = await self._get_feed()
 
         self.assertEqual(
@@ -95,9 +77,8 @@ class TestPanelFeedReflectsRealPhase(unittest.IsolatedAsyncioTestCase):
         bridge = GalaxyPresenceBridge.get_instance()
         bridge._current_mode = "liminal"
 
-        mock_payload = MagicMock()
-        mock_payload.to_dict.return_value = {"tri_state_phase": "silent"}
-        with patch("core.unified_panel_aggregation.build_unified_panel_payload", return_value=mock_payload):
+        stale = {"tri_state_phase": "silent"}
+        with patch("core.panel_presence.build_presence_slice", return_value=stale):
             feed = await self._get_feed()
 
         self.assertEqual(feed["tri_state_phase"], "liminal")

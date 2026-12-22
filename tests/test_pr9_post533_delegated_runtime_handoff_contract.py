@@ -1150,15 +1150,6 @@ class TestGroupAP:
 # ---------------------------------------------------------------------------
 
 
-class TestGroupAQ:
-    def test_AQ_projection_sentinel_present_and_not_unavailable(self):
-        pytest.importorskip("fastapi")
-        from core.routes.projection import DELEGATED_RUNTIME_HANDOFF_CONTRACT_ALIGNED_PR9
-
-        assert "UNAVAILABLE" not in DELEGATED_RUNTIME_HANDOFF_CONTRACT_ALIGNED_PR9
-        assert "PR9" in DELEGATED_RUNTIME_HANDOFF_CONTRACT_ALIGNED_PR9
-
-
 # ---------------------------------------------------------------------------
 # Group BR–BS — singleton management
 # ---------------------------------------------------------------------------

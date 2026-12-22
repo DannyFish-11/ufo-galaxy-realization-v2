@@ -139,10 +139,6 @@ class TestAuthorityChain:
         mod = importlib.import_module("core.command_router")
         assert hasattr(mod, "CommandRouter")
 
-    def test_repo_layout_registry_importable(self):
-        mod = importlib.import_module("core.repo_layout_registry")
-        assert hasattr(mod, "RepoLayoutRegistry")
-
     def test_architecture_baseline_doc_references_authority_chain(self):
         doc = PROJECT_ROOT / "docs" / "ARCHITECTURE_BASELINE.md"
         if not doc.exists():
@@ -161,16 +157,6 @@ class TestAuthorityChain:
 class TestRepoLayoutRegistry:
     """core.repo_layout_registry correctly classifies directories."""
 
-    @pytest.fixture(scope="class")
-    def registry_helpers(self):
-        from core.repo_layout_registry import (
-            is_active_desktop_status_directory,
-            is_active_runtime_directory,
-            is_legacy_directory,
-        )
-
-        return is_active_runtime_directory, is_active_desktop_status_directory, is_legacy_directory
-
     @pytest.mark.parametrize("directory", ["core", "launcher", "nodes"])
     def test_active_runtime_directories(self, registry_helpers, directory):
         is_active_runtime, _, _ = registry_helpers
@@ -183,33 +169,6 @@ class TestRepoLayoutRegistry:
     def test_dashboard_is_legacy(self, registry_helpers):
         _, _, is_legacy = registry_helpers
         assert is_legacy("dashboard"), "'dashboard' should be legacy"
-
-    def test_get_repo_layout_registry_returns_singleton(self):
-        from core.repo_layout_registry import get_repo_layout_registry
-
-        r1 = get_repo_layout_registry()
-        r2 = get_repo_layout_registry()
-        assert r1 is r2
-
-    def test_registry_has_entries(self):
-        from core.repo_layout_registry import get_repo_layout_registry
-
-        registry = get_repo_layout_registry()
-        assert len(registry.active_entries()) > 0
-
-    def test_core_entry_is_present(self):
-        from core.repo_layout_registry import get_repo_layout_entry
-
-        entry = get_repo_layout_entry("core")
-        assert entry is not None
-        assert "active" in entry.role.value.lower()
-
-    def test_dashboard_entry_is_present(self):
-        from core.repo_layout_registry import get_repo_layout_entry
-
-        entry = get_repo_layout_entry("dashboard")
-        assert entry is not None
-        assert "legacy" in entry.role.value.lower()
 
 
 # ===========================================================================

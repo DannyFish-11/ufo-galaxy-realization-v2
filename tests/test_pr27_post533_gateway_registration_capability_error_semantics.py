@@ -63,14 +63,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import CAPABILITY_NOT_SATISFIED_FAILURE_IS_ACTIONABLE_PR27_POLICY as _rt_capability
@@ -207,32 +199,6 @@ class TestOrchestratorPR27Sentinels:
 # ---------------------------------------------------------------------------
 # Group B — Projection PR-27 sentinel
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection not available")
-class TestProjectionPR27Sentinel:
-    """Projection sentinel must be importable and not UNAVAILABLE."""
-
-    def test_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27
-
-    def test_sentinel_contains_pr27_marker(self):
-        assert (
-            "PR27" in GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27
-            or "PR-27" in GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27
-        )
-
-    def test_sentinel_mentions_registration(self):
-        sentinel = GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27.lower()
-        assert "registration" in sentinel
-
-    def test_sentinel_mentions_capability(self):
-        sentinel = GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27.lower()
-        assert "capability" in sentinel
-
-    def test_sentinel_mentions_readiness(self):
-        sentinel = GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27.lower()
-        assert "readiness" in sentinel
 
 
 # ---------------------------------------------------------------------------
@@ -814,8 +780,3 @@ class TestNoParallelAuthority:
     def test_main_sentinel_is_single_authority(self):
         s = GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_PR27_SENTINEL
         assert "source-dispatch-orchestrator" in s
-
-    @pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection not available")
-    def test_projection_sentinel_affirms_no_new_subsystem(self):
-        sentinel = GATEWAY_FACING_REGISTRATION_CAPABILITY_ERROR_SEMANTICS_HARDENED_ALIGNED_PR27.lower()
-        assert "no alternate" in sentinel or "not introduced" in sentinel or "no parallel" in sentinel

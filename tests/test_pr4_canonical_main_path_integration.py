@@ -86,8 +86,8 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock, patch
+from typing import Any, Dict, Optional
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -131,19 +131,6 @@ except ImportError:  # pragma: no cover
 # Import governance validation gate (real module)
 # ---------------------------------------------------------------------------
 
-try:
-    from core.governance_validation_gate import (
-        GovernanceValidationError,
-        GovernanceValidationGate,
-        ValidationFailReason,
-        ValidationOutcome,
-        evaluate_governance_validation,
-        reset_governance_validation_gate,
-    )
-
-    _GOV_GATE_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    _GOV_GATE_AVAILABLE = False
 
 _skip_cci = pytest.mark.skipif(
     not _CCI_AVAILABLE,
@@ -152,10 +139,6 @@ _skip_cci = pytest.mark.skipif(
 _skip_cap = pytest.mark.skipif(
     not _CAP_TIER_AVAILABLE,
     reason="core.capability_tier not importable",
-)
-_skip_gov = pytest.mark.skipif(
-    not _GOV_GATE_AVAILABLE,
-    reason="core.governance_validation_gate not importable",
 )
 
 
@@ -484,237 +467,6 @@ class TestGroupC_CapabilityAwareDispatch:
 # ===========================================================================
 
 
-@_skip_gov
-class TestGroupD_GovernanceValidationInMainPath:
-    """Governance validation gate in the main path context."""
-
-    def setup_method(self):
-        reset_governance_validation_gate()
-
-    def test_D01_governance_gate_produces_result_in_observe_mode(self):
-        """Governance gate produces a ValidationResult without raising."""
-        gate = GovernanceValidationGate()
-        result = gate.validate(check_capability_tier=False)
-        # Must not raise; outcome can be any valid value
-        assert result.outcome in {ValidationOutcome.PASS, ValidationOutcome.WARN, ValidationOutcome.FAIL}
-        assert result.result_id
-        assert result.generated_at > 0.0
-
-    def test_D02_blocked_gate_fails_when_enforced(self):
-        """Blocked governance gate raises GovernanceValidationError when enforced."""
-        gate_report = MagicMock()
-        gate_report.overall_verdict = "blocked"
-        gate_report.blocked_gate_worthy_count = 1
-        gate_report.gate_worthy_count = 7
-        gate_report.report_id = "test-blocked"
-        gate_report.category_evaluations = []
-
-        with (
-            patch(
-                "core.governance_validation_gate._evaluate_distributed_gate",
-                return_value=gate_report,
-            ),
-            patch("core.governance_validation_gate._DISTRIBUTED_GATE_AVAILABLE", True),
-            patch("core.governance_validation_gate._READINESS_GATE_AVAILABLE", False),
-        ):
-            gate = GovernanceValidationGate()
-            with pytest.raises(GovernanceValidationError) as exc_info:
-                gate.validate(enforce=True, check_readiness=False, check_capability_tier=False)
-
-        assert exc_info.value.result.failed
-
-    def test_D03_validation_result_carries_meaningful_release_gate_verdict(self):
-        """ValidationResult.release_gate_verdict reflects the actual gate verdict."""
-        gate_report = MagicMock()
-        gate_report.overall_verdict = "open"
-        gate_report.blocked_gate_worthy_count = 0
-        gate_report.gate_worthy_count = 7
-        gate_report.report_id = "test-open"
-        gate_report.category_evaluations = []
-
-        readiness_result = MagicMock()
-        readiness_result.status = MagicMock()
-        readiness_result.status.value = "ready"
-        readiness_result.ready = True
-        readiness_result.blocked_by = None
-
-        with (
-            patch(
-                "core.governance_validation_gate._evaluate_distributed_gate",
-                return_value=gate_report,
-            ),
-            patch("core.governance_validation_gate._DISTRIBUTED_GATE_AVAILABLE", True),
-            patch(
-                "core.governance_validation_gate._evaluate_readiness",
-                return_value=readiness_result,
-            ),
-            patch("core.governance_validation_gate._READINESS_GATE_AVAILABLE", True),
-        ):
-            gate = GovernanceValidationGate()
-            result = gate.validate(check_capability_tier=False)
-
-        assert result.release_gate_verdict == "open"
-
-
 # ===========================================================================
 # Group E — Full simulated main path
 # ===========================================================================
-
-
-@pytest.mark.skipif(
-    not (_CCI_AVAILABLE and _CAP_TIER_AVAILABLE and _GOV_GATE_AVAILABLE),
-    reason="One or more required modules not importable",
-)
-class TestGroupE_FullSimulatedMainPath:
-    """Full simulated main path: register → dispatch → completion → continuation."""
-
-    def setup_method(self):
-        reset_governance_validation_gate()
-
-    def test_E01_end_to_end_simulated_main_path_completes_without_timeout(self):
-        """Full simulated path completes without timeout.
-
-        This test simulates the canonical main path:
-        1. register: Android device "registers" by creating a pending dispatch
-        2. dispatch: command is dispatched; Future is registered
-        3. completion: Android sends completion signal (complete_pending_dispatch)
-        4. continuation: orchestration detects completion and continues
-        """
-        cci = CanonicalCompletionIngress()
-        handoff_id = "hid-E01-main-path"
-        task_id = "task-E01"
-
-        # Track the stages
-        stages_completed: List[str] = []
-
-        async def _main_path():
-            # Stage 1: register — create pending dispatch future
-            fut = cci.register_pending_dispatch(handoff_id, task_id=task_id)
-            stages_completed.append("register")
-
-            # Stage 2: dispatch — simulate command going to device
-            # (In real path: OpenClawd → CommandRouter → DeviceRouter → WS)
-            stages_completed.append("dispatch")
-
-            # Stage 3: completion — schedule Android sending the completion signal
-            async def _android_sends_completion():
-                await asyncio.sleep(0.05)
-                env = _make_terminal_envelope(handoff_id, task_id=task_id)
-                cci.complete_pending_dispatch(handoff_id, env)
-                stages_completed.append("completion_signal_sent")
-
-            # Run dispatch-await and completion injection concurrently
-            result_envelope = None
-
-            async def _await_completion():
-                nonlocal result_envelope
-                result_envelope = await asyncio.wait_for(asyncio.shield(fut), timeout=2.0)
-                stages_completed.append("completion")
-
-            await asyncio.gather(
-                _await_completion(),
-                _android_sends_completion(),
-            )
-
-            # Stage 4: continuation
-            stages_completed.append("continuation")
-            return result_envelope
-
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            result = loop.run_until_complete(_main_path())
-        finally:
-            loop.close()
-
-        assert "register" in stages_completed
-        assert "dispatch" in stages_completed
-        assert "completion" in stages_completed
-        assert "continuation" in stages_completed
-        assert result is not None
-
-    def test_E02_continuation_counter_increments_after_completion(self):
-        """Continuation counter increments correctly after completion signal."""
-        cci = CanonicalCompletionIngress()
-        continuation_count = {"n": 0}
-
-        async def _simulate_task(handoff_id: str) -> bool:
-            fut = cci.register_pending_dispatch(handoff_id)
-
-            async def _send_completion():
-                await asyncio.sleep(0.02)
-                env = _make_terminal_envelope(handoff_id)
-                cci.complete_pending_dispatch(handoff_id, env)
-
-            try:
-                await asyncio.gather(
-                    asyncio.wait_for(asyncio.shield(fut), timeout=1.0),
-                    _send_completion(),
-                )
-                continuation_count["n"] += 1
-                return True
-            except asyncio.TimeoutError:
-                return False
-
-        async def _run_three_tasks():
-            tasks = [
-                _simulate_task("hid-E02-task1"),
-                _simulate_task("hid-E02-task2"),
-                _simulate_task("hid-E02-task3"),
-            ]
-            results = await asyncio.gather(*tasks)
-            return results
-
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            results = loop.run_until_complete(_run_three_tasks())
-        finally:
-            loop.close()
-
-        assert all(results), f"Some tasks did not complete: {results}"
-        assert continuation_count["n"] == 3, f"Expected 3 continuation increments, got {continuation_count['n']}"
-
-    def test_E03_simulated_orchestration_loop_processes_completion_events(self):
-        """Simulated orchestration loop processes all completion events correctly.
-
-        Verifies that:
-        - Multiple concurrent tasks can all complete
-        - Each completion resolves exactly its corresponding Future
-        - The orchestration continuation fires for each completed task
-        """
-        cci = CanonicalCompletionIngress()
-        num_tasks = 5
-        handoff_ids = [f"hid-E03-task{i}" for i in range(num_tasks)]
-        completed_tasks: List[str] = []
-        timed_out_tasks: List[str] = []
-
-        async def _simulate_task_lifecycle(hid: str):
-            fut = cci.register_pending_dispatch(hid)
-
-            async def _send_completion():
-                await asyncio.sleep(0.01 + 0.01 * int(hid[-1]))  # stagger
-                env = _make_terminal_envelope(hid)
-                cci.complete_pending_dispatch(hid, env)
-
-            try:
-                await asyncio.gather(
-                    asyncio.wait_for(asyncio.shield(fut), timeout=1.0),
-                    _send_completion(),
-                )
-                completed_tasks.append(hid)
-            except asyncio.TimeoutError:
-                timed_out_tasks.append(hid)
-
-        async def _run_all():
-            await asyncio.gather(*[_simulate_task_lifecycle(hid) for hid in handoff_ids])
-
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(_run_all())
-        finally:
-            loop.close()
-
-        assert len(timed_out_tasks) == 0, f"Some tasks timed out: {timed_out_tasks}"
-        assert set(completed_tasks) == set(handoff_ids), f"Not all tasks completed. Completed: {completed_tasks}"

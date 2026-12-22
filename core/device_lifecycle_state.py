@@ -100,7 +100,6 @@ takeover_eligible
 辅助::
 
     stage_for_participation_tier(tier) -> DeviceLifecycleStage
-    participation_tier_for_stage(stage) -> str
 """
 
 from __future__ import annotations
@@ -544,11 +543,6 @@ def stage_for_participation_tier(tier_value: str) -> DeviceLifecycleStage:
     return _TIER_TO_STAGE.get(tier_value, DeviceLifecycleStage.unregistered)
 
 
-def participation_tier_for_stage(stage: DeviceLifecycleStage) -> str:
-    """将 DeviceLifecycleStage 转换为最接近的参与层级字符串（用于向后兼容）。"""
-    return _STAGE_TO_TIER.get(stage, "local_only")
-
-
 # ---------------------------------------------------------------------------
 # 内存存储（有界 LRU）
 # ---------------------------------------------------------------------------
@@ -895,5 +889,4 @@ __all__ = [
     "get_stored_lifecycle_record",
     "reset_lifecycle_store",
     "stage_for_participation_tier",
-    "participation_tier_for_stage",
 ]

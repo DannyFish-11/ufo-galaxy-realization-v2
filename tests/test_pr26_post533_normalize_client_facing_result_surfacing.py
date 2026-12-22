@@ -81,12 +81,6 @@ try:
 except ImportError:
     _CONTRACTS_AVAILABLE = False
 
-try:
-    from core.routes.projection import CLIENT_FACING_RESULT_SURFACING_NORMALIZED_ALIGNED_PR26
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import CLIENT_FACING_RESULT_SURFACING_NORMALIZED_PR26_SENTINEL as _rt_sentinel
@@ -175,23 +169,6 @@ class TestOrchestratorPR26Sentinels:
 # ---------------------------------------------------------------------------
 # B — Projection: PR-26 sentinel is importable and not UNAVAILABLE
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection module unavailable")
-class TestProjectionPR26Sentinel:
-    def test_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in CLIENT_FACING_RESULT_SURFACING_NORMALIZED_ALIGNED_PR26
-
-    def test_sentinel_contains_pr26_marker(self):
-        assert "PR26" in CLIENT_FACING_RESULT_SURFACING_NORMALIZED_ALIGNED_PR26
-
-    def test_sentinel_contains_result_keyword(self):
-        assert "result" in CLIENT_FACING_RESULT_SURFACING_NORMALIZED_ALIGNED_PR26.lower()
-
-    def test_sentinel_mentions_paths(self):
-        s = CLIENT_FACING_RESULT_SURFACING_NORMALIZED_ALIGNED_PR26.lower()
-        # Must mention at least one of the execution paths
-        assert any(path in s for path in ("local", "remote", "fallback", "delegated", "blocked"))
 
 
 # ---------------------------------------------------------------------------

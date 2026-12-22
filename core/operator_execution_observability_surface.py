@@ -10,8 +10,6 @@ reconstruct execution state from multiple independent subsystem snapshots:
 
 - Truth chain completion from :mod:`core.task_result_canonical_truth_chain`
 - Takeover proof quality from :mod:`core.ownership_transfer_proof_quality`
-- Governance audit from :mod:`core.execution_governance_audit_authority`
-- Android evidence pipeline from :mod:`core.android_evidence_integration_pipeline`
 
 Each subsystem exposed its own schema with no unified surface that answered the
 operator question:

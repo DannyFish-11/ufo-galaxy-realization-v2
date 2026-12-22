@@ -9,9 +9,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tools.architecture.architecture_completion import get_architecture_completion_scorecard
-from tools.architecture.architecture_live_status import get_architecture_live_status
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = REPO_ROOT / "scripts" / "generate_mainline_reality_report.py"
 
@@ -23,20 +20,6 @@ def _load_module():
 def _build_report():
     module = _load_module()
     return module["build_mainline_reality_report"](REPO_ROOT)
-
-
-def test_report_tracks_authoritative_scorecard_and_live_status():
-    report = _build_report()
-    scorecard = get_architecture_completion_scorecard(force_rebuild=True)
-    live_status = get_architecture_live_status(force_rebuild=True)
-
-    assert report.completion_pct == scorecard.overall_completion_pct
-    assert report.runtime_readiness == live_status.runtime_readiness
-    assert report.canonical_dimension_count == scorecard.canonical_count
-    assert report.total_dimensions == scorecard.total_dimensions
-    assert report.legacy_ambiguity_dimensions == [
-        dimension.dimension.value for dimension in scorecard.legacy_ambiguity_dimensions()
-    ]
 
 
 def test_report_describes_canonical_mainline_chain_and_projection_surfaces():

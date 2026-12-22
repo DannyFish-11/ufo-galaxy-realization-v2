@@ -315,18 +315,6 @@ def build_truth_projection_boundary_catalog() -> List[TruthProjectionBoundaryEnt
             ),
         ),
         TruthProjectionBoundaryEntry(
-            surface_id="formation_truth_convergence_projection",
-            plane=AuthorityPlane.PARTICIPANT,
-            role=BoundaryRole.PROJECTION_READ_MODEL,
-            module_path="core.multi_device_truth_convergence.MultiDeviceTruthConvergenceSnapshot.formation",
-            lifecycle_owner=False,
-            canonical_truth_source="formation_resolver",
-            rationale=(
-                "Formation domain facet in the PR-4 convergence snapshot is a read projection "
-                "over the canonical formation_resolver output."
-            ),
-        ),
-        TruthProjectionBoundaryEntry(
             surface_id="network_topology_runtime",
             plane=AuthorityPlane.DEVICE,
             role=BoundaryRole.CANONICAL_TRUTH,
@@ -336,31 +324,6 @@ def build_truth_projection_boundary_catalog() -> List[TruthProjectionBoundaryEnt
             rationale=(
                 "Canonical network topology authority — unified view of topology nodes, "
                 "edges, connection state, transport preference, and route availability."
-            ),
-        ),
-        TruthProjectionBoundaryEntry(
-            surface_id="topology_truth_convergence_projection",
-            plane=AuthorityPlane.DEVICE,
-            role=BoundaryRole.PROJECTION_READ_MODEL,
-            module_path="core.multi_device_truth_convergence.MultiDeviceTruthConvergenceSnapshot.topology",
-            lifecycle_owner=False,
-            canonical_truth_source="network_topology_runtime",
-            rationale=(
-                "Topology domain facet in the PR-4 convergence snapshot is a read projection "
-                "over the canonical NetworkTopologyRuntime snapshot."
-            ),
-        ),
-        TruthProjectionBoundaryEntry(
-            surface_id="multi_device_truth_convergence",
-            plane=AuthorityPlane.SESSION,
-            role=BoundaryRole.SYNCHRONIZATION_MAPPING,
-            module_path="core.multi_device_truth_convergence.converge_multi_device_truth",
-            lifecycle_owner=False,
-            canonical_truth_source="attached_runtime_session_registry",
-            rationale=(
-                "PR-4 convergence layer maps all five multi-device truth domains "
-                "(formation, readiness, participation, topology, session context) "
-                "into a single canonical snapshot without owning any of them."
             ),
         ),
     ]
@@ -374,12 +337,6 @@ def classify_surface_boundary(surface_ref: str) -> str:
         if normalised == entry.surface_id or normalised == entry.module_path:
             return entry.role.value
     return "unknown"
-
-
-def build_plane_boundary_contracts() -> List[PlaneBoundaryContract]:
-    entries = build_truth_projection_boundary_catalog()
-    contracts = [_build_plane_boundary_contract(plane, entries) for plane in AuthorityPlane]
-    return contracts
 
 
 def get_plane_boundary_contract(
@@ -417,39 +374,3 @@ def _build_plane_boundary_contract(
 
 def get_plane_entries(plane: AuthorityPlane) -> List[TruthProjectionBoundaryEntry]:
     return [e for e in build_truth_projection_boundary_catalog() if e.plane == plane]
-
-
-def find_non_canonical_lifecycle_owners() -> List[TruthProjectionBoundaryEntry]:
-    return [
-        e
-        for e in build_truth_projection_boundary_catalog()
-        if e.lifecycle_owner and e.role is not BoundaryRole.CANONICAL_TRUTH
-    ]
-
-
-def build_truth_projection_boundary_snapshot() -> Dict[str, Any]:
-    entries = build_truth_projection_boundary_catalog()
-    violations = find_non_canonical_lifecycle_owners()
-    by_plane: Dict[str, Dict[str, int]] = {}
-    for plane in AuthorityPlane:
-        plane_entries = [e for e in entries if e.plane is plane]
-        by_plane[plane.value] = {
-            "canonical_truth": sum(1 for e in plane_entries if e.role is BoundaryRole.CANONICAL_TRUTH),
-            "projection_read_model": sum(1 for e in plane_entries if e.role is BoundaryRole.PROJECTION_READ_MODEL),
-            "synchronization_mapping": sum(1 for e in plane_entries if e.role is BoundaryRole.SYNCHRONIZATION_MAPPING),
-            "compatibility_surface": sum(1 for e in plane_entries if e.role is BoundaryRole.COMPATIBILITY_SURFACE),
-        }
-
-    return {
-        "authority": TRUTH_PROJECTION_BOUNDARY_IS_AUTHORITY,
-        "sentinel": TRUTH_PROJECTION_BOUNDARY_PR7_SENTINEL,
-        "policies": [
-            PROJECTIONS_ARE_NOT_LIFECYCLE_OWNERS_POLICY,
-            COMPAT_REGISTRIES_ARE_NOT_AUTHORITY_POLICY,
-            SYNC_LAYERS_MUST_NOT_SELF_PROMOTE_POLICY,
-        ],
-        "total_surfaces": len(entries),
-        "planes": by_plane,
-        "plane_boundary_contracts": [contract.to_dict() for contract in build_plane_boundary_contracts()],
-        "non_canonical_lifecycle_owner_violations": [e.to_dict() for e in violations],
-    }

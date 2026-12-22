@@ -291,23 +291,6 @@ def operator_client():
         yield c
 
 
-@pytest.fixture()
-def operator_panel_client():
-    """FastAPI TestClient with operator + unified panel routes mounted."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from core.routes.operator import create_router as create_operator_router
-    from core.routes.panel import create_router as create_panel_router
-
-    app = FastAPI()
-    app.include_router(create_operator_router())
-    app.include_router(create_panel_router())
-
-    with TestClient(app) as c:
-        yield c
-
-
 def _make_full_flow_entity(
     flow_id: str,
     *,
@@ -963,76 +946,6 @@ class TestAndroidSnapshotConvergenceDeterminism:
         assert reconciliation.get("status") == "reconnect_delayed_rejected"
         assert reconciliation.get("applied") is False
 
-    def test_governance_truth_path_projects_reconciliation_causality(self) -> None:
-        from types import SimpleNamespace
-
-        from core.android_device_state_store import (
-            absorb_device_execution_event,
-            absorb_device_state_snapshot,
-            reset_android_device_state_store,
-        )
-        from core.unified_governance_semantics import build_unified_governance_state
-
-        reset_android_device_state_store()
-        device_id = f"snap-gov-{uuid.uuid4().hex[:8]}"
-        absorb_device_state_snapshot(
-            device_id,
-            {"snapshot_ts": 8000, "snapshot_seq": 2, "model_ready": True},
-        )
-        absorb_device_state_snapshot(
-            device_id,
-            {"snapshot_ts": 7000, "snapshot_seq": 1, "model_ready": False},
-        )
-        absorb_device_execution_event(
-            device_id,
-            {
-                "flow_id": f"flow-{device_id}",
-                "task_id": f"task-{device_id}",
-                "phase": "execution",
-                "event_ts": time.time(),
-            },
-        )
-
-        with (
-            patch(
-                "core.attached_runtime_session_registry.list_active_sessions",
-                return_value=[SimpleNamespace(device_id=device_id)],
-            ),
-            patch(
-                "core.android_mode_gate_policy.build_mode_state_for_device",
-                return_value=SimpleNamespace(mode=SimpleNamespace(value="cross_device")),
-            ),
-            patch(
-                "core.android_mode_gate_policy.evaluate_android_mode_readiness",
-                return_value=SimpleNamespace(
-                    is_dispatch_eligible=True,
-                    is_takeover_eligible=True,
-                    is_cross_device_ready=True,
-                ),
-            ),
-            patch(
-                "core.unified_execution_governance.is_takeover_active",
-                return_value=False,
-            ),
-        ):
-            state = build_unified_governance_state()
-
-        device_state = next((d for d in state["devices"] if d["device_id"] == device_id), None)
-        governance_state_device_ids = [d.get("device_id") for d in state["devices"]]
-        assert device_state is not None, (
-            f"Device {device_id!r} not present in governance state devices: " f"{governance_state_device_ids}"
-        )
-        causality = device_state["governance_precedence"]["delegated_execution"]["decision_causality"]
-        assert causality["snapshot_reconciliation_status"] == "out_of_order_rejected"
-        assert causality["snapshot_conflict"] is False
-        assert causality["snapshot_ordering_basis"] == "snapshot_seq"
-        assert causality["snapshot_reconciliation_applied"] is False
-        assert causality["snapshot_continuity_state"] == "rejected"
-        assert causality["execution_busy"] is True
-        assert causality["canonical_execution_gate_decision"] == "deny"
-        assert causality["latest_execution_event_phase"] == "execution"
-        assert isinstance(causality["latest_execution_event_age_s"], float)
-
 
 # ===========================================================================
 # 7. Cross-device runtime roundtrip closure (machine-verifiable)
@@ -1045,25 +958,19 @@ class TestCrossDeviceRuntimeRoundtripClosure:
     @pytest.fixture(autouse=True)
     def _reset_roundtrip_singletons(self):
         from core.attached_runtime_session_registry import reset_session_registry
-        from core.canonical_roundtrip import reset_execution_roundtrip
         from core.flow_level_operator_surface import reset_flow_level_operator_surface
-        from core.unified_panel_aggregation import reset_unified_panel_aggregation_service
 
         reset_session_registry()
         reset_flow_level_operator_surface()
-        reset_execution_roundtrip()
-        reset_unified_panel_aggregation_service()
         yield
         reset_session_registry()
         reset_flow_level_operator_surface()
-        reset_execution_roundtrip()
-        reset_unified_panel_aggregation_service()
 
     @pytest.mark.asyncio
-    async def test_v2_android_roundtrip_updates_state_flow_operator_and_panel(
+    async def test_v2_android_roundtrip_updates_state_flow_and_operator(
         self,
         bridge: Any,
-        operator_panel_client: Any,
+        operator_client: Any,
     ) -> None:
         from core.android_device_state_store import (
             get_device_state_snapshot,
@@ -1074,7 +981,6 @@ class TestCrossDeviceRuntimeRoundtripClosure:
             AndroidExecutionPhase,
             get_flow_level_operator_surface,
         )
-        from core.unified_panel_aggregation import build_unified_panel_payload
         from galaxy_gateway.android_bridge import get_android_bridge_trace_id
 
         device_id = f"rt-closure-{uuid.uuid4().hex[:8]}"
@@ -1227,23 +1133,11 @@ class TestCrossDeviceRuntimeRoundtripClosure:
             assert flow_proj.trace_id == trace_id
             assert flow_proj.current_execution_phase == AndroidExecutionPhase.completed.value
 
-            flow_resp = operator_panel_client.get(f"/api/v1/operator/flows/{flow_id}")
+            flow_resp = operator_client.get(f"/api/v1/operator/flows/{flow_id}")
             assert flow_resp.status_code == 200, flow_resp.text
             flow_body = flow_resp.json()
             assert flow_body.get("trace_id") == trace_id
             assert flow_body.get("current_execution_phase") == "completed"
-
-            panel = build_unified_panel_payload().to_dict()
-            assert any(
-                d.get("device_id") == device_id for d in panel.get("android_device_execution_digest", [])
-            ), "Unified panel digest must expose the Android device in roundtrip."
-            last_exec = panel.get("last_execution_result", {})
-            assert last_exec.get("action_kind") == "android_terminal"
-            assert last_exec.get("android_flow_id") == flow_id
-
-            panel_resp = operator_panel_client.get("/api/v1/panel/unified")
-            assert panel_resp.status_code == 200
-            assert panel_resp.json().get("last_execution_result", {}).get("android_flow_id") == flow_id
 
         session_entry_after = lookup_session_by_device(device_id)
         assert session_entry_after is not None

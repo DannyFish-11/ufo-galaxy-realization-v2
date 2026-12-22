@@ -79,12 +79,6 @@ def _budget_sessions(_q: str) -> Any:
     return {"session_ids": get_budget_enforcer().all_session_ids()}
 
 
-def _authority_hardening(_q: str) -> Any:
-    from core.compat_fallback_authority_guard import build_authority_hardening_snapshot
-
-    return build_authority_hardening_snapshot()
-
-
 def _dispatch_chain(_q: str) -> Any:
     from core.canonical_task_dispatch_chain import (
         DispatchPathKind,
@@ -294,12 +288,6 @@ def _transports(_q: str) -> Any:
     }
 
 
-def _closure_audit(_q: str) -> Any:
-    from core.runtime_closure_audit import run_closure_audit
-
-    return run_closure_audit()
-
-
 def _coordination_roles(_q: str) -> Any:
     from core.multi_device_coordination_authority import CoordinationRole, coordination_role_description
 
@@ -351,12 +339,10 @@ def _model_openness(_q: str) -> Any:
 #: 段名 → (读取函数, 一句话说明)。读取函数只读，参数是 ?q= 的值（多数段不用）。
 SECTIONS: Dict[str, "tuple[Callable[[str], Any], str]"] = {
     "admission": (_admission, "全局准入仲裁：运行中的请求、配额、最近决定"),
-    "authority_hardening": (_authority_hardening, "兼容 / 回退路径的权威加固态势"),
     "budget_sessions": (_budget_sessions, "治理预算里有计费记录的会话"),
     "canonical_runtime": (_canonical_runtime, "能力 + 网络的统一运行时快照"),
     "capability_bus": (_capability_bus, "统一能力总线目录"),
     "capability_tiers": (_capability_tiers, "按主链 / 实验 / 兼容分层的能力"),
-    "closure_audit": (_closure_audit, "运行时闭环审计（残余缺口图）"),
     "continuation_rebind": (_continuation_rebind, "重启后待重绑 / 已重绑的任务（?q=task_id 查单个）"),
     "coordination_roles": (_coordination_roles, "多设备协调角色的人话说明"),
     "critical_path": (_critical_path, "关键路径 harness 快照"),

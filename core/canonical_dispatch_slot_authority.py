@@ -31,7 +31,7 @@ Resolution
 This module provides **one canonical dispatch-slot authority** that every
 execution mode MUST consume before sending any task to any device.  A
 ``CanonicalDispatchSlot`` represents a device that has been approved by all
-ten legality dimensions:
+nine legality dimensions:
 
 1.  Transport readiness
 2.  Registration validity
@@ -42,7 +42,6 @@ ten legality dimensions:
 7.  Occupancy / reservation state
 8.  Policy allowance
 9.  Cross-device reachability
-10. Delegated / handoff acceptability
 
 Only devices that emerge as :attr:`CanonicalDispatchSlotStatus.SLOT_APPROVED`
 from :func:`evaluate_canonical_dispatch_slot` are legal dispatch targets.
@@ -54,7 +53,6 @@ Design
    sub-modules for each dimension:
    - ``core.unified_dispatch_readiness_gate`` — dimensions 1–3, 5, 9
    - ``core.unified_continuity_legality_authority`` — dimension 4
-   - ``core.delegated_flow_acceptance_gate`` — dimension 10
 3. **Stateless** — no singleton; each call is independent.
 4. **Graceful degradation** — when a sub-authority is unavailable its
    dimension is noted but does not create a false SLOT_APPROVED verdict;
@@ -71,7 +69,6 @@ Authority sentinels
 :data:`DEVICE_ROUTER_MUST_NOT_ACT_AS_READINESS_AUTHORITY_POLICY`
 :data:`WAKE_MUST_NOT_BYPASS_CANONICAL_SLOT_POLICY`
 :data:`FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY`
-:data:`DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY`
 :data:`CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY`
 :data:`EXECUTION_MODE_ELIGIBILITY_GATES_DISPATCH_POLICY`
 :data:`OCCUPANCY_GATES_DISPATCH_POLICY`
@@ -169,16 +166,8 @@ FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY: str = (
     "POLICY::FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES: "
     "Parallel fan-out MUST select multiple SLOT_APPROVED canonical dispatch "
     "slots, not multiple raw devices.  Each slot in a fan-out group has been "
-    "independently approved by all ten legality dimensions including "
+    "independently approved by all nine legality dimensions including "
     "execution-mode eligibility for PARALLEL_FANOUT mode."
-)
-
-DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY: str = (
-    "POLICY::DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING: "
-    "Delegated and handoff dispatch MUST rely on legal slot binding from "
-    "this authority rather than mode-specific ad-hoc checks.  A device "
-    "accepted into a delegated or handoff flow MUST have passed dimension 10 "
-    "(delegated/handoff acceptability) in addition to all other dimensions."
 )
 
 CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY: str = (
@@ -223,10 +212,10 @@ POLICY_ALLOWANCE_GATES_DISPATCH_POLICY: str = (
 
 
 class CanonicalDispatchSlotStatus(str, Enum):
-    """Canonical dispatch-slot verdict across all ten legality dimensions.
+    """Canonical dispatch-slot verdict across all nine legality dimensions.
 
     SLOT_APPROVED
-        All ten dimensions passed.  This device is a legal dispatch target
+        All nine dimensions passed.  This device is a legal dispatch target
         for the requested execution mode.
 
     SLOT_BLOCKED_TRANSPORT
@@ -266,9 +255,6 @@ class CanonicalDispatchSlotStatus(str, Enum):
         Dimension 9 (cross-device reachability) failed.  Device is not
         eligible for cross-device dispatch.
 
-    SLOT_BLOCKED_DELEGATED_HANDOFF
-        Dimension 10 (delegated / handoff acceptability) failed.  Device
-        cannot accept a delegated or handoff task for this execution context.
 
     SLOT_NOT_REGISTERED
         Device is not registered in the system at all.
@@ -288,7 +274,6 @@ class CanonicalDispatchSlotStatus(str, Enum):
     SLOT_BLOCKED_OCCUPANCY = "slot_blocked_occupancy"
     SLOT_BLOCKED_POLICY = "slot_blocked_policy"
     SLOT_BLOCKED_CROSS_DEVICE_REACHABILITY = "slot_blocked_cross_device_reachability"
-    SLOT_BLOCKED_DELEGATED_HANDOFF = "slot_blocked_delegated_handoff"
     SLOT_NOT_REGISTERED = "slot_not_registered"
     SLOT_AUTHORITY_ERROR = "slot_authority_error"
 
@@ -305,7 +290,7 @@ class CanonicalDispatchSlot:
     Produced by :func:`evaluate_canonical_dispatch_slot`.
 
     A ``CanonicalDispatchSlot`` with ``slot_approved=True`` represents a
-    device that has been approved by all ten legality dimensions and is a
+    device that has been approved by all nine legality dimensions and is a
     legal dispatch target for the requested execution mode.
 
     Fields
@@ -347,9 +332,6 @@ class CanonicalDispatchSlot:
     policy_allowed
         ``True`` iff device-level and system-level dispatch policy permits
         dispatch to this device.
-    delegated_handoff_acceptable
-        ``True`` iff the device can accept a delegated or handoff task for
-        the current execution context.
     authority_notes
         Additional diagnostic notes from the authority evaluation.
     """
@@ -373,7 +355,6 @@ class CanonicalDispatchSlot:
     execution_mode_eligible: bool = False
     occupancy_clear: bool = False
     policy_allowed: bool = False
-    delegated_handoff_acceptable: bool = False
     authority_notes: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -395,7 +376,6 @@ class CanonicalDispatchSlot:
             "execution_mode_eligible": self.execution_mode_eligible,
             "occupancy_clear": self.occupancy_clear,
             "policy_allowed": self.policy_allowed,
-            "delegated_handoff_acceptable": self.delegated_handoff_acceptable,
             "authority_notes": list(self.authority_notes),
             "authority": CANONICAL_DISPATCH_SLOT_AUTHORITY,
         }
@@ -420,7 +400,7 @@ class CanonicalDispatchSlotsResult:
     execution_mode
         The execution mode for which slots were evaluated.
     approved_slots
-        Devices that passed all ten legality dimensions.
+        Devices that passed all nine legality dimensions.
     blocked_slots
         Devices that failed one or more dimensions.
     can_proceed
@@ -511,7 +491,7 @@ def evaluate_canonical_dispatch_slot(
     modes.  Every dispatch path MUST call this and check ``slot_approved``
     before sending any task payload to any device.
 
-    The evaluation proceeds through ten legality dimensions in order.  The
+    The evaluation proceeds through nine legality dimensions in order.  The
     first blocking dimension terminates evaluation and sets ``status`` and
     ``blocking_dimension`` accordingly.
 
@@ -522,8 +502,7 @@ def evaluate_canonical_dispatch_slot(
     execution_mode
         The execution mode for this dispatch (e.g. ``"parallel_fanout"``,
         ``"delegated_runtime"``, ``"wake_routed"``, ``"handoff"``).  Used for
-        execution-mode eligibility (dimension 6) and delegated/handoff
-        acceptability (dimension 10).
+        execution-mode eligibility (dimension 6).
     required_capabilities
         Optional list of capability names that must be present on the device.
     session_id
@@ -658,7 +637,7 @@ def _evaluate_slot_impl(
     continuity_context: Dict[str, Any],
     authority_mode: str,
 ) -> CanonicalDispatchSlot:
-    """Evaluate all ten dimensions in order; return on first blocking result."""
+    """Evaluate all nine dimensions in order; return on first blocking result."""
     notes: List[str] = [
         f"execution_mode={execution_mode!r}",
         f"authority_mode={authority_mode!r}",
@@ -865,45 +844,7 @@ def _evaluate_slot_impl(
         )
 
     # ----------------------------------------------------------------
-    # Dimension 10: Delegated / handoff acceptability
-    # (only evaluated for delegated_runtime and handoff/takeover modes)
-    # ----------------------------------------------------------------
-    delegated_handoff_ok = True
-    delegated_notes: List[str] = []
-    if execution_mode in ("delegated_runtime", "handoff", "takeover"):
-        delegated_handoff_ok, delegated_notes = _eval_delegated_handoff_acceptability(
-            device_id=device_id,
-            execution_mode=execution_mode,
-            authority_mode=authority_mode,
-        )
-    dimensions["delegated_handoff_acceptability"] = delegated_handoff_ok
-    if not delegated_handoff_ok:
-        notes.extend(delegated_notes)
-        return CanonicalDispatchSlot(
-            device_id=device_id,
-            execution_mode=execution_mode,
-            slot_approved=False,
-            status=CanonicalDispatchSlotStatus.SLOT_BLOCKED_DELEGATED_HANDOFF.value,
-            reason=f"Device cannot accept {execution_mode!r} task: "
-            f"{delegated_notes[0] if delegated_notes else 'delegated/handoff check failed'}",
-            dimension_results=dimensions,
-            blocking_dimension="delegated_handoff_acceptability",
-            registered=gate_result.registered,
-            transport_alive=gate_result.transport_alive,
-            attachment_state=gate_result.attachment_state,
-            runtime_session_id=gate_result.runtime_session_id,
-            runtime_attachment_session_id=gate_result.runtime_attachment_session_id,
-            registration_gaps=gate_result.registration_gaps,
-            continuity_verdict=continuity_verdict,
-            execution_mode_eligible=True,
-            occupancy_clear=True,
-            policy_allowed=True,
-            delegated_handoff_acceptable=False,
-            authority_notes=notes,
-        )
-
-    # ----------------------------------------------------------------
-    # All ten dimensions passed — SLOT_APPROVED
+    # All dimensions passed — SLOT_APPROVED
     # ----------------------------------------------------------------
     logger.debug(
         "CanonicalDispatchSlotAuthority: SLOT_APPROVED device_id=%r mode=%r",
@@ -915,7 +856,7 @@ def _evaluate_slot_impl(
         execution_mode=execution_mode,
         slot_approved=True,
         status=CanonicalDispatchSlotStatus.SLOT_APPROVED.value,
-        reason="All ten legality dimensions passed.",
+        reason="All nine legality dimensions passed.",
         dimension_results=dimensions,
         blocking_dimension="",
         registered=gate_result.registered,
@@ -928,7 +869,6 @@ def _evaluate_slot_impl(
         execution_mode_eligible=True,
         occupancy_clear=True,
         policy_allowed=True,
-        delegated_handoff_acceptable=delegated_handoff_ok,
         authority_notes=notes,
     )
 
@@ -1256,46 +1196,6 @@ def _eval_policy_allowance(
         return True, [f"policy_allowance_unavailable(compat): {exc}"]
 
 
-def _eval_delegated_handoff_acceptability(
-    *,
-    device_id: str,
-    execution_mode: str,
-    authority_mode: str,
-) -> tuple:
-    """Evaluate delegated / handoff acceptability (dimension 10).
-
-    Delegates to DelegatedFlowAcceptanceGate when available.
-    Returns (acceptable: bool, notes: List[str]).
-    """
-    notes: List[str] = []
-    try:
-        from core.delegated_flow_acceptance_gate import (
-            get_acceptance_gate,
-        )
-
-        gate = get_acceptance_gate()
-        if hasattr(gate, "can_accept_delegated_dispatch"):
-            can_accept = gate.can_accept_delegated_dispatch(device_id, execution_mode)
-            if not can_accept:
-                notes.append(
-                    f"DelegatedFlowAcceptanceGate: device_id={device_id!r} "
-                    f"cannot accept {execution_mode!r} dispatch"
-                )
-                return False, notes
-        return True, notes
-    except Exception as exc:
-        logger.debug(
-            "CanonicalDispatchSlotAuthority: delegated/handoff acceptability "
-            "check unavailable for device_id=%r mode=%r: %s",
-            device_id,
-            execution_mode,
-            exc,
-        )
-        if _is_strict_authority_mode(authority_mode):
-            return False, [f"delegated_handoff_acceptability_unavailable(strict): {exc}"]
-        return True, [f"delegated_handoff_acceptability_unavailable(compat): {exc}"]
-
-
 # ---------------------------------------------------------------------------
 # __all__
 # ---------------------------------------------------------------------------
@@ -1308,7 +1208,6 @@ __all__ = [
     "DEVICE_ROUTER_MUST_NOT_ACT_AS_READINESS_AUTHORITY_POLICY",
     "WAKE_MUST_NOT_BYPASS_CANONICAL_SLOT_POLICY",
     "FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY",
-    "DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY",
     "CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY",
     "EXECUTION_MODE_ELIGIBILITY_GATES_DISPATCH_POLICY",
     "OCCUPANCY_GATES_DISPATCH_POLICY",

@@ -313,29 +313,6 @@ class TestTemplateAdapterMarker:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionSentinel:
-    def test_fusion_entry_adapter_aligned_pr5_importable(self):
-        try:
-            from core.routes.projection import FUSION_ENTRY_ADAPTER_ALIGNED_PR5
-
-            assert isinstance(FUSION_ENTRY_ADAPTER_ALIGNED_PR5, str)
-            assert "UNAVAILABLE" not in FUSION_ENTRY_ADAPTER_ALIGNED_PR5
-            assert "PR5" in FUSION_ENTRY_ADAPTER_ALIGNED_PR5
-        except ImportError:
-            pytest.skip("fastapi not available — skipping projection import")
-
-    def test_pr5_sentinel_in_projection(self):
-        try:
-            from core.routes.projection import FUSION_ENTRY_ADAPTER_ALIGNED_PR5
-
-            assert (
-                "fusion_entry" in FUSION_ENTRY_ADAPTER_ALIGNED_PR5.lower()
-                or "adapter" in FUSION_ENTRY_ADAPTER_ALIGNED_PR5.lower()
-            )
-        except ImportError:
-            pytest.skip("fastapi not available")
-
-
 # ---------------------------------------------------------------------------
 # core.fusion_entry_adapter standalone import test
 # ---------------------------------------------------------------------------

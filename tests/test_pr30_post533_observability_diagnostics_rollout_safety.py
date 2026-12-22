@@ -65,14 +65,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import DELEGATED_EXECUTION_OBSERVABILITY_PR30_POLICY as _rt_delegated
@@ -250,29 +242,6 @@ class TestOrchestratorPR30Sentinels:
 # ---------------------------------------------------------------------------
 # B — Projection: PR-30 sentinel is importable and not UNAVAILABLE
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE,
-    reason="projection module unavailable",
-)
-class TestProjectionPR30Sentinel:
-    def test_projection_sentinel_present(self) -> None:
-        assert OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30
-        assert isinstance(OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30, str)
-
-    def test_projection_sentinel_not_unavailable(self) -> None:
-        assert "UNAVAILABLE" not in OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30
-
-    def test_projection_sentinel_contains_pr30(self) -> None:
-        assert (
-            "PR30" in OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30
-            or "PR-30" in OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30
-        )
-
-    def test_projection_sentinel_mentions_observability(self) -> None:
-        lower = OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30.lower()
-        assert "observability" in lower or "diagnostics" in lower
 
 
 # ---------------------------------------------------------------------------
@@ -1010,9 +979,3 @@ class TestNoParallelDiagnosticsAuthority:
     def test_rollout_policy_prohibits_alternate_control_plane(self) -> None:
         lower = ROLLOUT_SAFETY_SIGNALS_CLIENT_RESULT_OBSERVABILITY_PR30_POLICY.lower()
         assert any(phrase in lower for phrase in ("no alternate", "not introduced", "no new", "existing"))
-
-    def test_projection_sentinel_confirms_no_new_authority(self) -> None:
-        if not _PROJECTION_AVAILABLE:
-            pytest.skip("projection unavailable")
-        lower = OBSERVABILITY_DIAGNOSTICS_ROLLOUT_SAFETY_HARDENING_ALIGNED_PR30.lower()
-        assert any(phrase in lower for phrase in ("no new", "not introduced", "no parallel", "existing"))

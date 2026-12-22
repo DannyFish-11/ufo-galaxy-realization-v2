@@ -80,9 +80,8 @@ DEVICE_PARTICIPATION_AUTHORITY: str = "DEVICE_PARTICIPATION_LAYER_V2"
 # not from the selector or from mesh/session artifacts.
 PARTICIPATION_BUILDS_ON_READINESS: bool = True
 
-# PR-1: Affirms that Layer-1 readiness (core.device_readiness) is itself
-# TIL-aligned — its sources are exclusively UCM and UDM, the same primary
-# authorities as core.truth_integration_layer.  By extension, participation
+# PR-1: Affirms that Layer-1 readiness (core.device_readiness) reads
+# exclusively UCM and UDM, the primary authorities.  By extension, participation
 # never reads the compat cache.
 PARTICIPATION_TRUTH_SOURCE: str = "DEVICE_READINESS_LAYER(UCM+UDM) " "via TRUTH_INTEGRATION_LAYER_BACKED=True"
 

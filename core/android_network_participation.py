@@ -12,7 +12,7 @@ from four or more scattered signals:
 * ``registration_fully_attached`` / ``registration_gaps`` from the gateway
   registration handler.
 * ``android_attached`` inferred from device counts, snapshot counts, and
-  session participant counts in ``core.v2_unified_state_contract``.
+  session participant counts in the old state contract.
 * ``cross_device_available`` from the same contract.
 * ``is_dispatch_eligible`` / ``is_takeover_eligible`` from
   ``core.android_mode_gate_policy``.

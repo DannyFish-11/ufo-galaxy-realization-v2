@@ -1083,27 +1083,6 @@ class TestN_AllCompleteness(unittest.TestCase):
 # ===========================================================================
 
 
-class TestO_RoutesIntegrationSentinel(unittest.TestCase):
-    """O) core/routes/projection.py wires the bridge integration sentinel."""
-
-    def test_O01_sentinel_importable_from_projection_routes(self) -> None:
-        from core.routes.projection import PROJECTION_SURFACE_BRIDGE_INTEGRATED
-
-        self.assertIsInstance(PROJECTION_SURFACE_BRIDGE_INTEGRATED, str)
-        self.assertGreater(len(PROJECTION_SURFACE_BRIDGE_INTEGRATED), 0)
-
-    def test_O02_sentinel_contains_integrated(self) -> None:
-        from core.routes.projection import PROJECTION_SURFACE_BRIDGE_INTEGRATED
-
-        self.assertIn("INTEGRATED", PROJECTION_SURFACE_BRIDGE_INTEGRATED)
-
-    def test_O03_sentinel_not_unavailable(self) -> None:
-        """The bridge is available — sentinel must not indicate unavailable."""
-        from core.routes.projection import PROJECTION_SURFACE_BRIDGE_INTEGRATED
-
-        self.assertNotIn("UNAVAILABLE", PROJECTION_SURFACE_BRIDGE_INTEGRATED)
-
-
 # ===========================================================================
 # P)  Integration — bridge snapshot includes projection + operator data
 # ===========================================================================

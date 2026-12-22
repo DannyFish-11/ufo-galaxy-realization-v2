@@ -1210,20 +1210,6 @@ class TestCoreRuntimeReexports:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionSentinel:
-    def test_AY1_sentinel_present_and_not_unavailable(self):
-        try:
-            from core.routes.projection import (
-                DELEGATED_TARGET_SELECTION_POLICY_ALIGNED_PR20,
-            )
-        except ImportError:
-            pytest.skip("projection module not importable in this environment")
-
-        assert isinstance(DELEGATED_TARGET_SELECTION_POLICY_ALIGNED_PR20, str)
-        assert "UNAVAILABLE" not in DELEGATED_TARGET_SELECTION_POLICY_ALIGNED_PR20
-        assert "PR20" in DELEGATED_TARGET_SELECTION_POLICY_ALIGNED_PR20
-
-
 # ---------------------------------------------------------------------------
 # AZ — Constants
 # ---------------------------------------------------------------------------

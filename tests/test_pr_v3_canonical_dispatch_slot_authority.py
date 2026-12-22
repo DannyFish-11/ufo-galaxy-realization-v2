@@ -33,7 +33,6 @@ Coverage
    - SLOT_BLOCKED_EXECUTION_MODE_INELIGIBLE when mode eligibility fails.
    - SLOT_BLOCKED_OCCUPANCY when device is occupied.
    - SLOT_BLOCKED_POLICY when policy rejects.
-   - SLOT_BLOCKED_DELEGATED_HANDOFF when acceptance gate rejects.
 
 7. get_canonical_dispatch_slots — multi-device
    - approved_slots contains only SLOT_APPROVED devices.
@@ -80,7 +79,6 @@ try:
         CANONICAL_DISPATCH_SLOT_AUTHORITY,
         CANONICAL_DISPATCH_SLOT_PR_V3_SENTINEL,
         CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY,
-        DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY,
         DEVICE_ROUTER_MUST_NOT_ACT_AS_READINESS_AUTHORITY_POLICY,
         EXECUTION_MODE_ELIGIBILITY_GATES_DISPATCH_POLICY,
         FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY,
@@ -198,10 +196,6 @@ class TestAuthoritySentinel:
         assert isinstance(FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY, str)
         assert len(FANOUT_SELECTS_SLOTS_NOT_RAW_DEVICES_POLICY) > 0
 
-    def test_delegated_handoff_policy_non_empty(self) -> None:
-        assert isinstance(DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY, str)
-        assert len(DELEGATED_HANDOFF_MUST_USE_LEGAL_SLOT_BINDING_POLICY) > 0
-
     def test_continuity_legality_policy_non_empty(self) -> None:
         assert isinstance(CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY, str)
         assert len(CONTINUITY_LEGALITY_GATES_DISPATCH_POLICY) > 0
@@ -257,7 +251,6 @@ class TestSlotStatusEnum:
         "slot_blocked_occupancy",
         "slot_blocked_policy",
         "slot_blocked_cross_device_reachability",
-        "slot_blocked_delegated_handoff",
         "slot_not_registered",
         "slot_authority_error",
     }
@@ -302,7 +295,6 @@ class TestSlotSerialisation:
         "execution_mode_eligible",
         "occupancy_clear",
         "policy_allowed",
-        "delegated_handoff_acceptable",
         "authority_notes",
         "authority",
     }
@@ -322,7 +314,6 @@ class TestSlotSerialisation:
             execution_mode_eligible=True,
             occupancy_clear=True,
             policy_allowed=True,
-            delegated_handoff_acceptable=True,
         )
 
     def test_to_dict_contains_required_fields(self) -> None:
@@ -361,7 +352,6 @@ class TestSlotHappyPath:
         from core.canonical_dispatch_slot_authority import (
             _eval_base_readiness_gate,
             _eval_continuity_legality,
-            _eval_delegated_handoff_acceptability,
             _eval_execution_mode_eligibility,
             _eval_occupancy,
             _eval_policy_allowance,
@@ -389,10 +379,6 @@ class TestSlotHappyPath:
                 "core.canonical_dispatch_slot_authority._eval_policy_allowance",
                 return_value=(True, []),
             ),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability",
-                return_value=(True, []),
-            ),
         ]
         return patches
 
@@ -405,9 +391,6 @@ class TestSlotHappyPath:
             patch("core.canonical_dispatch_slot_authority._eval_execution_mode_eligibility", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_occupancy", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_policy_allowance", return_value=(True, [])),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability", return_value=(True, [])
-            ),
         ):
             slot = evaluate_canonical_dispatch_slot(did, "cross_device")
 
@@ -423,9 +406,6 @@ class TestSlotHappyPath:
             patch("core.canonical_dispatch_slot_authority._eval_execution_mode_eligibility", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_occupancy", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_policy_allowance", return_value=(True, [])),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability", return_value=(True, [])
-            ),
         ):
             slot = evaluate_canonical_dispatch_slot(did, "cross_device")
 
@@ -440,9 +420,6 @@ class TestSlotHappyPath:
             patch("core.canonical_dispatch_slot_authority._eval_execution_mode_eligibility", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_occupancy", return_value=(True, [])),
             patch("core.canonical_dispatch_slot_authority._eval_policy_allowance", return_value=(True, [])),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability", return_value=(True, [])
-            ),
         ):
             slot = evaluate_canonical_dispatch_slot(did, "cross_device")
 
@@ -595,25 +572,6 @@ class TestNewDimensionBlocking:
         assert slot.slot_approved is False
         assert slot.status == CanonicalDispatchSlotStatus.SLOT_BLOCKED_POLICY.value
         assert slot.blocking_dimension == "policy_allowance"
-
-    def test_delegated_rejected_produces_slot_blocked_delegated_handoff(self) -> None:
-        did = _device_id()
-        ready = self._ready_gate(did)
-        with (
-            patch("core.canonical_dispatch_slot_authority._eval_base_readiness_gate", return_value=ready),
-            patch("core.canonical_dispatch_slot_authority._eval_continuity_legality", return_value=("allow", [])),
-            patch("core.canonical_dispatch_slot_authority._eval_execution_mode_eligibility", return_value=(True, [])),
-            patch("core.canonical_dispatch_slot_authority._eval_occupancy", return_value=(True, [])),
-            patch("core.canonical_dispatch_slot_authority._eval_policy_allowance", return_value=(True, [])),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability",
-                return_value=(False, ["DelegatedFlowAcceptanceGate: rejected"]),
-            ),
-        ):
-            slot = evaluate_canonical_dispatch_slot(did, "delegated_runtime")
-        assert slot.slot_approved is False
-        assert slot.status == CanonicalDispatchSlotStatus.SLOT_BLOCKED_DELEGATED_HANDOFF.value
-        assert slot.blocking_dimension == "delegated_handoff_acceptability"
 
 
 # ---------------------------------------------------------------------------
@@ -785,24 +743,6 @@ class TestExecutionModesCoverageByAuthority:
         ) as mock_eval:
             get_canonical_dispatch_slots([did], "wake_routed")
         mock_eval.assert_called_once()
-
-    def test_delegated_runtime_evaluates_handoff_dimension(self) -> None:
-        """delegated_runtime mode triggers delegated_handoff_acceptability check."""
-        did = _device_id()
-        ready = _make_ready_gate_result(did)
-        with (
-            patch("core.canonical_dispatch_slot_authority._eval_base_readiness_gate", return_value=ready),
-            patch("core.canonical_dispatch_slot_authority._eval_continuity_legality", return_value=("allow", [])),
-            patch("core.canonical_dispatch_slot_authority._eval_execution_mode_eligibility", return_value=(True, [])),
-            patch("core.canonical_dispatch_slot_authority._eval_occupancy", return_value=(True, [])),
-            patch("core.canonical_dispatch_slot_authority._eval_policy_allowance", return_value=(True, [])),
-            patch(
-                "core.canonical_dispatch_slot_authority._eval_delegated_handoff_acceptability",
-                return_value=(True, []),
-            ) as mock_dh,
-        ):
-            evaluate_canonical_dispatch_slot(did, "delegated_runtime")
-        mock_dh.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

@@ -89,18 +89,6 @@ try:
 except ImportError:
     _TRUTH_INGRESS_AVAILABLE = False
 
-try:
-    from core.delegated_flow_readiness_gate import (
-        DelegatedFlowReadinessGate,
-        DelegatedFlowReadinessReport,
-        ReadinessDimension,
-        get_readiness_gate,
-        reset_readiness_gate,
-    )
-
-    _READINESS_GATE_AVAILABLE = True
-except ImportError:
-    _READINESS_GATE_AVAILABLE = False
 
 try:
     from core.flow_level_truth_ownership import (
@@ -126,10 +114,6 @@ _skip_ingress = pytest.mark.skipif(
 _skip_truth_ingress = pytest.mark.skipif(
     not _TRUTH_INGRESS_AVAILABLE,
     reason="android_participant_truth_ingress not importable",
-)
-_skip_readiness_gate = pytest.mark.skipif(
-    not _READINESS_GATE_AVAILABLE,
-    reason="delegated_flow_readiness_gate not importable",
 )
 _skip_flow_truth = pytest.mark.skipif(
     not _FLOW_TRUTH_AVAILABLE,
@@ -620,87 +604,6 @@ class TestGroupH_ReadinessAssessmentRemainsAdvisory:
 # ===========================================================================
 
 
-class TestGroupI_ReadinessGateTruthOwnership:
-    """Group I: DelegatedFlowReadinessGate truth_ownership dimension reads FlowTruthAlignmentRuntime.
-
-    AC3 evidence: V2 readiness/governance flows can read Android-originated artifacts.
-    """
-
-    @_skip_readiness_gate
-    @_skip_flow_truth
-    def test_I01_gate_truth_ownership_uses_flow_truth_alignment_runtime(self):
-        """DelegatedFlowReadinessGate must include truth_ownership in its report."""
-        reset_readiness_gate()
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        assert isinstance(report, DelegatedFlowReadinessReport)
-        assert (
-            ReadinessDimension.truth_ownership.value in report.dimensions
-        ), "truth_ownership dimension must be present in gate report (AC3)"
-
-    @_skip_readiness_gate
-    @_skip_flow_truth
-    def test_I02_gate_report_after_governance_artifact_has_truth_ownership(self):
-        """After recording a governance_artifact decision, gate report must include
-        truth_ownership dimension.
-
-        This validates the end-to-end projection: Android artifact → gate visibility.
-        AC3 evidence.
-        """
-        reset_flow_truth_alignment_runtime()
-        reset_readiness_gate()
-
-        # Record a governance_artifact alignment decision
-        ctx = FlowTruthAlignmentContext(
-            truth_kind="governance_artifact",
-            session_id="s-I02",
-        )
-        align_and_record(ctx)
-
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        # truth_ownership dimension must be present
-        truth_dim = report.dimensions.get(ReadinessDimension.truth_ownership.value)
-        assert (
-            truth_dim is not None
-        ), "truth_ownership dimension must appear in gate report after governance_artifact (AC3)"
-
-    @_skip_readiness_gate
-    @_skip_flow_truth
-    def test_I03_gate_truth_ownership_not_unknown_when_decisions_exist(self):
-        """truth_ownership dimension must not be 'unknown' when FlowTruthAlignmentRuntime
-        has alignment decisions.
-
-        AC3: gate can read artifacts and produce a meaningful verdict.
-        """
-        from core.delegated_flow_readiness_gate import DimensionReadinessStatus
-        from core.flow_level_truth_ownership import FlowTruthDecisionKind
-
-        reset_flow_truth_alignment_runtime()
-        reset_readiness_gate()
-
-        # Record a non-quarantined governance_artifact decision
-        ctx = FlowTruthAlignmentContext(
-            truth_kind="governance_artifact",
-            session_id="s-I03",
-            v2_canonical_flow_phase="",
-            compat_influence_active=False,
-            posture_changed=False,
-        )
-        align_and_record(ctx)
-
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        truth_dim = report.dimensions.get(ReadinessDimension.truth_ownership.value)
-        if truth_dim is not None:
-            assert (
-                truth_dim.status != DimensionReadinessStatus.unknown
-            ), "truth_ownership must not be 'unknown' when FlowTruthAlignmentRuntime has decisions (AC3)"
-
-
 # ===========================================================================
 # Group J: End-to-end chain
 # ===========================================================================
@@ -764,39 +667,6 @@ class TestGroupJ_EndToEndChain:
                 AndroidEvaluatorArtifactKind.from_string(kind_str),
             )
             assert stored is not None, f"Registry must have artifact for kind '{kind_str}' (AC2)"
-
-    @_skip_ingress
-    @_skip_readiness_gate
-    @_skip_flow_truth
-    def test_J03_governance_artifact_is_visible_at_v2_readiness_gate(self):
-        """After ingesting a governance artifact, the V2 readiness gate truth_ownership
-        dimension must reflect the new alignment decision.
-
-        AC3: V2 readiness/governance flows can actually read the artifact.
-        """
-        reset_flow_truth_alignment_runtime()
-        reset_readiness_gate()
-        reset_evaluator_artifact_registry()
-
-        msg = _make_governance_artifact_message(
-            device_id="dev-J03",
-            evaluator_kind="governance",
-            session_id="s-J03",
-        )
-        ingest_android_evaluator_artifact(msg)
-
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        truth_dim = report.dimensions.get(ReadinessDimension.truth_ownership.value)
-        assert truth_dim is not None, "truth_ownership dimension must be present (AC3)"
-
-        from core.delegated_flow_readiness_gate import DimensionReadinessStatus
-
-        # The dimension must NOT be 'unknown' since we just ingested an artifact
-        assert (
-            truth_dim.status != DimensionReadinessStatus.unknown
-        ), "truth_ownership dimension must reflect the governance artifact, not 'unknown' (AC3)"
 
 
 # ===========================================================================

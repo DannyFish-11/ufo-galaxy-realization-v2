@@ -110,12 +110,12 @@
       "status": "missing",
       "evidence_file": "core/canonical_completion_ingress.py (nearest)",
       "notes": "No explicit acceptance verdict mechanism; completion = accepted (optimistic). HITL approval routes exist (core/routes/approvals.py) but not wired into task completion chain",
-      "rederived_2026_09_27": {"verdict": "partial_closed", "evidence": "core/system_final_acceptance_verdict.py + core/canonical_completion_ingress.py + core/engineering_verification.py", "note": "原判 missing 已过期：逐条结果带 acceptance_verdict（缺省 unknown → provisional 信任），系统级裁决与四档执行证据都在；HITL 审批未成为必经门（G004）"}
+      "rederived_2026_09_27": {"verdict": "partial_closed", "evidence": "core/result_truth_acceptance_gate.py + core/canonical_completion_ingress.py + core/engineering_verification.py", "note": "原判 missing 已过期：逐条结果带 acceptance_verdict（缺省 unknown → provisional 信任），四档执行证据在；系统级裁决只报告不拦截，已于 2026-12 删除；HITL 审批未成为必经门（G004）"}
     },
     "governance_active_enforce": {
       "score_pct": 20,
       "status": "nominal_only",
-      "evidence_file": "core/agent_governance/ + config/governance_policy.json + core/routes/governance.py",
+      "evidence_file": "config/governance_policy.json + core/routes/governance.py",
       "notes": "Governance config + routes exist; NOT called in task execution chain; passive policy store only",
       "rederived_2026_09_27": {"verdict": "partial_closed", "evidence": "core/unified_execution_governance.py + core/runtime/source_dispatch_orchestrator.py", "note": "统一执行治理已接进 source_dispatch_orchestrator 派发路径；是否覆盖所有执行入口未复核"}
     },
@@ -183,7 +183,7 @@
       "files": ["core/canonical_completion_ingress.py"],
       "impact": "completion = accepted (optimistic); false-positive results not detected",
       "fix_direction": "Add task_acceptance_ledger with explicit verdict states; wire HITL approval routes into completion chain",
-      "rederived_2026_09_27": {"verdict": "partial", "evidence": "core/system_final_acceptance_verdict.py + core/canonical_completion_ingress.py", "note": "裁决字段贯通，unknown→provisional；HITL 未成必经门"}
+      "rederived_2026_09_27": {"verdict": "partial", "evidence": "core/result_truth_acceptance_gate.py + core/canonical_completion_ingress.py", "note": "裁决字段贯通，unknown→provisional；HITL 未成必经门"}
     },
     {
       "id": "G005",

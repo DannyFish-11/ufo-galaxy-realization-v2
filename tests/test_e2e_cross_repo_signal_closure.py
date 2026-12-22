@@ -104,18 +104,6 @@ try:
 except ImportError:
     _TRUTH_INGRESS_AVAILABLE = False
 
-try:
-    from core.delegated_flow_readiness_gate import (
-        DelegatedFlowReadinessGate,
-        DelegatedFlowReadinessReport,
-        ReadinessDimension,
-        get_readiness_gate,
-        reset_readiness_gate,
-    )
-
-    _READINESS_GATE_AVAILABLE = True
-except ImportError:
-    _READINESS_GATE_AVAILABLE = False
 
 try:
     from core.android_delegated_signal_ingress import (
@@ -134,7 +122,6 @@ _skip_handoff_ingress = pytest.mark.skipif(
     not _HANDOFF_INGRESS_AVAILABLE, reason="handoff v2 response ingress unavailable"
 )
 _skip_truth_ingress = pytest.mark.skipif(not _TRUTH_INGRESS_AVAILABLE, reason="participant truth ingress unavailable")
-_skip_readiness_gate = pytest.mark.skipif(not _READINESS_GATE_AVAILABLE, reason="readiness gate unavailable")
 _skip_delegated_ingress = pytest.mark.skipif(
     not _DELEGATED_INGRESS_AVAILABLE, reason="delegated signal ingress unavailable"
 )
@@ -1102,17 +1089,6 @@ class TestAndroidArtifactReadinessGateVisibility:
         outcome = ingest_android_participant_truth_message(msg)
         assert isinstance(outcome.envelope, AndroidParticipantTruthEnvelope)
 
-    @_skip_readiness_gate
-    def test_T01_readiness_gate_evaluate_returns_report_with_all_dimensions(self):
-        """DelegatedFlowReadinessGate.evaluate() must return a report with five dimensions."""
-        reset_readiness_gate()
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        assert isinstance(report, DelegatedFlowReadinessReport)
-        for dim in ReadinessDimension:
-            assert dim.value in report.dimensions, f"Missing dimension {dim.value!r} in gate report"
-
     @_skip_truth_ingress
     def test_U01_readiness_assessment_truth_is_local_only(self):
         """readiness_assessment Android truth must be advisory / local_only per policy.
@@ -1140,73 +1116,3 @@ class TestAndroidArtifactReadinessGateVisibility:
         outcome = ingest_android_participant_truth_message(msg)
         # readiness_assessment is advisory: local_only=True, was_reconciled=False
         assert outcome.local_only is True
-
-    @_skip_readiness_gate
-    def test_V01_readiness_gate_report_is_json_serialisable(self):
-        """DelegatedFlowReadinessReport must be JSON-serialisable end-to-end."""
-        import json
-
-        reset_readiness_gate()
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-
-        raw = report.to_dict() if hasattr(report, "to_dict") else {}
-        # Must not raise
-        json.dumps(raw)
-
-    @_skip_readiness_gate
-    def test_V02_readiness_gate_summary_is_non_empty(self):
-        """Gate report summary must be a non-empty string."""
-        reset_readiness_gate()
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-        assert isinstance(report.summary, str) and len(report.summary) > 0
-
-    @_skip_readiness_gate
-    def test_V03_is_ready_for_release_matches_verdict_is_ready(self):
-        """report.is_ready_for_release must equal report.verdict.is_ready."""
-        reset_readiness_gate()
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-        assert report.is_ready_for_release == report.verdict.is_ready
-
-    @_skip_readiness_gate
-    @_skip_truth_ingress
-    def test_V04_android_truth_ingress_path_to_gate_is_documented(self):
-        """Evidence that the Android → V2 truth ingress → readiness gate chain exists.
-
-        This test proves the import chain from truth ingress to readiness gate is
-        intact and that the ``truth_ownership`` dimension appears in every gate
-        report. Architectural details are in:
-        ``docs/CROSS_REPO_SIGNAL_CLOSURE_VALIDATION_MATRIX.md`` §5.
-
-        Current chain:
-        1. Android emits reconciliation_signal (authoritative kinds: cancel/failure/result)
-        2. V2 gateway → coordinator.on_reconciliation_signal() → truth ingress
-        3. Authoritative kinds write FlowTruthDecisionArtifacts
-        4. DelegatedFlowReadinessGate._evaluate_truth_ownership() reads snapshot
-
-        Current gap (documented in validation matrix):
-        - readiness_assessment / runtime_state / session_snapshot are advisory;
-          they do NOT write FlowTruthDecisionArtifacts.
-        """
-        # Prove the path exists by importing each module in the chain
-        from core.android_participant_truth_ingress import (
-            ingest_android_participant_truth_message,
-        )
-        from core.delegated_flow_readiness_gate import (
-            DelegatedFlowReadinessGate,
-            ReadinessDimension,
-        )
-
-        # If FlowTruthAlignmentRuntime is available, the dimension exists
-        gate = DelegatedFlowReadinessGate()
-        report = gate.evaluate()
-        assert ReadinessDimension.truth_ownership.value in report.dimensions
-
-        # Document the current status — no assertion on ready/not-ready
-        # because that depends on runtime history.
-        dim_result = report.dimensions[ReadinessDimension.truth_ownership.value]
-        assert dim_result is not None
-        # The status is one of: unknown, ready, not_ready — all are valid
-        assert dim_result.status is not None

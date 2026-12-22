@@ -931,63 +931,9 @@ class TestIntegrityPR6Sentinel:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionCanonicalizationPR6Sentinel:
-    """Group X: PR6 sentinel in projection canonicalization."""
-
-    def test_X01_sentinel_present(self):
-        from core.multi_device_projection_canonicalization import MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED
-
-        assert isinstance(MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED, str)
-
-    def test_X02_sentinel_mentions_pr6(self):
-        from core.multi_device_projection_canonicalization import MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED
-
-        assert (
-            "PR-6" in MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED
-            or "PR6" in MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED
-        )
-
-    def test_X03_coordination_role_in_all_exports(self):
-        import core.multi_device_projection_canonicalization as mod
-
-        assert "MULTI_DEVICE_PROJECTION_COORDINATION_ROLE_INTEGRATED" in mod.__all__
-
-
 # ---------------------------------------------------------------------------
 # Y — enrich_multi_device_projection: coordination_role_snapshot in output
 # ---------------------------------------------------------------------------
-
-
-class TestEnrichProjectionCoordinationRole:
-    """Group Y: coordination role data surfaces in projection enrichment."""
-
-    def test_Y01_coordination_role_available(self):
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        enrichment = enrich_multi_device_projection()
-        assert enrichment.coordination_role_available is True
-
-    def test_Y02_coordination_role_snapshot_is_dict(self):
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        enrichment = enrich_multi_device_projection()
-        assert isinstance(enrichment.coordination_role_snapshot, dict)
-
-    def test_Y03_to_dict_includes_coordination_fields(self):
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        enrichment = enrich_multi_device_projection()
-        d = enrichment.to_dict()
-        assert "coordination_role_snapshot" in d
-        assert "coordination_role_available" in d
-
-    def test_Y04_coordination_snapshot_has_pr6_sentinel_key(self):
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        enrichment = enrich_multi_device_projection()
-        snap = enrichment.coordination_role_snapshot
-        assert snap is not None
-        assert "pr6_sentinel" in snap
 
 
 # ---------------------------------------------------------------------------

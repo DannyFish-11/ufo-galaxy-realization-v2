@@ -114,7 +114,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-
 # ---------------------------------------------------------------------------
 # Sentinels
 # ---------------------------------------------------------------------------
@@ -256,9 +255,7 @@ class SubjectContractField:
 #: Complete v1 field registry.  Consumers must not infer field semantics from
 #: field existence alone; always check the :attr:`SubjectContractField.label`.
 DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
-
     # ── Subject Identity ────────────────────────────────────────────────────
-
     SubjectContractField(
         name="device_id",
         dimension=SubjectContractDimension.SUBJECT_IDENTITY,
@@ -294,9 +291,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         v2_anchor="core/android_participant_truth_ingress.py",
         android_anchor="AutonomousExecutionPipeline.kt",
     ),
-
     # ── Runtime Attachment ──────────────────────────────────────────────────
-
     SubjectContractField(
         name="attach",
         dimension=SubjectContractDimension.RUNTIME_ATTACHMENT,
@@ -306,10 +301,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "AttachedSessionRegistryEntry.  A failed attach is never silently "
             "promoted to connected."
         ),
-        v2_anchor=(
-            "galaxy_gateway/android/handlers/registration.py:"
-            "handle_device_registration"
-        ),
+        v2_anchor=("galaxy_gateway/android/handlers/registration.py:" "handle_device_registration"),
         android_anchor="GalaxyConnectionService.kt",
     ),
     SubjectContractField(
@@ -320,10 +312,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "Reconnect message after transport interruption.  V2 classifies "
             "the outcome as continuity_resume or new_attachment."
         ),
-        v2_anchor=(
-            "galaxy_gateway/android/handlers/registration.py:"
-            "handle_device_reconnect"
-        ),
+        v2_anchor=("galaxy_gateway/android/handlers/registration.py:" "handle_device_reconnect"),
         android_anchor="GalaxyWebSocketClient.kt",
     ),
     SubjectContractField(
@@ -340,9 +329,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         android_anchor="GalaxyConnectionService.kt",
         notes="Must not be used by new Android clients; present session ID instead.",
     ),
-
     # ── Continuity ───────────────────────────────────────────────────────────
-
     SubjectContractField(
         name="continuity_class",
         dimension=SubjectContractDimension.CONTINUITY,
@@ -384,9 +371,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         android_anchor="",
         notes="Android must not self-issue cross-device continuation verdicts.",
     ),
-
     # ── Participant Truth ────────────────────────────────────────────────────
-
     SubjectContractField(
         name="android_participant_truth_message",
         dimension=SubjectContractDimension.PARTICIPANT_TRUTH,
@@ -422,9 +407,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         v2_anchor="core/android_participant_truth_ingress.py",
         android_anchor="GalaxyConnectionService.kt",
     ),
-
     # ── Execution Result ─────────────────────────────────────────────────────
-
     SubjectContractField(
         name="execution_result_uplink",
         dimension=SubjectContractDimension.EXECUTION_RESULT,
@@ -433,9 +416,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "Android execution result up-link into V2 canonical truth chain via "
             "unified_runtime_truth_ingress or unified_result_ingress."
         ),
-        v2_anchor=(
-            "core/unified_runtime_truth_ingress.py, core/unified_result_ingress.py"
-        ),
+        v2_anchor=("core/unified_runtime_truth_ingress.py, core/unified_result_ingress.py"),
         android_anchor="GalaxyConnectionService.kt",
     ),
     SubjectContractField(
@@ -443,8 +424,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         dimension=SubjectContractDimension.EXECUTION_RESULT,
         label=ContractFieldLabel.EVIDENCE_ONLY,
         description=(
-            "Android-local execution outcome before V2 canonical acceptance.  "
-            "Does not constitute canonical closure."
+            "Android-local execution outcome before V2 canonical acceptance.  " "Does not constitute canonical closure."
         ),
         v2_anchor="core/task_result_canonical_truth_chain.py",
         android_anchor="LocalLoopExecutor.kt",
@@ -457,14 +437,10 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "Final task/session closure verdict issued by V2 canonical truth "
             "chain.  Android may not self-declare canonical closure."
         ),
-        v2_anchor=(
-            "core/unified_result_ingress.py, core/task_result_canonical_truth_chain.py"
-        ),
+        v2_anchor=("core/unified_result_ingress.py, core/task_result_canonical_truth_chain.py"),
         android_anchor="",
     ),
-
     # ── Handoff / Takeover ───────────────────────────────────────────────────
-
     SubjectContractField(
         name="handoff_envelope",
         dimension=SubjectContractDimension.HANDOFF_TAKEOVER,
@@ -500,9 +476,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         android_anchor="RuntimeController.kt",
         notes="Prefer participant lifecycle state transitions once formalised.",
     ),
-
     # ── Recovery / Replay ────────────────────────────────────────────────────
-
     SubjectContractField(
         name="dispatch_continuity_context",
         dimension=SubjectContractDimension.RECOVERY_REPLAY,
@@ -537,9 +511,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         v2_anchor="core/unified_continuity_legality_authority.py",
         android_anchor="OfflineTaskQueue.kt",
     ),
-
     # ── Diagnostics ──────────────────────────────────────────────────────────
-
     SubjectContractField(
         name="local_visible_diagnostics",
         dimension=SubjectContractDimension.DIAGNOSTICS,
@@ -637,12 +609,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "Classified as product_visible by "
             "core/cross_subject_observability_contract.py."
         ),
-        v2_anchor=(
-            "core/outward_runtime_truth.py, "
-            "core/final_acceptance_surface_boundary.py, "
-            "core/unified_panel_aggregation.py, "
-            "core/cross_subject_observability_contract.py"
-        ),
+        v2_anchor="core/cross_subject_observability_contract.py",
         android_anchor="",
         notes=(
             "Introduced by PR-12V2.  product_visible_diagnostics MUST only "
@@ -650,9 +617,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "or local-visible evidence may be surfaced here directly."
         ),
     ),
-
     # ── Readiness / Posture / Capability / Busy ──────────────────────────────
-
     SubjectContractField(
         name="capability_truth",
         dimension=SubjectContractDimension.READINESS_POSTURE_CAPABILITY_BUSY,
@@ -674,10 +639,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
             "completeness: complete / partial / missing / malformed / unknown / "
             "downgraded / stale / conflicting."
         ),
-        v2_anchor=(
-            "core/unified_execution_governance.py:"
-            "classify_canonical_proof_input_diagnosis"
-        ),
+        v2_anchor=("core/unified_execution_governance.py:" "classify_canonical_proof_input_diagnosis"),
         android_anchor="",
     ),
     SubjectContractField(
@@ -704,9 +666,7 @@ DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS: List[SubjectContractField] = [
         v2_anchor="contracts/source_posture_contract.py:SourcePostureContract",
         android_anchor="",
     ),
-
     # ── Participant Lifecycle ─────────────────────────────────────────────────
-
     SubjectContractField(
         name="participant_lifecycle_state",
         dimension=SubjectContractDimension.PARTICIPANT_LIFECYCLE,
@@ -781,12 +741,8 @@ class DistributedSubjectContractVersion:
 
     version: str = "v1"
     created_at: float = field(default_factory=time.time)
-    field_count: int = field(
-        default_factory=lambda: len(DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS)
-    )
-    dimensions: List[str] = field(
-        default_factory=lambda: [d.value for d in SubjectContractDimension]
-    )
+    field_count: int = field(default_factory=lambda: len(DISTRIBUTED_SUBJECT_CONTRACT_V1_FIELDS))
+    dimensions: List[str] = field(default_factory=lambda: [d.value for d in SubjectContractDimension])
 
     def to_dict(self) -> Dict[str, Any]:
         return {

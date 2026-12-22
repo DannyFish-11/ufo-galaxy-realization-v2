@@ -88,12 +88,6 @@ try:
 except ImportError:
     _REGISTRY_AVAILABLE = False
 
-try:
-    from core.routes.projection import DISPATCH_SELECTION_TRUTH_CONSOLIDATED_ALIGNED_PR24
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     import core.runtime as _core_runtime
@@ -222,22 +216,6 @@ class TestPR24SentinelsPresent:
 # ===========================================================================
 # Group B — Projection sentinel importable and not UNAVAILABLE
 # ===========================================================================
-
-
-@pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection module unavailable")
-class TestPR24ProjectionSentinel:
-    def test_projection_sentinel_is_string(self):
-        assert isinstance(DISPATCH_SELECTION_TRUTH_CONSOLIDATED_ALIGNED_PR24, str)
-
-    def test_projection_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in DISPATCH_SELECTION_TRUTH_CONSOLIDATED_ALIGNED_PR24
-
-    def test_projection_sentinel_contains_pr24(self):
-        assert "PR24" in DISPATCH_SELECTION_TRUTH_CONSOLIDATED_ALIGNED_PR24
-
-    def test_projection_sentinel_mentions_readiness_or_registry(self):
-        s = DISPATCH_SELECTION_TRUTH_CONSOLIDATED_ALIGNED_PR24.lower()
-        assert "readiness" in s or "registry" in s
 
 
 # ===========================================================================

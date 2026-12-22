@@ -292,10 +292,8 @@ _NODE_DOMAIN_DEFINITION = DomainDefinition(
         "core.nodes.node_fabric_registry.NodeFabricRegistry",
         "core.node_invocation_governance",
         "core.node_governance_runtime",
-        "core.node_boundary_runtime",
         "core.node_lifecycle_governor",
         "core.node_cognition_activation",
-        "core.node_final_boundary_enforcement",
         "core.fusion_entry_adapter",
     ),
     description=(
@@ -482,14 +480,6 @@ _REGISTRY_SURFACE_CATALOGUE: Tuple[RegistrySurfaceClassification, ...] = (
         domain=RegistrySurfaceDomain.node,
         role=RegistrySurfaceRole.canonical_registry,
         notes=("Runtime governance eligibility authority (architectural class, " "health, lifecycle-stage)."),
-        is_authoritative=True,
-    ),
-    RegistrySurfaceClassification(
-        module_path="core.node_boundary_runtime",
-        surface_name="node boundary runtime",
-        domain=RegistrySurfaceDomain.node,
-        role=RegistrySurfaceRole.canonical_registry,
-        notes="Boundary classification authority for node surfaces.",
         is_authoritative=True,
     ),
     RegistrySurfaceClassification(

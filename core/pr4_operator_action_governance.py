@@ -35,7 +35,7 @@ After PR-1 through PR-3, the system has:
 
 * unified participation truth (:mod:`core.android_network_participation`)
 * a coherent execution spine (:mod:`core.nl_execution_spine`)
-* explicit authority/session/continuity/takeover rules (:mod:`core.pr3_session_continuity_authority`)
+* explicit authority/session/continuity/takeover rules
 
 PR-4 makes those truths actionable for operators.  Without this layer the system
 is inspectable but not governable, and board/operator surfaces remain disconnected
@@ -135,7 +135,7 @@ PR4_CONVERGENCE_CONTRACT_VERSION: str = "4.0.0"
 OPERATOR_ACTION_CANONICAL_ENTRY: str = "/api/v1/operator/action"
 ANDROID_DIRECTED_ACTION_CANONICAL_ENTRY: str = "/api/v1/operator/actions/android-directed"
 ANDROID_DIRECTED_ACK_CANONICAL_ENTRY: str = "/api/v1/operator/actions/android-directed/{dispatch_id}/ack"
-CANONICAL_GOVERNANCE_CONTRACT: str = "core.v2_unified_state_contract.build_control_plane_surface_contract"
+CANONICAL_GOVERNANCE_CONTRACT: str = "core.pr4_operator_action_governance"
 
 PR4_CONVERGENCE_SENTINEL: str = (
     "PR4_SENTINEL::pr4_operator_action_governance::4.0.0 "
@@ -533,123 +533,6 @@ class AndroidDirectedActionSpec:
         }
 
 
-@dataclass
-class OperatorActionBoardProjection:
-    """Operator-facing board projection showing operable truth.
-
-    Satisfies PR-4 requirement #5: board surfaces must show what is wrong,
-    what can currently be done, why an action is available or unavailable,
-    and the feedback/result of the last action.
-
-    Policy-based availability only — no hard-coded optimism.
-    """
-
-    generated_at: float = field(default_factory=time.time)
-
-    # What is wrong
-    hard_block_count: int = 0
-    soft_degraded_count: int = 0
-    manual_decision_count: int = 0
-    system_health_summary: str = "unknown"
-    active_blockers: List[str] = field(default_factory=list)
-
-    # What can currently be done (policy-derived, per action)
-    available_actions: List[Dict[str, Any]] = field(default_factory=list)
-    unavailable_actions: List[Dict[str, Any]] = field(default_factory=list)
-
-    # Why actions are available or unavailable
-    availability_state_basis: Dict[str, Any] = field(default_factory=dict)
-    policy_version: str = ""
-
-    # Feedback/result of the last action
-    last_action_id: str = ""
-    last_action_kind: str = ""
-    last_action_outcome: str = ""
-    last_action_error: str = ""
-    last_action_triggered_at: Optional[float] = None
-    last_action_affected_entity_ids: List[str] = field(default_factory=list)
-    last_action_closure_trace: Dict[str, Any] = field(default_factory=dict)
-
-    # Android-directed action status
-    pending_android_directed_actions: List[Dict[str, Any]] = field(default_factory=list)
-    android_participation_verdict: Dict[str, Any] = field(default_factory=dict)
-    runtime_decision_reasoning: Dict[str, Any] = field(default_factory=dict)
-    unified_mode_model: Dict[str, Any] = field(default_factory=dict)
-    latest_closure_reasoning: Dict[str, Any] = field(default_factory=dict)
-    operational_state_board: Dict[str, Any] = field(default_factory=dict)
-    participation_truth_consumption: Dict[str, Any] = field(default_factory=dict)
-    foundational_system_truth: Dict[str, Any] = field(default_factory=dict)
-    control_plane_contract: Dict[str, Any] = field(default_factory=dict)
-
-    authority: str = PR4_OPERATOR_ACTION_GOVERNANCE_AUTHORITY
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "generated_at": self.generated_at,
-            "hard_block_count": self.hard_block_count,
-            "soft_degraded_count": self.soft_degraded_count,
-            "manual_decision_count": self.manual_decision_count,
-            "system_health_summary": self.system_health_summary,
-            "active_blockers": list(self.active_blockers),
-            "available_actions": list(self.available_actions),
-            "unavailable_actions": list(self.unavailable_actions),
-            "availability_state_basis": dict(self.availability_state_basis),
-            "policy_version": self.policy_version,
-            "last_action_id": self.last_action_id,
-            "last_action_kind": self.last_action_kind,
-            "last_action_outcome": self.last_action_outcome,
-            "last_action_error": self.last_action_error,
-            "last_action_triggered_at": self.last_action_triggered_at,
-            "last_action_affected_entity_ids": list(self.last_action_affected_entity_ids),
-            "last_action_closure_trace": dict(self.last_action_closure_trace),
-            "pending_android_directed_actions": list(self.pending_android_directed_actions),
-            "android_participation_verdict": dict(self.android_participation_verdict),
-            "runtime_decision_reasoning": dict(self.runtime_decision_reasoning),
-            "unified_mode_model": dict(self.unified_mode_model),
-            "latest_closure_reasoning": dict(self.latest_closure_reasoning),
-            "operational_state_board": dict(self.operational_state_board),
-            "participation_truth_consumption": dict(self.participation_truth_consumption),
-            "foundational_system_truth": dict(self.foundational_system_truth),
-            "control_plane_contract": dict(self.control_plane_contract),
-            "authority": self.authority,
-        }
-
-
-@dataclass
-class PR4OperableSurfaceSnapshot:
-    """Top-level PR-4 operable surface snapshot.
-
-    This is the canonical PR-4 artifact for the V2 operator surface.  It
-    combines all PR-4 dimensions into one inspectable record:
-
-    * Board projection (operable truth with availability + feedback)
-    * Recent audit log (last N operator action audit records)
-    * Pending Android-directed actions
-    * Contract version + authority confirmation
-    """
-
-    generated_at: float = field(default_factory=time.time)
-    board: OperatorActionBoardProjection = field(default_factory=OperatorActionBoardProjection)
-    recent_audit_records: List[OperatorActionAuditRecord] = field(default_factory=list)
-    pending_android_directed_count: int = 0
-    operator_control_plane_contract: Dict[str, Any] = field(default_factory=dict)
-    contract_version: str = PR4_CONVERGENCE_CONTRACT_VERSION
-    sentinel: str = PR4_CONVERGENCE_SENTINEL
-    authority: str = PR4_OPERATOR_ACTION_GOVERNANCE_AUTHORITY
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "generated_at": self.generated_at,
-            "board": self.board.to_dict(),
-            "recent_audit_records": [r.to_dict() for r in self.recent_audit_records],
-            "pending_android_directed_count": self.pending_android_directed_count,
-            "operator_control_plane_contract": dict(self.operator_control_plane_contract),
-            "contract_version": self.contract_version,
-            "sentinel": self.sentinel,
-            "authority": self.authority,
-        }
-
-
 # ---------------------------------------------------------------------------
 # Pending Android-directed actions store
 # ---------------------------------------------------------------------------
@@ -691,8 +574,7 @@ def _capture_pre_state() -> OperatorActionPreState:
 
         surface = get_operator_surface()
         snap = surface.operator_snapshot()
-        policy_layer = snap.governance_state.get("policy_layer", {})
-        summary = policy_layer.get("summary", {})
+        summary = snap.device_operation_state
         pre.governance_hard_block_count = int(summary.get("hard_block_count", 0))
         pre.governance_soft_degraded_count = int(summary.get("soft_degraded_count", 0))
         pre.governance_manual_decision_count = int(summary.get("manual_decision_count", 0))
@@ -709,15 +591,6 @@ def _capture_pre_state() -> OperatorActionPreState:
         pre.participation_tier = best_block.participation_tier
     except Exception as exc:
         logger.debug("_capture_pre_state: participation tier unavailable: %s", exc)
-
-    try:
-        from core.pr3_session_continuity_authority import build_pr3_convergence_audit_snapshot
-
-        pr3_snap = build_pr3_convergence_audit_snapshot()
-        pre.session_state = pr3_snap.get("session_state", "")
-        pre.takeover_proof_quality = pr3_snap.get("takeover_proof_quality", "")
-    except Exception as exc:
-        logger.debug("_capture_pre_state: pr3 session state unavailable: %s", exc)
 
     return pre
 
@@ -738,21 +611,6 @@ def _capture_post_state() -> OperatorActionPostState:
         logger.debug("_capture_post_state: operator snapshot unavailable: %s", exc)
 
     return post
-
-
-def _determine_system_health(
-    hard_block_count: int,
-    soft_degraded_count: int,
-    manual_decision_count: int,
-) -> str:
-    """Derive a single human-readable health summary string."""
-    if hard_block_count > 0:
-        return "blocked"
-    if soft_degraded_count > 0:
-        return "degraded"
-    if manual_decision_count > 0:
-        return "needs_review"
-    return "healthy"
 
 
 def _build_android_directed_subject_ids(spec: AndroidDirectedActionSpec) -> List[str]:
@@ -1483,18 +1341,6 @@ def execute_governed_operator_action(
             if task_id:
                 affected_entity_ids.append(task_id)
                 downstream_effects.append(f"admission_retry_requested:task_id={task_id}")
-            # Signal the governance validation gate to re-evaluate
-            try:
-                from core.governance_validation_gate import (
-                    get_governance_validation_gate,
-                )
-
-                gate = get_governance_validation_gate()
-                if hasattr(gate, "request_revalidation"):
-                    gate.request_revalidation(task_id or "")
-                    downstream_effects.append("governance_gate_revalidation_requested")
-            except Exception as exc:
-                logger.debug("retry_admission: governance gate unavailable: %s", exc)
             outcome = OperatorActionOrchestrationOutcome.success.value
 
             # Flow-scoped retry:targeting 一个 device 时派发 Android
@@ -1558,19 +1404,6 @@ def execute_governed_operator_action(
             target_sid = session_id or ""
             if target_sid:
                 affected_entity_ids.append(target_sid)
-            try:
-                from core.pr3_session_continuity_authority import (
-                    classify_reconnect_event,
-                )
-
-                result = classify_reconnect_event(
-                    device_id=device_id or None,
-                    runtime_session_id=target_sid or None,
-                )
-                downstream_effects.append(f"reconnect_classified:{result.reconnect_class.value}")
-            except Exception as exc:
-                logger.debug("reopen_session_continuity: pr3 unavailable: %s", exc)
-
             if device_id:
                 spec = build_android_directed_action_spec(
                     action_kind=AndroidDirectedActionKind.rebind_session.value,
@@ -1852,328 +1685,6 @@ def execute_governed_operator_action(
 # ---------------------------------------------------------------------------
 
 
-def build_operator_board_projection() -> OperatorActionBoardProjection:
-    """Build an operable-truth board projection for operator surfaces.
-
-    Satisfies PR-4 requirement #5: board surfaces must show what is wrong,
-    what can currently be done, why an action is available or unavailable,
-    and the feedback/result of the last action.
-
-    Returns:
-        A populated :class:`OperatorActionBoardProjection`.
-    """
-    proj = OperatorActionBoardProjection()
-
-    # --- What is wrong ---
-    try:
-        from core.operator_surface import get_operator_surface
-
-        surface = get_operator_surface()
-        snap = surface.operator_snapshot()
-        policy_layer = snap.governance_state.get("policy_layer", {})
-        summary = policy_layer.get("summary", {})
-        proj.hard_block_count = int(summary.get("hard_block_count", 0))
-        proj.soft_degraded_count = int(summary.get("soft_degraded_count", 0))
-        proj.manual_decision_count = int(summary.get("manual_decision_count", 0))
-        proj.system_health_summary = _determine_system_health(
-            proj.hard_block_count,
-            proj.soft_degraded_count,
-            proj.manual_decision_count,
-        )
-
-        # Extract per-device blockers
-        per_device = snap.governance_state.get("governance_policy", {})
-        for device_id, dev_gov in per_device.items():
-            if isinstance(dev_gov, dict):
-                for rule_id, rule in dev_gov.items():
-                    if isinstance(rule, dict) and rule.get("decision") == "hard_block":
-                        proj.active_blockers.append(f"{device_id}:{rule_id}:{rule.get('reason', '')}")
-
-        # --- What can currently be done / why ---
-        action_catalog = dict((snap.operator_action_layer or {}).get("actions", {}) or {})
-        state_basis = dict((snap.operator_action_layer or {}).get("state_basis", {}) or {})
-        proj.availability_state_basis = state_basis
-        proj.policy_version = str((snap.operator_action_layer or {}).get("policy", ""))
-
-        for action_kind, action_info in action_catalog.items():
-            entry = {
-                "action_kind": action_kind,
-                "available": bool(action_info.get("available", False)),
-                "control_mode": action_info.get("control_mode", "manual"),
-                "reason": action_info.get("reason", ""),
-                "requires_approval": bool(action_info.get("requires_approval", False)),
-            }
-            if entry["available"]:
-                proj.available_actions.append(entry)
-            else:
-                proj.unavailable_actions.append(entry)
-    except Exception as exc:
-        logger.debug("build_operator_board_projection: operator snapshot unavailable: %s", exc)
-
-    # --- Feedback/result of the last action ---
-    recent = get_operator_action_audit_log(limit=1)
-    if recent:
-        last = recent[0]
-        proj.last_action_id = last.action_id
-        proj.last_action_kind = last.action_kind
-        proj.last_action_outcome = last.outcome
-        proj.last_action_error = last.error
-        proj.last_action_triggered_at = last.triggered_at
-        proj.last_action_affected_entity_ids = list(last.affected_entity_ids)
-        routed_subjects_for_trace = list(last.routed_subject_ids)
-        if not routed_subjects_for_trace:
-            routed_subjects_for_trace = list(last.affected_entity_ids)
-        proj.last_action_closure_trace = _build_operator_control_closure_trace(
-            action_id=last.action_id,
-            action_kind=last.action_kind,
-            routed_subject_ids=routed_subjects_for_trace,
-            participant_ack_state=last.participant_ack_state,
-            truth_convergence_state=last.truth_convergence_state,
-            closure_verification_state=last.closure_verification_state,
-            canonical_entry=last.canonical_entry or OPERATOR_ACTION_CANONICAL_ENTRY,
-        )
-        proj.last_action_closure_trace["continuity_adjudication_classification"] = (
-            last.continuity_adjudication_classification
-        )
-        proj.last_action_closure_trace["continuity_adjudication_disposition"] = last.continuity_adjudication_disposition
-        proj.last_action_closure_trace["continuity_adjudication_evidence"] = dict(
-            last.continuity_adjudication_evidence or {}
-        )
-
-    # --- Pending Android-directed actions ---
-    proj.pending_android_directed_actions = [spec.to_dict() for spec in get_pending_android_directed_actions()]
-
-    # --- Android participation verdict from unified panel aggregation ---
-    try:
-        from core.unified_panel_aggregation import build_unified_panel_payload
-
-        panel_payload = build_unified_panel_payload(mode="operator")
-        proj.android_participation_verdict = dict(getattr(panel_payload, "android_participation_verdict", {}) or {})
-        proj.runtime_decision_reasoning = dict(getattr(panel_payload, "runtime_decision_reasoning", {}) or {})
-        proj.unified_mode_model = dict(getattr(panel_payload, "unified_mode_model", {}) or {})
-    except Exception as exc:
-        logger.debug(
-            "build_operator_board_projection: panel android participation verdict unavailable: %s",
-            exc,
-        )
-
-    # --- Standardized closure reasoning (PR-next convergence follow-through) ---
-    try:
-        from core.operator_execution_observability_surface import (
-            _evidence_ring,
-        )
-        from core.runtime_decision_reasoning import (
-            overlay_runtime_decision_reasoning_block,
-        )
-
-        evidence_ring_snapshot = list(_evidence_ring)
-        latest_entry = evidence_ring_snapshot[-1] if evidence_ring_snapshot else None
-
-        if latest_entry is not None:
-            tier_for_reasoning = latest_entry.android_proof_class
-            if tier_for_reasoning in (None, ""):
-                tier_for_reasoning = proj.android_participation_verdict.get("tier")
-
-            device_for_reasoning = latest_entry.device_id
-            if device_for_reasoning in (None, ""):
-                device_for_reasoning = proj.android_participation_verdict.get("device_id")
-
-            reasoning_block = overlay_runtime_decision_reasoning_block(
-                proj.runtime_decision_reasoning,
-                task_id=latest_entry.task_id,
-                selected_runtime="android_delegated" if device_for_reasoning else "v2_local",
-                selected_device=device_for_reasoning,
-                participation_tier=tier_for_reasoning,
-                # 闭环帧的 mode_state:证据已证明该设备以 distributed_participant
-                # 参与(跨设备执行),不能继承当前姿态的 local(V2 域)——否则
-                # derive_execution_location 会把明确的委派执行折叠成 android_local。
-                mode_state=(
-                    "cross_device"
-                    if device_for_reasoning and tier_for_reasoning == "distributed_participant"
-                    else (
-                        proj.runtime_decision_reasoning.get("mode_basis", {}).get("mode_state")
-                        if isinstance(proj.runtime_decision_reasoning, dict)
-                        else None
-                    )
-                ),
-                readiness_summary={
-                    "verdict": (
-                        proj.runtime_decision_reasoning.get("readiness_basis", {}).get("readiness_state")
-                        if isinstance(proj.runtime_decision_reasoning, dict)
-                        else None
-                    ),
-                },
-                acceptance_verdict=latest_entry.acceptance_verdict or None,
-                is_fully_closed=(
-                    latest_entry.acceptance_verdict == "accept" and bool(latest_entry.truth_chain_complete)
-                ),
-                truth_chain_complete=latest_entry.truth_chain_complete,
-                evidence_state=latest_entry.evidence_state,
-                trust_level=latest_entry.trust_level,
-                operator_warning=latest_entry.operator_warning,
-                source_channel=latest_entry.source_channel,
-                android_proof_class=latest_entry.android_proof_class,
-                blocking_reasons=list(latest_entry.diagnosis),
-                evidence_summary={
-                    "diagnosis": list(latest_entry.diagnosis),
-                },
-                source_of_truth_refs=[
-                    PR4_OPERATOR_ACTION_GOVERNANCE_AUTHORITY,
-                    "core.operator_execution_observability_surface.record_operator_evidence_entry",
-                ],
-            )
-            reasoning_block_dict = dict(reasoning_block)
-            proj.runtime_decision_reasoning = reasoning_block_dict
-            proj.unified_mode_model = dict(reasoning_block_dict.get("unified_mode_model") or {})
-            proj.latest_closure_reasoning = reasoning_block_dict
-        elif proj.runtime_decision_reasoning:
-            proj.unified_mode_model = dict(proj.runtime_decision_reasoning.get("unified_mode_model") or {})
-            proj.latest_closure_reasoning = dict(proj.runtime_decision_reasoning)
-    except Exception as exc:
-        logger.debug(
-            "build_operator_board_projection: latest closure reasoning unavailable: %s",
-            exc,
-        )
-
-    # --- Canonical runtime-truth state contract blocks (backend authority input) ---
-    try:
-        from core.control_plane_authority_input import (
-            build_control_plane_backend_authority_input,
-        )
-
-        runtime_truth_payload = build_control_plane_backend_authority_input(
-            runtime_decision_reasoning=dict(proj.runtime_decision_reasoning or {}),
-        )
-        proj.operational_state_board = dict(runtime_truth_payload.get("operational_state_board") or {})
-        proj.participation_truth_consumption = dict(runtime_truth_payload.get("participation_truth_consumption") or {})
-        proj.foundational_system_truth = dict(runtime_truth_payload.get("foundational_system_truth") or {})
-    except Exception as exc:
-        logger.debug(
-            "build_operator_board_projection: canonical runtime-truth state blocks unavailable: %s",
-            exc,
-        )
-
-    # --- Unified control-plane typed contract block (board surface) ---
-    try:
-        from core.v2_unified_state_contract import (
-            build_control_plane_surface_contract,
-            build_shared_control_plane_basis,
-        )
-
-        shared_basis = build_shared_control_plane_basis(
-            reasoning_block=proj.runtime_decision_reasoning,
-        )
-        proj.control_plane_contract = build_control_plane_surface_contract(
-            surface="board",
-            runtime_truth={
-                "hard_block_count": proj.hard_block_count,
-                "soft_degraded_count": proj.soft_degraded_count,
-                "manual_decision_count": proj.manual_decision_count,
-                "availability_state_basis": dict(proj.availability_state_basis),
-                "android_participation_verdict": dict(proj.android_participation_verdict),
-                "backbone_snapshot": shared_basis.get("backbone_snapshot"),
-            },
-            derived_reasoning=proj.runtime_decision_reasoning,
-            projection={
-                "system_health_summary": proj.system_health_summary,
-                "available_actions": list(proj.available_actions),
-                "unavailable_actions": list(proj.unavailable_actions),
-                "pending_android_directed_actions": list(proj.pending_android_directed_actions),
-            },
-            stale_or_cached_summary={
-                "has_recent_action_feedback": bool(proj.last_action_id),
-                "pending_android_directed_count": len(proj.pending_android_directed_actions),
-            },
-            shared_basis=shared_basis,
-        )
-    except Exception as exc:
-        logger.debug("build_operator_board_projection: control-plane contract unavailable: %s", exc)
-
-    return proj
-
-
 # ---------------------------------------------------------------------------
 # Public API: operable surface snapshot
 # ---------------------------------------------------------------------------
-
-
-def build_pr4_operable_surface_snapshot(
-    recent_audit_limit: int = 10,
-) -> PR4OperableSurfaceSnapshot:
-    """Build the canonical PR-4 operable surface snapshot.
-
-    This is the top-level PR-4 artifact combining board projection, recent
-    audit records, and pending Android-directed action status.
-
-    Args:
-        recent_audit_limit: Number of recent audit records to include (default 10).
-
-    Returns:
-        A populated :class:`PR4OperableSurfaceSnapshot`.
-    """
-    board = build_operator_board_projection()
-    recent_audits = get_operator_action_audit_log(limit=recent_audit_limit)
-    pending_android = get_pending_android_directed_actions()
-    operator_control_plane_contract: Dict[str, Any] = {}
-    try:
-        from core.v2_unified_state_contract import (
-            build_control_plane_surface_contract,
-            build_shared_control_plane_basis,
-        )
-
-        shared_basis = build_shared_control_plane_basis(
-            reasoning_block=board.runtime_decision_reasoning,
-        )
-        operator_control_plane_contract = build_control_plane_surface_contract(
-            surface="operator",
-            runtime_truth={
-                "board_system_health_summary": board.system_health_summary,
-                "hard_block_count": board.hard_block_count,
-                "soft_degraded_count": board.soft_degraded_count,
-                "manual_decision_count": board.manual_decision_count,
-                "backbone_snapshot": shared_basis.get("backbone_snapshot"),
-            },
-            derived_reasoning=board.runtime_decision_reasoning,
-            projection={
-                "available_actions": list(board.available_actions),
-                "unavailable_actions": list(board.unavailable_actions),
-                "audit_record_count": len(recent_audits),
-                "pending_android_directed_count": len(pending_android),
-            },
-            stale_or_cached_summary={
-                "last_action_id": board.last_action_id or None,
-                "latest_closure_reasoning_available": bool(board.latest_closure_reasoning),
-            },
-            shared_basis=shared_basis,
-        )
-    except Exception as exc:
-        logger.debug("build_pr4_operable_surface_snapshot: operator contract unavailable: %s", exc)
-        try:
-            from core.v2_unified_state_contract import build_control_plane_surface_contract
-
-            operator_control_plane_contract = build_control_plane_surface_contract(
-                surface="operator",
-                runtime_truth={},
-                derived_reasoning={},
-                projection={"audit_record_count": len(recent_audits)},
-                stale_or_cached_summary={"unavailable": True, "reason": str(exc)},
-            )
-        except Exception as fallback_exc:
-            logger.debug(
-                "build_pr4_operable_surface_snapshot: failed to build fallback control plane "
-                "contract for operator surface: %s",
-                fallback_exc,
-            )
-            operator_control_plane_contract = {
-                "surface": "operator",
-                "unavailable": True,
-                "reason": str(exc),
-                "_source": "core.pr4_operator_action_governance.build_pr4_operable_surface_snapshot",
-            }
-
-    return PR4OperableSurfaceSnapshot(
-        board=board,
-        recent_audit_records=recent_audits,
-        pending_android_directed_count=len(pending_android),
-        operator_control_plane_contract=operator_control_plane_contract,
-    )

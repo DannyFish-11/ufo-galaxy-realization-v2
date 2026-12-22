@@ -75,12 +75,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import RECONNECT_RECOVERY_CONSISTENCY_ALIGNED_PR33
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import EXECUTION_TRACKER_SURVIVES_RECONNECT_PR33_POLICY as _rt_tracker
@@ -151,9 +145,6 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 _skip_orchestrator = pytest.mark.skipif(not _ORCHESTRATOR_AVAILABLE, reason="orchestrator module unavailable")
-_skip_projection = pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE, reason="projection module unavailable (fastapi missing)"
-)
 _skip_runtime = pytest.mark.skipif(not _RUNTIME_EXPORTS_AVAILABLE, reason="core.runtime exports unavailable")
 _skip_registry = pytest.mark.skipif(not _REGISTRY_AVAILABLE, reason="registry module unavailable")
 _skip_recovery = pytest.mark.skipif(not _RECOVERY_AVAILABLE, reason="recovery readiness module unavailable")
@@ -213,21 +204,6 @@ class TestOrchestratorSentinels:
 # ===========================================================================
 # B — Projection sentinel
 # ===========================================================================
-
-
-@_skip_projection
-class TestProjectionSentinel:
-    def test_AB1_sentinel_importable(self):
-        assert RECONNECT_RECOVERY_CONSISTENCY_ALIGNED_PR33
-
-    def test_AB2_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in RECONNECT_RECOVERY_CONSISTENCY_ALIGNED_PR33
-
-    def test_AB3_sentinel_contains_pr33(self):
-        assert (
-            "PR33" in RECONNECT_RECOVERY_CONSISTENCY_ALIGNED_PR33
-            or "PR-33" in RECONNECT_RECOVERY_CONSISTENCY_ALIGNED_PR33
-        )
 
 
 # ===========================================================================

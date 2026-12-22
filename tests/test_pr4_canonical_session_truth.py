@@ -1734,24 +1734,6 @@ class TestGroupFF_SnapshotResultStateCoordinationRole:
 # ===========================================================================
 
 
-class TestGroupGG_ProjectionRouteSentinel:
-
-    def test_GG01_canonical_session_truth_aligned_sentinel_importable(self):
-        from core.routes.projection import CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-        assert CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-    def test_GG02_aligned_sentinel_contains_pr4_marker(self):
-        from core.routes.projection import CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-        assert "PR4" in CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-    def test_GG03_aligned_sentinel_is_not_unavailable(self):
-        from core.routes.projection import CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-        assert "UNAVAILABLE" not in CANONICAL_SESSION_TRUTH_ALIGNED_PR4
-
-
 # ===========================================================================
 # Group HH — core.runtime re-export of OBSERVER_ONLY_ROLE_EXCLUDED policy
 # ===========================================================================

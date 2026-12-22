@@ -79,7 +79,6 @@ __all__ = [
     "assimilate_device_connectivity",
     "assimilate_transport_hierarchy_record",
     "project_transport_path",
-    "build_grounded_runtime_topology",
     # Singleton helpers
     "get_network_topology_runtime",
     "reset_network_topology_runtime",
@@ -1437,85 +1436,6 @@ def assimilate_transport_hierarchy_record(
     """Absorb a fabric transport strategy record into the singleton runtime."""
     return get_network_topology_runtime().assimilate_transport_hierarchy_record(
         record, source_id=source_id, target_id=target_id
-    )
-
-
-def build_grounded_runtime_topology(*, max_allocation_records: int = 64) -> GroundedRuntimeTopology:
-    """Build the operator-facing grounded topology rooted at the V2 host.
-
-    Combines the canonical topology view with task-allocation relations from
-    the canonical task runtime (``task_allocated_to_executor``).
-    """
-    runtime = get_network_topology_runtime()
-    snapshot_nodes = runtime.all_nodes()
-    snapshot_edges = runtime.all_edges()
-
-    nodes: List[Dict[str, Any]] = [
-        {
-            "id": GROUNDED_RUNTIME_HOST_ID,
-            "kind": TopologyNodeKind.RUNTIME_PROVIDER_NODE.value,
-            "state": TopologyConnectionState.CONNECTED.value,
-            "is_runtime_host": True,
-        }
-    ]
-    galaxy_children: Dict[str, List[str]] = {}
-    for node in snapshot_nodes:
-        node_dict = node.to_dict()
-        node_dict["id"] = node.node_id
-        nodes.append(node_dict)
-        galaxy_children.setdefault(_kind_value(node.kind), []).append(node.node_id)
-
-    relations: List[Dict[str, Any]] = [
-        {
-            "relation_kind": f"topology_edge::{_kind_value(edge.kind)}",
-            "source_id": edge.source_node_id,
-            "target_id": edge.target_node_id,
-            "edge_id": edge.edge_id,
-            "state": _kind_value(edge.state),
-            "preferred": bool(edge.preferred),
-        }
-        for edge in snapshot_edges
-    ]
-
-    # Task allocation relations from the canonical task runtime (best-effort).
-    try:
-        from core.canonical_task import get_canonical_task_runtime
-
-        allocation_records = get_canonical_task_runtime().list_allocation_records(limit=max_allocation_records)
-        for record in allocation_records:
-            executor = str(record.selected_executor or "")
-            if not executor or executor == "unknown":
-                continue
-            relations.append(
-                {
-                    "relation_kind": "task_allocated_to_executor",
-                    "source_id": f"task::{record.task_id}",
-                    "target_id": executor,
-                    "accepted_allocation": record.accepted_allocation,
-                    "execution_location": record.execution_location,
-                    "canonical_closed": bool(record.canonical_closed),
-                    "fallback_used": bool(record.fallback_used),
-                }
-            )
-    except Exception as exc:
-        logger.debug("build_grounded_runtime_topology: allocation relations skipped: %s", exc)
-
-    return GroundedRuntimeTopology(
-        runtime_host=GROUNDED_RUNTIME_HOST_ID,
-        nodes=nodes,
-        relations=relations,
-        galaxy_tree={
-            "root": GROUNDED_RUNTIME_HOST_ID,
-            "children": galaxy_children,
-        },
-        truth_governance=build_truth_governance(
-            TRUTH_GRADE_PROJECTION,
-            source="core.network_topology_runtime.build_grounded_runtime_topology",
-            field_truth_grades={"grounded_topology": TRUTH_GRADE_PROJECTION},
-            notes=[
-                "Grounded runtime topology is an outward projection assembled from runtime views.",
-            ],
-        ),
     )
 
 

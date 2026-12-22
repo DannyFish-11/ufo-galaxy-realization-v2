@@ -113,11 +113,6 @@ SNAPSHOT_RECONCILIATION_CONFLICT_CENTER_TRUTH_RETAINED: str = "conflict_center_t
 SNAPSHOT_RECONCILIATION_DUPLICATE_IGNORED: str = "duplicate_ignored"
 ANDROID_DEVICE_SNAPSHOT_TTL_SECONDS: float = float(os.getenv("ANDROID_DEVICE_SNAPSHOT_TTL_SECONDS", "90"))
 
-# PR-4: Terminal Android execution phases that trigger roundtrip notification.
-# When an absorbed DeviceExecutionEvent carries one of these phases, the
-# canonical_roundtrip store is notified so the unified panel surface reflects
-# the Android-side execution outcome.
-_ANDROID_TERMINAL_PHASES: frozenset = frozenset({"completed", "failed", "stagnation", "gate_decision"})
 _EPOCH_MILLISECOND_CONVERSION_THRESHOLD: float = 1_000_000_000_000.0
 _ANDROID_MILLISECONDS_TO_SECONDS: float = 1000.0
 _ANDROID_REPORTED_MODE_ALIASES: Dict[str, str] = {
@@ -555,31 +550,6 @@ class _AndroidDeviceStateStore:
         # Forward to FlowLevelOperatorSurface
         if evt.flow_id:
             _forward_execution_event_to_flow_surface(evt)
-
-        # PR-4: For terminal Android execution phases, notify the canonical
-        # roundtrip store directly — independent of whether a flow entity
-        # exists in the delegated flow entity runtime.  This ensures that
-        # Android terminal truth re-enters the unified panel surface even
-        # for delegated flows that are no longer tracked by V2 in-process state.
-        if evt.phase in _ANDROID_TERMINAL_PHASES:
-            try:
-                from core.canonical_roundtrip import notify_android_execution_terminal
-
-                notify_android_execution_terminal(
-                    flow_id=evt.flow_id,
-                    device_id=evt.device_id,
-                    phase=evt.phase,
-                    step_index=evt.step_index,
-                    detail=evt.blocking_reason or f"phase={evt.phase}",
-                    task_id=evt.task_id,
-                    evidence={
-                        "stagnation_detected": evt.stagnation_detected,
-                        "fallback_tier": evt.fallback_tier,
-                        "source": "DEVICE_EXECUTION_EVENT",
-                    },
-                )
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
 
         logger.debug(
             "Absorbed DEVICE_EXECUTION_EVENT from %s (flow=%s, phase=%s, step=%d)",

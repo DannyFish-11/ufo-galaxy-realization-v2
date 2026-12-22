@@ -95,10 +95,6 @@ their internal state.  It integrates with:
   authoritative posture-aware filter, and references
   :class:`~core.canonical_session_truth.CanonicalSessionTruthRuntime` as the
   canonical session truth store.
-* :mod:`~core.compat_fallback_authority_guard` — uses
-  :class:`~core.compat_fallback_authority_guard.CompatInfluenceRole` to
-  determine whether an incoming truth arrives through a compat-influence path
-  that must be blocked.
 * :mod:`~core.flow_continuity_coordinator` — shares vocabulary with
   ``ContinuityDecision`` but does not inherit from it; alignment decisions
   are truth-domain artefacts, not continuity decisions.
@@ -156,14 +152,6 @@ try:
 except ImportError:  # pragma: no cover
     _FLOW_PHASE_AVAILABLE = False
     _FlowPhase = None  # type: ignore[assignment]
-
-try:
-    from core.compat_fallback_authority_guard import CompatInfluenceRole as _CompatRole
-
-    _COMPAT_ROLE_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    _COMPAT_ROLE_AVAILABLE = False
-    _CompatRole = None  # type: ignore[assignment]
 
 # ---------------------------------------------------------------------------
 # Module authority marker
@@ -1205,20 +1193,6 @@ class FlowTruthAlignmentRuntime:
         """Return all artifacts for *delegated_flow_id*, newest-first."""
         with self._lock:
             return [a for a in self._ring if a.delegated_flow_id == delegated_flow_id]
-
-    def has_unresolved_contracts(self) -> bool:
-        """治理信号:是否存在【未解决的真值对齐问题】。
-
-        供 delegated_flow_post_graduation_governance 的 truth_alignment 维度探针
-        直接调用(此前该探针假想的方法名根本不存在,维度形同虚设)。判据取本模块
-        真实快照:decision_counts 中出现"冲突"类真值决策(如
-        quarantine_due_to_posture_conflict)即视为对齐回归。异常一律保守返回 False。
-        """
-        try:
-            counts = getattr(self.build_snapshot(), "decision_counts", {}) or {}
-            return any("conflict" in str(k) and int(v) > 0 for k, v in counts.items())
-        except Exception:  # noqa: BLE001
-            return False
 
     def build_snapshot(self) -> FlowTruthAlignmentSnapshot:
         """Build and return a :class:`FlowTruthAlignmentSnapshot`."""

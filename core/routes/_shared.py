@@ -368,9 +368,7 @@ registered_devices_lock = asyncio.Lock()
 # PR-3 / PR-1: Explicit sentinel making the non-authoritative role of
 # registered_devices visible.  This cache is a READ-ONLY compat surface —
 # NOT canonical online/readiness truth.  All canonical readiness decisions
-# must go through core.truth_integration_layer (TIL), which consults UDM and
-# UCM as primary authorities and only falls back to this cache when both
-# authorities are unreachable.  Writes to this dict are COMPAT_MIRROR_WRITE
+# must go through UDM and UCM, the primary authorities.  Writes to this dict are COMPAT_MIRROR_WRITE
 # operations; they must always be preceded by a write to the authoritative
 # UCM / UDM source.
 REGISTERED_DEVICES_COMPAT_CACHE_AUTHORITY: str = "COMPAT_CACHE_READ_ONLY"

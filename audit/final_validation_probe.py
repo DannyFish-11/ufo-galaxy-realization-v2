@@ -28,8 +28,8 @@ from __future__ import annotations
 
 import importlib
 import os
-import sys
 import re
+import sys
 from pathlib import Path
 from typing import List, NamedTuple
 
@@ -202,9 +202,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # 现在改为断言**接线存在**：这才是修复后要长期守住的性质。
     v3_in_command_router = _grep_file(
         repo_root, "core/command_router.py", "get_canonical_dispatch_slots"
-    ) or _grep_file(
-        repo_root, "core/command_router.py", "canonical_dispatch_slot_authority"
-    )
+    ) or _grep_file(repo_root, "core/command_router.py", "canonical_dispatch_slot_authority")
 
     probe(
         "SPLIT-01: V3 wired into CommandRouter (dispatch split-brain closed)",
@@ -220,9 +218,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # PROBE SET 5: V4 wiring gap detection
     # ===========================================================
 
-    v4_in_openclawd = _grep_file(
-        repo_root, "core/openclawd.py", "evaluate_orchestration_request"
-    ) or _grep_file(
+    v4_in_openclawd = _grep_file(repo_root, "core/openclawd.py", "evaluate_orchestration_request") or _grep_file(
         repo_root, "core/openclawd.py", "unified_orchestration_spine"
     )
 
@@ -236,9 +232,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
         "ABSENT from openclawd.py — this is the correct architecture.",
     )
 
-    v4_in_command_router = _grep_file(
-        repo_root, "core/command_router.py", "evaluate_orchestration_request"
-    )
+    v4_in_command_router = _grep_file(repo_root, "core/command_router.py", "evaluate_orchestration_request")
 
     probe(
         "SPLIT-03: V4 wiring gap confirmed (CommandRouter does NOT call V4)",
@@ -287,7 +281,9 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # ===========================================================
 
     cc_callers = _grep_dir(repo_root, "core", "CanonicalCompletionIngress") + (
-        _grep_dir(repo_root, "galaxy_gateway", "CanonicalCompletionIngress") if (repo_root / "galaxy_gateway").is_dir() else 0
+        _grep_dir(repo_root, "galaxy_gateway", "CanonicalCompletionIngress")
+        if (repo_root / "galaxy_gateway").is_dir()
+        else 0
     )
     probe(
         "CC-HOT-01: CanonicalCompletionIngress is referenced in the codebase",
@@ -340,24 +336,10 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # ===========================================================
 
     probe(
-        "DELEGATED-01: delegated_flow_acceptance_gate.py exists",
-        "CRITICAL",
-        _file_exists(repo_root, "core/delegated_flow_acceptance_gate.py"),
-        "Delegated flow acceptance gate must exist (V3 dimension 10)",
-    )
-
-    probe(
         "DELEGATED-02: android_delegated_runtime_lifecycle_coordinator.py exists",
         "CRITICAL",
         _file_exists(repo_root, "core/android_delegated_runtime_lifecycle_coordinator.py"),
         "Android delegated lifecycle coordinator must exist",
-    )
-
-    probe(
-        "DELEGATED-03: V3 composes delegated_flow_acceptance_gate",
-        "CRITICAL",
-        _grep_file(repo_root, "core/canonical_dispatch_slot_authority.py", "delegated_flow_acceptance_gate"),
-        "V3 must delegate dimension 10 to delegated_flow_acceptance_gate",
     )
 
     # ===========================================================
@@ -436,9 +418,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # PROBE SET 16: V2 truth chain soft enforcement (advisory)
     # ===========================================================
 
-    v2_try_except = _count_pattern(
-        repo_root / "core/task_result_canonical_truth_chain.py", "try:"
-    )
+    v2_try_except = _count_pattern(repo_root / "core/task_result_canonical_truth_chain.py", "try:")
 
     probe(
         "V2-SOFT-01: V2 truth chain uses try/except (advisory — should be hardened)",
@@ -474,11 +454,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
     # PROBE SET 18: Android participant model (generalization advisory)
     # ===========================================================
 
-    android_prefix_count = sum(
-        1
-        for f in (repo_root / "core").glob("android_*.py")
-        if f.is_file()
-    )
+    android_prefix_count = sum(1 for f in (repo_root / "core").glob("android_*.py") if f.is_file())
 
     probe(
         "GENERIC-01: android_participant_truth_ingress.py exists",
@@ -500,9 +476,7 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
         "GENERIC-03: device_registry.py uses no android_ prefix (generic foundation)",
         "CRITICAL",
         _file_exists(repo_root, "core/device_registry.py")
-        and not _contains_pattern(
-            repo_root / "core/device_registry.py", "android_specific"
-        ),
+        and not _contains_pattern(repo_root / "core/device_registry.py", "android_specific"),
         "device_registry.py must be device-agnostic (no android_specific hardcoding)",
     )
 
@@ -594,9 +568,7 @@ def print_report(results: List[ProbeResult]) -> int:
         print("\n✅ ALL CRITICAL PROBES PASS — audit evidence is validated against current code.")
         return 0
     else:
-        print(
-            f"\n❌ {critical_fail} CRITICAL PROBE(S) FAILED — audit assumptions may not match current code."
-        )
+        print(f"\n❌ {critical_fail} CRITICAL PROBE(S) FAILED — audit assumptions may not match current code.")
         print("   Review failures above. If code has changed intentionally, update the audit.")
         return 1
 

@@ -218,20 +218,6 @@ class TestSingleton:
         assert e1 is e2
 
 
-class TestProjectionSentinel:
-    def test_projection_sentinel_importable(self):
-        from core.routes.projection import UNIFIED_NODE_INVOCATION_ALIGNED_PR4
-
-        assert isinstance(UNIFIED_NODE_INVOCATION_ALIGNED_PR4, str)
-        assert "PR4" in UNIFIED_NODE_INVOCATION_ALIGNED_PR4
-        assert "UNAVAILABLE" not in UNIFIED_NODE_INVOCATION_ALIGNED_PR4
-
-    def test_projection_sentinel_mentions_invoke_node(self):
-        from core.routes.projection import UNIFIED_NODE_INVOCATION_ALIGNED_PR4
-
-        assert "invoke_node" in UNIFIED_NODE_INVOCATION_ALIGNED_PR4
-
-
 class TestInvocationPathImports:
     def test_nodes_route_imports_invoke_node(self):
         import importlib

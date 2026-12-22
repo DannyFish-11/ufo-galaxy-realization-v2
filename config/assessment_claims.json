@@ -53,7 +53,7 @@
     },
     {
       "id": "GAP-512-004-capability-graph-consulted",
-      "source": "core/runtime_closure_audit.py::_KNOWN_RESIDUAL_GAPS",
+      "source": "core/capability_graph_selection.py(原 runtime_closure_audit 缺口表已随 2026-12 治理冗余清理删除)",
       "recorded_on": "2026-09-27",
       "statement": "选路真的会问能力图:query_routable_executors 在 core/ 里有生产调用方(command_router 与 device_pool_manager)",
       "supersedes": "该清单仍列 GAP-512-004 为 MEDIUM/开着,而 scheduling_truth_harness 明写 closes GAP-512-004 —— 已过期 〔2026-09-27 已改源文档:_KNOWN_RESIDUAL_GAPS 九条描述已逐条改为 CLOSED by PR-5xx 与所在位置〕",
@@ -213,15 +213,15 @@
     {
       "id": "acceptance-verdict-surface-exists",
       "source": "audit/completion_matrix.json::acceptance_verdict (15%, 2026-04-29)",
-      "recorded_on": "2026-09-27",
-      "statement": "最终受理裁决面已经存在(core/system_final_acceptance_verdict.py 等),CI 里 Governance Verdict Gate 是 blocking",
+      "recorded_on": "2026-12-22",
+      "statement": "逐条结果的受理裁决在(core/result_truth_acceptance_gate.py)。系统级的「最终裁决面」只报告、从不拦任何事,已随 2026-12 治理冗余清理删除,CI 里对应的门一并撤掉",
       "supersedes": "矩阵把该域记为 15% missing,依据是 2026-04-29 的 code-path tracing。四个月过去,那个分数从没重推过 —— 需要人重新推导,这道门不替他算。 〔2026-09-27 已改源文档:completion_matrix 已逐域复核(rederived_2026_09_27 字段,结论档位不打分),acceptance_verdict 改判 partial_closed〕",
       "predicates": [
         {
           "kind": "path_exists",
           "target": "core/system_final_acceptance_verdict.py",
           "scope": "",
-          "expected": true
+          "expected": false
         },
         {
           "kind": "path_exists",
@@ -473,10 +473,10 @@
     },
     {
       "id": "config-json-provider-dims-have-no-runtime-reader",
-      "source": "docs/PANEL_SURFACE_CONVERGENCE.md(复核一节);core/operational_enablement_audit.py(DESKTOP_BOARD_IS_CONTROL_SURFACE)",
+      "source": "docs/PANEL_SURFACE_CONVERGENCE.md(复核一节)",
       "recorded_on": "2026-09-28",
       "statement": "ConfigService 写进 runtime/config.json 的 provider 开关、native_multimodal_policy、网络地址、安卓推理模式,在生产代码里既没有写入方也没有读取方;生效的配置写入链路只有 POST /api/config 一条(密钥经 ConfigService.set_secret 落 secrets.env)。所以『两套写入链路合并』前提不成立,把这几维接到面板只会是摆设。行为层判据见 tests/test_config_json_dims_have_no_runtime_reader.py。",
-      "supersedes": "PANEL_SURFACE_CONVERGENCE『未做』里的『两套配置写入链路没有合并,provider/routing 维度的写能力要补回来』。〔已改源文档:该条划掉并加复核一节;operational_enablement_audit 的说明同步改写,行数不变〕",
+      "supersedes": "PANEL_SURFACE_CONVERGENCE『未做』里的『两套配置写入链路没有合并,provider/routing 维度的写能力要补回来』。〔已改源文档:该条划掉并加复核一节〕",
       "predicates": [
         {
           "kind": "path_exists",

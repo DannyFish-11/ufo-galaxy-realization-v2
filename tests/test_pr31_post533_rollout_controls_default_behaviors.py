@@ -70,14 +70,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        ROLLOUT_CONTROLS_DEFAULT_BEHAVIORS_SAFE_RELEASE_ALIGNED_PR31,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import DELEGATED_FALLBACK_RELEASE_OPERATION_CONSISTENCY_PR31_POLICY as _rt_delegated
@@ -289,23 +281,6 @@ class TestOrchestratorPR31Sentinels:
 # ---------------------------------------------------------------------------
 # B — Projection: PR-31 sentinel is importable and not UNAVAILABLE
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE,
-    reason="core.routes.projection unavailable",
-)
-class TestProjectionPR31Sentinel:
-    def test_sentinel_importable(self) -> None:
-        assert ROLLOUT_CONTROLS_DEFAULT_BEHAVIORS_SAFE_RELEASE_ALIGNED_PR31
-
-    def test_sentinel_not_unavailable(self) -> None:
-        assert "UNAVAILABLE" not in ROLLOUT_CONTROLS_DEFAULT_BEHAVIORS_SAFE_RELEASE_ALIGNED_PR31
-
-    def test_sentinel_contains_pr31_version_tag(self) -> None:
-        assert "PR31" in ROLLOUT_CONTROLS_DEFAULT_BEHAVIORS_SAFE_RELEASE_ALIGNED_PR31 or (
-            "PR-31" in ROLLOUT_CONTROLS_DEFAULT_BEHAVIORS_SAFE_RELEASE_ALIGNED_PR31
-        )
 
 
 # ---------------------------------------------------------------------------

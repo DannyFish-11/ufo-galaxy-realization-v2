@@ -287,35 +287,6 @@ class TestGroupD_ReconcilerSentinels:
 # ===========================================================================
 
 
-class TestGroupE_ProjectionSentinel:
-    def test_projection_sentinel_importable(self):
-        try:
-            from core.routes.projection import (  # noqa: F401
-                CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23,
-            )
-        except ImportError:
-            pytest.skip("fastapi/projection unavailable")
-
-    def test_projection_sentinel_not_unavailable(self):
-        try:
-            from core.routes.projection import (
-                CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23,
-            )
-        except ImportError:
-            pytest.skip("fastapi/projection unavailable")
-        assert "UNAVAILABLE" not in CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23
-        assert "PR-23" in CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23
-
-    def test_projection_sentinel_contains_pr23(self):
-        try:
-            from core.routes.projection import (
-                CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23,
-            )
-        except ImportError:
-            pytest.skip("fastapi/projection unavailable")
-        assert "PR-23" in CANONICAL_TAKEOVER_DISPATCH_DELEGATED_FALLBACK_ALIGNED_PR23
-
-
 # ===========================================================================
 # Group F — TakeoverRouteOutcome enum
 # ===========================================================================

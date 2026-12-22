@@ -1088,14 +1088,3 @@ class TestGroupAD_CoreRuntimeReExports:
 # ---------------------------------------------------------------------------
 # AE — projection.py sentinel
 # ---------------------------------------------------------------------------
-
-
-class TestGroupAE_ProjectionSentinel:
-    def test_AE01_projection_sentinel_present_and_not_unavailable(self):
-        from core.routes.projection import (  # noqa: PLC0415
-            ATTACHED_RUNTIME_REUSE_DISPATCH_ALIGNED_PR17,
-        )
-
-        assert ATTACHED_RUNTIME_REUSE_DISPATCH_ALIGNED_PR17
-        assert "UNAVAILABLE" not in ATTACHED_RUNTIME_REUSE_DISPATCH_ALIGNED_PR17
-        assert "PR17" in ATTACHED_RUNTIME_REUSE_DISPATCH_ALIGNED_PR17

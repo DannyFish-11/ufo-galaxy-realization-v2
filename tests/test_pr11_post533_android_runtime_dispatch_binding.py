@@ -1433,14 +1433,6 @@ def test_AZ01_core_runtime_exports_all_pr11_symbols():
 # ---------------------------------------------------------------------------
 
 
-def test_BA01_projection_sentinel_present_and_not_unavailable():
-    pytest.importorskip("fastapi")
-    from core.routes.projection import ANDROID_RUNTIME_DISPATCH_BINDING_ALIGNED_PR11
-
-    assert ANDROID_RUNTIME_DISPATCH_BINDING_ALIGNED_PR11
-    assert "UNAVAILABLE" not in ANDROID_RUNTIME_DISPATCH_BINDING_ALIGNED_PR11
-
-
 # ---------------------------------------------------------------------------
 # BB — Ring buffer capacity
 # ---------------------------------------------------------------------------

@@ -131,20 +131,11 @@ from .projection_compiler import (
     build_runtime_projection,
 )
 from .runtime_projection import RuntimeProjection
-from .runtime_truth_compiler import (
-    RUNTIME_TRUTH_COMPILER_AUTHORITY,
-    RuntimeTruthSnapshot,
-    compile_runtime_truth,
-)
 
 __all__ = [
     "RuntimeProjection",
     "ExecutionSummary",
     "build_runtime_projection",
-    # Runtime truth compiler — canonical output authority
-    "RUNTIME_TRUTH_COMPILER_AUTHORITY",
-    "RuntimeTruthSnapshot",
-    "compile_runtime_truth",
     # PR-5: server-side canonicalization sentinels
     "LEGACY_PROJECTION_UCP_KEYS",
     "PROJECTION_COMPILER_AUTHORITY",

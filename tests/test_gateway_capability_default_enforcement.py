@@ -501,33 +501,6 @@ class TestOpenclawdGateWired:
 # ===========================================================================
 
 
-class TestGapRegistryResolved:
-    def test_gap_capability_gate_marked_resolved(self):
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY
-
-        gap = next(
-            (g for g in WORKSTREAM_GAP_REGISTRY if g.gap_id == "GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT"),
-            None,
-        )
-        assert gap is not None, "GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT not found in WORKSTREAM_GAP_REGISTRY"
-        assert gap.resolved is True, (
-            "GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT must be marked resolved=True " "after the closure PR lands."
-        )
-
-    def test_gap_resolution_pr_non_empty(self):
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY
-
-        gap = next(
-            (g for g in WORKSTREAM_GAP_REGISTRY if g.gap_id == "GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT"),
-            None,
-        )
-        assert gap is not None
-        assert gap.resolution_pr, (
-            "GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT must have a non-empty "
-            "resolution_pr to prove it was closed by a concrete PR."
-        )
-
-
 # ===========================================================================
 # I) Regression gate — module importable and gate callable
 # ===========================================================================

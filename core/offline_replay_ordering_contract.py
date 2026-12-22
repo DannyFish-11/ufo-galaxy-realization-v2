@@ -17,7 +17,7 @@ The dual-repo system has an honest, acknowledged gap (P0-3):
   - duplicate avoidance        = PARTIALLY_SUPPORTED
   - eventual recovery          = ACCEPTED_LIMITATION
 
-* V2 side (``core.recovery_durability_closure_validator`` RS-16) reflected
+* V2 side reflected
   this as ``deferred`` and provided no authoritative ownership statement.
 
 The gap is not whether a replay queue *exists* on Android — it does.  The
@@ -67,9 +67,6 @@ Architecture role
     │    • get / reset singletons for test isolation                      │
     │                                                                      │
     │  Consumed by:                                                        │
-    │    • core.recovery_durability_closure_validator  (RS-16 → advisory) │
-    │    • core.recovery_truth_surface  (extra evidence signal)           │
-    │    • system_final_acceptance_verdict (recovery_truth_surface dim)   │
     │    • Tests (test_offline_replay_ordering_contract.py)               │
     └──────────────────────────────────────────────────────────────────────┘
 

@@ -44,22 +44,6 @@ def test_doc_records_concrete_repairs_not_only_cognition() -> None:
     assert "projection_reader.py" in content
 
 
-def test_doc_contains_v2_and_android_code_anchors() -> None:
-    content = _read_doc()
-    required = [
-        "core/current_state_backbone_audit.py",
-        "core/command_router.py",
-        "galaxy_gateway/device_router.py",
-        "core/unified_result_ingress.py",
-        "core/routes/projection.py",
-        "app/src/main/java/com/ufo/galaxy/network/GalaxyWebSocketClient.kt",
-        "app/src/main/java/com/ufo/galaxy/service/GalaxyConnectionService.kt",
-        "app/src/main/java/com/ufo/galaxy/agent/AutonomousExecutionPipeline.kt",
-    ]
-    for anchor in required:
-        assert anchor in content, f"missing anchor: {anchor}"
-
-
 def test_doc_explicitly_lists_done_and_unfinished() -> None:
     content = _read_doc()
     assert "已修" in content

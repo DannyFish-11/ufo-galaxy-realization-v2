@@ -78,12 +78,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import CROSS_DEVICE_RUNTIME_ACCEPTANCE_ALIGNED_PR34
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import ANDROID_ATTACHED_RUNTIME_ORCHESTRATION_STABILITY_PR34_POLICY as _rt_android
@@ -216,9 +210,6 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 _skip_orchestrator = pytest.mark.skipif(not _ORCHESTRATOR_AVAILABLE, reason="orchestrator module unavailable")
-_skip_projection = pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE, reason="projection module unavailable (fastapi missing)"
-)
 _skip_runtime = pytest.mark.skipif(not _RUNTIME_EXPORTS_AVAILABLE, reason="core.runtime exports unavailable")
 _skip_dispatch = pytest.mark.skipif(not _DISPATCH_AVAILABLE, reason="dispatch orchestrator unavailable")
 _skip_ingress = pytest.mark.skipif(not _INGRESS_AVAILABLE, reason="android delegated signal ingress unavailable")
@@ -310,19 +301,6 @@ class TestOrchestratorSentinels:
 # ===========================================================================
 # B — Projection sentinel
 # ===========================================================================
-
-
-@_skip_projection
-class TestProjectionSentinel:
-    def test_AB1_sentinel_importable(self):
-        assert CROSS_DEVICE_RUNTIME_ACCEPTANCE_ALIGNED_PR34
-
-    def test_AB2_sentinel_not_unavailable(self):
-        assert "UNAVAILABLE" not in CROSS_DEVICE_RUNTIME_ACCEPTANCE_ALIGNED_PR34
-
-    def test_AB3_sentinel_contains_pr34(self):
-        s = CROSS_DEVICE_RUNTIME_ACCEPTANCE_ALIGNED_PR34
-        assert "PR34" in s or "PR-34" in s
 
 
 # ===========================================================================

@@ -128,13 +128,10 @@ Group K — Serialisation and observability
 
 from __future__ import annotations
 
-import json
 import os
 import time
 import uuid
 from typing import Any, Dict, List
-
-import pytest
 
 # ===========================================================================
 # Helpers
@@ -236,242 +233,9 @@ def _task_record(task_id: str, owner: str) -> Dict[str, Any]:
 # ===========================================================================
 
 
-def test_A01_module_importable_sentinels_present():
-    from core.recovery_durability_closure_validator import (
-        RECOVERY_DURABILITY_CLOSURE_AUTHORITY,
-        RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL,
-    )
-
-    assert RECOVERY_DURABILITY_CLOSURE_AUTHORITY
-    assert "package=5" in RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL
-    assert "continuity-recovery" in RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL
-
-
-def test_A02_all_policy_sentinels_non_empty():
-    from core.recovery_durability_closure_validator import (
-        CONTINUITY_COORDINATOR_IS_SINGLE_RECOVERY_ENTRY_POINT_POLICY,
-        INFLIGHT_DELEGATED_WORK_RECOVERY_IS_DISPOSITION_DRIVEN_POLICY,
-        OFFLINE_QUEUE_ORDERING_CONTRACT_NOW_DEFINED_POLICY,
-        OFFLINE_QUEUE_ORDERING_IS_DEFERRED_POLICY,
-        RECOVERY_DURABILITY_CLOSURE_AUTHORITY,
-        RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL,
-        SIGNAL_GUARD_PRECEDES_RECONCILIATION_POLICY,
-        V2_RESTART_RECOVERY_IS_DETERMINISTIC_POLICY,
-    )
-
-    for sentinel in [
-        RECOVERY_DURABILITY_CLOSURE_AUTHORITY,
-        RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL,
-        V2_RESTART_RECOVERY_IS_DETERMINISTIC_POLICY,
-        INFLIGHT_DELEGATED_WORK_RECOVERY_IS_DISPOSITION_DRIVEN_POLICY,
-        SIGNAL_GUARD_PRECEDES_RECONCILIATION_POLICY,
-        CONTINUITY_COORDINATOR_IS_SINGLE_RECOVERY_ENTRY_POINT_POLICY,
-        OFFLINE_QUEUE_ORDERING_IS_DEFERRED_POLICY,
-        OFFLINE_QUEUE_ORDERING_CONTRACT_NOW_DEFINED_POLICY,
-    ]:
-        assert isinstance(sentinel, str) and sentinel, f"empty sentinel: {sentinel!r}"
-
-
-def test_A03_recovery_scenario_status_enum_values():
-    from core.recovery_durability_closure_validator import RecoveryScenarioStatus
-
-    assert RecoveryScenarioStatus.closed.value == "closed"
-    assert RecoveryScenarioStatus.advisory.value == "advisory"
-    assert RecoveryScenarioStatus.deferred.value == "deferred"
-    assert RecoveryScenarioStatus.fail_closed.value == "fail_closed"
-
-
-def test_A04_recovery_scenario_entry_fields_and_to_dict():
-    from core.recovery_durability_closure_validator import (
-        RecoveryScenarioEntry,
-        RecoveryScenarioStatus,
-    )
-
-    entry = RecoveryScenarioEntry(
-        scenario_id="RS-X",
-        scenario_name="test",
-        event_kind="fresh_attach",
-        decision_path="FlowContinuityCoordinator.decide_attach",
-        expected_decision="new_attachment",
-        observed_decision="new_attachment",
-        status=RecoveryScenarioStatus.closed,
-        artifact_id="art-001",
-        policy_reference="POLICY_X",
-        note="test note",
-    )
-    d = entry.to_dict()
-    assert d["scenario_id"] == "RS-X"
-    assert d["status"] == "closed"
-    assert d["observed_decision"] == "new_attachment"
-    assert d["policy_reference"] == "POLICY_X"
-
-
-def test_A05_recovery_scenario_entry_round_trip():
-    from core.recovery_durability_closure_validator import (
-        RecoveryScenarioEntry,
-        RecoveryScenarioStatus,
-    )
-
-    entry = RecoveryScenarioEntry(
-        scenario_id="RS-Y",
-        scenario_name="round-trip",
-        status=RecoveryScenarioStatus.advisory,
-        observed_decision="require_review",
-    )
-    restored = RecoveryScenarioEntry.from_dict(entry.to_dict())
-    assert restored.scenario_id == "RS-Y"
-    assert restored.status == RecoveryScenarioStatus.advisory
-    assert restored.observed_decision == "require_review"
-
-
-def test_A06_recovery_closure_report_fields_and_to_dict():
-    from core.recovery_durability_closure_validator import RecoveryClosureReport
-
-    report = RecoveryClosureReport(closed_count=5, deferred_count=1)
-    d = report.to_dict()
-    assert "report_id" in d
-    assert d["closed_count"] == 5
-    assert d["deferred_count"] == 1
-    assert "scenarios" in d
-    assert "pr5_sentinel" in d
-
-
-def test_A07_recovery_closure_report_to_json_valid():
-    from core.recovery_durability_closure_validator import RecoveryClosureReport
-
-    report = RecoveryClosureReport()
-    payload = json.loads(report.to_json())
-    assert isinstance(payload, dict)
-    assert "report_id" in payload
-
-
-def test_A08_get_report_singleton_and_reset():
-    from core.recovery_durability_closure_validator import (
-        get_recovery_closure_report,
-        reset_recovery_closure_report,
-    )
-
-    reset_recovery_closure_report()
-    r1 = get_recovery_closure_report()
-    r2 = get_recovery_closure_report()
-    assert r1 is r2  # same singleton
-    reset_recovery_closure_report()
-    r3 = get_recovery_closure_report()
-    assert r3 is not r1  # new singleton after reset
-
-
 # ===========================================================================
 # Group B — RecoveryClosureReport content
 # ===========================================================================
-
-
-@pytest.fixture(scope="module")
-def closure_report():
-    from core.recovery_durability_closure_validator import build_recovery_closure_report
-
-    return build_recovery_closure_report()
-
-
-def test_B01_build_report_returns_correct_type(closure_report):
-    from core.recovery_durability_closure_validator import RecoveryClosureReport
-
-    assert isinstance(closure_report, RecoveryClosureReport)
-
-
-def test_B02_report_has_17_scenarios(closure_report):
-    assert len(closure_report.scenarios) == 17
-
-
-def test_B03_report_all_closed_is_true(closure_report):
-    assert (
-        closure_report.all_closed is True
-    ), f"all_closed is False; fail_closed_count={closure_report.fail_closed_count}; " f"fail_closed scenarios: " + str(
-        [s.scenario_id for s in closure_report.scenarios if s.status.value == "fail_closed"]
-    )
-
-
-def test_B04_report_no_fail_closed_scenarios(closure_report):
-    fails = [s for s in closure_report.scenarios if s.status.value == "fail_closed"]
-    assert fails == [], f"Found fail_closed scenarios: {[(s.scenario_id, s.observed_decision) for s in fails]}"
-
-
-def test_B05_report_has_zero_deferred_scenarios(closure_report):
-    """RS-16 has been advanced from deferred to advisory via PR-P0-3.
-
-    The V2-side authoritative offline replay ordering contract is now
-    formally defined in core.offline_replay_ordering_contract.  RS-16
-    status is advisory (contract defined, live evidence pending).
-    """
-    deferred = [s for s in closure_report.scenarios if s.status.value == "deferred"]
-    assert len(deferred) == 0, (
-        f"Expected 0 deferred scenarios after PR-P0-3 contract definition; "
-        f"found: {[(s.scenario_id, s.status.value) for s in deferred]}"
-    )
-
-
-def test_B06_non_deferred_scenarios_have_real_observed_decisions(closure_report):
-    for entry in closure_report.scenarios:
-        if entry.status.value != "deferred":
-            assert (
-                entry.observed_decision != "(deferred)"
-            ), f"{entry.scenario_id} is not deferred but has placeholder decision"
-
-
-def test_B07_every_scenario_has_non_empty_scenario_id(closure_report):
-    for entry in closure_report.scenarios:
-        assert entry.scenario_id, f"empty scenario_id in entry: {entry}"
-
-
-def test_B08_every_scenario_has_non_empty_policy_reference(closure_report):
-    for entry in closure_report.scenarios:
-        assert entry.policy_reference, f"empty policy_reference in {entry.scenario_id}"
-
-
-def test_B09_rs16_is_advisory_and_references_contract(closure_report):
-    """RS-16 is now advisory (PR-P0-3) and references the offline replay
-    ordering contract.
-
-    Previously deferred, RS-16 now reflects that the V2-side authoritative
-    contract is formally defined in core.offline_replay_ordering_contract.
-    The advisory status means: contract defined, live operational evidence
-    still being collected.
-    """
-    rs16 = next(s for s in closure_report.scenarios if s.scenario_id == "RS-16")
-    # RS-16 must be advisory (contract defined, not deferred)
-    assert rs16.status.value == "advisory", f"Expected RS-16 status=advisory after PR-P0-3; got {rs16.status.value!r}"
-    # Must reference the new contract
-    note_lower = rs16.note.lower()
-    assert (
-        "offline" in note_lower or "queue" in note_lower or "replay" in note_lower
-    ), f"RS-16 note does not mention offline/queue/replay: {rs16.note!r}"
-    assert (
-        "contract" in note_lower or "pr-p0-3" in note_lower or "offline_replay_ordering_contract" in note_lower
-    ), f"RS-16 note does not reference the ordering contract: {rs16.note!r}"
-
-
-def test_B10_report_to_dict_has_required_keys(closure_report):
-    d = closure_report.to_dict()
-    for key in [
-        "report_id",
-        "generated_at",
-        "scenarios",
-        "closed_count",
-        "advisory_count",
-        "deferred_count",
-        "fail_closed_count",
-        "all_closed",
-        "deferred_notes",
-        "pr5_sentinel",
-    ]:
-        assert key in d, f"missing key {key!r} in report dict"
-
-
-def test_B11_report_pr5_sentinel_matches_module_constant(closure_report):
-    from core.recovery_durability_closure_validator import (
-        RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL,
-    )
-
-    assert closure_report.pr5_sentinel == RECOVERY_DURABILITY_CLOSURE_PR5_SENTINEL
 
 
 # ===========================================================================
@@ -1299,19 +1063,6 @@ def test_K02_recovery_decision_artifact_round_trip():
     restored = RecoveryDecisionArtifact.from_dict(d)
     assert restored.artifact_id == artifact.artifact_id
     assert restored.action == artifact.action
-
-
-def test_K03_closure_report_to_json_and_back():
-    from core.recovery_durability_closure_validator import build_recovery_closure_report
-
-    report = build_recovery_closure_report()
-    payload = json.loads(report.to_json())
-    assert isinstance(payload, dict)
-    assert len(payload["scenarios"]) == 17
-    # Every scenario entry serialises correctly
-    for entry_dict in payload["scenarios"]:
-        assert "scenario_id" in entry_dict
-        assert "status" in entry_dict
 
 
 def test_K04_continuity_coordinator_snapshot_includes_total_decisions():

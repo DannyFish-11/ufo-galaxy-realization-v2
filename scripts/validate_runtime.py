@@ -25,7 +25,6 @@ What this script checks
    - launcher/ package exports all required sub-modules
 2. Core authority chain imports
    - DesktopPresenceRuntime, OpenClawd, CommandRouter are importable
-   - core.repo_layout_registry is importable and classifies known dirs correctly
 3. Node registry consistency
    - node_dependencies.json exists and is valid JSON
    - All nodes have a recognised startup_policy value
@@ -194,7 +193,6 @@ def check_authority_chain() -> None:
         ("core.desktop_presence_runtime", "DesktopPresenceRuntime"),
         ("core.openclawd", "OpenClawd"),
         ("core.command_router", "CommandRouter"),
-        ("core.repo_layout_registry", "RepoLayoutRegistry"),
     ]
     for mod_name, cls_name in authority_modules:
         try:
@@ -206,29 +204,6 @@ def check_authority_chain() -> None:
             ok = False
             detail = str(exc)[:120]
         r = _record(f"{mod_name}.{cls_name}", ok, detail)
-        _print_result(r)
-
-    # Check layout registry classifies canonical dirs correctly
-    try:
-        from core.repo_layout_registry import (
-            is_active_runtime_directory,
-            is_legacy_directory,
-        )
-
-        checks = [
-            ("core/ is active_runtime", is_active_runtime_directory("core")),
-            ("launcher/ is active_runtime", is_active_runtime_directory("launcher")),
-            ("nodes/ is active_runtime", is_active_runtime_directory("nodes")),
-            ("dashboard/ is legacy", is_legacy_directory("dashboard")),
-            # 原有一条 "windows_client/status_board_v2/ is active_desktop_status"。
-            # 面板表层收敛后该终端状态板整包删除，登记也随之退场，这条门失去对象。
-            # 取而代之的是下面的终局检查：该目录不得复活。
-        ]
-        for name, ok in checks:
-            r = _record(f"layout: {name}", ok)
-            _print_result(r)
-    except Exception as exc:
-        r = _record("repo_layout_registry checks", False, str(exc)[:120])
         _print_result(r)
 
 
@@ -394,36 +369,6 @@ def check_purge_hardening() -> None:
         )
     _print_result(r)
 
-    # 6c. Legacy purge registry importable
-    try:
-        from core.legacy_purge_registry import (  # type: ignore[import]
-            PURGE_REGISTRY,
-            purge_registry_summary,
-        )
-
-        summary = purge_registry_summary()
-        r = _record(
-            "core.legacy_purge_registry importable",
-            True,
-            f"total entries: {summary['total_entries']}",
-        )
-        _print_result(r)
-
-        r = _record(
-            "purge registry: PR-10 entries present",
-            "PR-10" in summary.get("by_pr", {}),
-            "Registry must contain PR-10 purge decisions",
-        )
-        _print_result(r)
-    except Exception as exc:
-        _print_result(
-            _record(
-                "core.legacy_purge_registry importable",
-                False,
-                f"import failed: {exc}",
-            )
-        )
-
     # 6c. docs/LEGACY_PURGE_HARDENING.md exists (also checked in section 5,
     #     but we verify content here)
     purge_doc = PROJECT_ROOT / "docs" / "LEGACY_PURGE_HARDENING.md"
@@ -443,163 +388,6 @@ def check_purge_hardening() -> None:
                 "File not found; skipping content check",
             )
         )
-
-
-# ---------------------------------------------------------------------------
-# 7. Startup tier model
-# ---------------------------------------------------------------------------
-
-
-def check_startup_tier_model() -> None:
-    """Validate the canonical 3-tier startup model and active-node readiness baseline."""
-    _section("7. Startup Tier Model & Readiness Baseline")
-
-    # 7a. core.startup_tier_model is importable
-    try:
-        from core.startup_tier_model import (  # type: ignore[import]
-            ACTIVE_NODE_READINESS_BASELINE_DEFINED,
-            STARTUP_TIER_MODEL_AUTHORITY,
-            STARTUP_TIER_MODEL_GROUNDED_IN_EXISTING_GOVERNANCE,
-            TIER_CORE,
-            TIER_FULL,
-            TIER_STANDARD,
-            build_readiness_baseline,
-            check_tier_model_metadata,
-        )
-
-        r = _record(
-            "core.startup_tier_model importable",
-            True,
-            f"authority: {STARTUP_TIER_MODEL_AUTHORITY}",
-        )
-        _print_result(r)
-    except Exception as exc:
-        _print_result(
-            _record(
-                "core.startup_tier_model importable",
-                False,
-                str(exc)[:120],
-            )
-        )
-        return
-
-    # 7b. Sentinels set
-    r = _record(
-        "STARTUP_TIER_MODEL_GROUNDED_IN_EXISTING_GOVERNANCE sentinel",
-        bool(STARTUP_TIER_MODEL_GROUNDED_IN_EXISTING_GOVERNANCE),
-    )
-    _print_result(r)
-    r = _record(
-        "ACTIVE_NODE_READINESS_BASELINE_DEFINED sentinel",
-        bool(ACTIVE_NODE_READINESS_BASELINE_DEFINED),
-    )
-    _print_result(r)
-
-    # 7c. node_dependencies.json contains _startup_tier_model metadata
-    try:
-        ndj_path = PROJECT_ROOT / "node_dependencies.json"
-        with ndj_path.open(encoding="utf-8") as f:
-            ndj_data = json.load(f)
-        checks = check_tier_model_metadata(ndj_data)
-        for check_name, ok in checks.items():
-            r = _record(f"tier metadata: {check_name}", ok)
-            _print_result(r)
-    except Exception as exc:
-        _print_result(_record("tier metadata checks", False, str(exc)[:120]))
-
-    # 7d. NodeSystemLauncher exposes tier helpers
-    try:
-        from launcher.node_startup import NodeSystemLauncher  # type: ignore[import]
-
-        r = _record(
-            "NodeSystemLauncher.STARTUP_TIER_CORE == 'Core'",
-            NodeSystemLauncher.STARTUP_TIER_CORE == TIER_CORE,
-        )
-        _print_result(r)
-        r = _record(
-            "NodeSystemLauncher.STARTUP_TIER_STANDARD == 'Standard'",
-            NodeSystemLauncher.STARTUP_TIER_STANDARD == TIER_STANDARD,
-        )
-        _print_result(r)
-        r = _record(
-            "NodeSystemLauncher.STARTUP_TIER_FULL == 'Full'",
-            NodeSystemLauncher.STARTUP_TIER_FULL == TIER_FULL,
-        )
-        _print_result(r)
-        r = _record(
-            "NodeSystemLauncher.get_tier_nodes method present",
-            callable(getattr(NodeSystemLauncher, "get_tier_nodes", None)),
-        )
-        _print_result(r)
-        r = _record(
-            "NodeSystemLauncher.get_readiness_baseline method present",
-            callable(getattr(NodeSystemLauncher, "get_readiness_baseline", None)),
-        )
-        _print_result(r)
-    except Exception as exc:
-        _print_result(
-            _record(
-                "NodeSystemLauncher tier helpers",
-                False,
-                str(exc)[:120],
-            )
-        )
-
-    # 7e. Readiness baseline is coherent
-    try:
-        baseline = build_readiness_baseline()
-        r = _record(
-            f"Core-tier node count ({baseline.core_tier_count})",
-            baseline.core_tier_count >= 1,
-            f"expected ≥ 1, got {baseline.core_tier_count}",
-        )
-        _print_result(r)
-        r = _record(
-            "Standard tier ⊇ Core tier",
-            set(baseline.core_tier).issubset(set(baseline.standard_tier)),
-            "standard_tier must be a superset of core_tier",
-        )
-        _print_result(r)
-        r = _record(
-            f"Active baseline count ({baseline.active_baseline_count})",
-            baseline.active_baseline_count >= 1,
-            f"active nodes meeting readiness bar: {baseline.active_baseline_count}",
-        )
-        _print_result(r)
-        r = _record(
-            "Core-tier nodes have no readiness gaps",
-            baseline.is_core_complete(),
-            (
-                f"Core nodes with gaps: " f"{[n for n in baseline.readiness_gaps if n in baseline.core_tier]}"
-                if not baseline.is_core_complete()
-                else ""
-            ),
-        )
-        _print_result(r)
-        r = _record(
-            f"readiness gap count ({baseline.readiness_gap_count})",
-            baseline.readiness_gap_count <= 30,
-            f"active nodes missing fusion_entry.py: {baseline.readiness_gap_count}",
-            warn_only=baseline.readiness_gap_count > 0,
-        )
-        _print_result(r)
-    except Exception as exc:
-        _print_result(
-            _record(
-                "readiness baseline coherence",
-                False,
-                str(exc)[:120],
-            )
-        )
-
-    # 7f. Canonical doc exists
-    tier_doc = PROJECT_ROOT / "docs" / "STARTUP_TIER_MODEL.md"
-    r = _record(
-        "docs/STARTUP_TIER_MODEL.md exists",
-        tier_doc.exists(),
-        "Canonical startup-tier reference doc (PR-startup-tiers)",
-    )
-    _print_result(r)
 
 
 # ---------------------------------------------------------------------------
@@ -1131,129 +919,6 @@ def check_spine_observability() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 11. Outward Runtime Truth (PR-531)
-# ---------------------------------------------------------------------------
-
-
-def check_outward_runtime_truth() -> None:
-    """PR-531: Verify that the outward runtime truth governance layer is present.
-
-    Checks:
-    a. ``core.outward_runtime_truth`` is importable.
-    b. :data:`~core.outward_runtime_truth.OUTWARD_RUNTIME_TRUTH_AUTHORITY`
-       sentinel is non-empty.
-    c. :func:`~core.outward_runtime_truth.compile_outward_truth` is callable.
-    d. Compilation returns an :class:`~core.outward_runtime_truth.OutwardRuntimeTruthSnapshot`
-       with a non-empty ``snapshot_id`` and ``compiled_at > 0``.
-    e. Policy sentinels are present and non-empty.
-    f. :data:`~core.routes.projection.OUTWARD_RUNTIME_TRUTH_INTEGRATED` sentinel
-       is present in ``core.routes.projection``.
-    """
-    _section("11. Outward Runtime Truth (PR-531)")
-
-    # 11a. Import
-    try:
-        from core.outward_runtime_truth import (
-            NO_PARALLEL_OUTWARD_ASSEMBLY_POLICY,
-            NO_SECONDARY_SOURCE_AS_PRIMARY_TRUTH_POLICY,
-            OUTWARD_RUNTIME_TRUTH_AUTHORITY,
-            OUTWARD_RUNTIME_TRUTH_LAYER_POSITION,
-            OUTWARD_SURFACE_MUST_PREFER_COMPILED_TRUTH_POLICY,
-            OutwardRuntimeTruthSnapshot,
-            compile_outward_truth,
-            reset_outward_runtime_truth_runtime,
-        )
-
-        r = _record(
-            "outward_runtime_truth: module importable",
-            True,
-            "core.outward_runtime_truth importable",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record("outward_runtime_truth: module importable", False, str(exc)[:120])
-        _print_result(r)
-        return
-
-    # 11b. Authority sentinel
-    r = _record(
-        "outward_runtime_truth: OUTWARD_RUNTIME_TRUTH_AUTHORITY non-empty",
-        bool(OUTWARD_RUNTIME_TRUTH_AUTHORITY),
-        str(OUTWARD_RUNTIME_TRUTH_AUTHORITY)[:60],
-    )
-    _print_result(r)
-
-    # 11c. Layer position
-    r = _record(
-        "outward_runtime_truth: LAYER_POSITION == 15",
-        OUTWARD_RUNTIME_TRUTH_LAYER_POSITION == 15,
-        f"layer_position={OUTWARD_RUNTIME_TRUTH_LAYER_POSITION}",
-    )
-    _print_result(r)
-
-    # 11d. Policy sentinels present
-    for sentinel_name, sentinel_val in [
-        ("NO_SECONDARY_SOURCE_AS_PRIMARY_TRUTH_POLICY", NO_SECONDARY_SOURCE_AS_PRIMARY_TRUTH_POLICY),
-        ("NO_PARALLEL_OUTWARD_ASSEMBLY_POLICY", NO_PARALLEL_OUTWARD_ASSEMBLY_POLICY),
-        ("OUTWARD_SURFACE_MUST_PREFER_COMPILED_TRUTH_POLICY", OUTWARD_SURFACE_MUST_PREFER_COMPILED_TRUTH_POLICY),
-    ]:
-        r = _record(
-            f"outward_runtime_truth: {sentinel_name} non-empty",
-            bool(sentinel_val),
-            str(sentinel_val)[:60],
-        )
-        _print_result(r)
-
-    # 11e. compile_outward_truth() callable and returns a snapshot
-    try:
-        reset_outward_runtime_truth_runtime()
-        snapshot = compile_outward_truth()
-        r = _record(
-            "outward_runtime_truth: compile_outward_truth() returns snapshot",
-            isinstance(snapshot, OutwardRuntimeTruthSnapshot),
-            f"snapshot_id={str(getattr(snapshot, 'snapshot_id', ''))[:12]}...",
-        )
-        _print_result(r)
-        r = _record(
-            "outward_runtime_truth: snapshot.compiled_at > 0",
-            getattr(snapshot, "compiled_at", 0) > 0,
-            f"compiled_at={getattr(snapshot, 'compiled_at', None)}",
-        )
-        _print_result(r)
-        r = _record(
-            "outward_runtime_truth: snapshot has source_records",
-            isinstance(getattr(snapshot, "source_records", None), list),
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record("outward_runtime_truth: compile_outward_truth() callable", False, str(exc)[:120])
-        _print_result(r)
-
-    # 11f. Projection routes integration sentinel
-    try:
-        import importlib.util as _ilu
-
-        _proj_path = Path(__file__).parent.parent / "core" / "routes" / "projection.py"
-        _spec = _ilu.spec_from_file_location("_proj_check_ort", _proj_path)
-        _mod = _ilu.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)  # type: ignore[union-attr]
-        integrated = getattr(_mod, "OUTWARD_RUNTIME_TRUTH_INTEGRATED", None)
-        r = _record(
-            "projection_routes: OUTWARD_RUNTIME_TRUTH_INTEGRATED sentinel present",
-            bool(integrated) and "UNAVAILABLE" not in str(integrated),
-            str(integrated)[:80] if integrated else "sentinel missing",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "projection_routes: OUTWARD_RUNTIME_TRUTH_INTEGRATED sentinel",
-            False,
-            str(exc)[:120],
-        )
-        _print_result(r)
-
-
-# ---------------------------------------------------------------------------
 # 12. Node Lifecycle Governor (PR-531)
 # ---------------------------------------------------------------------------
 
@@ -1386,165 +1051,6 @@ def check_node_lifecycle_governor() -> None:
         _print_result(r)
     except Exception as exc:
         r = _record("node_lifecycle_governor: snapshot()", False, str(exc)[:120])
-        _print_result(r)
-
-
-# ---------------------------------------------------------------------------
-# 13. Deployment Baseline (PR-531)
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# 14. Capability Utilization Observability (PR-531)
-# ---------------------------------------------------------------------------
-
-
-def check_runtime_invariant_enforcement() -> None:
-    """Check 15: PR-8 runtime invariant enforcement posture.
-
-    Validates that:
-    a. core.runtime_invariant_enforcement is importable and exports the PR-8
-       authority sentinel.
-    b. The invariant registry is non-empty and contains no REGRESSION_RISK
-       entries (clean-state assertion).
-    c. The cross-repo assumption registry is non-empty and all assumptions
-       are validated.
-    d. is_enforcement_posture_acceptable() returns True (acceptance bar met).
-    e. build_enforcement_snapshot() returns a well-formed snapshot with
-       internally consistent counts.
-    """
-    _section("15. PR-8 Runtime Invariant Enforcement")
-
-    # 15a. Module importable; authority sentinel present
-    try:
-        from core.runtime_invariant_enforcement import (
-            RUNTIME_INVARIANT_ENFORCEMENT_IS_AUTHORITY,
-            RUNTIME_INVARIANT_ENFORCEMENT_PR8_SENTINEL,
-            build_enforcement_snapshot,
-            get_cross_repo_assumption_registry,
-            get_invariant_registry,
-            get_unvalidated_assumptions,
-            get_violated_invariants,
-            is_enforcement_posture_acceptable,
-        )
-
-        r = _record(
-            "runtime_invariant_enforcement: module importable",
-            bool(RUNTIME_INVARIANT_ENFORCEMENT_IS_AUTHORITY),
-            RUNTIME_INVARIANT_ENFORCEMENT_IS_AUTHORITY[:60],
-        )
-        _print_result(r)
-        r = _record(
-            "runtime_invariant_enforcement: PR-8 sentinel present",
-            "PR8" in RUNTIME_INVARIANT_ENFORCEMENT_PR8_SENTINEL,
-            RUNTIME_INVARIANT_ENFORCEMENT_PR8_SENTINEL[:60],
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "runtime_invariant_enforcement: module importable",
-            False,
-            str(exc)[:120],
-        )
-        _print_result(r)
-        return
-
-    # 15b. Invariant registry non-empty; no REGRESSION_RISK entries
-    try:
-        registry = get_invariant_registry()
-        r = _record(
-            "runtime_invariant_enforcement: invariant registry non-empty",
-            len(registry) > 0,
-            f"count={len(registry)}",
-        )
-        _print_result(r)
-        violated = get_violated_invariants()
-        r = _record(
-            "runtime_invariant_enforcement: no REGRESSION_RISK invariants",
-            len(violated) == 0,
-            f"regression_risk_count={len(violated)}" if violated else "clean",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "runtime_invariant_enforcement: invariant registry check",
-            False,
-            str(exc)[:120],
-        )
-        _print_result(r)
-
-    # 15c. Assumption registry non-empty; all assumptions validated
-    try:
-        assumptions = get_cross_repo_assumption_registry()
-        r = _record(
-            "runtime_invariant_enforcement: assumption registry non-empty",
-            len(assumptions) > 0,
-            f"count={len(assumptions)}",
-        )
-        _print_result(r)
-        unvalidated = get_unvalidated_assumptions()
-        r = _record(
-            "runtime_invariant_enforcement: all assumptions validated",
-            len(unvalidated) == 0,
-            f"unvalidated_count={len(unvalidated)}" if unvalidated else "all validated",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "runtime_invariant_enforcement: assumption registry check",
-            False,
-            str(exc)[:120],
-        )
-        _print_result(r)
-
-    # 15d. is_enforcement_posture_acceptable() returns True
-    try:
-        acceptable = is_enforcement_posture_acceptable()
-        r = _record(
-            "runtime_invariant_enforcement: enforcement posture acceptable",
-            acceptable,
-            "posture=acceptable" if acceptable else "posture=NOT_ACCEPTABLE",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "runtime_invariant_enforcement: enforcement posture check",
-            False,
-            str(exc)[:120],
-        )
-        _print_result(r)
-
-    # 15e. build_enforcement_snapshot() returns well-formed snapshot
-    try:
-        snapshot = build_enforcement_snapshot()
-        total_inv = snapshot.total_invariants
-        inv_sum = (
-            snapshot.enforced_count
-            + snapshot.partially_enforced_count
-            + snapshot.documented_only_count
-            + snapshot.regression_risk_count
-        )
-        counts_consistent = total_inv == inv_sum
-        r = _record(
-            "runtime_invariant_enforcement: snapshot invariant counts consistent",
-            counts_consistent,
-            f"total={total_inv} sum={inv_sum}",
-        )
-        _print_result(r)
-        total_assum = snapshot.total_assumptions
-        assum_sum = snapshot.validated_assumption_count + snapshot.unvalidated_assumption_count
-        r = _record(
-            "runtime_invariant_enforcement: snapshot assumption counts consistent",
-            total_assum == assum_sum,
-            f"total={total_assum} sum={assum_sum}",
-        )
-        _print_result(r)
-    except Exception as exc:
-        r = _record(
-            "runtime_invariant_enforcement: snapshot check",
-            False,
-            str(exc)[:120],
-        )
         _print_result(r)
 
 
@@ -1737,14 +1243,11 @@ def main() -> int:
     check_legacy_isolation()
     check_docs()
     check_purge_hardening()
-    check_startup_tier_model()
     check_runtime_acceptance()
     check_callable_node_baseline()
     check_callable_startup_integration()
     check_spine_observability()
-    check_outward_runtime_truth()
     check_node_lifecycle_governor()
-    check_runtime_invariant_enforcement()
     check_center_authority_boundary()
 
     if args.json:

@@ -9,8 +9,8 @@ V2 侧 Android Truth 单一可信来源（SSOT）块。
 - ``core.android_device_state_store`` — 设备快照（model_ready、local_loop_ready 等）
 - ``core.android_network_participation`` — 参与等级（tier）和阻断原因
 - ``core.android_mode_gate_policy`` — 模式门控（cross_device/local）和执行门
-- ``core.unified_panel_aggregation`` — android_participation_verdict（面板聚合）
-- ``core.v2_unified_state_contract`` — participation_evidence（状态合约）
+- 面板聚合（已删） — android_participation_verdict（面板聚合）
+- 状态合约（已删） — participation_evidence（状态合约）
 
 各层分别独立摄取 Android truth，导致：
 

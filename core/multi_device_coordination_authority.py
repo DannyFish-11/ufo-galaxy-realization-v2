@@ -83,8 +83,6 @@ Relationship to other PR-6 components
   primary signal for deriving coordination roles.
 * :mod:`core.multi_device_control_integrity` — the PR-517 integrity layer
   reads coordination role records to strengthen its formation-truth audit.
-* :mod:`core.multi_device_projection_canonicalization` — the PR-522
-  enrichment layer now surfaces coordination roles in projection payloads.
 """
 
 from __future__ import annotations

@@ -112,8 +112,7 @@ MULTI_DEVICE_PROJECTION_PR4_CONVERGENCE_SENTINEL: str = (
     "MULTI_DEVICE_PROJECTION::PR4_CONVERGENCE_SENTINEL_V1: "
     "MultiDeviceRuntimeProjection now carries truth_convergence — a canonical "
     "multi-device truth convergence snapshot (formation / readiness / participation / "
-    "topology / session context) assembled by "
-    "core.multi_device_truth_convergence.converge_multi_device_truth().  "
+    "topology / session context) assembled by the caller.  "
     "Downstream consumers must prefer this field over independently assembling "
     "multi-device truth from raw sources."
 )
@@ -487,8 +486,7 @@ class MultiDeviceRuntimeProjection(BaseModel):
         description=(
             "Optional canonical multi-device truth convergence snapshot (PR-4).  "
             "Contains authoritative facets for formation, readiness, participation, "
-            "topology, and session context domains assembled by "
-            "core.multi_device_truth_convergence.converge_multi_device_truth(). "
+            "topology, and session context domains assembled by the caller. "
             "Downstream consumers should prefer this field over independently "
             "assembling multi-device truth from raw sources.  "
             "None when the truth convergence layer was not queried or was unavailable."

@@ -9,8 +9,7 @@ Problem addressed
 -----------------
 Previously, release readiness was expressed through:
 - Advisory documentation and PR descriptions
-- A skeleton gate (:mod:`core.distributed_release_gate_skeleton`) that
-  explicitly deferred enforcement
+- A skeleton gate that explicitly deferred enforcement
 
 This module provides an **automated, machine-readable readiness matrix** that:
 
@@ -27,9 +26,7 @@ This module provides an **automated, machine-readable readiness matrix** that:
 
 Architecture role
 -----------------
-This module sits between the advisory skeleton
-(:mod:`core.distributed_release_gate_skeleton`) and actual CI enforcement.
-It promotes a defined set of **critical** dimensions from advisory to
+This module promotes a defined set of **critical** dimensions from advisory to
 **blocking** so that the release posture is verifiable rather than declared.
 
 Design principles

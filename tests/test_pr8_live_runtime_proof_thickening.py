@@ -542,13 +542,6 @@ class TestCrossRepoPolicyStringsPresent:
                 isinstance(sentinel, str) and len(sentinel) > 0
             ), f"Policy sentinel must be a non-empty string; got: {sentinel!r}"
 
-    def test_cross_repo_consistency_gates_pr12_sentinel(self):
-        from core.cross_repo_consistency_gates import (
-            CROSS_REPO_CONSISTENCY_GATES_PR12_SENTINEL,
-        )
-
-        assert "PR12" in CROSS_REPO_CONSISTENCY_GATES_PR12_SENTINEL
-
 
 # ===========================================================================
 # 5. Live Runtime Snapshot Store Integrity
@@ -755,44 +748,6 @@ class TestReplayGuardDeterminism:
 # ===========================================================================
 # 7. Cross-Repo Consistency Gates Pass
 # ===========================================================================
-
-
-class TestCrossRepoConsistencyGatesPass:
-    """run_all_consistency_gates() succeeds and returns valid verdicts."""
-
-    def test_all_consistency_gates_run_without_exception(self):
-        from core.cross_repo_consistency_gates import run_all_consistency_gates
-
-        results = run_all_consistency_gates()
-        assert results, "run_all_consistency_gates() must return at least one result"
-
-    def test_all_gate_results_have_valid_verdict(self):
-        from core.cross_repo_consistency_gates import GateVerdict, run_all_consistency_gates
-
-        results = run_all_consistency_gates()
-        valid_verdicts = {GateVerdict.pass_, GateVerdict.warn, GateVerdict.fail}
-        for result in results:
-            assert result.verdict in valid_verdicts, f"Gate {result.gate_id!r} has invalid verdict: {result.verdict!r}"
-
-    def test_build_consistency_gate_snapshot_produces_valid_dict(self):
-        from core.cross_repo_consistency_gates import build_consistency_gate_snapshot
-
-        snapshot = build_consistency_gate_snapshot()
-        d = snapshot.to_dict()
-
-        required_keys = {
-            "generated_at",
-            "total_gates",
-            "passed_gates",
-            "warned_gates",
-            "failed_gates",
-            "drift_detected",
-            "is_clean",
-            "summary",
-            "gate_results",
-        }
-        for key in required_keys:
-            assert key in d, f"Missing required key {key!r} in consistency_gate_snapshot.to_dict()"
 
 
 # ===========================================================================

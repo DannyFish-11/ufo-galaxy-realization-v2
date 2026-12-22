@@ -14,8 +14,6 @@ D  — ReplayAuditRecord: to_dict / from_dict round-trip.
 E  — ReplayAuditRecord: audit_id is auto-generated and unique per instance.
 F  — ConflictAuditRecord: construction with defaults.
 G  — ConflictAuditRecord: to_dict / from_dict round-trip.
-H  — ConflictAuditRecord.from_authority_conflict_entry: dataclass-like object.
-I  — ConflictAuditRecord.from_authority_conflict_entry: dict input.
 J  — ConflictAuditRecord: is_resolved=True → to_dict shows resolved.
 K  — DurableAuditStore: append single record succeeds.
 L  — DurableAuditStore: load_all returns appended records in order.
@@ -47,10 +45,6 @@ AK — CanonicalSessionTruthRuntime.set_audit_store: attaches store.
 AL — CanonicalSessionTruthRuntime.record: writes to durable store when attached.
 AM — CanonicalSessionTruthRuntime: no durable write when no store is attached.
 AN — CANONICAL_TRUTH_DURABLE_AUDIT_SENTINEL is importable and non-empty.
-AO — persist_conflict_artifacts: persists all conflict records to store.
-AP — persist_conflict_artifacts: uses detect_parallel_truth_paths when conflicts=None.
-AQ — persist_conflict_artifacts: returns count of persisted records.
-AR — persist_conflict_artifacts: CONFLICT_ARTIFACTS_PERSISTED_POLICY is a non-empty string.
 AS — DurableAuditStore: records written from different sessions are readable.
 AT — DurableAuditStore: empty directory is created if it does not exist.
 """
@@ -74,7 +68,6 @@ from core.replay_audit_persistence import (
     ConflictAuditRecord,
     DurableAuditStore,
     ReplayAuditRecord,
-    append_conflict_audit_record,
     append_replay_audit_record,
     get_replay_audit_store,
     load_audit_records,
@@ -224,29 +217,6 @@ class TestFGHIJ_ConflictAuditRecord:
         assert c2.resolution_note == "resolved via PR-x"
         assert c2.audit_run_id == "run-123"
 
-    def test_H01_from_authority_conflict_entry_dataclass(self):
-        entry = _FakeConflictEntry(conflict_id="CONFLICT-X", is_resolved=False)
-        c = ConflictAuditRecord.from_authority_conflict_entry(entry, audit_run_id="run-1")
-        assert c.conflict_id == "CONFLICT-X"
-        assert c.is_resolved is False
-        assert c.audit_run_id == "run-1"
-        assert c.layer_a == "layer_a"
-
-    def test_I01_from_authority_conflict_entry_dict(self):
-        d = {
-            "conflict_id": "CONFLICT-Y",
-            "runtime_fact": "fact y",
-            "layer_a": "la",
-            "layer_b": "lb",
-            "description": "desc y",
-            "is_resolved": True,
-            "resolution_note": "note y",
-        }
-        c = ConflictAuditRecord.from_authority_conflict_entry(d, audit_run_id="run-2")
-        assert c.conflict_id == "CONFLICT-Y"
-        assert c.is_resolved is True
-        assert c.audit_run_id == "run-2"
-
     def test_J01_resolved_conflict_in_dict(self):
         c = ConflictAuditRecord(conflict_id="C1", is_resolved=True, resolution_note="done")
         d = c.to_dict()
@@ -384,25 +354,6 @@ class TestXYZAAB_Helpers:
         assert len(records) == 1
         assert records[0].kind == AuditRecordKind.TASK_EXECUTION.value
         assert records[0].payload["task_id"] == "t1"
-
-    def test_Y01_append_conflict_audit_resolved(self, tmp_path):
-        store = _make_store(str(tmp_path))
-        entry = _FakeConflictEntry(conflict_id="C-RES", is_resolved=True)
-        ok = append_conflict_audit_record(entry, store=store)
-        assert ok is True
-        records = store.load_all(kind_filter=AuditRecordKind.CONFLICT_RESOLVED.value)
-        assert len(records) == 1
-        assert records[0].payload["conflict_id"] == "C-RES"
-
-    def test_Z01_append_conflict_audit_unresolved(self, tmp_path):
-        store = _make_store(str(tmp_path))
-        entry = _FakeConflictEntry(conflict_id="C-OPEN", is_resolved=False)
-        ok = append_conflict_audit_record(entry, store=store)
-        assert ok is True
-        records = store.load_all(kind_filter=AuditRecordKind.CONFLICT_DETECTED.value)
-        assert len(records) == 1
-        assert records[0].payload["conflict_id"] == "C-OPEN"
-        assert records[0].payload["is_resolved"] is False
 
     def test_AA01_load_audit_records_all(self, tmp_path):
         store = _make_store(str(tmp_path))
@@ -600,57 +551,6 @@ class TestAKAN_CanonicalSessionTruthRuntimeDurableAudit:
 # ---------------------------------------------------------------------------
 # AO–AR — persist_conflict_artifacts
 # ---------------------------------------------------------------------------
-
-
-class TestAOAR_PersistConflictArtifacts:
-    def test_AR01_policy_sentinel_importable(self):
-        from core.runtime_closure_audit import CONFLICT_ARTIFACTS_PERSISTED_POLICY
-
-        assert isinstance(CONFLICT_ARTIFACTS_PERSISTED_POLICY, str)
-        assert len(CONFLICT_ARTIFACTS_PERSISTED_POLICY) > 0
-
-    def test_AO01_persists_all_conflict_records(self, tmp_path):
-        from core.runtime_closure_audit import persist_conflict_artifacts
-
-        store = _make_store(str(tmp_path))
-        conflicts = [_FakeConflictEntry(conflict_id=f"C-{i}", is_resolved=(i % 2 == 0)) for i in range(4)]
-        count = persist_conflict_artifacts(conflicts, store=store)
-        assert count == 4
-        all_records = store.load_all()
-        assert len(all_records) == 4
-
-    def test_AP01_uses_detect_when_conflicts_none(self, tmp_path):
-        from core.runtime_closure_audit import persist_conflict_artifacts
-
-        store = _make_store(str(tmp_path))
-        # Pass conflicts=None to trigger detect_parallel_truth_paths()
-        count = persist_conflict_artifacts(None, store=store)
-        # The canonical audit has many known conflicts; just verify >0
-        assert count > 0
-        all_records = store.load_all()
-        assert len(all_records) == count
-
-    def test_AQ01_returns_persisted_count(self, tmp_path):
-        from core.runtime_closure_audit import persist_conflict_artifacts
-
-        store = _make_store(str(tmp_path))
-        conflicts = [_FakeConflictEntry(conflict_id=f"CX-{i}") for i in range(6)]
-        count = persist_conflict_artifacts(conflicts, store=store)
-        assert count == 6
-
-    def test_AO02_resolved_conflicts_use_correct_kind(self, tmp_path):
-        from core.runtime_closure_audit import persist_conflict_artifacts
-
-        store = _make_store(str(tmp_path))
-        resolved = _FakeConflictEntry(conflict_id="C-DONE", is_resolved=True)
-        unresolved = _FakeConflictEntry(conflict_id="C-OPEN", is_resolved=False)
-        persist_conflict_artifacts([resolved, unresolved], store=store)
-        resolved_records = store.load_all(kind_filter=AuditRecordKind.CONFLICT_RESOLVED.value)
-        detected_records = store.load_all(kind_filter=AuditRecordKind.CONFLICT_DETECTED.value)
-        assert len(resolved_records) == 1
-        assert resolved_records[0].payload["conflict_id"] == "C-DONE"
-        assert len(detected_records) == 1
-        assert detected_records[0].payload["conflict_id"] == "C-OPEN"
 
 
 # ---------------------------------------------------------------------------

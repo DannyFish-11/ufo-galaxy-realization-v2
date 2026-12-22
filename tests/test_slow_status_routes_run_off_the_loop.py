@@ -78,17 +78,3 @@ def test_the_container_runtime_probe_runs_off_the_loop(api, auth_headers, monkey
         == 200
     )
     assert seen == [False, False, False], f"docker / podman 子进程在事件循环里跑了: {seen}"
-
-
-def test_the_completion_status_is_built_off_the_loop(api, auth_headers, monkeypatch):
-    import core.system_completion_status as scs
-
-    seen = []
-
-    def build(force_rebuild=False):
-        seen.append(("build", _on_loop()))
-        return _Report(seen)
-
-    monkeypatch.setattr(scs, "get_system_completion_status", build)
-    assert api.get("/api/v1/system/completion-status", headers=auth_headers).status_code == 200
-    assert seen == [("build", False), ("to_dict", False)], f"完成度报告在事件循环里算了: {seen}"

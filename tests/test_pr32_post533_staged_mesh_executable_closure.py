@@ -65,14 +65,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        STAGED_MESH_MINIMAL_EXECUTABLE_CLOSURE_ALIGNED_PR32,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import STAGED_MESH_GRACEFUL_DEGRADATION_FALLBACK_PR32_POLICY as _rt_degrade
@@ -222,18 +214,6 @@ class TestGroupA_OrchestratorSentinels:
 # ---------------------------------------------------------------------------
 # Group B: Projection sentinel
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not _PROJECTION_AVAILABLE, reason="projection not available")
-class TestGroupB_ProjectionSentinel:
-    def test_b1_projection_sentinel_importable(self) -> None:
-        assert isinstance(STAGED_MESH_MINIMAL_EXECUTABLE_CLOSURE_ALIGNED_PR32, str)
-
-    def test_b2_projection_sentinel_not_unavailable(self) -> None:
-        assert "UNAVAILABLE" not in STAGED_MESH_MINIMAL_EXECUTABLE_CLOSURE_ALIGNED_PR32
-
-    def test_b3_projection_sentinel_mentions_coordinated(self) -> None:
-        assert "coordinated" in STAGED_MESH_MINIMAL_EXECUTABLE_CLOSURE_ALIGNED_PR32.lower()
 
 
 # ---------------------------------------------------------------------------

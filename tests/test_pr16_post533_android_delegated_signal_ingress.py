@@ -68,8 +68,6 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, Optional
 
-import pytest
-
 from core.android_delegated_signal_ingress import (
     ANDROID_DELEGATED_SIGNAL_INGRESS_AUTHORITY,
     ANDROID_DELEGATED_SIGNAL_INGRESS_PR16_SENTINEL,
@@ -1031,17 +1029,6 @@ def test_AG02_core_runtime_exports_all_policy_sentinels():
 # ===========================================================================
 # Group AH — projection.py sentinel
 # ===========================================================================
-
-
-@pytest.mark.skipif(
-    not __import__("importlib").util.find_spec("fastapi"),
-    reason="fastapi not available",
-)
-def test_AH01_projection_sentinel_present():
-    from core.routes.projection import ANDROID_DELEGATED_SIGNAL_INGRESS_ALIGNED_PR16
-
-    assert ANDROID_DELEGATED_SIGNAL_INGRESS_ALIGNED_PR16
-    assert "UNAVAILABLE" not in ANDROID_DELEGATED_SIGNAL_INGRESS_ALIGNED_PR16
 
 
 # ===========================================================================

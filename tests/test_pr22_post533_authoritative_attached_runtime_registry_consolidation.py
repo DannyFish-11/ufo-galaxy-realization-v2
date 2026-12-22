@@ -316,30 +316,6 @@ class TestGroupD_IngressSentinels:
 # ===========================================================================
 
 
-class TestGroupE_ProjectionSentinel:
-    def test_projection_sentinel_is_importable_and_not_unavailable(self):
-        try:
-            from core.routes.projection import (
-                AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22,
-            )
-        except ImportError:
-            pytest.skip("projection module requires fastapi")
-
-        assert isinstance(AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22, str)
-        assert len(AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22) > 0
-        assert "UNAVAILABLE" not in AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22
-
-    def test_projection_sentinel_references_pr22(self):
-        try:
-            from core.routes.projection import (
-                AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22,
-            )
-        except ImportError:
-            pytest.skip("projection module requires fastapi")
-
-        assert "PR22" in AUTHORITATIVE_ATTACHED_RUNTIME_REGISTRY_CONSOLIDATED_PR22
-
-
 # ===========================================================================
 # Group F — resolve_reuse_dispatch_surface: absent entry passes through
 # ===========================================================================

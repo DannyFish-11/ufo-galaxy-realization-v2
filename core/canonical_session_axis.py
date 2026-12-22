@@ -22,10 +22,6 @@ multiple modules and layers:
 * ``core.attached_runtime_session_registry`` — runtime attachment session
   registry with stable ``runtime_session_id``
 * ``core.canonical_session_truth`` — posture-aware result-merge truth record
-* ``core.ugcp_control_transfer_profile`` — control-transfer lifecycle with
-  ``control_session_id`` / ``runtime_session_id`` anchors
-* ``core.ugcp_coordination_profile`` — mesh/coordination lifecycle with
-  ``control_session_id`` / ``runtime_session_id`` / ``mesh_session_id``
 * ``contracts.mesh_session`` — mesh-specific membership and assignment state
 * ``contracts.runtime_session_snapshot`` — durable point-in-time snapshot
   spanning all session families
@@ -177,7 +173,7 @@ TRANSFER_SESSION_TERMINAL_IS_NON_RECOVERABLE_POLICY: str = (
     "rejected, cancelled, or expired delegation transfer session is terminal "
     "and non-recoverable.  A new transfer handshake is required for any "
     "subsequent delegation.  This is governed by "
-    "core.ugcp_control_transfer_profile.TRANSFER_TERMINAL_REASON_IS_CANONICAL_POLICY."
+    "core.delegated_runtime_handoff_contract."
 )
 
 MESH_SESSION_IS_OPTIONAL_OVERLAY_POLICY: str = (
@@ -233,8 +229,7 @@ class SessionFamily(str, Enum):
     delegation_transfer
         Delegation / handoff / transfer lifecycle context.  Tracks the
         transfer of execution ownership across participants or devices.
-        Governed by ``core.ugcp_control_transfer_profile`` and
-        ``core.delegated_runtime_handoff_contract``.
+        Governed by ``core.delegated_runtime_handoff_contract``.
 
     mesh
         Mesh / staged coordination session.  Optional overlay that is only
@@ -548,7 +543,7 @@ _SESSION_FAMILY_CATALOGUE: Tuple[SessionFamilyRecord, ...] = (
         family=SessionFamily.delegation_transfer,
         canonical_identifier="delegation_transfer_session_id",
         continuity_class=SessionContinuityClass.transfer_scoped,
-        authority_module="core.ugcp_control_transfer_profile",
+        authority_module="core.delegated_runtime_handoff_contract",
         recovery_allowed=False,
         terminal_requires_new_handshake=True,
         description=(
@@ -783,7 +778,7 @@ _ANDROID_SESSION_MAPPING_CATALOGUE: Tuple[AndroidSessionMapping, ...] = (
         notes=(
             "Normalised at ingress by normalize_delegation_transfer_session_id().  "
             "Transfer/delegation semantics are governed by "
-            "core.ugcp_control_transfer_profile on the center side."
+            "core.delegated_runtime_handoff_contract on the center side."
         ),
     ),
     AndroidSessionMapping(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging  # auto: ensure module logger is defined
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from core.device_types import DeviceType, resolve_device_type
 from core.runtime_truth_governance import TRUTH_GRADE_DURABLE
@@ -147,31 +147,3 @@ def get_device_operational_support(
             )
 
     return classify_device_operational_support(str(raw_device_type or "unknown"))
-
-
-def build_device_support_matrix(
-    *,
-    observed_types: Optional[List[str]] = None,
-) -> Dict[str, Any]:
-    declared_types = sorted(t.value for t in DeviceType)
-    observed = {resolve_device_type(str(item or "unknown")).value for item in (observed_types or [])}
-    matrix: List[Dict[str, Any]] = []
-    for device_type in declared_types:
-        verdict = classify_device_operational_support(device_type)
-        payload = verdict.to_dict()
-        payload.update(
-            {
-                "declared": True,
-                "registered": device_type in observed,
-                "observable": device_type in observed,
-                "unsupported_but_declared": not verdict.dispatch_target_capable,
-                "runtime_status": ("operational" if verdict.dispatch_target_capable else verdict.support_tier.value),
-            }
-        )
-        matrix.append(payload)
-    return {
-        "support_matrix": matrix,
-        "observed_device_types": sorted(observed),
-        "authority": DEVICE_OPERATIONAL_SUPPORT_AUTHORITY,
-        "policy": DECLARED_TYPES_MUST_NOT_IMPLY_OPERATIONAL_SUPPORT_POLICY,
-    }

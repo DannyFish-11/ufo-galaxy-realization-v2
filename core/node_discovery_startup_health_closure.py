@@ -21,15 +21,9 @@ but:
     the richer canonical participation summary from
     :func:`~core.node_discovery_runtime.get_discovery_participation_summary`.
 
-This module closes both gaps by:
+This module closes the health gap by:
 
-1. **Startup seeding closure** — ``build_startup_seeding_status()`` returns a
-   structured report confirming whether ``initialize_discovery_after_startup()``
-   was successfully invoked during the current startup run.  This is the
-   machine-checkable evidence that bulk seeding is wired into real startup
-   orchestration.
-
-2. **Health surface closure** — ``build_discovery_health_surface()`` assembles
+1. **Health surface closure** — ``build_discovery_health_surface()`` assembles
    a canonical health surface dict combining:
    - ``get_discovery_participation_summary()`` from
      :mod:`core.node_discovery_runtime` (fabric vs. discovery alignment).
@@ -37,11 +31,6 @@ This module closes both gaps by:
      and dashboard endpoints.
    - An ``"undiscovered_active"`` counter so operators can immediately identify
      nodes that are running but not yet discoverable.
-
-3. **Diagnostic differentiation** — ``build_discovery_diagnostic_context()``
-   calls :func:`~core.node_discovery_runtime.build_discovery_runtime_snapshot`
-   and returns a structured dict that can distinguish running, registered,
-   discovered, healthy, and undiscovered nodes in real system outputs.
 
 Compatibility
 -------------
@@ -67,14 +56,12 @@ Policy sentinels::
 Functions::
 
     build_discovery_health_surface(discovery, fabric) -> dict
-    build_startup_seeding_status(seeded_count, fabric) -> dict
-    build_discovery_diagnostic_context(fabric, discovery, launcher_active_nodes) -> dict
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger("Galaxy.NodeDiscoveryStartupHealthClosure")
 
@@ -258,107 +245,3 @@ def build_discovery_health_surface(
         surface["health_status"],
     )
     return surface
-
-
-def build_startup_seeding_status(
-    seeded_count: int,
-    fabric: Any,
-) -> Dict[str, Any]:
-    """Build a structured report confirming startup seeding was invoked.
-
-    Called by :meth:`~launcher.node_startup.NodeSystemLauncher.start_all`
-    after :meth:`~launcher.node_startup.NodeSystemLauncher.initialize_discovery_after_startup`
-    returns so that operators can verify bulk seeding ran during startup.
-
-    Args:
-        seeded_count: Number of nodes seeded as returned by
-                      ``initialize_discovery_after_startup()``.
-        fabric:       :class:`~core.nodes.node_fabric_registry.NodeFabricRegistry`
-                      instance (used to report total healthy count for context).
-
-    Returns:
-        Dict with keys:
-
-        - ``seeded_count``   -- nodes seeded into discovery at startup.
-        - ``fabric_healthy`` -- healthy nodes in fabric registry at seed time.
-        - ``seeding_invoked``-- always ``True`` (presence of this dict confirms
-                                 the seeding call was executed).
-        - ``authority``      -- PR-12 authority sentinel.
-    """
-    fabric_healthy = 0
-    try:
-        fabric_healthy = len(list(fabric.list_healthy()))
-    except Exception as exc:
-        logger.debug("build_startup_seeding_status: list_healthy() failed: %s", exc)
-
-    report = {
-        "seeded_count": seeded_count,
-        "fabric_healthy": fabric_healthy,
-        "seeding_invoked": True,
-        "authority": NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_IS_AUTHORITY,
-    }
-    logger.info(
-        "NodeDiscoveryStartupHealthClosure: startup seeding complete — " "seeded=%d fabric_healthy=%d",
-        seeded_count,
-        fabric_healthy,
-    )
-    return report
-
-
-def build_discovery_diagnostic_context(
-    fabric: Any,
-    discovery: Any,
-    launcher_active_nodes: Optional[List[str]] = None,
-) -> Dict[str, Any]:
-    """Build a structured diagnostic context distinguishing node states.
-
-    Calls :func:`~core.node_discovery_runtime.build_discovery_runtime_snapshot`
-    and maps its output to a canonical dict suitable for diagnostic endpoints
-    and log output.
-
-    The context distinguishes:
-    - ``aligned``             -- running AND registered AND healthy AND discovered.
-    - ``undiscovered_active`` -- healthy in fabric but absent from discovery.
-    - ``discovery_orphan``    -- in discovery but not healthy in fabric.
-    - ``inactive``            -- offline/excluded in both planes.
-
-    Args:
-        fabric:               :class:`~core.nodes.node_fabric_registry.NodeFabricRegistry`
-                              instance.
-        discovery:            :class:`~core.node_discovery.NodeDiscoveryService`
-                              instance.
-        launcher_active_nodes: Optional list of node IDs the launcher considers
-                              active (startup_policy active/optional).
-
-    Returns:
-        Dict with summary counts and ``per_node`` list.  Returns a minimal
-        error context if :mod:`core.node_discovery_runtime` is unavailable.
-    """
-    try:
-        from core.node_discovery_runtime import build_discovery_runtime_snapshot
-
-        snapshot = build_discovery_runtime_snapshot(fabric, discovery, launcher_active_nodes)
-        return {
-            "healthy_count": snapshot.healthy_count,
-            "undiscovered_active_count": snapshot.undiscovered_active_count,
-            "discovery_orphan_count": snapshot.discovery_orphan_count,
-            "total_launcher_active": snapshot.total_launcher_active,
-            "total_fabric_nodes": snapshot.total_fabric_nodes,
-            "total_discovery_nodes": snapshot.total_discovery_nodes,
-            "per_node": [r.to_dict() for r in snapshot.participation_records],
-            "authority": NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_IS_AUTHORITY,
-        }
-    except ImportError:
-        logger.debug(
-            "build_discovery_diagnostic_context: core.node_discovery_runtime " "unavailable; returning minimal context."
-        )
-        return {
-            "error": "core.node_discovery_runtime unavailable",
-            "authority": NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_IS_AUTHORITY,
-        }
-    except Exception as exc:
-        logger.debug("build_discovery_diagnostic_context: snapshot failed: %s", exc)
-        return {
-            "error": str(exc),
-            "authority": NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_IS_AUTHORITY,
-        }

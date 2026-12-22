@@ -145,20 +145,6 @@ try:
 except ImportError:
     _REPLAY_AVAILABLE = False
 
-try:
-    from core.delegated_flow_decision_history import (
-        DelegatedFlowDecisionHistory,
-        DelegatedFlowEventKind,
-        HistoryEvidenceStatus,
-        evaluate_delegated_flow_history,
-        get_decision_history,
-        record_delegated_flow_event,
-        reset_decision_history,
-    )
-
-    _HISTORY_AVAILABLE = True
-except ImportError:
-    _HISTORY_AVAILABLE = False
 
 try:
     from galaxy_gateway.android_bridge import AndroidBridge
@@ -190,7 +176,6 @@ _skip_coordinator = pytest.mark.skipif(
     not _COORDINATOR_AVAILABLE, reason="AndroidDelegatedRuntimeLifecycleCoordinator unavailable"
 )
 _skip_replay = pytest.mark.skipif(not _REPLAY_AVAILABLE, reason="replay_foundation unavailable")
-_skip_history = pytest.mark.skipif(not _HISTORY_AVAILABLE, reason="delegated_flow_decision_history unavailable")
 _skip_bridge = pytest.mark.skipif(not _BRIDGE_AVAILABLE, reason="AndroidBridge unavailable")
 _skip_device_store = pytest.mark.skipif(not _DEVICE_STORE_AVAILABLE, reason="android_device_state_store unavailable")
 
@@ -933,99 +918,6 @@ class TestGroupD_ReplayFoundation:
 # ===========================================================================
 
 
-@_skip_history
-class TestGroupE_RuntimeClosureEvidence:
-    """E01–E04: DelegatedFlowDecisionHistory.runtime_closure_established truth."""
-
-    @pytest.fixture(autouse=True)
-    def fresh_history(self):
-        reset_decision_history()
-        yield
-        reset_decision_history()
-
-    def test_E01_full_history_establishes_runtime_closure(self):
-        """E01: triggered + decision + completed → runtime_closure_established=True.
-
-        CLOSED: When V2 witnesses a delegated flow triggered, a gate decision,
-        and a completed terminal outcome, runtime_closure_established is True.
-        """
-        flow_id = f"flow-e01-{uuid.uuid4().hex[:8]}"
-        history = get_decision_history()
-
-        history.record(
-            DelegatedFlowEventKind.triggered, flow_id=flow_id, decision_result="", context={"source": "test"}
-        )
-        history.record(
-            DelegatedFlowEventKind.acceptance_decision,
-            flow_id=flow_id,
-            decision_result="accepted",
-            context={"gate": "acceptance_gate"},
-        )
-        history.record(
-            DelegatedFlowEventKind.completed,
-            flow_id=flow_id,
-            decision_result="success",
-            context={"contract_id": str(uuid.uuid4())},
-        )
-
-        report = history.evaluate()
-        assert report.runtime_closure_established is True, (
-            f"FAILED E01: runtime_closure_established must be True when history contains "
-            f"triggered + decision + completed events. "
-            f"evidence_status={report.evidence_status.value!r}; "
-            f"gap={report.gap_description!r}. "
-            "This is the machine-verifiable evidence that delegated execution runtime "
-            "closure has been witnessed at least once in this process."
-        )
-        assert report.evidence_status == HistoryEvidenceStatus.observed_and_closed, (
-            f"FAILED E01: evidence_status must be observed_and_closed, " f"got {report.evidence_status.value!r}"
-        )
-
-    def test_E02_triggered_only_no_closure(self):
-        """E02: Only trigger events → runtime_closure_established=False.
-
-        REGRESSION: dispatch-only evidence must not claim execution closure.
-        """
-        history = get_decision_history()
-        history.record(DelegatedFlowEventKind.triggered, flow_id="flow-e02", context={"source": "test"})
-
-        report = history.evaluate()
-        assert report.runtime_closure_established is False, (
-            "FAILED E02: triggered-only history must NOT establish runtime closure. "
-            "dispatch→no-result gap: dispatch evidence alone is not execution evidence."
-        )
-
-    def test_E03_trigger_plus_decision_no_terminal_no_closure(self):
-        """E03: triggered + decision, but no terminal outcome → not closed.
-
-        REGRESSION: gate-accepted flows that never complete must not claim closure.
-        """
-        history = get_decision_history()
-        history.record(DelegatedFlowEventKind.triggered, flow_id="flow-e03")
-        history.record(DelegatedFlowEventKind.acceptance_decision, flow_id="flow-e03", decision_result="accepted")
-
-        report = history.evaluate()
-        assert report.runtime_closure_established is False, (
-            "FAILED E03: trigger + decision without terminal outcome must NOT establish "
-            "runtime closure. The execution path was opened but never confirmed closed."
-        )
-
-    def test_E04_trigger_plus_terminal_no_decision_incomplete(self):
-        """E04: triggered + terminal, but no gate decision → incomplete evidence.
-
-        REGRESSION: executions that bypassed gate visibility are not fully evidenced.
-        """
-        history = get_decision_history()
-        history.record(DelegatedFlowEventKind.triggered, flow_id="flow-e04")
-        history.record(DelegatedFlowEventKind.completed, flow_id="flow-e04", decision_result="success")
-
-        report = history.evaluate()
-        assert report.runtime_closure_established is False, (
-            "FAILED E04: trigger + terminal without a gate decision must NOT establish "
-            "runtime closure (insufficient evidence: no readiness/acceptance gate seen)."
-        )
-
-
 # ===========================================================================
 # Group F — Regression tests for all four failure modes
 # ===========================================================================
@@ -1140,31 +1032,6 @@ class TestGroupF_RegressionFailureModes:
             # list_recent_execution_events may not be fully initialized in the
             # test environment; the primary assertion (no error response) is sufficient.
             pass
-
-    @pytest.mark.skipif(not _HISTORY_AVAILABLE, reason="history unavailable")
-    def test_F04_runtime_closure_evidence_false_before_any_execution(self):
-        """F04: runtime_closure_established must be False before any execution.
-
-        REGRESSION: the system must not pre-claim runtime closure without real evidence.
-        This guards against systems that hard-code True or fabricate history entries.
-        """
-        reset_decision_history()
-        history = get_decision_history()
-
-        report = history.evaluate()
-        assert report.runtime_closure_established is False, (
-            "FAILED F04: runtime_closure_established must be False before any delegated "
-            "flow events have been recorded. "
-            "The system MUST NOT pre-claim execution closure without real execution evidence."
-        )
-        assert report.evidence_status in (
-            HistoryEvidenceStatus.no_history_yet,
-            HistoryEvidenceStatus.historical_evidence_stale,
-        ), (
-            f"FAILED F04: evidence_status must be no_history_yet or stale before any run; "
-            f"got {report.evidence_status.value!r}"
-        )
-        reset_decision_history()
 
 
 # ===========================================================================
@@ -1312,14 +1179,3 @@ class TestCanonicalPolicyImports:
             assert "android_delegated_signal_ingress" in ANDROID_DELEGATED_SIGNAL_INGRESS_PR16_SENTINEL
         except ImportError:
             pytest.skip("android_delegated_signal_ingress PR16 sentinel unavailable")
-
-    @pytest.mark.skipif(not _HISTORY_AVAILABLE, reason="history unavailable")
-    def test_runtime_closure_policy_sentinel_importable(self):
-        """The delegated flow runtime_closure_established policy sentinels are importable."""
-        from core.delegated_flow_decision_history import (
-            HISTORY_FAIL_CONSERVATIVE_POLICY,
-            HISTORY_SILENCE_IS_NOT_EVIDENCE_POLICY,
-        )
-
-        assert "runtime_closure_established" in HISTORY_FAIL_CONSERVATIVE_POLICY
-        assert "runtime_closure_established" in HISTORY_SILENCE_IS_NOT_EVIDENCE_POLICY

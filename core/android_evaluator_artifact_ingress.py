@@ -44,8 +44,6 @@ This module closes that gap by providing:
       :func:`~core.flow_level_truth_ownership.align_and_record` writes a
       :class:`~core.flow_level_truth_ownership.FlowTruthDecisionArtifact` to
       :class:`~core.flow_level_truth_ownership.FlowTruthAlignmentRuntime`.
-      This is what makes the artifact visible to
-      :meth:`~core.delegated_flow_readiness_gate.DelegatedFlowReadinessGate._evaluate_truth_ownership`.
 
 5. Policy sentinels documenting which evaluator kinds are canonical gate
    inputs versus observation-only evidence.
@@ -597,9 +595,7 @@ def ingest_android_evaluator_artifact(
     This pipeline ensures Android evaluator artifacts are:
 
     * Stored/projected in a dedicated registry (gate-readable projection).
-    * Consumed as first-class inputs to V2 readiness/governance gates via the
-      ``truth_ownership`` dimension of
-      :class:`~core.delegated_flow_readiness_gate.DelegatedFlowReadinessGate`.
+    * Recorded as first-class flow-truth decisions.
 
     Parameters
     ----------

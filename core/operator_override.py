@@ -618,22 +618,6 @@ def _collect_applied_domains(override_set: OperatorOverrideSet) -> List[str]:
     return domains
 
 
-def build_operator_override_snapshot(
-    *,
-    trace_id: Optional[str] = None,
-    runtime_session_id: Optional[str] = None,
-) -> OperatorOverrideSnapshot:
-    """Return a :class:`OperatorOverrideSnapshot` from the process-wide singleton.
-
-    Convenience builder that reads the singleton and produces an immutable
-    snapshot suitable for embedding in response metadata.
-    """
-    return get_operator_override_state().snapshot(
-        trace_id=trace_id,
-        runtime_session_id=runtime_session_id,
-    )
-
-
 def apply_route_override(
     route_dict: Dict[str, Any],
     override_set: Optional[OperatorOverrideSet],

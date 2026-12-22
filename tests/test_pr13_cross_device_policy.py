@@ -1011,33 +1011,6 @@ class TestResolveRoutingSummary:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionEndpointIntegration:
-    def test_assemble_does_not_raise(self):
-        fastapi = pytest.importorskip("fastapi", reason="fastapi not installed")
-        from core.routes.projection import _assemble_projection_with_cross_device_routing
-
-        result = _assemble_projection_with_cross_device_routing()
-        assert isinstance(result, dict)
-
-    def test_result_contains_cross_device_routing_key(self):
-        pytest.importorskip("fastapi", reason="fastapi not installed")
-        from core.routes.projection import _assemble_projection_with_cross_device_routing
-
-        result = _assemble_projection_with_cross_device_routing()
-        assert "cross_device_routing" in result
-
-    def test_cross_device_routing_has_expected_fields(self):
-        pytest.importorskip("fastapi", reason="fastapi not installed")
-        from core.routes.projection import _assemble_projection_with_cross_device_routing
-
-        result = _assemble_projection_with_cross_device_routing()
-        routing = result["cross_device_routing"]
-        assert "posture" in routing
-        assert "is_cross_device" in routing
-        assert "expansion_allowed_by_execution_policy" in routing
-        assert "primary_execution_device_id" in routing
-
-
 # ---------------------------------------------------------------------------
 # P) Public API completeness (smoke test)
 # ---------------------------------------------------------------------------

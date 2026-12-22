@@ -10,24 +10,9 @@ from __future__ import annotations
 
 import json
 import os
-import uuid
 from typing import Any, Dict, Tuple
 
 import pytest
-
-from core.android_device_state_store import (
-    absorb_device_execution_event,
-    absorb_device_state_snapshot,
-    reset_android_device_state_store,
-)
-from core.unified_execution_governance import (
-    ExecutionType,
-    _clear_execution_governance_runtime_state,
-    _register_active_execution,
-    evaluate_execution_governance,
-    get_execution_runtime_snapshot,
-)
-from core.unified_governance_semantics import build_unified_governance_state
 
 _REAL_ANDROID_EVIDENCE_ENV = "REAL_ANDROID_GOVERNANCE_EVIDENCE_PATH"
 _ACTIVE_OR_TERMINAL_QUALITY = {
@@ -110,56 +95,3 @@ def test_real_android_artifact_declares_real_runtime_participation() -> None:
         "Evidence must explicitly prove real-device Android runtime participation "
         "(verification_kind=real_device or equivalent boolean marker)."
     )
-
-
-def test_real_android_runtime_participation_drives_v2_governance_regression_path() -> None:
-    evidence = _load_real_android_runtime_evidence()
-    device_id, snapshot_payload, execution_payload = _extract_runtime_payloads(evidence)
-
-    _clear_execution_governance_runtime_state()
-    reset_android_device_state_store()
-    try:
-        absorb_device_state_snapshot(device_id, snapshot_payload)
-        absorb_device_execution_event(device_id, execution_payload)
-
-        _register_active_execution(
-            device_id,
-            ExecutionType.takeover_request,
-            f"tk_{uuid.uuid4().hex[:8]}",
-        )
-        _register_active_execution(
-            device_id,
-            ExecutionType.delegated_execution,
-            f"dg_{uuid.uuid4().hex[:8]}",
-        )
-
-        blocked = evaluate_execution_governance(
-            ExecutionType.goal_execution,
-            device_id,
-            execution_id=f"incoming_{uuid.uuid4().hex[:8]}",
-            register_if_accepted=False,
-        )
-        assert blocked.accepted is False
-        assert blocked.conflict is True
-        assert blocked.active_conflicting_type == ExecutionType.takeover_request
-
-        snapshot = get_execution_runtime_snapshot(device_ids=[device_id])
-        per_device = next(d for d in snapshot.get("devices", []) if d.get("device_id") == device_id)
-        assert per_device["active_execution_count"] == 2
-        assert "goal_execution" in per_device["blocked_execution_types"]
-        assert per_device["android_lifecycle_truth_quality"] in _ACTIVE_OR_TERMINAL_QUALITY
-
-        governance = build_unified_governance_state(device_ids=[device_id])
-        device_view = next(d for d in governance.get("devices", []) if d.get("device_id") == device_id)
-        delegated = device_view["governance_precedence"]["delegated_execution"]
-        causality = delegated["decision_causality"]
-        assert causality["active_execution_count"] == 2
-        assert "goal_execution" in causality["blocked_execution_types"]
-        assert causality["android_lifecycle_truth_quality"] == per_device["android_lifecycle_truth_quality"]
-        assert (
-            causality["android_lifecycle_truth_governance_impact"]
-            == per_device["android_lifecycle_truth_governance_impact"]
-        )
-    finally:
-        _clear_execution_governance_runtime_state()
-        reset_android_device_state_store()

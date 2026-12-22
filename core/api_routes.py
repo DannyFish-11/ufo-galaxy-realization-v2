@@ -512,14 +512,6 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
         router.include_router(projection_routes.create_router(), dependencies=_auth_deps)
     except Exception as _e:
         logger.warning("投影路由加载失败（可选）: %s", _e)
-    # PR1114 follow-up: unified operational readiness / clone-to-use acceptance surfaces
-    try:
-        from core.routes import operational_readiness as operational_readiness_routes
-
-        router.include_router(operational_readiness_routes.create_router(), dependencies=_auth_deps)
-    except Exception as _e:
-        logger.warning("可操作就绪面路由加载失败（可选）: %s", _e)
-
     # PR-16: Cross-Plane Contract Map — read-only contract introspection endpoints
     # PR-19: Reliability Contract — GET /api/v1/contracts/reliability is also
     #        served by this router (delivery semantics for existing runtime paths).
@@ -554,8 +546,7 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     except Exception as _e:
         logger.warning("算子路由加载失败（可选）: %s", _e)
 
-    # PR-1: Unified Panel Aggregation — single canonical panel/runtime endpoint.
-    #        GET /api/v1/panel/unified
+    # 面板:feed / 在场 / 记忆 / 对话主线
     try:
         from core.routes import panel as panel_routes
 
@@ -571,19 +562,6 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
         router.include_router(existence_routes.create_router(), dependencies=_auth_deps)
     except Exception as _e:
         logger.warning("存在面路由加载失败（可选）: %s", _e)
-
-    # PR-512: Runtime Closure Audit — closure gap sweep integration sentinel.
-    #         The audit module is loaded lazily here so that its import errors
-    #         never block API startup.  The sentinel asserts the audit layer is
-    #         present and machine-checkable.
-    try:
-        from core.runtime_closure_audit import RUNTIME_CLOSURE_AUDIT_AUTHORITY as _RCA_AUTHORITY  # noqa
-
-        RUNTIME_CLOSURE_AUDIT_INTEGRATED: str = "API_ROUTES::RUNTIME_CLOSURE_AUDIT_INTEGRATED_V1"
-    except ImportError:
-        RUNTIME_CLOSURE_AUDIT_INTEGRATED: str = (  # type: ignore[no-redef]  # noqa: F841
-            "API_ROUTES::RUNTIME_CLOSURE_AUDIT_INTEGRATED_UNAVAILABLE"
-        )
 
     # -----------------------------------------------------------------------
     # PR4: Server-Sent Events (SSE) streaming endpoint — /api/v1/stream

@@ -99,106 +99,6 @@ def _import_raises_runtime_error(module_name: str) -> bool:
 # ===========================================================================
 
 
-class TestLegacyPurgeRegistry:
-    """core.legacy_purge_registry is importable and coherent."""
-
-    def test_module_importable(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY  # noqa: F401
-
-    def test_registry_non_empty(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        assert len(PURGE_REGISTRY) >= 10, (
-            "PURGE_REGISTRY must have at least 10 entries covering PR-3 " "through PR-10 decisions"
-        )
-
-    def test_all_entries_have_asset_path(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        for entry in PURGE_REGISTRY:
-            assert entry.asset_path, f"Missing asset_path on entry {entry}"
-
-    def test_all_entries_have_pr(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        for entry in PURGE_REGISTRY:
-            assert entry.pr.startswith("PR-"), f"entry.pr must be 'PR-N' format, got {entry.pr!r}"
-
-    def test_all_entries_have_rationale(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        for entry in PURGE_REGISTRY:
-            assert len(entry.rationale) >= 20, f"entry rationale is too short for {entry.asset_path!r}"
-
-    def test_purge_status_enum_values(self):
-        from core.legacy_purge_registry import PurgeStatus
-
-        expected = {
-            "hard_disabled",
-            "permanently_isolated",
-            "dead_reference_removed",
-            "wrapper_hardened",
-            "legacy_marker_added",
-        }
-        actual = {s.value for s in PurgeStatus}
-        assert actual == expected
-
-    def test_pr10_entries_present(self):
-        from core.legacy_purge_registry import get_entries_by_pr
-
-        pr10 = get_entries_by_pr("PR-10")
-        assert len(pr10) >= 2, (
-            "Expected at least 2 PR-10 entries " "(start_galaxy.py dead ref removal + wrapper hardening)"
-        )
-
-    def test_pr3_entries_present(self):
-        from core.legacy_purge_registry import get_entries_by_pr
-
-        pr3 = get_entries_by_pr("PR-3")
-        assert len(pr3) >= 7, "Expected at least 7 PR-3 hard-disable entries"
-
-    def test_get_purge_entry_found(self):
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("start_galaxy.py::_start_desktop()")
-        assert entry is not None
-        assert entry.status == PurgeStatus.DEAD_REFERENCE_REMOVED
-        assert entry.pr == "PR-10"
-
-    def test_get_purge_entry_missing(self):
-        from core.legacy_purge_registry import get_purge_entry
-
-        assert get_purge_entry("nonexistent/asset.py") is None
-
-    def test_get_entries_by_status_hard_disabled(self):
-        from core.legacy_purge_registry import PurgeStatus, get_entries_by_status
-
-        entries = get_entries_by_status(PurgeStatus.HARD_DISABLED)
-        assert len(entries) >= 7, "Expected at least 7 HARD_DISABLED entries"
-
-    def test_get_entries_by_status_wrapper_hardened(self):
-        from core.legacy_purge_registry import PurgeStatus, get_entries_by_status
-
-        entries = get_entries_by_status(PurgeStatus.WRAPPER_HARDENED)
-        # start_galaxy.py and start_l4.py have been fully removed (PERMANENTLY_ISOLATED).
-        # Other wrapper-hardened entries (e.g. gateway, task-router) must still be present.
-        assert len(entries) >= 1, "Expected at least 1 WRAPPER_HARDENED entry"
-
-    def test_run_ui_entry_hard_disabled(self):
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("enhancements/clients/windows_client/run_ui.py")
-        assert entry is not None
-        assert entry.status == PurgeStatus.HARD_DISABLED
-
-    def test_dashboard_entry_legacy_marker(self):
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("dashboard/")
-        assert entry is not None
-        assert entry.status == PurgeStatus.LEGACY_MARKER_ADDED
-
-
 # ===========================================================================
 # 2. TestStartGalaxyFullyRemoved
 # ===========================================================================
@@ -228,24 +128,6 @@ class TestStartGalaxyFullyRemoved:
         for name in ("unified_launcher.py", "launch_desktop.py", "system_manager.py", "install.py"):
             assert not (_ROOT / name).exists(), f"{name} 已退役，请用 python main.py"
 
-    def test_purge_registry_has_start_galaxy_entry(self):
-        """start_galaxy.py::_start_desktop() must still appear in the purge registry."""
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("start_galaxy.py::_start_desktop()")
-        assert entry is not None
-        assert entry.status == PurgeStatus.DEAD_REFERENCE_REMOVED
-
-    def test_purge_registry_start_galaxy_classified_isolated(self):
-        """start_galaxy.py wrapper entry must now be PERMANENTLY_ISOLATED."""
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("start_galaxy.py")
-        assert entry is not None
-        assert (
-            entry.status == PurgeStatus.PERMANENTLY_ISOLATED
-        ), f"start_galaxy.py must be PERMANENTLY_ISOLATED, got {entry.status}"
-
 
 # ===========================================================================
 # 3. TestStartL4FullyRemoved
@@ -260,16 +142,6 @@ class TestStartL4FullyRemoved:
             "start_l4.py must not exist — it has been permanently removed. "
             "Use 'python main.py' or 'python unified_launcher.py' instead."
         )
-
-    def test_purge_registry_start_l4_classified_isolated(self):
-        """start_l4.py wrapper entry must now be PERMANENTLY_ISOLATED."""
-        from core.legacy_purge_registry import PurgeStatus, get_purge_entry
-
-        entry = get_purge_entry("start_l4.py")
-        assert entry is not None
-        assert (
-            entry.status == PurgeStatus.PERMANENTLY_ISOLATED
-        ), f"start_l4.py must be PERMANENTLY_ISOLATED, got {entry.status}"
 
 
 # ===========================================================================
@@ -345,57 +217,6 @@ class TestLegacyMarkerFiles:
 # ===========================================================================
 # 7. TestPurgeRegistrySummary
 # ===========================================================================
-
-
-class TestPurgeRegistrySummary:
-    """purge_registry_summary() returns a well-formed dict."""
-
-    def test_summary_keys(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "total_entries" in summary
-        assert "by_status" in summary
-        assert "by_pr" in summary
-
-    def test_total_entries_positive(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert summary["total_entries"] >= 10
-
-    def test_by_pr_includes_pr10(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "PR-10" in summary["by_pr"]
-
-    def test_by_pr_includes_pr3(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "PR-3" in summary["by_pr"]
-
-    def test_by_status_includes_hard_disabled(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "hard_disabled" in summary["by_status"]
-
-    def test_by_status_includes_dead_reference_removed(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "dead_reference_removed" in summary["by_status"]
-
-    def test_summary_serializable(self):
-        import json
-
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        # Should not raise
-        json.dumps(summary)
 
 
 # ===========================================================================

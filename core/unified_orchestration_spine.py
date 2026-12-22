@@ -451,10 +451,9 @@ class DeviceOrchestrationSlot:
         ``registration_validity``, ``attachment_validity``,
         ``continuity_legality``, ``capability_fit``,
         ``execution_mode_eligibility``, ``occupancy``,
-        ``policy_allowance``, ``cross_device_reachability``,
-        ``delegated_handoff_acceptability``.
+        ``policy_allowance``, ``cross_device_reachability``.
     dimension_results
-        Per-dimension pass/fail results keyed by dimension name.  All ten
+        Per-dimension pass/fail results keyed by dimension name.  All nine
         dimensions are present when evaluation reached them; earlier-blocked
         slots carry only the dimensions evaluated before the blocking one.
     """

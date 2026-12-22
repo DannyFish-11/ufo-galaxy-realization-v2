@@ -1610,10 +1610,7 @@ def _reconcile_governance_artifact(
     reconciled by calling ``align_and_record()`` from
     :mod:`~core.flow_level_truth_ownership`, which writes a
     :class:`~core.flow_level_truth_ownership.FlowTruthDecisionArtifact` to
-    :class:`~core.flow_level_truth_ownership.FlowTruthAlignmentRuntime`.  This
-    ensures the artifact is visible to
-    :meth:`~core.delegated_flow_readiness_gate.DelegatedFlowReadinessGate._evaluate_truth_ownership`
-    as a canonical dimension input.
+    :class:`~core.flow_level_truth_ownership.FlowTruthAlignmentRuntime`.
 
     Policy: GOVERNANCE_ARTIFACT_IS_CANONICAL_GATE_INPUT_POLICY (defined above).
 

@@ -159,7 +159,6 @@ from core.conversation_continuity_truth import (
     ConversationContinuityVerdict,
     build_conversation_continuity_verdict,
 )
-from core.system_final_acceptance_verdict import AcceptanceDimensionId
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -821,68 +820,6 @@ def test_94_round_trip_preserves_generated_at():
 # ---------------------------------------------------------------------------
 
 
-def test_95_acceptance_dimension_has_conversation_continuity():
-    assert hasattr(AcceptanceDimensionId, "conversation_continuity")
-    assert AcceptanceDimensionId.conversation_continuity.value == "conversation_continuity"
-
-
-def test_96_all_dimensions_includes_conversation_continuity():
-    dims = AcceptanceDimensionId.all_dimensions()
-    assert AcceptanceDimensionId.conversation_continuity in dims
-
-
-def test_97_all_dimensions_returns_ten():
-    # 维度集有意增长(见 test_pr17_v2_system_final_acceptance_verdict 的说明):
-    # 钉当前精确数,误删被抓住,新增须连同此数一起有意更新。
-    assert len(AcceptanceDimensionId.all_dimensions()) == 18
-
-
-def test_98_from_string_returns_conversation_continuity():
-    assert AcceptanceDimensionId.from_string("conversation_continuity") == AcceptanceDimensionId.conversation_continuity
-
-
 # ---------------------------------------------------------------------------
 # 99-100: SystemFinalAcceptanceEvaluator integration
 # ---------------------------------------------------------------------------
-
-
-def test_99_evaluator_checklist_contains_conversation_continuity():
-    from core.system_final_acceptance_verdict import (
-        get_system_acceptance_evaluator,
-        reset_system_acceptance_evaluator,
-    )
-
-    reset_system_acceptance_evaluator()
-    try:
-        evaluator = get_system_acceptance_evaluator()
-        report = evaluator.evaluate()
-        assert "conversation_continuity" in report.checklist
-    finally:
-        reset_system_acceptance_evaluator()
-
-
-def test_100_baseline_probe_does_not_produce_authoritative():
-    """Acceptance evaluator MUST NOT produce authoritative_continuity_restored
-    for the conversation_continuity dimension in a baseline (no-evidence) probe."""
-    from core.system_final_acceptance_verdict import (
-        get_system_acceptance_evaluator,
-        reset_system_acceptance_evaluator,
-    )
-
-    reset_system_acceptance_evaluator()
-    try:
-        evaluator = get_system_acceptance_evaluator()
-        report = evaluator.evaluate()
-        item = report.checklist.get("conversation_continuity")
-        assert item is not None
-        # The baseline probe class must NOT be authoritative_continuity_restored
-        linkage = item.evidence_linkage or {}
-        baseline_class = linkage.get("baseline_probe_class", "")
-        assert baseline_class != "authoritative_continuity_restored", (
-            "Baseline probe must not report authoritative_continuity_restored "
-            "when no live recovery evidence is present."
-        )
-        baseline_is_auth = linkage.get("baseline_probe_is_authoritative", True)
-        assert baseline_is_auth is False
-    finally:
-        reset_system_acceptance_evaluator()

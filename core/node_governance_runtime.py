@@ -57,8 +57,7 @@ Diagnostics
 -----------
 Every eligibility decision is recorded as a :class:`NodeGovernanceEligibilityDecision`
 explaining which rules were applied and why the node was included or excluded.
-Call :func:`evaluate_node_governance_eligibility` for per-node decisions and
-:func:`build_governance_exclusion_report` for a bulk diagnostic snapshot.
+Call :func:`evaluate_node_governance_eligibility` for per-node decisions.
 
 Public API
 ----------
@@ -83,7 +82,6 @@ Functions::
 
     evaluate_node_governance_eligibility(node_info, governor_record=None)
     get_governance_eligible_nodes(nodes, governor=None)
-    build_governance_exclusion_report(nodes, governor=None)
     reset_governance_runtime_cache()
 """
 
@@ -431,81 +429,6 @@ def get_governance_eligible_nodes(
         if decision.eligible:
             eligible.append(node)
     return eligible
-
-
-def build_governance_exclusion_report(
-    nodes: Sequence[Any],
-    governor: Optional[Any] = None,
-    heartbeat_ttl: float = 60.0,
-) -> Dict[str, Any]:
-    """Build a diagnostic report of governance eligibility for *nodes*.
-
-    This function evaluates every node in *nodes* and returns a structured
-    report grouping nodes by eligibility and exclusion reason.  Use this for
-    operational diagnostics when investigating why nodes are absent from
-    canonical tool surfaces.
-
-    Parameters
-    ----------
-    nodes:
-        Sequence of :class:`~core.nodes.node_fabric_registry.NodeInfo` instances.
-    governor:
-        Optional :class:`~core.node_lifecycle_governor.NodeLifecycleGovernor`.
-    heartbeat_ttl:
-        Heartbeat TTL in seconds.
-
-    Returns
-    -------
-    dict
-        Structured report with keys:
-        - ``total``: total nodes evaluated.
-        - ``eligible_count``: nodes that pass all governance checks.
-        - ``excluded_count``: nodes excluded from the canonical path.
-        - ``eligible_nodes``: list of eligible node IDs.
-        - ``excluded_nodes``: list of dicts per excluded node with
-          ``node_id`` and ``exclusion_reasons``.
-        - ``exclusion_summary``: dict mapping each reason code to a count.
-        - ``authority``: module authority sentinel.
-        - ``report_at``: Unix epoch timestamp.
-    """
-    eligible_ids: List[str] = []
-    excluded_entries: List[Dict[str, Any]] = []
-    exclusion_summary: Dict[str, int] = {}
-
-    for node in nodes:
-        node_id = getattr(node, "node_id", str(node))
-        gov_record = None
-        if governor is not None and node_id is not None:
-            try:
-                gov_record = governor.get_record(node_id)
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
-        decision = evaluate_node_governance_eligibility(node, governor_record=gov_record, heartbeat_ttl=heartbeat_ttl)
-        if decision.eligible:
-            eligible_ids.append(node_id)
-        else:
-            excluded_entries.append(
-                {
-                    "node_id": node_id,
-                    "exclusion_reasons": list(decision.exclusion_reasons),
-                    "diagnostic_context": decision.diagnostic_context,
-                    "governor_consulted": decision.governor_consulted,
-                }
-            )
-            for reason in decision.exclusion_reasons:
-                exclusion_summary[reason] = exclusion_summary.get(reason, 0) + 1
-
-    return {
-        "total": len(nodes),
-        "eligible_count": len(eligible_ids),
-        "excluded_count": len(excluded_entries),
-        "eligible_nodes": eligible_ids,
-        "excluded_nodes": excluded_entries,
-        "exclusion_summary": exclusion_summary,
-        "governor_consulted": governor is not None,
-        "authority": NODE_GOVERNANCE_IS_RUNTIME_CONSTRAINT_AUTHORITY,
-        "report_at": time.time(),
-    }
 
 
 # ===========================================================================

@@ -251,11 +251,6 @@ class TestSentinels:
 class TestTieredStartupSmoke:
     """Smoke coverage for the tiered startup model without live services."""
 
-    def test_startup_tier_model_importable(self):
-        import core.startup_tier_model as m
-
-        assert m.STARTUP_TIER_MODEL_AUTHORITY
-
     def test_launcher_tier_constants_present(self):
         from launcher.node_startup import NodeSystemLauncher
 

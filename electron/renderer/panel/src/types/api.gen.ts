@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 482 条 · 组件 schema 120 个
+// 路径 446 条 · 组件 schema 120 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -30,8 +30,6 @@ export type ApiPath =
   | "/api/remote-desktop/disable"
   | "/api/remote-desktop/enable"
   | "/api/remote-desktop/status"
-  | "/api/v1/acceptance/cross-repo-chain"
-  | "/api/v1/acceptance/dual-repo-completeness-baseline"
   | "/api/v1/agent/activity"
   | "/api/v1/agent/autonomous"
   | "/api/v1/agent/create"
@@ -140,7 +138,6 @@ export type ApiPath =
   | "/api/v1/diagnostics/url-sentinel"
   | "/api/v1/discovery/status"
   | "/api/v1/errors/summary"
-  | "/api/v1/execution/merge-summary"
   | "/api/v1/existence/surface"
   | "/api/v1/federation/forward"
   | "/api/v1/federation/health"
@@ -186,16 +183,12 @@ export type ApiPath =
   | "/api/v1/memory/tasks"
   | "/api/v1/memory/thread"
   | "/api/v1/memory/unified/status"
-  | "/api/v1/mesh/android-lifecycle"
-  | "/api/v1/mesh/coordinator-summary"
-  | "/api/v1/mesh/memberships"
   | "/api/v1/mesh/participation-summary"
   | "/api/v1/mesh/peer_announce"
   | "/api/v1/mesh/peer_exchange"
   | "/api/v1/mesh/peers"
   | "/api/v1/mesh/probe"
   | "/api/v1/mesh/send"
-  | "/api/v1/mesh/session"
   | "/api/v1/mesh/stats"
   | "/api/v1/mesh/topology"
   | "/api/v1/mesh/worker"
@@ -265,7 +258,6 @@ export type ApiPath =
   | "/api/v1/operator/actions/audit"
   | "/api/v1/operator/actions/availability"
   | "/api/v1/operator/audit-records"
-  | "/api/v1/operator/board/operable-truth"
   | "/api/v1/operator/decision-timeline"
   | "/api/v1/operator/devices/dispatch-readiness"
   | "/api/v1/operator/devices/ecosystem"
@@ -290,7 +282,6 @@ export type ApiPath =
   | "/api/v1/operator/nats"
   | "/api/v1/operator/override"
   | "/api/v1/operator/permission-safety"
-  | "/api/v1/operator/pr4/snapshot"
   | "/api/v1/operator/presence/ambient"
   | "/api/v1/operator/presence/ambient/halt"
   | "/api/v1/operator/recovery/continuation/{task_id}"
@@ -307,7 +298,6 @@ export type ApiPath =
   | "/api/v1/pair/trust"
   | "/api/v1/panel/feed"
   | "/api/v1/panel/self"
-  | "/api/v1/panel/unified"
   | "/api/v1/participants"
   | "/api/v1/participants/register"
   | "/api/v1/participants/{device_id}/disconnect"
@@ -319,28 +309,7 @@ export type ApiPath =
   | "/api/v1/presence/island/{card_id}"
   | "/api/v1/presence/stop"
   | "/api/v1/presence/unresolved-actions"
-  | "/api/v1/projection/agent-dispatch"
-  | "/api/v1/projection/canonical-routing"
-  | "/api/v1/projection/clone-to-use-acceptance"
-  | "/api/v1/projection/cross_device_routing"
-  | "/api/v1/projection/desktop-status-board"
-  | "/api/v1/projection/device-formation"
-  | "/api/v1/projection/dual-repo-integrated-system-contract"
-  | "/api/v1/projection/execution_policy"
-  | "/api/v1/projection/governance"
-  | "/api/v1/projection/operability-contract"
-  | "/api/v1/projection/operational-readiness"
-  | "/api/v1/projection/policy-alignment"
-  | "/api/v1/projection/return"
-  | "/api/v1/projection/routing-explanation"
   | "/api/v1/projection/runtime"
-  | "/api/v1/projection/runtime-governance"
-  | "/api/v1/projection/runtime-truth"
-  | "/api/v1/projection/runtime/multi-device"
-  | "/api/v1/projection/runtime/recovery"
-  | "/api/v1/projection/runtime/session-snapshot"
-  | "/api/v1/projection/server-canonicalization-status"
-  | "/api/v1/projection/task_semantics"
   | "/api/v1/protocols/capabilities"
   | "/api/v1/protocols/capabilities/{capability_id}/disable"
   | "/api/v1/protocols/capabilities/{capability_id}/enable"
@@ -384,10 +353,7 @@ export type ApiPath =
   | "/api/v1/results/isolated/{key}/retry"
   | "/api/v1/runtime/domain"
   | "/api/v1/runtime/phase-ledger"
-  | "/api/v1/runtime/result-merge-summary"
   | "/api/v1/runtime/scope-authority"
-  | "/api/v1/runtime/source-dispatch-summary"
-  | "/api/v1/runtime/takeover"
   | "/api/v1/security/audit"
   | "/api/v1/security/connection-provenance"
   | "/api/v1/security/context-provenance"
@@ -414,12 +380,10 @@ export type ApiPath =
   | "/api/v1/slo/operational"
   | "/api/v1/strategy/mappings"
   | "/api/v1/stream"
-  | "/api/v1/system/completion-status"
   | "/api/v1/system/config"
   | "/api/v1/system/container-runtime"
   | "/api/v1/system/container-runtime/choice"
   | "/api/v1/system/container-runtime/test"
-  | "/api/v1/system/dual-repo-progress"
   | "/api/v1/system/health"
   | "/api/v1/system/mcp"
   | "/api/v1/system/mode-status"
@@ -516,8 +480,6 @@ export const API_METHODS = {
   "/api/remote-desktop/disable": ["post"],
   "/api/remote-desktop/enable": ["post"],
   "/api/remote-desktop/status": ["get"],
-  "/api/v1/acceptance/cross-repo-chain": ["get"],
-  "/api/v1/acceptance/dual-repo-completeness-baseline": ["get"],
   "/api/v1/agent/activity": ["get"],
   "/api/v1/agent/autonomous": ["post"],
   "/api/v1/agent/create": ["post"],
@@ -626,7 +588,6 @@ export const API_METHODS = {
   "/api/v1/diagnostics/url-sentinel": ["get"],
   "/api/v1/discovery/status": ["get"],
   "/api/v1/errors/summary": ["get"],
-  "/api/v1/execution/merge-summary": ["get"],
   "/api/v1/existence/surface": ["get"],
   "/api/v1/federation/forward": ["post"],
   "/api/v1/federation/health": ["get"],
@@ -672,16 +633,12 @@ export const API_METHODS = {
   "/api/v1/memory/tasks": ["get"],
   "/api/v1/memory/thread": ["get"],
   "/api/v1/memory/unified/status": ["get"],
-  "/api/v1/mesh/android-lifecycle": ["get"],
-  "/api/v1/mesh/coordinator-summary": ["get"],
-  "/api/v1/mesh/memberships": ["get"],
   "/api/v1/mesh/participation-summary": ["get"],
   "/api/v1/mesh/peer_announce": ["post"],
   "/api/v1/mesh/peer_exchange": ["post"],
   "/api/v1/mesh/peers": ["get"],
   "/api/v1/mesh/probe": ["post"],
   "/api/v1/mesh/send": ["post"],
-  "/api/v1/mesh/session": ["get"],
   "/api/v1/mesh/stats": ["get"],
   "/api/v1/mesh/topology": ["get"],
   "/api/v1/mesh/worker": ["get"],
@@ -751,7 +708,6 @@ export const API_METHODS = {
   "/api/v1/operator/actions/audit": ["get"],
   "/api/v1/operator/actions/availability": ["get"],
   "/api/v1/operator/audit-records": ["get"],
-  "/api/v1/operator/board/operable-truth": ["get"],
   "/api/v1/operator/decision-timeline": ["get"],
   "/api/v1/operator/devices/dispatch-readiness": ["get"],
   "/api/v1/operator/devices/ecosystem": ["get"],
@@ -776,7 +732,6 @@ export const API_METHODS = {
   "/api/v1/operator/nats": ["get"],
   "/api/v1/operator/override": ["delete", "get", "put"],
   "/api/v1/operator/permission-safety": ["get"],
-  "/api/v1/operator/pr4/snapshot": ["get"],
   "/api/v1/operator/presence/ambient": ["get"],
   "/api/v1/operator/presence/ambient/halt": ["post"],
   "/api/v1/operator/recovery/continuation/{task_id}": ["get"],
@@ -793,7 +748,6 @@ export const API_METHODS = {
   "/api/v1/pair/trust": ["post"],
   "/api/v1/panel/feed": ["get"],
   "/api/v1/panel/self": ["get"],
-  "/api/v1/panel/unified": ["get"],
   "/api/v1/participants": ["get"],
   "/api/v1/participants/register": ["post"],
   "/api/v1/participants/{device_id}/disconnect": ["post"],
@@ -805,28 +759,7 @@ export const API_METHODS = {
   "/api/v1/presence/island/{card_id}": ["delete"],
   "/api/v1/presence/stop": ["post"],
   "/api/v1/presence/unresolved-actions": ["get"],
-  "/api/v1/projection/agent-dispatch": ["get"],
-  "/api/v1/projection/canonical-routing": ["get"],
-  "/api/v1/projection/clone-to-use-acceptance": ["get"],
-  "/api/v1/projection/cross_device_routing": ["get"],
-  "/api/v1/projection/desktop-status-board": ["get"],
-  "/api/v1/projection/device-formation": ["get"],
-  "/api/v1/projection/dual-repo-integrated-system-contract": ["get"],
-  "/api/v1/projection/execution_policy": ["get"],
-  "/api/v1/projection/governance": ["get"],
-  "/api/v1/projection/operability-contract": ["get"],
-  "/api/v1/projection/operational-readiness": ["get"],
-  "/api/v1/projection/policy-alignment": ["get"],
-  "/api/v1/projection/return": ["get"],
-  "/api/v1/projection/routing-explanation": ["get"],
   "/api/v1/projection/runtime": ["get"],
-  "/api/v1/projection/runtime-governance": ["get"],
-  "/api/v1/projection/runtime-truth": ["get"],
-  "/api/v1/projection/runtime/multi-device": ["get"],
-  "/api/v1/projection/runtime/recovery": ["get"],
-  "/api/v1/projection/runtime/session-snapshot": ["get"],
-  "/api/v1/projection/server-canonicalization-status": ["get"],
-  "/api/v1/projection/task_semantics": ["get"],
   "/api/v1/protocols/capabilities": ["get"],
   "/api/v1/protocols/capabilities/{capability_id}/disable": ["post"],
   "/api/v1/protocols/capabilities/{capability_id}/enable": ["post"],
@@ -870,10 +803,7 @@ export const API_METHODS = {
   "/api/v1/results/isolated/{key}/retry": ["post"],
   "/api/v1/runtime/domain": ["get"],
   "/api/v1/runtime/phase-ledger": ["get"],
-  "/api/v1/runtime/result-merge-summary": ["get"],
   "/api/v1/runtime/scope-authority": ["get"],
-  "/api/v1/runtime/source-dispatch-summary": ["get"],
-  "/api/v1/runtime/takeover": ["post"],
   "/api/v1/security/audit": ["get"],
   "/api/v1/security/connection-provenance": ["get"],
   "/api/v1/security/context-provenance": ["get"],
@@ -900,12 +830,10 @@ export const API_METHODS = {
   "/api/v1/slo/operational": ["get"],
   "/api/v1/strategy/mappings": ["get"],
   "/api/v1/stream": ["get"],
-  "/api/v1/system/completion-status": ["get"],
   "/api/v1/system/config": ["get"],
   "/api/v1/system/container-runtime": ["get"],
   "/api/v1/system/container-runtime/choice": ["post"],
   "/api/v1/system/container-runtime/test": ["post"],
-  "/api/v1/system/dual-repo-progress": ["get"],
   "/api/v1/system/health": ["get"],
   "/api/v1/system/mcp": ["get"],
   "/api/v1/system/mode-status": ["get"],

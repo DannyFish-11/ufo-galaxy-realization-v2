@@ -477,33 +477,6 @@ class TestFindNodeKeyCompatBehaviour:
 class TestProjectionSentinel:
     """The PR-10 projection sentinel is importable and not the UNAVAILABLE stub."""
 
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_importable(self) -> None:
-        from core.routes.projection import OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10
-
-        assert OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10 is not None
-
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_not_unavailable(self) -> None:
-        from core.routes.projection import OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10
-
-        assert "UNAVAILABLE" not in OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10
-
-    @pytest.mark.skipif(
-        True,
-        reason="projection.py requires fastapi; skip in minimal test environment",
-    )
-    def test_sentinel_has_pr10_v1_prefix(self) -> None:
-        from core.routes.projection import OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10
-
-        assert "ALIGNED_PR10_V1" in OPENCLAWD_CANONICAL_NODE_TOOL_EXPOSURE_ALIGNED_PR10
-
     def test_authority_module_sentinel_directly(self) -> None:
         """Authority sentinel can be verified without fastapi."""
         m = _import_authority()

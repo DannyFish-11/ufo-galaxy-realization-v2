@@ -866,11 +866,11 @@ def summarize_dispatch_policy_alignment(
     Parameters
     ----------
     dispatch_summary:
-        Optional :class:`~core.agent_governance.dispatch_summary.DispatchSummary`
-        (PR-18) or compatible dict/object.
+        Optional dispatch summary with a ``status`` field
+        as dict or object.
     handoff_policy:
-        Optional :class:`~core.agent_governance.handoff_policy.HandoffPolicy`
-        (PR-18) or compatible dict/object.
+        Optional handoff policy (``ack_required`` / ``recovery_permitted`` / ``max_handoff_depth``)
+        as dict or object.
     """
     try:
         if dispatch_summary is None and handoff_policy is None:
@@ -1172,10 +1172,10 @@ def build_execution_policy_alignment_surface(
     execution_trace_envelope:
         Optional :class:`~contracts.execution_trace.ExecutionTraceEnvelope` (PR-25).
     dispatch_summary:
-        Optional :class:`~core.agent_governance.dispatch_summary.DispatchSummary`
+        Optional dispatch summary with a ``status`` field
         (PR-18).
     handoff_policy:
-        Optional :class:`~core.agent_governance.handoff_policy.HandoffPolicy`
+        Optional handoff policy (``ack_required`` / ``recovery_permitted`` / ``max_handoff_depth``)
         (PR-18).
     tri_state_phase:
         Optional tri-state phase override.

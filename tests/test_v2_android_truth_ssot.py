@@ -709,58 +709,6 @@ class TestGroupH_FormatCompatibility:
 # ---------------------------------------------------------------------------
 
 
-class TestGroupI_PanelAggregationSSOT:
-    """I01–I02：unified_panel_aggregation 通过 SSOT block 消费 participation verdict。"""
-
-    def test_I01_panel_uses_ssot_build_v2_android_truth_block(self) -> None:
-        """I01：panel aggregation 调用 build_v2_android_truth_block 而非直接调用 participation module。"""
-        from core.unified_panel_aggregation import UnifiedPanelAggregationService, UnifiedPanelPayload
-
-        snap = SimpleNamespace(device_id="dev_panel_test")
-        service = UnifiedPanelAggregationService()
-        payload = UnifiedPanelPayload()
-
-        with (
-            patch(
-                "core.android_device_state_store.list_device_state_snapshots",
-                return_value=[snap],
-            ),
-            patch("core.v2_android_truth_ssot.build_v2_android_truth_block") as mock_build,
-        ):
-            from core.v2_android_truth_ssot import V2AndroidTruthBlock
-
-            mock_blk = V2AndroidTruthBlock(
-                device_id="dev_panel_test",
-                participation_tier="dispatch_eligible",
-                dispatch_eligible=True,
-            )
-            mock_build.return_value = mock_blk
-
-            service._fill_android_participation_verdict(payload)
-
-        mock_build.assert_called_once_with("dev_panel_test")
-        assert payload.android_participation_verdict.get("tier") == "dispatch_eligible"
-        assert payload.runtime_decision_reasoning.get("participation_tier") == "dispatch_eligible"
-
-    def test_I02_panel_no_snapshots_returns_no_connected_devices(self) -> None:
-        """I02：无快照时 android_participation_verdict 包含 no_connected_devices 原因。"""
-        from core.unified_panel_aggregation import UnifiedPanelAggregationService, UnifiedPanelPayload
-
-        service = UnifiedPanelAggregationService()
-        payload = UnifiedPanelPayload()
-
-        with patch(
-            "core.android_device_state_store.list_device_state_snapshots",
-            return_value=[],
-        ):
-            service._fill_android_participation_verdict(payload)
-
-        verdict = payload.android_participation_verdict
-        assert verdict.get("tier") == "local_only"
-        assert "no_connected_devices" in verdict.get("blocking_reasons", [])
-        assert payload.runtime_decision_reasoning.get("blocking_reasons") == ["no_connected_devices"]
-
-
 # ---------------------------------------------------------------------------
 # 组 J：unified_result_ingress android_truth_context
 # ---------------------------------------------------------------------------
@@ -889,49 +837,3 @@ class TestGroupK_StateContractSSOT:
 
         assert result.participation_tier == "fully_attached"
         assert result.device_id == "dev_contract_k01"
-
-    def test_K02_caller_supplied_participation_evidence_takes_priority(self) -> None:
-        """K02：调用方预先提供 participation_evidence 时优先使用，不重新调用 SSOT。"""
-        from core.operational_registration_path import (
-            OnboardingValidation,
-            OperationalRegistrationPath,
-            ValidationStatus,
-        )
-        from core.v2_unified_state_contract import build_v2_unified_state_contract
-
-        path = MagicMock(spec=OperationalRegistrationPath)
-        path.system_identity = {}
-        path.path_tier = "main_chain"
-        path.main_chain_kinds = []
-        path.tier = MagicMock(value="main_chain")
-        validation = MagicMock(spec=OnboardingValidation)
-        validation.overall_status = ValidationStatus.PASS
-        validation.summary = "ok"
-        validation.checks = []
-
-        supplied_evidence = {
-            "tier": "distributed_participant",
-            "blocking_reasons": [],
-            "tier_derivation_notes": ["caller_supplied"],
-            "source": "test_caller",
-            "transition_history": [],
-            "last_signal": None,
-            "prior_tier": None,
-        }
-
-        with patch("core.v2_android_truth_ssot.build_v2_android_truth_block") as mock_ssot:
-            try:
-                contract = build_v2_unified_state_contract(
-                    path=path,
-                    validation=validation,
-                    kind_states=[],
-                    route_paths=["/api/v1/health"],
-                    participation_evidence=supplied_evidence,
-                )
-                # SSOT should NOT have been called since participation_evidence was supplied
-                mock_ssot.assert_not_called()
-                raw = contract.raw_signals
-                assert raw.get("android_network_participation_tier") == "distributed_participant"
-            except Exception:
-                # If the contract build fails due to mock path, verify SSOT was not called
-                mock_ssot.assert_not_called()

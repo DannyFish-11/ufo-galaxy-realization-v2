@@ -9,7 +9,6 @@ adapter layers instead of parallel runtime/governance authorities.
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Tuple
@@ -208,31 +207,4 @@ def build_capability_registry_ingress_contract() -> Dict[str, object]:
         ],
         "specialists_as_tools_relation": "capability catalog serves tool sub-layer, not vice versa",
         "android_link_surface": list(get_android_integration_surface_paths()),
-    }
-
-
-def build_peripheral_capability_boundary_snapshot() -> Dict[str, object]:
-    surfaces = [s.to_dict() for s in PERIPHERAL_CAPABILITY_SURFACE_REGISTRY]
-    by_role: Dict[str, int] = {}
-    constrained: List[str] = []
-    for surface in PERIPHERAL_CAPABILITY_SURFACE_REGISTRY:
-        by_role[surface.role.value] = by_role.get(surface.role.value, 0) + 1
-        if surface.may_not_claim_runtime_authority:
-            constrained.append(surface.surface_id)
-    return {
-        "authority": PERIPHERAL_CAPABILITY_BOUNDARY_AUTHORITY,
-        "sentinel": PERIPHERAL_CAPABILITY_BOUNDARY_PR10V2_SENTINEL,
-        "policies": [
-            PERIPHERAL_LAYERS_ARE_INGRESS_NOT_RUNTIME_AUTHORITY_POLICY,
-            SPECIALISTS_AS_TOOLS_SUBLAYER_NOT_PARALLEL_MAINLINE_POLICY,
-            OUTWARD_PROJECTION_OPERATOR_ARE_CONSUMERS_NOT_GOVERNANCE_POLICY,
-            ANDROID_LINK_MUST_FLOW_THROUGH_CANONICAL_CHAIN_POLICY,
-            NO_NEW_PARALLEL_PERIPHERAL_RUNTIME_POLICY,
-        ],
-        "total_surfaces": len(surfaces),
-        "by_role": by_role,
-        "constrained_surfaces": constrained,
-        "android_v2_link_surfaces": list(get_android_integration_surface_paths()),
-        "surfaces": surfaces,
-        "generated_at": time.time(),
     }

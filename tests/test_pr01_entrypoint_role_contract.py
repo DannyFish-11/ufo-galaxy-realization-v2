@@ -152,20 +152,3 @@ def test_legacy_launchers_point_to_main_py_first():
     import pathlib as _pl
 
     assert not (_pl.Path(__file__).parent.parent / "scripts" / "launcher_v2.py").exists()
-
-
-def test_legacy_registry_recommendations_demote_non_main_launchers():
-    from core.legacy_purge_registry import get_purge_entry
-    from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
-
-    run_ui_entry = LEGACY_PATH_REGISTRY["enhancements.clients.windows_client.run_ui"]
-    assert "python main.py" in run_ui_entry.recommendation
-    assert "unified_launcher" not in run_ui_entry.recommendation, "不该再推荐已删除的启动器"
-
-    run_ui_purge_entry = get_purge_entry("enhancements/clients/windows_client/run_ui.py")
-    assert run_ui_purge_entry is not None
-    assert run_ui_purge_entry.canonical_replacement.startswith("python main.py")
-
-    start_galaxy_entry = get_purge_entry("start_galaxy.py")
-    assert start_galaxy_entry is not None
-    assert start_galaxy_entry.canonical_replacement.startswith("python main.py")

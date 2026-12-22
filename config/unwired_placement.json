@@ -47,6 +47,12 @@
     "唯一导入方是 core/android_participant_truth_ingress.py：安卓参与方真相那一侧，按所有者安排暂缓"
    ]
   },
+  "core/canonical_task.py": {
+   "CanonicalTaskRuntime.list_allocation_records": [
+    "object",
+    "分配记录的只读列举；测试靠它核对落盘与重载"
+   ]
+  },
   "core/capability_assimilation.py": {
    "CapabilityAssimilationLayer.mark_stale_if_expired": [
     "object",
@@ -157,18 +163,6 @@
    "CommandRouter.normalize_legacy_ingress": [
     "delete",
     "非信封载荷已在各入口（android_bridge、app.py）各自转信封；这是第二套归一化"
-   ]
-  },
-  "core/compat_fallback_authority_guard.py": {
-   "block_compat_influence_at_decision_site": [
-    "delete",
-    "登记册里的兼容影响点在生产里没有一个决策点调用 PR-9 的检查（check_canonical_authority_at_decision_site 只被本模块自己调）；门写好了、门后没有路"
-   ]
-  },
-  "core/compat_legacy_path_blocking_canonicalization.py": {
-   "*": [
-    "object",
-    "legacy 记录上的判定方法，随 block_compat_influence_at_decision_site 一起"
    ]
   },
   "core/concurrency_manager.py": {
@@ -297,20 +291,16 @@
     "迁移期的新旧选路差异遥测（模块自标 legacy）。唯一还在用的是 entrypoint_router 的 record_entry_mode_diff；跨设备候选选择已只剩新路径，没有「旧的」可比"
    ]
   },
+  "core/decision_timeline.py": {
+   "record_decision_event": [
+    "delete",
+    "生产里没有写入方也没有读取方"
+   ]
+  },
   "core/degraded_operation_envelope.py": {
    "envelope_summary": [
     "object",
     "降级信封的紧凑摘要，openclawd 构造信封后按需调用；投影端点已直接给出完整信封"
-   ]
-  },
-  "core/delegated_flow_decision_history.py": {
-   "*": [
-    "object",
-    "证据状态自带判定；读这份历史的验收面（system_final_acceptance_verdict 等）按需调用"
-   ],
-   "record_delegated_flow_event": [
-    "wire",
-    "安卓委托流状态变化处（安卓相关，按你的意思先放着）"
    ]
   },
   "core/delegated_flow_persistence.py": {
@@ -353,6 +343,12 @@
    "*": [
     "delete",
     "legacy 的桌面视图模型；面板只认 WS payload.render（docs/RENDER_CONTRACT_DIRECTION.md）"
+   ]
+  },
+  "core/desktop_presence_runtime.py": {
+   "DesktopPresenceRuntime.run_source_recovery_cycle": [
+    "product",
+    "主音视频源失效后重新选主；要不要自动跑由所有者定"
    ]
   },
   "core/device_agent_manager.py": {
@@ -495,16 +491,28 @@
     "to_dict 的便利包装"
    ]
   },
-  "core/governance_validation_gate.py": {
-   "*": [
-    "delete",
-    "模块级便利函数；调用方都直接用类"
-   ]
-  },
   "core/grounded_planner.py": {
    "to_task_assign": [
     "delete",
     "core/routes/ui_act.py 的设计是本机经仲裁器执行，跨设备明确拒绝并指向 agent_deploy + agent_execute；把规划动作以 TASK_ASSIGN 直接下发设备正是它刻意不走的路。有测试引用，删除待授权"
+   ]
+  },
+  "core/huggingface_model_manager.py": {
+   "HuggingFaceModelManager.download_llm": [
+    "object",
+    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
+   ],
+   "HuggingFaceModelManager.download_vlm": [
+    "object",
+    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
+   ],
+   "HuggingFaceModelManager.download_asr": [
+    "object",
+    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
+   ],
+   "HuggingFaceModelManager.download_embedding": [
+    "object",
+    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
    ]
   },
   "core/hybrid_orchestration_continuity.py": {
@@ -551,12 +559,6 @@
     "安卓 Mesh 参与信号的入口，安卓相关，先放着"
    ]
   },
-  "core/mesh/mesh_runtime_center_state.py": {
-   "*": [
-    "object",
-    "状态机的判定函数；推进中心侧 Mesh 状态时用"
-   ]
-  },
   "core/mesh/mesh_session_coordinator.py": {
    "MeshSessionCoordinator.update_with_dispatch_result": [
     "delete",
@@ -601,16 +603,16 @@
     "图的查询方法：随 core/model_topology/routing_policy.py 需要按类别/供应商筛选时用"
    ]
   },
+  "core/model_topology/provider_inventory.py": {
+   "*": [
+    "object",
+    "清单只能由 runtime/config.json 的 provider 维度（没有运行时读取方、是座孤岛，tests/test_config_json_dims_have_no_runtime_reader.py 钉着）或已退役的 dashboard 快照构造，接进只读视图会让面板拿没人遵守的数据当事实。要用它，先要有从运行中的路由器构造清单的来源；诊断面现在直接读路由器（/api/v1/diagnostics/internals/provider_inventory）"
+   ]
+  },
   "core/model_topology/topology_router.py": {
    "*": [
     "delete",
     "legacy：投影用单相 route()，三相一起算无人调用"
-   ]
-  },
-  "core/multi_device_canonical_governance.py": {
-   "*": [
-    "object",
-    "裁决对象上的判定，随 core/system_final_acceptance_verdict.py 读裁决时用"
    ]
   },
   "core/multi_device_control_integrity.py": {
@@ -643,6 +645,14 @@
    "PerceptionSourceRegistry.update_quality": [
     "delete",
     "同上：没有按注册表 source_id 测到时延 / 质量的摄入点，回写的数没有来源。有测试引用，删除待授权"
+   ],
+   "PerceptionSourceRegistry.mark_degraded": [
+    "object",
+    "感知源健康上报：由采集端在读帧失败时调，随 run_source_recovery_cycle 一起接"
+   ],
+   "PerceptionSourceRegistry.mark_inactive": [
+    "object",
+    "感知源健康上报：由采集端在关闭时调，随 run_source_recovery_cycle 一起接"
    ]
   },
   "core/native_modal.py": {
@@ -701,6 +711,12 @@
     "legacy 的便利包装"
    ]
   },
+  "core/node_protocol.py": {
+   "*": [
+    "wire",
+    "安卓 / WebSocket 旧格式互转与节点请求，安卓相关，按所有者的意思先放着；误删后已恢复"
+   ]
+  },
   "core/node_registry.py": {
    "NodeRegistry.load_all_nodes": [
     "object",
@@ -731,6 +747,10 @@
    "NodeFabricRegistry.mark_offline_if_stale": [
     "object",
     "启动器拉起的节点存活由进程 / HTTP 健康判（launcher/node_startup.py 进程退出时写 offline），从不往 NodeFabricRegistry 发心跳 —— 按心跳年龄扫，60 秒后全部节点会被判离线。只对真在发心跳的节点（远端自注册）才成立，等那类节点出现再按来源分开扫"
+   ],
+   "NodeFabricRegistry.list_by_architectural_class": [
+    "object",
+    "注册表上的按类筛选；唯一调用方（节点边界报告）已随 2026-12 治理冗余清理删除"
    ]
   },
   "core/openclawd_memory_backflow.py": {
@@ -781,12 +801,6 @@
     "已被网关的 galaxy_legacy_dispatch_total 指标（galaxy_gateway/observability.py，含告警规则）取代，两套计数重复"
    ]
   },
-  "core/outward_runtime_truth.py": {
-   "*": [
-    "delete",
-    "legacy：对外真相由 core/routes/projection.py 的编译器产出，这几个分类 / 计数无人读"
-   ]
-  },
   "core/perception/desktop_perception_store.py": {
    "DesktopPerceptionStore.has_fresh_frame": [
     "delete",
@@ -815,12 +829,6 @@
     "把 Agent 从一台设备迁到另一台 —— 依赖端侧执行沙盒（不可达模块 local_agent_runtime），要做就和它一起定"
    ]
   },
-  "core/recovery_truth_surface.py": {
-   "*": [
-    "object",
-    "报告对象自带判定；读恢复真相的验收面按需调用"
-   ]
-  },
   "core/reliability_contract/retry_policy.py": {
    "*": [
     "object",
@@ -831,24 +839,6 @@
    "*": [
     "object",
     "结果对象上的转换方法，调用方需要枚举时用"
-   ]
-  },
-  "core/repo_layout_registry.py": {
-   "*": [
-    "delete",
-    "legacy、零导入"
-   ]
-  },
-  "core/runtime_closure_audit.py": {
-   "persist_conflict_artifacts": [
-    "object",
-    "随 run_closure_audit 一起：审计发现冲突时落盘"
-   ]
-  },
-  "core/runtime_invariant_enforcement.py": {
-   "*": [
-    "delete",
-    "零导入；不变量检查已由 scripts/check_* 守卫承担"
    ]
   },
   "core/runtime_readiness_matrix.py": {
@@ -939,24 +929,6 @@
     "账本原始视图；对外读面已是本轮的 GET /api/v1/results/isolated（只出类型化字段）"
    ]
   },
-  "core/truth_conflict_enforcement.py": {
-   "*": [
-    "delete",
-    "legacy、零导入"
-   ]
-  },
-  "core/truth_integration_layer.py": {
-   "is_device_available_canonical": [
-    "delete",
-    "resolve_device_truth(...).is_available 的一行包装；选设备的各调用方已各自按在线过滤，塞进 select_best_device 会把 UDM 里查不到的候选一律否决（池子的判据是「UDM 明确说不行才不行」）"
-   ]
-  },
-  "core/ui_surface_authority.py": {
-   "*": [
-    "delete",
-    "legacy、零导入"
-   ]
-  },
   "core/unified/capability_resolver.py": {
    "*": [
     "object",
@@ -979,6 +951,12 @@
    "IdempotencyStore.record_failed": [
     "object",
     "整个 IdempotencyStore 在生产里没有使用者（get_idempotency_store 只被 core/unified/__init__.py 再导出）；投递路径真接入幂等存储时，失败分支一并调它"
+   ]
+  },
+  "core/unified/release_gate.py": {
+   "ReleaseGate.require_enabled": [
+    "object",
+    "开关对象上的强制判定；生产里用的是 is_enabled"
    ]
   },
   "core/unified/state_schema.py": {
@@ -1035,6 +1013,12 @@
    "*": [
     "object",
     "同步取事件的便利方法，异步迭代是规范用法"
+   ]
+  },
+  "core/voice_loop.py": {
+   "VoiceLoop.process_once": [
+    "object",
+    "所有者决定保留：VoiceLoop 的非流式一次性处理入口（预录音频）。实时路径 VoiceLoop.start() → AudioCaptureService.add_whisper_callback 已改走 modality_bridge.transcribe_pcm（原生听优先、回落 Whisper）；一次性转写的 HTTP 面是 /v1/audio/transcriptions"
    ]
   },
   "galaxy_gateway/agent_bridge.py": {
@@ -1125,10 +1109,28 @@
     "扩展点：随 execute_custom 一起"
    ]
   },
-  "nodes/Node_72_KnowledgeBase/knowledge_base_system.py": {
-   "KnowledgeBaseSystem.update_knowledge": [
-    "delete",
-    "节点 72 的 HTTP 面走 main.py 的 KnowledgeBaseService.update_entry；这个文件的 KnowledgeBaseSystem 只有测试在用。此前唯一的「引用」是 Node_70 模板 help 里写死的字符串 update_knowledge（第 10 轮改成照实列服务上的方法后消失）。有测试引用（tests/test_core_fixes.py），删除待授权"
+  "nodes/Node_127_BambuLab/enhanced_bambu_controller.py": {
+   "*": [
+    "object",
+    "拓竹打印机增强控制（错误检查、温度 / 进度报告）：设备能力，等有真实打印机接入时接进 Node_127 main.py；误删后已恢复"
+   ]
+  },
+  "nodes/Node_33_ADB/cluster_manager.py": {
+   "*": [
+    "wire",
+    "安卓侧（ADB 多台手机并行执行），按所有者的意思先放着；误删后已恢复"
+   ]
+  },
+  "nodes/Node_43_MAVLink/universal_drone_controller.py": {
+   "*": [
+    "object",
+    "无人机航点任务与录像：设备能力，等有真实无人机接入时由节点 app 挂出；误删后已恢复"
+   ]
+  },
+  "nodes/Node_70_AutonomousLearning/core/autonomous_learning_engine.py": {
+   "*": [
+    "wire",
+    "观察 → 泛化技能 → 生成 ADB 命令的学习流程，安卓相关，先放着。注意这份引擎副本目前没有任何进程加载（节点在跑的是 main.py 里的引擎）；误删后已恢复"
    ]
   },
   "nodes/Node_71_MultiDeviceCoordination/main.py": {
@@ -1143,70 +1145,10 @@
     "Task.update_progress / TaskQueue.dequeue / TaskQueue.is_empty：调度器（core/task_scheduler.py）按优先级 + 依赖从 TaskQueue.snapshot() 挑任务再 remove，不走 FIFO 出队；进度在 _complete_task 直接置 1.0，调度器不追踪子任务完成数，没有要逐个更新进度的地方。有测试引用（本节点 tests/test_models.py），删除待授权"
    ]
   },
-  "core/voice_loop.py": {
-   "VoiceLoop.process_once": [
-    "object",
-    "所有者决定保留：VoiceLoop 的非流式一次性处理入口（预录音频）。实时路径 VoiceLoop.start() → AudioCaptureService.add_whisper_callback 已改走 modality_bridge.transcribe_pcm（原生听优先、回落 Whisper）；一次性转写的 HTTP 面是 /v1/audio/transcriptions"
-   ]
-  },
-  "core/huggingface_model_manager.py": {
-   "HuggingFaceModelManager.download_llm": [
-    "object",
-    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
-   ],
-   "HuggingFaceModelManager.download_vlm": [
-    "object",
-    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
-   ],
-   "HuggingFaceModelManager.download_asr": [
-    "object",
-    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
-   ],
-   "HuggingFaceModelManager.download_embedding": [
-    "object",
-    "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
-   ]
-  },
-  "nodes/Node_33_ADB/cluster_manager.py": {
-   "*": [
-    "wire",
-    "安卓侧（ADB 多台手机并行执行），按所有者的意思先放着；误删后已恢复"
-   ]
-  },
-  "core/node_protocol.py": {
-   "*": [
-    "wire",
-    "安卓 / WebSocket 旧格式互转与节点请求，安卓相关，按所有者的意思先放着；误删后已恢复"
-   ]
-  },
-  "nodes/Node_70_AutonomousLearning/core/autonomous_learning_engine.py": {
-   "*": [
-    "wire",
-    "观察 → 泛化技能 → 生成 ADB 命令的学习流程，安卓相关，先放着。注意这份引擎副本目前没有任何进程加载（节点在跑的是 main.py 里的引擎）；误删后已恢复"
-   ]
-  },
-  "nodes/Node_43_MAVLink/universal_drone_controller.py": {
-   "*": [
-    "object",
-    "无人机航点任务与录像：设备能力，等有真实无人机接入时由节点 app 挂出；误删后已恢复"
-   ]
-  },
-  "nodes/Node_127_BambuLab/enhanced_bambu_controller.py": {
-   "*": [
-    "object",
-    "拓竹打印机增强控制（错误检查、温度 / 进度报告）：设备能力，等有真实打印机接入时接进 Node_127 main.py；误删后已恢复"
-   ]
-  },
-  "core/model_topology/provider_inventory.py": {
-   "*": [
-    "object",
-    "清单只能由 runtime/config.json 的 provider 维度（没有运行时读取方、是座孤岛，tests/test_config_json_dims_have_no_runtime_reader.py 钉着）或已退役的 dashboard 快照构造，接进只读视图会让面板拿没人遵守的数据当事实。要用它，先要有从运行中的路由器构造清单的来源；诊断面现在直接读路由器（/api/v1/diagnostics/internals/provider_inventory）"
-   ]
-  },
-  "core/projection/projection_helpers.py": {
-   "extract_provider_status_summary": [
-    "object",
-    "唯一的调用方在 projection 路由里，靠 ProviderInventory.from_config()（不存在、恒失败）取清单。要接它，得先有从运行中的路由器构造清单的来源；不去读 config.json 的 provider 维度（没有运行时读取方的孤岛，见 tests/test_config_json_dims_have_no_runtime_reader.py）"
+  "nodes/Node_72_KnowledgeBase/knowledge_base_system.py": {
+   "KnowledgeBaseSystem.update_knowledge": [
+    "delete",
+    "节点 72 的 HTTP 面走 main.py 的 KnowledgeBaseService.update_entry；这个文件的 KnowledgeBaseSystem 只有测试在用。此前唯一的「引用」是 Node_70 模板 help 里写死的字符串 update_knowledge（第 10 轮改成照实列服务上的方法后消失）。有测试引用（tests/test_core_fixes.py），删除待授权"
    ]
   }
  }

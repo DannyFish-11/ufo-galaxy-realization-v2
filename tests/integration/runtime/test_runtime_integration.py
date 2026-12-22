@@ -50,7 +50,7 @@ import json
 import os
 import sys
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -696,100 +696,6 @@ class TestOrchestrationToSubstrateBoundary:
 # ===========================================================================
 # 6. TestDiagnosticsIntegration
 # ===========================================================================
-
-
-class TestDiagnosticsIntegration:
-    """
-    End-to-end diagnostics flow: collect layer snapshots, assemble them
-    with build_diagnostics_snapshot_from_layers, and run all checks.
-    """
-
-    def _make_layer_results(self) -> List[Dict[str, Any]]:
-        """Simulate what each layer would emit as a result dict."""
-        return [
-            {
-                "arch_layer_id": "runtime_shell",
-                "authority_metadata": {
-                    "layer_role": "runtime_shell_authority",
-                    "canonical_module": "core.desktop_presence_runtime",
-                    "canonical_class": "DesktopPresenceRuntime",
-                },
-                "success": True,
-            },
-            {
-                "arch_layer_id": "subject_core",
-                "metadata": {
-                    "authority_role": "subject_decision_authority",
-                    "delegation_point": "local",
-                },
-                "success": True,
-            },
-            {
-                "arch_layer_id": "cognition_layer",
-                "authority_role": "cognition_planning_layer",
-                "success": True,
-            },
-            {
-                "arch_layer_id": "execution_substrate",
-                "execution_substrate_role": "execution_substrate",
-                "success": True,
-                "lifecycle_state": "succeeded",
-            },
-        ]
-
-    def test_full_layer_snapshot_is_valid(self):
-        from tools.architecture.architecture_diagnostics import (
-            build_diagnostics_snapshot_from_layers,
-            run_architecture_diagnostics,
-        )
-
-        results = self._make_layer_results()
-        snapshot = build_diagnostics_snapshot_from_layers(*results)
-
-        assert set(snapshot.keys()) == {"runtime_shell", "subject_core", "cognition_layer", "execution_substrate"}
-
-        report = run_architecture_diagnostics(snapshot)
-        assert report.overall_valid
-        assert report.error_count == 0
-
-    def test_diagnostics_report_covers_all_checks(self):
-        from tools.architecture.architecture_diagnostics import (
-            build_diagnostics_snapshot_from_layers,
-            run_architecture_diagnostics,
-        )
-
-        results = self._make_layer_results()
-        snapshot = build_diagnostics_snapshot_from_layers(*results)
-        report = run_architecture_diagnostics(snapshot)
-        # All standard checks should have run
-        assert len(report.checks_run) >= 6
-
-    def test_diagnostics_with_remote_execution_mode(self):
-        """Adding remote_execution_mode to the substrate layer does not break diagnostics."""
-        from tools.architecture.architecture_diagnostics import (
-            build_diagnostics_snapshot_from_layers,
-            run_architecture_diagnostics,
-        )
-
-        results = self._make_layer_results()
-        # Add remote mode to substrate result
-        results[-1]["remote_execution_mode"] = "agent_runtime"
-        snapshot = build_diagnostics_snapshot_from_layers(*results)
-        report = run_architecture_diagnostics(snapshot)
-        assert report.overall_valid
-
-    def test_three_layer_snapshot_still_valid(self):
-        """A snapshot with only three layers (no cognition) is still diagnostically sound."""
-        from tools.architecture.architecture_diagnostics import (
-            build_diagnostics_snapshot_from_layers,
-            run_architecture_diagnostics,
-        )
-
-        results = [r for r in self._make_layer_results() if r["arch_layer_id"] != "cognition_layer"]
-        snapshot = build_diagnostics_snapshot_from_layers(*results)
-        report = run_architecture_diagnostics(snapshot)
-        # Missing cognition_layer produces a warning but not an error
-        assert report.error_count == 0
 
 
 # ===========================================================================

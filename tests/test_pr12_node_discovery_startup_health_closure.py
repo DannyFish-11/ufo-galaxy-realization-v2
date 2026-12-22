@@ -310,134 +310,9 @@ class TestBuildDiscoveryHealthSurface:
 # ---------------------------------------------------------------------------
 
 
-class TestBuildStartupSeedingStatus:
-
-    def test_returns_required_keys(self):
-        from core.node_discovery_startup_health_closure import build_startup_seeding_status
-
-        fabric = _make_stub_fabric([_make_stub_fabric_node("Node_01")])
-        report = build_startup_seeding_status(3, fabric)
-
-        assert "seeded_count" in report
-        assert "fabric_healthy" in report
-        assert "seeding_invoked" in report
-        assert "authority" in report
-
-    def test_seeding_invoked_always_true(self):
-        from core.node_discovery_startup_health_closure import build_startup_seeding_status
-
-        fabric = _make_stub_fabric([])
-        report = build_startup_seeding_status(0, fabric)
-        assert report["seeding_invoked"] is True
-
-    def test_seeded_count_matches_input(self):
-        from core.node_discovery_startup_health_closure import build_startup_seeding_status
-
-        fabric = _make_stub_fabric([])
-        report = build_startup_seeding_status(7, fabric)
-        assert report["seeded_count"] == 7
-
-    def test_fabric_healthy_reflects_list_healthy(self):
-        from core.node_discovery_startup_health_closure import build_startup_seeding_status
-
-        fabric_nodes = [_make_stub_fabric_node("Node_01"), _make_stub_fabric_node("Node_02")]
-        fabric = _make_stub_fabric(fabric_nodes)
-        report = build_startup_seeding_status(2, fabric)
-        assert report["fabric_healthy"] == 2
-
-    def test_handles_list_healthy_exception(self):
-        from core.node_discovery_startup_health_closure import build_startup_seeding_status
-
-        fabric = MagicMock()
-        fabric.list_healthy.side_effect = RuntimeError("db unavailable")
-        report = build_startup_seeding_status(0, fabric)
-        assert report["fabric_healthy"] == 0
-        assert report["seeding_invoked"] is True
-
-
 # ---------------------------------------------------------------------------
 # D) build_discovery_diagnostic_context
 # ---------------------------------------------------------------------------
-
-
-class TestBuildDiscoveryDiagnosticContext:
-
-    def test_returns_required_summary_keys(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric_node = _make_stub_fabric_node("Node_01")
-        disc_node = _make_stub_discovery_node("Node_01")
-        fabric = _make_stub_fabric([fabric_node])
-        discovery = _make_stub_discovery({"Node_01": disc_node})
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery)
-        for key in (
-            "healthy_count",
-            "undiscovered_active_count",
-            "discovery_orphan_count",
-            "total_fabric_nodes",
-            "total_discovery_nodes",
-            "per_node",
-            "authority",
-        ):
-            assert key in ctx, f"missing key: {key}"
-
-    def test_per_node_has_alignment_field(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric_node = _make_stub_fabric_node("Node_01")
-        disc_node = _make_stub_discovery_node("Node_01")
-        fabric = _make_stub_fabric([fabric_node])
-        discovery = _make_stub_discovery({"Node_01": disc_node})
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery)
-        assert len(ctx["per_node"]) >= 1
-        for rec in ctx["per_node"]:
-            assert "alignment" in rec
-            assert rec["alignment"] in ("aligned", "undiscovered_active", "discovery_orphan", "inactive")
-
-    def test_aligned_node_classified_correctly(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric_node = _make_stub_fabric_node("Node_01")
-        disc_node = _make_stub_discovery_node("Node_01")
-        fabric = _make_stub_fabric([fabric_node])
-        discovery = _make_stub_discovery({"Node_01": disc_node})
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery)
-        assert ctx["healthy_count"] == 1
-        assert ctx["undiscovered_active_count"] == 0
-
-    def test_undiscovered_active_classified_correctly(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric_node = _make_stub_fabric_node("Node_01")
-        fabric = _make_stub_fabric([fabric_node])
-        discovery = _make_stub_discovery({})  # Node_01 not in discovery
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery)
-        assert ctx["undiscovered_active_count"] == 1
-
-    def test_launcher_active_nodes_included(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric = _make_stub_fabric([])
-        discovery = _make_stub_discovery({})
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery, ["Node_01", "Node_02"])
-        assert ctx["total_launcher_active"] == 2
-
-    def test_handles_exception_gracefully(self):
-        from core.node_discovery_startup_health_closure import build_discovery_diagnostic_context
-
-        fabric = MagicMock()
-        fabric.list_nodes.side_effect = RuntimeError("fail")
-        fabric.list_healthy.side_effect = RuntimeError("fail")
-        discovery = _make_stub_discovery({})
-
-        ctx = build_discovery_diagnostic_context(fabric, discovery)
-        # Should not raise; returns a dict (may have empty per_node or error key)
-        assert isinstance(ctx, dict)
 
 
 # ---------------------------------------------------------------------------
@@ -489,15 +364,6 @@ class TestLauncherPR12Integration:
 
 
 class TestProjectionSentinelPR12:
-
-    def test_pr12_sentinel_in_projection(self):
-        try:
-            from core.routes.projection import NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_ALIGNED_PR12
-
-            assert isinstance(NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_ALIGNED_PR12, str)
-            assert "PR12" in NODE_DISCOVERY_STARTUP_HEALTH_CLOSURE_ALIGNED_PR12
-        except ImportError:
-            pytest.skip("core.routes.projection not importable in this environment")
 
     def test_pr12_sentinel_importable_without_fastapi(self):
         """Sentinel should be importable from the module directly."""

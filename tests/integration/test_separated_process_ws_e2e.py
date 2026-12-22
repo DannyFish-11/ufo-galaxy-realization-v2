@@ -493,22 +493,3 @@ class TestSeparatedProcessNetworkE2E:
 # ---------------------------------------------------------------------------
 # Verification: GAP_JOINT_INTEGRATION_TEST is marked resolved in the registry
 # ---------------------------------------------------------------------------
-
-
-class TestGapJointIntegrationTestResolved:
-    """Asserts that GAP_JOINT_INTEGRATION_TEST is marked resolved in the registry.
-
-    This test ensures that the dual_repo_system_map gap entry reflects the
-    actual closure of the gap (i.e. this PR's work is registered there).
-    """
-
-    def test_gap_joint_integration_test_is_resolved(self) -> None:
-        from core.dual_repo_system_map import WORKSTREAM_GAP_REGISTRY
-
-        gap = next(
-            (g for g in WORKSTREAM_GAP_REGISTRY if g.gap_id == "GAP_JOINT_INTEGRATION_TEST"),
-            None,
-        )
-        assert gap is not None, "GAP_JOINT_INTEGRATION_TEST not found in WORKSTREAM_GAP_REGISTRY"
-        assert gap.resolved is True, "GAP_JOINT_INTEGRATION_TEST.resolved must be True after this PR"
-        assert gap.resolution_pr, "GAP_JOINT_INTEGRATION_TEST.resolution_pr must be non-empty"

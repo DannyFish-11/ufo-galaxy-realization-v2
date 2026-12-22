@@ -175,21 +175,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """
         from core.operational_slo_metrics import get_operational_slo_metrics  # noqa: PLC0415
 
-        try:
-            from core.operational_readiness_surface import (  # noqa: PLC0415
-                build_operational_readiness_report,
-                collect_app_route_paths,
-            )
-
-            report = build_operational_readiness_report(route_paths=collect_app_route_paths(request.app))
-            ops = get_operational_slo_metrics()
-            ops.ingest_unified_state_contract(report.state_contract)
-            return JSONResponse(ops.snapshot())
-        except Exception as exc:
-            logger.warning(
-                "Operational SLO unified ingestion fallback to raw counters: %s",
-                exc,
-            )
-            return JSONResponse(get_operational_slo_metrics().snapshot())
+        return JSONResponse(get_operational_slo_metrics().snapshot())
 
     return router

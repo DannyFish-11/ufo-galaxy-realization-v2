@@ -81,7 +81,6 @@ from pydantic import BaseModel, Field
 
 from contracts.source_posture_contract import _normalise_posture_hint
 
-
 # ---------------------------------------------------------------------------
 # Sub-contract: source runtime summary
 # ---------------------------------------------------------------------------
@@ -104,9 +103,7 @@ class HandoffSourceSummary(BaseModel):
     )
     platform: Optional[str] = Field(
         default=None,
-        description=(
-            "Platform family, e.g. 'android', 'windows', 'macos', 'linux'."
-        ),
+        description=("Platform family, e.g. 'android', 'windows', 'macos', 'linux'."),
     )
     runtime_version: Optional[str] = Field(
         default=None,
@@ -174,9 +171,7 @@ class HandoffTargetSummary(BaseModel):
     )
     handoff_endpoint: Optional[str] = Field(
         default=None,
-        description=(
-            "URL of the target's handoff endpoint, e.g. 'http://tablet:9000/handoff'."
-        ),
+        description=("URL of the target's handoff endpoint, e.g. 'http://tablet:9000/handoff'."),
     )
     metadata: Dict[str, Any] = Field(
         default_factory=dict,
@@ -204,9 +199,7 @@ class HandoffAgentSpec(BaseModel):
     )
     agent_type: Optional[str] = Field(
         default=None,
-        description=(
-            "Type/class of the agent, e.g. 'executor', 'observer', 'coordinator'."
-        ),
+        description=("Type/class of the agent, e.g. 'executor', 'observer', 'coordinator'."),
     )
     agent_role: Optional[str] = Field(
         default=None,
@@ -259,8 +252,7 @@ class HandoffTaskSpec(BaseModel):
     raw_task: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "The original unmodified task payload from the legacy bridge, "
-            "preserved for backward compatibility."
+            "The original unmodified task payload from the legacy bridge, " "preserved for backward compatibility."
         ),
     )
 
@@ -298,8 +290,7 @@ class HandoffSessionContext(BaseModel):
     raw_session: Dict[str, Any] = Field(
         default_factory=dict,
         description=(
-            "The original unmodified session dict from the legacy bridge, "
-            "preserved for backward compatibility."
+            "The original unmodified session dict from the legacy bridge, " "preserved for backward compatibility."
         ),
     )
     metadata: Dict[str, Any] = Field(
@@ -326,15 +317,13 @@ class LocalTakeoverPolicy(BaseModel):
     allow_local_takeover: bool = Field(
         default=True,
         description=(
-            "Whether the target runtime may take over the local execution "
-            "loop (UI control, sensor access, etc.)."
+            "Whether the target runtime may take over the local execution " "loop (UI control, sensor access, etc.)."
         ),
     )
     require_ack_before_takeover: bool = Field(
         default=False,
         description=(
-            "When True the source expects an acknowledgement from the target "
-            "before it begins local execution."
+            "When True the source expects an acknowledgement from the target " "before it begins local execution."
         ),
     )
     max_takeover_duration_s: Optional[float] = Field(
@@ -347,10 +336,7 @@ class LocalTakeoverPolicy(BaseModel):
     )
     release_on_completion: bool = Field(
         default=True,
-        description=(
-            "When True the target should release local control as soon as "
-            "the task completes."
-        ),
+        description=("When True the target should release local control as soon as " "the task completes."),
     )
     fallback_on_timeout: bool = Field(
         default=True,
@@ -377,17 +363,11 @@ class HandoffReturnContract(BaseModel):
 
     callback_channel: str = Field(
         default="ws",
-        description=(
-            "Preferred channel for the result callback: "
-            "'ws' | 'webrtc' | 'nats' | 'http'."
-        ),
+        description=("Preferred channel for the result callback: " "'ws' | 'webrtc' | 'nats' | 'http'."),
     )
     callback_url: Optional[str] = Field(
         default=None,
-        description=(
-            "Explicit callback URL for HTTP-based return paths.  "
-            "Used when callback_channel='http'."
-        ),
+        description=("Explicit callback URL for HTTP-based return paths.  " "Used when callback_channel='http'."),
     )
     expect_ack: bool = Field(
         default=False,
@@ -399,10 +379,7 @@ class HandoffReturnContract(BaseModel):
     )
     result_schema_hint: Optional[str] = Field(
         default=None,
-        description=(
-            "Optional hint describing the expected result schema, "
-            "e.g. 'screenshot_result_v1'."
-        ),
+        description=("Optional hint describing the expected result schema, " "e.g. 'screenshot_result_v1'."),
     )
 
     model_config = {"extra": "allow"}
@@ -470,8 +447,7 @@ class HandoffEnvelopeV2(BaseModel):
     callback_channel:
         Preferred response channel (legacy bridge field, preserved).
     handoff_policy:
-        Serialised governance policy dict (from
-        ``core.agent_governance.handoff_policy.HandoffPolicy``).
+        Serialised governance policy dict.
     takeover_policy:
         Local takeover policy hints.
     return_contract:
@@ -583,10 +559,7 @@ class HandoffEnvelopeV2(BaseModel):
     # Policy / return contracts
     handoff_policy: Dict[str, Any] = Field(
         default_factory=dict,
-        description=(
-            "Serialised governance policy dict from "
-            "core.agent_governance.handoff_policy.HandoffPolicy."
-        ),
+        description=("Serialised governance policy dict."),
     )
     takeover_policy: LocalTakeoverPolicy = Field(
         default_factory=LocalTakeoverPolicy,
@@ -773,6 +746,7 @@ class HandoffEnvelopeV2(BaseModel):
         """
         import time as _time
         import uuid as _uuid
+
         return {
             "version": "3.0",
             "type": "handoff_envelope_v2",
@@ -1027,7 +1001,8 @@ def to_legacy_bridge_payload(envelope: HandoffEnvelopeV2) -> Dict[str, Any]:
     """
     payload: Dict[str, Any] = {
         "trace_id": envelope.trace_id,
-        "task": envelope.task_spec.raw_task or {
+        "task": envelope.task_spec.raw_task
+        or {
             "task_id": envelope.task_spec.task_id,
             "tool_name": envelope.task_spec.tool_name,
             "args": envelope.task_spec.args,

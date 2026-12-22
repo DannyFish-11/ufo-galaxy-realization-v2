@@ -1131,17 +1131,6 @@ class TestGroupAO_AP:
         assert hasattr(cr, "DELEGATED_RUNTIME_DISPATCH_INTENT_AUTHORITY")
         assert hasattr(cr, "DELEGATED_RUNTIME_DISPATCH_INTENT_PR8_SENTINEL")
 
-    def test_AP_projection_sentinel_aligned(self):
-        try:
-            from core.routes.projection import (
-                DELEGATED_RUNTIME_DISPATCH_INTENT_ALIGNED_PR8,
-            )
-
-            assert "UNAVAILABLE" not in DELEGATED_RUNTIME_DISPATCH_INTENT_ALIGNED_PR8
-            assert "PR8" in DELEGATED_RUNTIME_DISPATCH_INTENT_ALIGNED_PR8
-        except (ImportError, ModuleNotFoundError):
-            pytest.skip("projection route not importable in this environment")
-
 
 # ---------------------------------------------------------------------------
 # Group AW–AX — from_string fallbacks

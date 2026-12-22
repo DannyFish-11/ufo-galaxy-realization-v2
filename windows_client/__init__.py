@@ -52,7 +52,7 @@ Launchers and legacy UI assets have been moved to ``windows_client/_legacy/``.
 projection output from:
 
     GET /api/v1/projection/runtime
-    (aggregated via /api/v1/panel/unified and /api/v1/panel/feed)
+    (and /api/v1/panel/feed)
     live phase stream: WS /ws/desktop-presence
     contract: contracts.desktop_status_projection.DesktopStatusProjection
 

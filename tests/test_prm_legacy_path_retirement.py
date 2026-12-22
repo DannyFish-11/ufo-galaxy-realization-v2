@@ -486,57 +486,6 @@ class TestIsLegacyPathPRM:
 # ===========================================================================
 
 
-class TestPurgeRegistryPRM:
-    """PR-M decisions appear in PURGE_REGISTRY with WRAPPER_HARDENED status."""
-
-    def test_purge_registry_has_smart_transport_router_entry(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        paths = {e.asset_path for e in PURGE_REGISTRY}
-        assert any(
-            "SmartTransportRouter" in p for p in paths
-        ), "PURGE_REGISTRY should have a SmartTransportRouter entry from PR-M"
-
-    def test_purge_registry_has_enhanced_nlu_engine_v2_entry(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        paths = {e.asset_path for e in PURGE_REGISTRY}
-        assert any(
-            "EnhancedNLUEngineV2" in p for p in paths
-        ), "PURGE_REGISTRY should have an EnhancedNLUEngineV2 entry from PR-M"
-
-    def test_purge_registry_has_session_roaming_manager_entry(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        paths = {e.asset_path for e in PURGE_REGISTRY}
-        assert any(
-            "SessionRoamingManager" in p for p in paths
-        ), "PURGE_REGISTRY should have a SessionRoamingManager entry from PR-M"
-
-    def test_prm_entries_are_wrapper_hardened(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY, PurgeStatus
-
-        prm = [e for e in PURGE_REGISTRY if e.pr == "PR-M"]
-        assert len(prm) >= 3, f"Expected >= 3 PR-M entries, got {len(prm)}"
-        for entry in prm:
-            assert entry.status is PurgeStatus.WRAPPER_HARDENED, (
-                f"PR-M entry {entry.asset_path!r} should be WRAPPER_HARDENED, " f"got {entry.status!r}"
-            )
-
-    def test_get_entries_by_pr_returns_prm(self):
-        from core.legacy_purge_registry import get_entries_by_pr
-
-        prm = get_entries_by_pr("PR-M")
-        assert len(prm) >= 3
-
-    def test_purge_registry_summary_includes_prm(self):
-        from core.legacy_purge_registry import purge_registry_summary
-
-        summary = purge_registry_summary()
-        assert "PR-M" in summary["by_pr"]
-        assert len(summary["by_pr"]["PR-M"]) >= 3
-
-
 # ===========================================================================
 # 16. Canonical replacements are NOT classified as legacy
 # ===========================================================================

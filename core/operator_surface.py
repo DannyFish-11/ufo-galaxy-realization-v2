@@ -123,14 +123,13 @@ except Exception:
 # PR-3: Operator action contract re-exports — lazy so callers that only need
 # the read surface do not transitively import the async action path.
 try:
-    from core.operator_action_contract import (  # noqa: F401
+    from core.operator_action_contract import (
         OPERATOR_ACTION_CONTRACT_AUTHORITY,
         OPERATOR_ACTION_ENTRY_MODE,
         OPERATOR_CONTROL_PLANE_IS_CANONICAL_AUTHORITY,
         OperatorActionKind,
         OperatorActionRequest,
         OperatorActionResult,
-        build_operator_action_result_from_runtime_result,
     )
 except Exception:
     pass  # graceful degradation if module is unavailable
@@ -158,7 +157,6 @@ __all__ = [
     "PartialResultInspection",
     "AuditEvidenceInspection",
     "EndToEndReviewSummary",
-    "DevicePresenceSummary",
     "OperatorSnapshot",
     # Flow-level surface re-exports
     "AndroidExecutionPhase",
@@ -168,7 +166,6 @@ __all__ = [
     "OperatorSurface",
     # Helpers
     "get_operator_surface",
-    "reset_operator_surface",
     # Action contract (PR-3) — re-exported for convenience
     "OperatorActionRequest",
     "OperatorActionResult",
@@ -176,6 +173,8 @@ __all__ = [
     "OPERATOR_ACTION_CONTRACT_AUTHORITY",
     "OPERATOR_CONTROL_PLANE_IS_CANONICAL_AUTHORITY",
     "OPERATOR_ACTION_ENTRY_MODE",
+    "DevicePresenceSummary",
+    "reset_operator_surface",
 ]
 
 # ---------------------------------------------------------------------------
@@ -849,7 +848,7 @@ class OperatorSnapshot:
     desktop_presence_system: Dict[str, Any] = field(default_factory=dict)
     shared_subject_panel: Dict[str, Any] = field(default_factory=dict)
     shared_subject_lineage: Dict[str, Any] = field(default_factory=dict)
-    governance_state: Dict[str, Any] = field(default_factory=dict)
+    device_operation_state: Dict[str, Any] = field(default_factory=dict)
     mesh_runtime_state: Dict[str, Any] = field(default_factory=dict)
     operator_action_layer: Dict[str, Any] = field(default_factory=dict)
 
@@ -879,7 +878,7 @@ class OperatorSnapshot:
             "desktop_presence_system": dict(self.desktop_presence_system),
             "shared_subject_panel": dict(self.shared_subject_panel),
             "shared_subject_lineage": dict(self.shared_subject_lineage),
-            "governance_state": dict(self.governance_state),
+            "device_operation_state": dict(self.device_operation_state),
             "mesh_runtime_state": dict(self.mesh_runtime_state),
             "operator_action_layer": dict(self.operator_action_layer),
         }
@@ -1548,8 +1547,7 @@ class OperatorSurface:
 
     @staticmethod
     def _governance_summary_from_snapshot(snapshot: OperatorSnapshot) -> Dict[str, int]:
-        policy_layer = snapshot.governance_state.get("policy_layer", {})
-        summary = policy_layer.get("summary", {})
+        summary = snapshot.device_operation_state
         return {
             "hard_block_count": int(summary.get("hard_block_count", 0)),
             "soft_degraded_count": int(summary.get("soft_degraded_count", 0)),
@@ -1619,13 +1617,13 @@ class OperatorSurface:
             },
             OperatorActionKind.suspend_participant.value: {
                 "control_mode": "approval_gated",
-                "available": has_online_devices and (has_soft_degraded or has_hard_block),
-                "reason": "Participant suspension is high-impact and requires degraded/blocked evidence.",
+                "available": has_online_devices,
+                "reason": "Participant suspension is high-impact: any online device, with explicit approval.",
             },
             OperatorActionKind.isolate_device.value: {
                 "control_mode": "approval_gated",
-                "available": has_online_devices and (has_soft_degraded or has_hard_block),
-                "reason": "Device isolation is high-impact and requires degraded/blocked evidence.",
+                "available": has_online_devices,
+                "reason": "Device isolation is high-impact: any online device, with explicit approval.",
             },
             OperatorActionKind.switch_path_selection.value: {
                 "control_mode": "manual",
@@ -1828,14 +1826,13 @@ class OperatorSurface:
                 "_source": "operator_surface.operator_snapshot",
             }
 
-        # Unified governance semantics (V2 authority vs Android autonomy)
+        # 附着设备此刻能不能干活(决定哪些运维动作开放)
         try:
-            from core.unified_governance_semantics import build_unified_governance_state
+            from core.device_operation_state import summarize_device_operation_state
 
-            snap.governance_state = build_unified_governance_state()
-            snap.mesh_runtime_state = dict(snap.governance_state.get("mesh_runtime_state", {}))
+            snap.device_operation_state = summarize_device_operation_state()
         except Exception as exc:
-            logger.debug("operator_snapshot: governance semantics unavailable: %s", exc)
+            logger.warning("operator_snapshot: 读不到设备运行状态: %s", exc)
 
         try:
             snap.operator_action_layer = self._build_operator_action_availability(snap)

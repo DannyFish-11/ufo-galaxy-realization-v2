@@ -1206,24 +1206,6 @@ def test_AS02_policy_sentinels_in_core_runtime():
 # ---------------------------------------------------------------------------
 
 
-def test_AT01_projection_sentinel_present_and_not_unavailable():
-    pytest.importorskip("fastapi")
-    from core.routes.projection import DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-
-    assert DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-    assert "UNAVAILABLE" not in DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-
-
-def test_AT02_projection_sentinel_contains_pr10():
-    pytest.importorskip("fastapi")
-    from core.routes.projection import DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-
-    assert "PR10" in DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10 or (
-        "package 10" in DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-        or "ALIGNED_PR10" in DELEGATED_RUNTIME_EXECUTION_TRACKER_ALIGNED_PR10
-    )
-
-
 # ---------------------------------------------------------------------------
 # AU-AV — Ring buffer capacity and eviction
 # ---------------------------------------------------------------------------

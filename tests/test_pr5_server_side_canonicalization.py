@@ -424,62 +424,6 @@ def test_41_doc_mentions_topology_route_plan():
 # ===========================================================================
 
 
-def test_42_assemble_server_canonicalization_status_returns_dict():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert isinstance(result, dict)
-
-
-def test_43_assemble_server_canonicalization_status_has_stage_key():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert "canonicalization_stage" in result
-
-
-def test_44_assemble_server_canonicalization_status_has_legacy_keys():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert "legacy_ucp_routing_keys" in result
-
-
-def test_45_assemble_server_canonicalization_status_has_pr4_key():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert "pr4_guarantees_intact" in result
-
-
-def test_46_assemble_server_canonicalization_status_pr4_guarantees_intact():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert result["pr4_guarantees_intact"] is True
-
-
-def test_47_assemble_server_canonicalization_status_has_consumer_guidance():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert "consumer_guidance" in result
-
-
-def test_48_consumer_guidance_prefer_topology_route_plan_true():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert result["consumer_guidance"]["prefer_topology_route_plan"] is True
-
-
-def test_49_consumer_guidance_avoid_legacy_ucp_keys_true():
-    from core.routes.projection import _assemble_server_canonicalization_status
-
-    result = _assemble_server_canonicalization_status()
-    assert result["consumer_guidance"]["avoid_legacy_ucp_keys"] is True
-
-
 # ===========================================================================
 # 50: Consistency check: LEGACY_UCP_ROUTING_KEYS == set(LEGACY_PROJECTION_UCP_KEYS)
 # ===========================================================================

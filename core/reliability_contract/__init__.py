@@ -101,7 +101,6 @@ See Also
 docs/DELIVERY_SEMANTICS_AND_RELIABILITY_CONTRACT.md — design document.
 core/contract_map/ — PR-16 cross-plane contract map (sibling package).
 core/device_formation/ — PR-17 device formation (sibling package).
-core/agent_governance/ — PR-18 agent governance (sibling package).
 """
 
 from __future__ import annotations

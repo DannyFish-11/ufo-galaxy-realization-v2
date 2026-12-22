@@ -916,8 +916,7 @@ class ExecutionLifecycleTruthBinding:
     state, missing remote state, and conflicting remote state.
 
     Produced by :func:`get_execution_lifecycle_truth_binding` and embedded
-    in :func:`get_execution_runtime_snapshot` per-device entries and in
-    ``decision_causality`` via :mod:`core.unified_governance_semantics`.
+    in :func:`get_execution_runtime_snapshot` per-device entries.
 
     Attributes
     ----------

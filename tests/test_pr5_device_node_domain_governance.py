@@ -30,8 +30,6 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
-
 from core.device_node_domain_governance import (
     BRIDGE_LAYERS_MUST_NOT_COLLAPSE_DOMAINS_POLICY,
     CENTER_GOVERNS_BOTH_DOMAINS_WITHOUT_IDENTITY_EQUIVALENCE_POLICY,
@@ -670,14 +668,6 @@ def test_get_governance_summary_node_lifecycle_mentions_execution():
 # ---------------------------------------------------------------------------
 # Projection alignment sentinel test
 # ---------------------------------------------------------------------------
-
-
-def test_projection_alignment_sentinel_present():
-    pytest.importorskip("fastapi", reason="projection module requires fastapi")
-    from core.routes.projection import DEVICE_NODE_DOMAIN_GOVERNANCE_ALIGNED_PR5
-
-    assert "DEVICE_NODE_DOMAIN_GOVERNANCE_ALIGNED_PR5_V1" in (DEVICE_NODE_DOMAIN_GOVERNANCE_ALIGNED_PR5)
-    assert "PR-5" in DEVICE_NODE_DOMAIN_GOVERNANCE_ALIGNED_PR5
 
 
 # ---------------------------------------------------------------------------

@@ -272,31 +272,6 @@ def test_C04_core_runtime_exports_terminal_state_policy():
 # ===========================================================================
 
 
-def test_D01_projection_sentinel_present_and_not_unavailable():
-    pytest.importorskip("fastapi", reason="fastapi not installed")
-    from core.routes.projection import CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-
-    assert CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-    assert "UNAVAILABLE" not in CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-
-
-def test_D02_projection_sentinel_references_pr21():
-    pytest.importorskip("fastapi", reason="fastapi not installed")
-    from core.routes.projection import CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-
-    assert (
-        "PR21" in CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-        or "package=21" in CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21.lower()
-    )
-
-
-def test_D03_projection_sentinel_mentions_canonical_path():
-    pytest.importorskip("fastapi", reason="fastapi not installed")
-    from core.routes.projection import CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21
-
-    assert "canonical" in CANONICAL_DELEGATED_EXECUTION_PATH_CLOSED_ALIGNED_PR21.lower()
-
-
 # ===========================================================================
 # Group E — Canonical path ordering: ingress → guard → reconcile → tracker
 # ===========================================================================

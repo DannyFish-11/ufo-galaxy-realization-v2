@@ -35,8 +35,6 @@ Coverage
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -101,189 +99,9 @@ class TestConsolidationPathsAvailable:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def completion_status():
-    from core.system_completion_status import (
-        build_system_completion_status,
-        reset_system_completion_status,
-    )
-
-    reset_system_completion_status()
-    return build_system_completion_status()
-
-
-@pytest.fixture(scope="module")
-def consolidation_evidence(completion_status):
-    return completion_status.v2_consolidation_evidence
-
-
-class TestSystemCompletionStatusConsolidation:
-    """Verify SystemCompletionStatus includes V2 final consolidation evidence."""
-
-    def test_07_completion_status_has_v2_consolidation_evidence(self, completion_status):
-        assert hasattr(completion_status, "v2_consolidation_evidence"), (
-            "SystemCompletionStatus must have a v2_consolidation_evidence field "
-            "(added by PR-10 V2 final consolidation pass)."
-        )
-        assert isinstance(
-            completion_status.v2_consolidation_evidence, dict
-        ), "v2_consolidation_evidence must be a dict."
-
-    def test_08_consolidation_evidence_required_keys(self, consolidation_evidence):
-        required_keys = {
-            "chain_paths_available",
-            "chain_coherent",
-            "available_count",
-            "total_count",
-            "consolidation_verdict",
-            "orchestration_snapshot_ok",
-            "continuity_coordinator_ok",
-        }
-        for key in required_keys:
-            assert key in consolidation_evidence, f"v2_consolidation_evidence must have key '{key}'."
-
-    def test_08b_consolidation_evidence_chain_paths_keys(self, consolidation_evidence):
-        chain_paths = consolidation_evidence["chain_paths_available"]
-        assert isinstance(chain_paths, dict)
-        expected_paths = {
-            "ingress",
-            "continuity",
-            "orchestration_review",
-            "manifestation",
-            "operator_surface",
-            "flow_operator_surface",
-        }
-        for path in expected_paths:
-            assert path in chain_paths, f"chain_paths_available must contain key '{path}'."
-            assert isinstance(chain_paths[path], bool)
-
-    def test_08c_consolidation_evidence_counts_consistent(self, consolidation_evidence):
-        chain_paths = consolidation_evidence["chain_paths_available"]
-        expected_available = sum(1 for v in chain_paths.values() if v)
-        assert consolidation_evidence["available_count"] == expected_available
-        assert consolidation_evidence["total_count"] == len(chain_paths)
-
-    def test_09_status_alignment_has_consolidation_flag(self, completion_status):
-        assert "v2_consolidation_chain_coherent" in completion_status.status_alignment, (
-            "status_alignment must include 'v2_consolidation_chain_coherent' "
-            "(added by PR-10 V2 final consolidation pass)."
-        )
-        assert isinstance(completion_status.status_alignment["v2_consolidation_chain_coherent"], bool)
-
-    def test_09b_consolidation_chain_coherent_matches_evidence(self, completion_status, consolidation_evidence):
-        assert (
-            completion_status.status_alignment["v2_consolidation_chain_coherent"]
-            == consolidation_evidence["chain_coherent"]
-        ), (
-            "status_alignment['v2_consolidation_chain_coherent'] must match "
-            "v2_consolidation_evidence['chain_coherent']."
-        )
-
-
 # ---------------------------------------------------------------------------
 # 10–14. Honest completion reporting
 # ---------------------------------------------------------------------------
-
-
-class TestHonestCompletionReporting:
-    """Verify completion status is honest about what's closed and what's not."""
-
-    def test_10_system_not_declared_fully_closed(self, completion_status):
-        assert not completion_status.is_fully_closed, (
-            "System must NOT be declared fully closed in a fresh environment "
-            "without real runtime evidence (no Android device, no live execution). "
-            "is_fully_closed must be False."
-        )
-
-    def test_10b_verdict_not_fully_closed(self, completion_status):
-        from core.dual_repo_system_completeness_review import CompletenessVerdict
-
-        assert (
-            completion_status.completeness_verdict != CompletenessVerdict.fully_closed.value
-        ), "completeness_verdict must not be 'fully_closed' in a fresh environment."
-
-    def test_10c_system_not_fully_operational(self, completion_status):
-        assert not completion_status.is_fully_operational, (
-            "System must NOT be declared fully operational in a fresh environment "
-            "without real device evidence and live execution events."
-        )
-
-    def test_10d_closure_pct_below_100(self, completion_status):
-        assert completion_status.system_closure_pct < 100.0, (
-            "system_closure_pct must be < 100% in a fresh environment. " f"Got: {completion_status.system_closure_pct}"
-        )
-
-    def test_10e_architecture_pct_100(self, completion_status):
-        assert completion_status.architecture_completion_pct == 100.0, (
-            "architecture_completion_pct should be 100% — all V2 structural "
-            "files are present (even if some need optional runtime deps)."
-        )
-
-    def test_11_architecture_structure_complete(self):
-        from core.dual_repo_system_completeness_review import (
-            CompletenessDimension,
-            CompletenessLabel,
-            build_completeness_review,
-        )
-
-        report = build_completeness_review()
-        entry = report.get_dimension(CompletenessDimension.architecture_structure)
-        assert entry is not None
-        assert entry.label == CompletenessLabel.complete, (
-            "architecture_structure must be 'complete': all structural source "
-            "files are present (gateway, dispatch chain, core modules). "
-            f"Got: {entry.label.value}. Gaps: {entry.gap_items}"
-        )
-
-    def test_12_runtime_closure_evidence_gap_fresh_env(self):
-        from core.dual_repo_system_completeness_review import (
-            CompletenessDimension,
-            CompletenessLabel,
-            build_completeness_review,
-        )
-
-        report = build_completeness_review()
-        entry = report.get_dimension(CompletenessDimension.runtime_closure)
-        assert entry is not None
-        assert entry.label == CompletenessLabel.evidence_gap, (
-            "runtime_closure must be 'evidence_gap' in a fresh environment "
-            "(no delegated flow has been exercised end-to-end). "
-            f"Got: {entry.label.value}"
-        )
-
-    def test_13_cross_repo_evidence_gap_no_android_device(self):
-        from core.dual_repo_system_completeness_review import (
-            CompletenessDimension,
-            CompletenessLabel,
-            build_completeness_review,
-        )
-
-        report = build_completeness_review()
-        entry = report.get_dimension(CompletenessDimension.cross_repo_evidence)
-        assert entry is not None
-        assert entry.label == CompletenessLabel.evidence_gap, (
-            "cross_repo_evidence must be 'evidence_gap' when no Android device "
-            "has connected and provided a live state snapshot. "
-            f"Got: {entry.label.value}"
-        )
-        # Verify the gap mentions runtime activation
-        gap_text = " ".join(entry.gap_items).lower()
-        assert "runtime" in gap_text or "activated" in gap_text, (
-            "cross_repo_evidence gap_items must mention the runtime activation "
-            "requirement (no live signal observed)."
-        )
-
-    def test_14_completeness_verdict_not_fully_closed(self):
-        from core.dual_repo_system_completeness_review import (
-            CompletenessVerdict,
-            build_completeness_review,
-        )
-
-        report = build_completeness_review()
-        assert not report.is_fully_closed, (
-            "dual_repo_system_completeness_review verdict must not be " "'fully_closed' in a fresh environment."
-        )
-        assert report.verdict != CompletenessVerdict.fully_closed
 
 
 # ---------------------------------------------------------------------------
@@ -337,25 +155,6 @@ class TestCanonicalPathAlignment:
             f"Got: {summary.get('total_devices_with_snapshot')}"
         )
 
-    def test_18_no_detached_architecture_in_consolidation_evidence(self, consolidation_evidence):
-        """Consolidation evidence only references existing canonical paths."""
-        chain_paths = consolidation_evidence["chain_paths_available"]
-        # All referenced modules must be the canonical ones from prior PRs.
-        canonical_modules = {
-            "ingress": "core.unified_runtime_truth_ingress",
-            "continuity": "core.flow_continuity_coordinator",
-            "orchestration_review": "core.orchestration_review_surface",
-            "manifestation": "core.desktop_presence_runtime",
-            "operator_surface": "core.operator_surface",
-            "flow_operator_surface": "core.flow_level_operator_surface",
-        }
-        # All chain path keys must match the expected canonical modules.
-        for path_key in canonical_modules:
-            assert path_key in chain_paths, (
-                f"chain_paths_available must include '{path_key}' "
-                f"(canonical module: {canonical_modules[path_key]})."
-            )
-
 
 # ---------------------------------------------------------------------------
 # 19–20. Individual path imports and summary
@@ -381,25 +180,3 @@ class TestIndividualPathsAndSummary:
             f"{module_path} must be independently importable. "
             "If it fails, there is a direct dependency or circular import issue."
         )
-
-    def test_20_summary_includes_consolidation_status(self, completion_status):
-        assert completion_status.summary, "SystemCompletionStatus.summary must be non-empty."
-        # The summary must include the consolidation chain status.
-        # The Chinese text for consolidation path status is present.
-        summary_lower = completion_status.summary.lower()
-        assert (
-            "consolidation" in summary_lower
-            or "收口" in completion_status.summary
-            or "链路" in completion_status.summary
-        ), (
-            "SystemCompletionStatus.summary must include consolidation chain "
-            "status (added by PR-10 V2 final consolidation pass)."
-        )
-
-    def test_20b_completion_status_json_serializable(self, completion_status):
-        """SystemCompletionStatus including v2_consolidation_evidence is JSON-safe."""
-        data = json.loads(completion_status.to_json())
-        assert "v2_consolidation_evidence" in data
-        assert isinstance(data["v2_consolidation_evidence"], dict)
-        assert "consolidation_verdict" in data["v2_consolidation_evidence"]
-        assert "chain_coherent" in data["v2_consolidation_evidence"]

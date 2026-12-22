@@ -22,12 +22,10 @@ The ``registered_devices`` compat cache (``core.routes._shared``) is
 **explicitly excluded** from readiness assembly.  Compat-cache truth is
 downstream of canonical readiness, not an input to it.
 
-PR-1 Truth Integration Layer
-----------------------------
-:mod:`core.truth_integration_layer` is the canonical convergence point that
-fuses UCM + UDM with an explicit conflict-resolution policy.  This module
-directly queries UDM and UCM (the same authority sources exposed by TIL) for
-readiness facts.  For richer cross-layer canonical truth use TIL directly.
+Authority sources
+-----------------
+This module directly queries UDM and UCM, the two authority sources, for
+readiness facts.
 
 Transport hierarchy (PR-4)
 --------------------------
@@ -133,9 +131,7 @@ DEVICE_READINESS_COMPAT_EXCLUDED: bool = True
 TRANSPORT_HIERARCHY_ENFORCED: bool = True
 
 # PR-1: Affirms that the authority sources consumed by this module (UDM and
-# UCM) are identical to the primary authority sources used by the Truth
-# Integration Layer (core.truth_integration_layer).  This module and TIL are
-# therefore consistent — both derive registered/online/connected/routable truth
+# UCM) are the primary ones: registered/online/connected/routable truth comes
 # exclusively from UCM and UDM, never from the compat cache.
 TRUTH_INTEGRATION_LAYER_BACKED: bool = True
 

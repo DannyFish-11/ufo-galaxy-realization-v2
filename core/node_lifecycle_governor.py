@@ -24,8 +24,8 @@ do not have a fully governed lifecycle through:
 
 This module provides those missing lifecycle gates without inventing a new
 parallel system — it builds on existing governance concepts:
-:class:`~core.nodes.node_fabric_registry.NodeFabricRegistry`,
-:mod:`~core.callable_node_baseline`, and :mod:`~core.startup_tier_model`.
+:class:`~core.nodes.node_fabric_registry.NodeFabricRegistry` and
+:mod:`~core.callable_node_baseline`.
 
 Lifecycle stages
 ----------------
@@ -439,9 +439,7 @@ class NodeLifecycleGovernor:
     def check_readiness(self, node_name: str) -> NodeGovernanceRecord:
         """Evaluate startup/readiness baseline for *node_name*.
 
-        Uses :mod:`~core.startup_tier_model` to check whether the node is
-        present in a well-formed tier.  Falls back gracefully when the startup
-        tier model is unavailable.
+        Checks whether the node is in the launcher's full startup tier.
 
         The node must already be registered.  If not, it is auto-registered
         with no metadata before the gate is evaluated.

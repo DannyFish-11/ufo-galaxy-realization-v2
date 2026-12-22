@@ -1157,13 +1157,6 @@ class TestGetActivationSummary:
 
 
 class TestProjectionSentinel:
-    @pytest.mark.skip(reason="fastapi may not be installed")
-    def test_sentinel_importable_from_projection(self):
-        from core.routes.projection import NODE_COGNITION_ACTIVATION_ALIGNED_PR14
-
-        assert isinstance(NODE_COGNITION_ACTIVATION_ALIGNED_PR14, str)
-        assert len(NODE_COGNITION_ACTIVATION_ALIGNED_PR14) > 0
-        assert "UNAVAILABLE" not in NODE_COGNITION_ACTIVATION_ALIGNED_PR14
 
     def test_sentinel_importable_directly(self):
         # The sentinel variable is a module-level name; import the module

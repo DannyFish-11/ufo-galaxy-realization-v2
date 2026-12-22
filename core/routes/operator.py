@@ -142,19 +142,6 @@ Routes
       success/failure/rollback result, and downstream effects.
       Supports filtering by action_kind and outcome.
 
-  GET /api/v1/operator/board/operable-truth
-      PR-4 operable board projection showing:
-      (1) what is wrong (block/degraded/manual counts, active blockers),
-      (2) what can currently be done (policy-derived available actions),
-      (3) why actions are available or unavailable (state-basis),
-      (4) last action feedback (kind, outcome, affected entities).
-      Action availability is policy-derived — not hard-coded.
-
-  GET /api/v1/operator/pr4/snapshot
-      Top-level PR-4 operable surface snapshot combining board projection,
-      recent audit records, pending Android-directed action count, and
-      contract version/authority confirmation.
-
   POST /api/v1/operator/actions/android-directed
       Dispatch an Android-directed operator action.  Builds an
       :class:`~core.pr4_operator_action_governance.AndroidDirectedActionSpec`
@@ -193,7 +180,6 @@ Design constraints
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from typing import Any, Dict, Optional
@@ -213,14 +199,6 @@ from core.authority_source_fingerprint import (
 
 logger = logging.getLogger("Galaxy.Routes.Operator")
 
-try:
-    from core.final_acceptance_surface_boundary import (
-        build_final_acceptance_surface_boundary as _build_final_acceptance_surface_boundary,
-    )
-except Exception as exc:
-    logger.debug("Fallback triggered: %s", exc)
-    _build_final_acceptance_surface_boundary = None  # type: ignore[assignment]
-
 # ---------------------------------------------------------------------------
 # Authority sentinel
 # ---------------------------------------------------------------------------
@@ -236,34 +214,6 @@ OPERATOR_ROUTES_AUTHORITY: str = (
 )
 
 
-def _operator_consumption_contract_boundary() -> Dict[str, Any]:
-    boundary = {
-        "canonical_backend_contract": {
-            "surface": "operator",
-            "authority": "OPERATOR_ROUTES_V1",
-            "source": "core.operator_surface + core.v2_unified_state_contract",
-        },
-        "consumption_layer_role": "operator_board_projection_consumer_only",
-        "ui_visible_summary_role": "operator_visible_interpretation_only",
-        "ui_visible_summary_is_backend_truth": False,
-        "action_intent_approval_execution_chain": {
-            "intent_entry": "/api/v1/operator/action",
-            "approval_signal": "approval_token",
-            "execution_path": "OperatorSurface.execute_operator_action",
-            "android_directed_intent_entry": "/api/v1/operator/actions/android-directed",
-            "canonical_governance_contract": "core.v2_unified_state_contract.build_control_plane_surface_contract",
-        },
-    }
-    if _build_final_acceptance_surface_boundary is not None:
-        boundary["final_acceptance_surface_boundary"] = _build_final_acceptance_surface_boundary(
-            surface="operator",
-            consumer_role="operator_board_projection_consumer_only",
-            canonical_backend_contract="core.v2_unified_state_contract.build_control_plane_surface_contract",
-            product_surface="/api/v1/operator/*",
-        )
-    return boundary
-
-
 # ---------------------------------------------------------------------------
 # Router factory
 # ---------------------------------------------------------------------------
@@ -276,13 +226,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
     convention used by all ``core/routes/`` modules.
     """
     router = APIRouter()
-
-    def _build_roundtrip_runtime_result(result: Any) -> Dict[str, Any]:
-        payload = dict(getattr(result, "runtime_result", {}) or {})
-        payload.setdefault("accepted", bool(getattr(result, "accepted", False)))
-        payload.setdefault("error", str(getattr(result, "error", "") or ""))
-        payload.setdefault("action_kind", str(getattr(result, "action_kind", "")))
-        return payload
 
     # ------------------------------------------------------------------
     # GET /api/v1/operator/snapshot
@@ -1231,26 +1174,10 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
         try:
             from core.operator_action_contract import OperatorActionRequest
             from core.operator_surface import get_operator_surface
-            from core.unified_panel_aggregation import record_last_operator_action_result
 
             request = OperatorActionRequest.from_dict(body)
             surface = get_operator_surface()
             result = await surface.execute_operator_action(request)
-            record_last_operator_action_result(result)
-            # PR-4: Record execution roundtrip so the unified panel surface
-            # reflects the actual execution outcome (not just "accepted").
-            try:
-                from core.canonical_roundtrip import record_execution_roundtrip
-
-                record_execution_roundtrip(
-                    action_id=result.action_id,
-                    action_kind=result.action_kind,
-                    trace_id=result.trace_id,
-                    session_id=result.runtime_session_id,
-                    runtime_result=_build_roundtrip_runtime_result(result),
-                )
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
             status = 200 if result.accepted else 422
             return JSONResponse(
                 content={**result.to_dict(), "authority": "OPERATOR_ROUTES_V1"},
@@ -1313,7 +1240,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
                 OperatorActionRequest,
             )
             from core.operator_surface import get_operator_surface
-            from core.unified_panel_aggregation import record_last_operator_action_result
 
             # Determine kind: device_dispatch when device_id is present
             device_id = body.get("device_id") or None
@@ -1329,21 +1255,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
             )
             surface = get_operator_surface()
             result = await surface.execute_operator_action(request)
-            record_last_operator_action_result(result)
-            # PR-4: Record execution roundtrip so the unified panel surface
-            # reflects the actual execution outcome (not just "accepted").
-            try:
-                from core.canonical_roundtrip import record_execution_roundtrip
-
-                record_execution_roundtrip(
-                    action_id=result.action_id,
-                    action_kind=result.action_kind,
-                    trace_id=result.trace_id,
-                    session_id=result.runtime_session_id,
-                    runtime_result=_build_roundtrip_runtime_result(result),
-                )
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
             status = 200 if result.accepted else 422
             return JSONResponse(
                 content={**result.to_dict(), "authority": "OPERATOR_ROUTES_V1"},
@@ -1404,7 +1315,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
                 OperatorActionRequest,
             )
             from core.operator_surface import get_operator_surface
-            from core.unified_panel_aggregation import record_last_operator_action_result
 
             request = OperatorActionRequest(
                 action_kind=OperatorActionKind.flow_cancel.value,
@@ -1412,21 +1322,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
             )
             surface = get_operator_surface()
             result = await surface.execute_operator_action(request)
-            record_last_operator_action_result(result)
-            # PR-4: Record execution roundtrip for flow_cancel so panel reflects
-            # the cancellation outcome.
-            try:
-                from core.canonical_roundtrip import record_execution_roundtrip
-
-                record_execution_roundtrip(
-                    action_id=result.action_id,
-                    action_kind=result.action_kind,
-                    trace_id=result.trace_id,
-                    session_id=result.runtime_session_id,
-                    runtime_result=_build_roundtrip_runtime_result(result),
-                )
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
             if not result.accepted and "not found" in result.error:
                 return JSONResponse(
                     content={
@@ -1571,103 +1466,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
             )
         except Exception as exc:
             logger.error("operator_actions_audit endpoint error: %s", exc)
-            return JSONResponse(
-                content={"error": str(exc), "authority": "OPERATOR_ROUTES_V1"},
-                status_code=500,
-            )
-
-    # ------------------------------------------------------------------
-    # GET /api/v1/operator/board/operable-truth
-    # ------------------------------------------------------------------
-
-    @router.get("/api/v1/operator/board/operable-truth")
-    async def operator_board_operable_truth() -> JSONResponse:
-        """Return the PR-4 operable board projection.
-
-        The operable-truth projection is the policy-driven operator board
-        surface showing:
-
-        * **What is wrong** — hard block count, soft degraded count, manual
-          decision count, active blocker list.
-        * **What can currently be done** — available actions with control_mode,
-          reason, and approval requirements.
-        * **Why actions are available or unavailable** — state-basis breakdown
-          (hard_block_count, active_flow_count, online_device_count, etc.).
-        * **Feedback/result of the last action** — last action kind, outcome,
-          error, affected entities.
-        * **Pending Android-directed actions** — actions dispatched to Android
-          that are awaiting ACK.
-        * **Unified reasoning contract** — ``runtime_decision_reasoning`` and
-          ``latest_closure_reasoning`` now share the same reasoning block so
-          board/operator consumers do not need to reconcile separate
-          explanation schemas.
-
-        Action availability is policy-derived — not hard-coded. Built in a worker thread (a ~0.45 s sync aggregation).
-        """
-        try:
-            from core.pr4_operator_action_governance import build_operator_board_projection
-
-            board = await asyncio.to_thread(lambda: build_operator_board_projection().to_dict())
-            return JSONResponse(
-                content={
-                    **board,
-                    "authority": "OPERATOR_ROUTES_V1",
-                    "consumption_contract_boundary": _operator_consumption_contract_boundary(),
-                    "authority_source_fingerprint": build_authority_source_fingerprint(
-                        surface_path="/api/v1/operator/board/operable-truth",
-                        primary_source_kind=SOURCE_KIND_OPERATOR_DERIVED_SURFACE,
-                        source_roles={
-                            SOURCE_KIND_OPERATOR_DERIVED_SURFACE: "primary",
-                            SOURCE_KIND_CANONICAL_TRUTH: "supporting",
-                            SOURCE_KIND_RUNTIME_VISIBLE_STATE: "supporting",
-                            SOURCE_KIND_COMPILED_OUTWARD_TRUTH: "none",
-                            SOURCE_KIND_DIAGNOSTICS_VISIBLE_STATE: "none",
-                        },
-                    ),
-                }
-            )
-        except Exception as exc:
-            logger.error("operator_board_operable_truth endpoint error: %s", exc)
-            return JSONResponse(
-                content={"error": str(exc), "authority": "OPERATOR_ROUTES_V1"},
-                status_code=500,
-            )
-
-    # ------------------------------------------------------------------
-    # GET /api/v1/operator/pr4/snapshot
-    # ------------------------------------------------------------------
-
-    @router.get("/api/v1/operator/pr4/snapshot")
-    async def pr4_operable_surface_snapshot(
-        audit_limit: int = Query(10, ge=1, le=100, description="Recent audit records to include"),
-    ) -> JSONResponse:
-        """Return the PR-4 operable surface snapshot.
-
-        The top-level PR-4 snapshot combines:
-
-        * :class:`~core.pr4_operator_action_governance.OperatorActionBoardProjection`
-          — operable truth board.
-        * Recent :class:`~core.pr4_operator_action_governance.OperatorActionAuditRecord`
-          entries.
-        * Count of pending Android-directed actions.
-        * Contract version and authority confirmation.
-
-        Use this endpoint to verify that the PR-4 convergence layer is active
-        and to inspect the current operable state of the V2 operator surface.
-        """
-        try:
-            from core.pr4_operator_action_governance import build_pr4_operable_surface_snapshot
-
-            snap = build_pr4_operable_surface_snapshot(recent_audit_limit=audit_limit)
-            return JSONResponse(
-                content={
-                    **snap.to_dict(),
-                    "authority": "OPERATOR_ROUTES_V1",
-                    "consumption_contract_boundary": _operator_consumption_contract_boundary(),
-                }
-            )
-        except Exception as exc:
-            logger.error("pr4_operable_surface_snapshot endpoint error: %s", exc)
             return JSONResponse(
                 content={"error": str(exc), "authority": "OPERATOR_ROUTES_V1"},
                 status_code=500,

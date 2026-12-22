@@ -73,7 +73,6 @@ try:
         build_android_participation_record,
         classify_android_proof_quality,
         classify_android_proof_quality_for_signals,
-        evaluate_center_runtime_status_with_android_signals,
     )
 
     _ADAPTER_AVAILABLE = True
@@ -97,24 +96,8 @@ try:
 except ImportError:
     _CONTRACTS_AVAILABLE = False
 
-try:
-    from core.mesh.mesh_runtime_center_state import (
-        MeshRuntimeCenterStatus,
-        evaluate_center_runtime_status,
-    )
+_ALL_AVAILABLE = _ADAPTER_AVAILABLE and _COORDINATOR_AVAILABLE and _CONTRACTS_AVAILABLE
 
-    _CENTER_STATE_AVAILABLE = True
-except ImportError:
-    _CENTER_STATE_AVAILABLE = False
-
-_ALL_AVAILABLE = all(
-    [
-        _ADAPTER_AVAILABLE,
-        _COORDINATOR_AVAILABLE,
-        _CONTRACTS_AVAILABLE,
-        _CENTER_STATE_AVAILABLE,
-    ]
-)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -489,190 +472,14 @@ class TestGroupF_SignalRoutingToCoordinator:
 # ===========================================================================
 
 
-@pytest.mark.skipif(not _ALL_AVAILABLE, reason="required modules not available")
-class TestGroupG_RuntimeClosedFromAndroidSignals:
-    def test_g1_two_participants_both_completed_gives_runtime_closed(self) -> None:
-        """Core AC4 proof: runtime_closed is reachable from Android signals."""
-        state = _build_coordinator("sg1")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "android_1", "sg1"),
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "android_2", "sg1"),
-            _make_signal(AndroidMeshParticipantSignalKind.barrier_reached, "android_1", "sg1"),
-            _make_signal(AndroidMeshParticipantSignalKind.barrier_reached, "android_2", "sg1"),
-            _make_signal(
-                AndroidMeshParticipantSignalKind.task_completed, "android_1", "sg1", result_payload={"output": "part_a"}
-            ),
-            _make_signal(
-                AndroidMeshParticipantSignalKind.task_completed, "android_2", "sg1", result_payload={"output": "part_b"}
-            ),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert center_state.status == MeshRuntimeCenterStatus.runtime_closed
-        assert center_state.is_runtime_closed
-        assert center_state.is_participation_ready
-
-    def test_g2_single_participant_completed_gives_runtime_closed(self) -> None:
-        state = _build_coordinator("sg2")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sg2"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sg2", result_payload={"ok": True}),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert center_state.status == MeshRuntimeCenterStatus.runtime_closed
-        assert center_state.is_runtime_closed
-
-    def test_g3_runtime_closed_proof_quality_all_live(self) -> None:
-        state = _build_coordinator("sg3")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sg3"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a2", "sg3"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert center_state.is_runtime_closed
-        pq = center_state.metadata.get("android_proof_quality_map", {})
-        assert pq.get("a1") == "live"
-        assert pq.get("a2") == "live"
-
-    def test_g4_android_signals_applied_count_matches_signals_list(self) -> None:
-        state = _build_coordinator("sg4")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sg4"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sg4"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert center_state.metadata.get("android_signals_applied") == 2
-        assert center_state.metadata.get("android_signals_total") == 2
-
-    def test_g5_adapter_sentinel_present_in_metadata(self) -> None:
-        state = _build_coordinator("sg5")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sg5"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        sentinel = center_state.metadata.get("android_signal_adapter_sentinel", "")
-        assert "PR2" in sentinel or "PR-2" in sentinel
-
-    def test_g6_runtime_closed_from_signals_without_prior_participants_registered(self) -> None:
-        """When coordinator has no registered participants, Android signals auto-register them."""
-        state = _build_coordinator("sg6")
-        # Coordinator starts with zero participants
-        assert len(getattr(state, "participants", []) or []) == 0
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "android_phone", "sg6"),
-            _make_signal(
-                AndroidMeshParticipantSignalKind.task_completed, "android_phone", "sg6", result_payload={"done": True}
-            ),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(
-            state, signals, register_android_devices=True
-        )
-        assert center_state.is_runtime_closed
-
-
 # ===========================================================================
 # Group H — evaluate_center_runtime_status_with_android_signals: intermediate states
 # ===========================================================================
 
 
-@pytest.mark.skipif(not _ALL_AVAILABLE, reason="required modules not available")
-class TestGroupH_IntermediateStatesFromAndroidSignals:
-    def test_h1_no_signals_gives_pending_participants(self) -> None:
-        state = _build_coordinator("sh1")
-        center_state = evaluate_center_runtime_status_with_android_signals(state, [])
-        # No participants, no signals → pending_participants
-        assert center_state.status == MeshRuntimeCenterStatus.pending_participants
-        assert not center_state.is_runtime_closed
-
-    def test_h2_readiness_only_is_not_runtime_closed(self) -> None:
-        state = _build_coordinator("sh2")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sh2"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert not center_state.is_runtime_closed
-        assert center_state.is_participation_ready
-
-    def test_h3_participation_ready_not_closed_is_correctly_classified(self) -> None:
-        state = _build_coordinator("sh3")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sh3"),
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a2", "sh3"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        # Two participants ready but not completed → participation_ready
-        assert not center_state.is_runtime_closed
-
-    def test_h4_barrier_reached_by_both_but_not_completed_is_not_closed(self) -> None:
-        state = _build_coordinator("sh4")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sh4"),
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a2", "sh4"),
-            _make_signal(AndroidMeshParticipantSignalKind.barrier_reached, "a1", "sh4"),
-            _make_signal(AndroidMeshParticipantSignalKind.barrier_reached, "a2", "sh4"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        # Two participants at barrier but not yet completed → not runtime_closed
-        assert not center_state.is_runtime_closed
-
-
 # ===========================================================================
 # Group I — Android proof quality metadata propagation
 # ===========================================================================
-
-
-@pytest.mark.skipif(not _ALL_AVAILABLE, reason="required modules not available")
-class TestGroupI_ProofQualityMetadataPropagation:
-    def test_i1_missing_proof_quality_appears_in_readiness_impact_notes(self) -> None:
-        state = _build_coordinator("si1")
-        # a1 sends task_completed, a2 sends nothing (missing)
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "si1"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "si1"),
-        ]
-        # Build a coordinator with a2 pre-registered but not sending signals
-        coord_state = _build_coordinator("si1")
-        # Get center state
-        center_state = evaluate_center_runtime_status_with_android_signals(coord_state, signals)
-        # a1 is live (has task_completed), no missing devices in this signal list
-        pq = center_state.metadata.get("android_proof_quality_map", {})
-        assert pq.get("a1") == "live"
-
-    def test_i2_partial_proof_quality_appears_in_readiness_impact_notes(self) -> None:
-        state = _build_coordinator("si2")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "si2"),
-            # a1 sends readiness but not completion → partial
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        pq = center_state.metadata.get("android_proof_quality_map", {})
-        impact = center_state.metadata.get("android_readiness_impact_notes", [])
-        assert pq.get("a1") == "partial"
-        assert any("partial" in note for note in impact)
-
-    def test_i3_participation_summary_contains_device_records(self) -> None:
-        state = _build_coordinator("si3")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "si3", result_payload={"data": "val"}),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        summary = center_state.metadata.get("android_participation_summary", {})
-        assert "a1" in summary
-        rec_dict = summary["a1"]
-        assert rec_dict["task_completed"] is True
-        assert rec_dict["signal_count"] == 1
-
-    def test_i4_multiple_devices_appear_in_proof_quality_map(self) -> None:
-        state = _build_coordinator("si4")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "d1", "si4"),
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "d2", "si4"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "d3", "si4"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        pq = center_state.metadata.get("android_proof_quality_map", {})
-        assert pq.get("d1") == "live"
-        assert pq.get("d2") == "partial"
-        assert pq.get("d3") == "live"
 
 
 # ===========================================================================
@@ -700,26 +507,6 @@ class TestGroupJ_LiveCoordinatorAndroidSignalMethod:
         result = coord.on_android_participant_signal("d1", "not_a_valid_signal")
         assert result is False
 
-    def test_j4_full_android_session_via_on_android_signal_gives_runtime_closed(self) -> None:
-        """Full session driven purely by on_android_participant_signal → runtime_closed."""
-        coord = _build_live_coordinator("sj4", device_ids=["phone_a", "phone_b"])
-        # Simulate complete Android participation cycle
-        coord.on_android_participant_signal("phone_a", "readiness_confirmed")
-        coord.on_android_participant_signal("phone_b", "readiness_confirmed")
-        coord.on_android_participant_signal("phone_a", "barrier_reached")
-        coord.on_android_participant_signal("phone_b", "barrier_reached")
-        coord.on_android_participant_signal("phone_a", "task_completed", result_payload={"out": "a"})
-        coord.on_android_participant_signal("phone_b", "task_completed", result_payload={"out": "b"})
-
-        # Finalize and evaluate
-        result = coord.finalize()
-        assert result.outcome == "completed"
-
-        # Evaluate center state from the finalized coordinator state
-        center_state = evaluate_center_runtime_status(result.coordinator_state)
-        assert center_state.status == MeshRuntimeCenterStatus.runtime_closed
-        assert center_state.is_runtime_closed
-
     def test_j5_task_failed_signal_marks_participant_failed(self) -> None:
         coord = _build_live_coordinator("sj5", device_ids=["d1"])
         coord.on_android_participant_signal("d1", "readiness_confirmed")
@@ -735,39 +522,6 @@ class TestGroupJ_LiveCoordinatorAndroidSignalMethod:
 # ===========================================================================
 # Group K — Partial participation (non-runtime_closed)
 # ===========================================================================
-
-
-@pytest.mark.skipif(not _ALL_AVAILABLE, reason="required modules not available")
-class TestGroupK_PartialParticipation:
-    def test_k1_one_of_two_completed_is_not_runtime_closed(self) -> None:
-        """AC8: Only one participant completes → not runtime_closed."""
-        state = _build_coordinator("sk1")
-        # Two participants registered, only one completes
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a1", "sk1"),
-            _make_signal(AndroidMeshParticipantSignalKind.readiness_confirmed, "a2", "sk1"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sk1"),
-            # a2 never completes (barrier still open from a2's perspective)
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        # Since only a1 completed but a2 is still registered and just ready,
-        # the session should NOT be runtime_closed
-        # (a2's result is missing; a1 completed, a2 is ready but not done)
-        assert not center_state.is_runtime_closed
-
-    def test_k2_all_participants_failed_is_not_runtime_closed(self) -> None:
-        state = _build_coordinator("sk2")
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_failed, "a1", "sk2"),
-            _make_signal(AndroidMeshParticipantSignalKind.task_failed, "a2", "sk2"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(state, signals)
-        assert not center_state.is_runtime_closed
-
-    def test_k3_empty_signal_list_does_not_produce_runtime_closed(self) -> None:
-        state = _build_coordinator("sk3")
-        center_state = evaluate_center_runtime_status_with_android_signals(state, [])
-        assert not center_state.is_runtime_closed
 
 
 # ===========================================================================
@@ -807,18 +561,6 @@ class TestGroupL_FailedParticipantProofQuality:
 
 @pytest.mark.skipif(not _ADAPTER_AVAILABLE, reason="adapter module not available")
 class TestGroupM_NonRaisingBehaviour:
-    def test_m1_none_coordinator_returns_pending_participants_state(self) -> None:
-        center_state = evaluate_center_runtime_status_with_android_signals(None, [])
-        assert center_state.status == MeshRuntimeCenterStatus.pending_participants
-        assert not center_state.is_runtime_closed
-
-    def test_m2_none_coordinator_with_signals_returns_valid_state(self) -> None:
-        signals = [
-            _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1", "sm2"),
-        ]
-        center_state = evaluate_center_runtime_status_with_android_signals(None, signals)
-        assert center_state is not None
-        assert center_state.status == MeshRuntimeCenterStatus.pending_participants
 
     def test_m3_apply_signal_to_none_coordinator_does_not_raise(self) -> None:
         sig = _make_signal(AndroidMeshParticipantSignalKind.task_completed, "a1")

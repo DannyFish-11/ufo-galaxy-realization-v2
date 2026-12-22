@@ -67,14 +67,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import CLIENT_GATEWAY_RESULT_CONTRACT_ALIGNMENT_POST_RELEASE_PR29_POLICY as _rt_client
@@ -207,25 +199,6 @@ class TestOrchestratorPR29Sentinels:
 # ---------------------------------------------------------------------------
 # B — Projection: PR-29 sentinel is importable and not UNAVAILABLE
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE,
-    reason="projection module unavailable",
-)
-class TestProjectionPR29Sentinel:
-    def test_projection_sentinel_present(self) -> None:
-        assert POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29
-        assert isinstance(POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29, str)
-
-    def test_projection_sentinel_not_unavailable(self) -> None:
-        assert "UNAVAILABLE" not in POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29
-
-    def test_projection_sentinel_contains_pr29(self) -> None:
-        assert (
-            "PR29" in POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29
-            or "PR-29" in POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -871,9 +844,3 @@ class TestNoParallelAuthority:
     def test_client_policy_prohibits_duplicate_contract(self) -> None:
         lower = CLIENT_GATEWAY_RESULT_CONTRACT_ALIGNMENT_POST_RELEASE_PR29_POLICY.lower()
         assert any(phrase in lower for phrase in ("no duplicate", "not introduced", "no new", "existing"))
-
-    def test_projection_sentinel_confirms_no_new_authority(self) -> None:
-        if not _PROJECTION_AVAILABLE:
-            pytest.skip("projection unavailable")
-        lower = POST_RELEASE_DISPATCH_CLIENT_SEMANTICS_TIGHTENING_ALIGNED_PR29.lower()
-        assert any(phrase in lower for phrase in ("no new", "not introduced", "no parallel", "existing"))

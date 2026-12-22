@@ -1088,17 +1088,6 @@ def test_AS01_all_pr13_symbols_in_core_runtime():
 # ===========================================================================
 
 
-@pytest.mark.skipif(
-    not __import__("importlib").util.find_spec("fastapi"),
-    reason="fastapi not available",
-)
-def test_AT01_projection_sentinel_present_and_not_unavailable():
-    from core.routes.projection import ANDROID_EXECUTION_SIGNAL_RECONCILER_ALIGNED_PR13
-
-    assert ANDROID_EXECUTION_SIGNAL_RECONCILER_ALIGNED_PR13
-    assert "UNAVAILABLE" not in ANDROID_EXECUTION_SIGNAL_RECONCILER_ALIGNED_PR13
-
-
 # ===========================================================================
 # Group AU — All 10 policy sentinels non-empty
 # ===========================================================================

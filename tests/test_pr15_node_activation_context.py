@@ -1183,30 +1183,3 @@ class TestGovernanceDecisionToDict:
 # ---------------------------------------------------------------------------
 # Z) Projection sentinel
 # ---------------------------------------------------------------------------
-
-
-class TestProjectionSentinelPR15:
-    @pytest.fixture(autouse=True)
-    def _require_fastapi(self):
-        pytest.importorskip("fastapi", reason="fastapi not installed")
-
-    def test_sentinel_importable(self):
-        from core.routes.projection import NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-        assert isinstance(NODE_ACTIVATION_CONTEXT_ALIGNED_PR15, str)
-        assert len(NODE_ACTIVATION_CONTEXT_ALIGNED_PR15) > 0
-
-    def test_sentinel_is_not_unavailable_stub(self):
-        from core.routes.projection import NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-        assert "UNAVAILABLE" not in NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-    def test_sentinel_contains_pr15(self):
-        from core.routes.projection import NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-        assert "PR15" in NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-    def test_sentinel_mentions_node_activation_context(self):
-        from core.routes.projection import NODE_ACTIVATION_CONTEXT_ALIGNED_PR15
-
-        assert "node_activation_context" in NODE_ACTIVATION_CONTEXT_ALIGNED_PR15.lower()

@@ -14,7 +14,6 @@ from core.peripheral_capability_boundary import (
     PERIPHERAL_LAYERS_ARE_INGRESS_NOT_RUNTIME_AUTHORITY_POLICY,
     SPECIALISTS_AS_TOOLS_SUBLAYER_NOT_PARALLEL_MAINLINE_POLICY,
     PeripheralCapabilityRole,
-    build_peripheral_capability_boundary_snapshot,
     classify_peripheral_capability_surface,
     get_android_integration_surface_paths,
     get_surfaces_by_peripheral_role,
@@ -90,14 +89,6 @@ def test_android_link_surfaces_reference_android_and_v2_real_chain() -> None:
     assert "android.RuntimeController" in link_surfaces
 
 
-def test_snapshot_exposes_role_counts_and_android_link_surfaces() -> None:
-    snapshot = build_peripheral_capability_boundary_snapshot()
-    assert snapshot["authority"] == PERIPHERAL_CAPABILITY_BOUNDARY_AUTHORITY
-    assert snapshot["sentinel"] == PERIPHERAL_CAPABILITY_BOUNDARY_PR10V2_SENTINEL
-    assert snapshot["total_surfaces"] >= 10
-    assert snapshot["by_role"][PeripheralCapabilityRole.peripheral_capability_ingress.value] >= 3
-
-
 def test_capability_registry_annotations_include_ingress_boundary_contract() -> None:
     from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
 
@@ -120,15 +111,3 @@ def test_capability_registry_annotations_include_ingress_boundary_contract() -> 
     assert contract.get("may_not_claim_runtime_authority") is True
     assert "galaxy_gateway.device_router.DeviceRouter" in contract.get("runtime_mainline_authority", [])
     registry.eject(item_name)
-
-
-def test_projection_foundational_truth_includes_peripheral_boundary_snapshot() -> None:
-    from core.routes.projection import _build_foundational_system_truth
-
-    foundational = _build_foundational_system_truth({})
-    boundary = dict(foundational.get("peripheral_capability_ingress_boundary") or {})
-    assert boundary.get("authority") == PERIPHERAL_CAPABILITY_BOUNDARY_AUTHORITY
-    assert boundary.get("sentinel") == PERIPHERAL_CAPABILITY_BOUNDARY_PR10V2_SENTINEL
-    assert "core.peripheral_capability_boundary.build_peripheral_capability_boundary_snapshot" in foundational.get(
-        "source_of_truth_refs", []
-    )

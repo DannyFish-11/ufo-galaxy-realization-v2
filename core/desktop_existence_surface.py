@@ -74,11 +74,8 @@ singletons — no new state authority is introduced.
 - It does NOT invent unsupported assistant modes.  Every field in
   :class:`DesktopExistenceSurface` is directly traceable to a source singleton.
 
-**Integration with PR-1**
+**Endpoint**
 
-:func:`build_desktop_existence_surface` is called by
-:mod:`~core.unified_panel_aggregation` (PR-1) so the existence surface is
-included as a sub-section of the unified panel payload.
 :mod:`~core.routes.existence` exposes a dedicated read-only endpoint:
 ``GET /api/v1/existence/surface``.
 
@@ -231,8 +228,7 @@ class ContinuumPostureSnapshot:
     """Snapshot of the OpenClawd continuum posture (state family 3).
 
     Source: :func:`~core.projection.build_runtime_projection` (same path
-    used by :mod:`~core.routes.projection` and
-    :mod:`~core.unified_panel_aggregation`).
+    used by :mod:`~core.routes.projection`).
 
     ``tri_state_phase`` and ``runtime_domain`` are the internal state-protocol
     detail owned by ``ContinuumOrchestrator`` — they are distinct from both

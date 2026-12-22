@@ -1308,20 +1308,6 @@ class TestCoreRuntimeReexportsAJ:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionSentinelAK:
-    def test_projection_sentinel_present_and_not_unavailable(self):
-        try:
-            from core.routes.projection import (
-                CANONICAL_CAPABILITY_SCHEDULING_BASIS_ALIGNED_PR6,
-            )
-
-            assert CANONICAL_CAPABILITY_SCHEDULING_BASIS_ALIGNED_PR6
-            assert "UNAVAILABLE" not in CANONICAL_CAPABILITY_SCHEDULING_BASIS_ALIGNED_PR6
-            assert "PR6" in CANONICAL_CAPABILITY_SCHEDULING_BASIS_ALIGNED_PR6
-        except ImportError:
-            pytest.skip("core.routes.projection requires fastapi")
-
-
 # ---------------------------------------------------------------------------
 # AL: End-to-end: Android join_runtime full pipeline
 # ---------------------------------------------------------------------------

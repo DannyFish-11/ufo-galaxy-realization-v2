@@ -1044,66 +1044,6 @@ class TestI_S7_CanonicalResultSurface(unittest.TestCase):
 class TestJ_S8_ProjectionRuntimeView(unittest.TestCase):
     """J) S8: Projection enrichment — canonical enrichment keys present."""
 
-    def test_J1_multi_device_projection_canonicalization_authority_importable(self):
-        """J1. MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY is importable."""
-        from core.multi_device_projection_canonicalization import (
-            MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY,
-        )
-
-        self.assertIn("PR522", MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY)
-
-    def test_J2_enrich_multi_device_projection_is_callable(self):
-        """J2. enrich_multi_device_projection() is importable and callable."""
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        self.assertTrue(callable(enrich_multi_device_projection))
-
-    def test_J3_enrich_multi_device_projection_returns_enrichment(self):
-        """J3. enrich_multi_device_projection() returns a MultiDeviceCanonicalEnrichment."""
-        from core.multi_device_projection_canonicalization import (
-            MultiDeviceCanonicalEnrichment,
-            enrich_multi_device_projection,
-        )
-
-        enrichment = enrich_multi_device_projection()
-        self.assertIsInstance(enrichment, MultiDeviceCanonicalEnrichment)
-
-    def test_J4_enrichment_to_dict_has_expected_keys(self):
-        """J4. Enrichment.to_dict() has the canonical keys for projection."""
-        from core.multi_device_projection_canonicalization import enrich_multi_device_projection
-
-        d = enrich_multi_device_projection().to_dict()
-        for key in [
-            "surfacing_state",
-            "chain_available",
-            "graph_available",
-            "transport_local_only",
-        ]:
-            self.assertIn(key, d, f"Missing key {key!r} in enrichment to_dict()")
-
-    def test_J5_surfacing_state_is_valid_enum_value(self):
-        """J5. Enrichment surfacing_state is a recognised CanonicalProjectionSurfacingState."""
-        from core.multi_device_projection_canonicalization import (
-            CanonicalProjectionSurfacingState,
-            enrich_multi_device_projection,
-        )
-
-        enrichment = enrich_multi_device_projection()
-        valid_values = {s.value for s in CanonicalProjectionSurfacingState}
-        self.assertIn(
-            enrichment.surfacing_state.value,
-            valid_values,
-            f"Unexpected surfacing_state: {enrichment.surfacing_state!r}",
-        )
-
-    def test_J6_gap008_resolved_sentinel_importable(self):
-        """J6. MULTI_DEVICE_PROJECTION_GAP008_RESOLVED sentinel importable."""
-        from core.multi_device_projection_canonicalization import (
-            MULTI_DEVICE_PROJECTION_GAP008_RESOLVED,
-        )
-
-        self.assertIn("GAP_517_008_RESOLVED", MULTI_DEVICE_PROJECTION_GAP008_RESOLVED)
-
     def test_J7_projection_canonicalization_integrated_in_projection_routes(self):
         """J7. MULTI_DEVICE_PROJECTION_CANONICALIZATION_INTEGRATED importable from projection routes."""
         import inspect
@@ -1112,27 +1052,6 @@ class TestJ_S8_ProjectionRuntimeView(unittest.TestCase):
 
         src = inspect.getsource(proj_mod)
         self.assertIn("MULTI_DEVICE_PROJECTION_CANONICALIZATION_INTEGRATED", src)
-
-    def test_J8_canonical_enrichment_state_full_when_chain_and_graph_available(self):
-        """J8. Surfacing state is FULL when chain and graph are available."""
-        from core.cross_device_execution_chain import get_cross_device_chain
-        from core.multi_device_projection_canonicalization import (
-            CanonicalProjectionSurfacingState,
-            enrich_multi_device_projection,
-        )
-        from core.task_graph_runtime import get_task_graph_runtime
-
-        # Ensure both singletons exist
-        _ = get_cross_device_chain()
-        _ = get_task_graph_runtime()
-
-        enrichment = enrich_multi_device_projection()
-        # If both are reachable the state should be FULL or PARTIAL (not UNAVAILABLE)
-        self.assertNotEqual(
-            enrichment.surfacing_state,
-            CanonicalProjectionSurfacingState.UNAVAILABLE,
-            "Expected at least PARTIAL state when canonical sources are reachable",
-        )
 
 
 # ===========================================================================
@@ -1364,14 +1283,6 @@ class TestM_IntegratedPathSentinels(unittest.TestCase):
 
         self.assertIn("GAP-517-003", DEVICE_ROUTER_CROSS_DEVICE_SUBSTRATE_ONLY)
 
-    def test_M5_projection_canonicalization_authority_importable(self):
-        """M5. MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY importable (PR-522)."""
-        from core.multi_device_projection_canonicalization import (
-            MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY,
-        )
-
-        self.assertIn("PR522", MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY)
-
     def test_M6_constellation_deny_by_default_importable(self):
         """M6. CONSTELLATION_ORCHESTRATION_GATE_DENY_BY_DEFAULT importable (PR-520)."""
         from core.constellation_runtime import CONSTELLATION_ORCHESTRATION_GATE_DENY_BY_DEFAULT
@@ -1395,30 +1306,6 @@ class TestM_IntegratedPathSentinels(unittest.TestCase):
         from core.multi_device_control_integrity import MULTI_DEVICE_E2E_ACCEPTANCE_VERIFIED
 
         self.assertIn("PR523", MULTI_DEVICE_E2E_ACCEPTANCE_VERIFIED)
-
-    def test_M10_all_integrated_pr_sentinels_form_coherent_coverage(self):
-        """M10. All integrated PR sentinels together cover the full stack — PR-517 through PR-523."""
-        sentinel_modules = [
-            ("core.multi_device_control_integrity", "MULTI_DEVICE_CONTROL_INTEGRITY_AUTHORITY"),
-            ("galaxy_gateway.cross_device_coordinator", "CROSS_DEVICE_COORDINATOR_SUBSTRATE_ONLY"),
-            ("core.cross_device_result_surface", "CROSS_DEVICE_RESULT_SURFACE_AUTHORITY"),
-            ("core.constellation_runtime", "CONSTELLATION_ORCHESTRATION_GATE_DENY_BY_DEFAULT"),
-            ("galaxy_gateway.device_router", "DEVICE_ROUTER_CONTROL_SEMANTIC_SEPARATION"),
-            ("core.multi_device_projection_canonicalization", "MULTI_DEVICE_PROJECTION_CANONICALIZATION_AUTHORITY"),
-            ("core.multi_device_control_integrity", "MULTI_DEVICE_E2E_ACCEPTANCE_VERIFIED"),
-        ]
-        for mod_name, sentinel_name in sentinel_modules:
-            with self.subTest(sentinel=sentinel_name):
-                import importlib
-
-                mod = importlib.import_module(mod_name)
-                self.assertTrue(
-                    hasattr(mod, sentinel_name),
-                    f"Module {mod_name} missing sentinel {sentinel_name!r}",
-                )
-                value = getattr(mod, sentinel_name)
-                self.assertIsInstance(value, str)
-                self.assertGreater(len(value), 0)
 
 
 if __name__ == "__main__":

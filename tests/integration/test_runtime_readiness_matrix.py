@@ -252,95 +252,6 @@ class TestCriticalDimensionsPass:
 # ===========================================================================
 
 
-class TestReleaseBlockingGate:
-    """Release blocking gate produces correct decisions and exit codes."""
-
-    def test_gate_evaluates_all_criteria(self) -> None:
-        """Gate evaluation produces results for all defined criteria."""
-        from core.release_blocking_gate import evaluate_release_gate
-
-        decision = evaluate_release_gate(raise_on_failure=False)
-        assert len(decision.criteria) >= 4, f"Expected at least 4 gate criteria, got {len(decision.criteria)}"
-
-    def test_gate_decision_is_json_serializable(self) -> None:
-        """ReleaseGateDecision.to_dict() is fully JSON-serialisable."""
-        from core.release_blocking_gate import evaluate_release_gate
-
-        decision = evaluate_release_gate(raise_on_failure=False)
-        d = decision.to_dict()
-        serialised = json.dumps(d)
-        assert serialised
-        assert "decision_id" in d
-        assert "approved" in d
-        assert "criteria" in d
-
-    def test_gate_approved_in_test_environment(self) -> None:
-        """Gate approves the release when all critical criteria pass."""
-        from core.release_blocking_gate import (
-            ReleaseBlockingGateError,
-            evaluate_release_gate,
-        )
-        from core.runtime_readiness_matrix import reset_readiness_matrix
-
-        reset_readiness_matrix()
-
-        decision = evaluate_release_gate(raise_on_failure=False)
-        # Print details if it fails, for diagnostics
-        if not decision.approved:
-            for line in decision.summary_lines():
-                print(line)
-        assert decision.approved, (
-            f"Release gate blocked in test environment on: {decision.failed_criteria}.  "
-            f"Details: {[c.detail for c in decision.criteria if c.criterion_id in decision.failed_criteria]}"
-        )
-
-    def test_run_release_blocking_gate_returns_zero(self) -> None:
-        """run_release_blocking_gate() returns exit code 0 when gate passes."""
-        from core.release_blocking_gate import run_release_blocking_gate
-        from core.runtime_readiness_matrix import reset_readiness_matrix
-
-        reset_readiness_matrix()
-
-        exit_code = run_release_blocking_gate()
-        assert exit_code == 0, f"run_release_blocking_gate() returned {exit_code} (expected 0)"
-
-    def test_gate_summary_lines_non_empty(self) -> None:
-        """Gate summary lines are non-empty."""
-        from core.release_blocking_gate import evaluate_release_gate
-
-        decision = evaluate_release_gate(raise_on_failure=False)
-        lines = decision.summary_lines()
-        assert len(lines) > 0
-
-    def test_blocked_decision_has_failed_criteria(self) -> None:
-        """When gate is blocked, failed_criteria is non-empty."""
-        from core.release_blocking_gate import (
-            CriterionStatus,
-            GateCriterionResult,
-            ReleaseGateDecision,
-        )
-
-        # Construct a synthetic blocked decision
-        decision = ReleaseGateDecision(
-            approved=False,
-            failed_criteria=["critical_runtime_smoke"],
-            criteria=[
-                GateCriterionResult(
-                    criterion_id="critical_runtime_smoke",
-                    display_name="Critical Runtime Smoke",
-                    status=CriterionStatus.FAILED,
-                    detail="Synthetic failure for test",
-                    is_blocking=True,
-                )
-            ],
-        )
-
-        assert not decision.approved
-        assert "critical_runtime_smoke" in decision.failed_criteria
-        # ReleaseGateDecision does not have is_blocked() — check via approved flag
-        assert not decision.approved
-
-
 # ===========================================================================
 # 4. Policy sentinels
 # ===========================================================================
@@ -355,13 +266,6 @@ class TestPolicySentinels:
 
         assert RUNTIME_READINESS_MATRIX_AUTHORITY
         assert "core.runtime_readiness_matrix" in RUNTIME_READINESS_MATRIX_AUTHORITY
-
-    def test_release_blocking_gate_sentinel(self) -> None:
-        """RELEASE_BLOCKING_GATE_AUTHORITY sentinel is non-empty."""
-        from core.release_blocking_gate import RELEASE_BLOCKING_GATE_AUTHORITY
-
-        assert RELEASE_BLOCKING_GATE_AUTHORITY
-        assert "core.release_blocking_gate" in RELEASE_BLOCKING_GATE_AUTHORITY
 
     def test_critical_dimensions_blocking_policy(self) -> None:
         """CRITICAL_DIMENSIONS_ARE_BLOCKING_POLICY sentinel is present."""

@@ -28,7 +28,6 @@ Source signals consumed (read-only, not modified)
 * :mod:`core.unified.device_health` :class:`~core.unified.device_health.HealthScore`
   composite score.
 * :mod:`core.device_formation` formation membership and fallback.
-* :mod:`core.agent_governance` dispatch role and handoff validity.
 * Projection payloads assembled by :mod:`core.routes.projection`.
 
 What this package does NOT do

@@ -1711,17 +1711,6 @@ def test_AW02_core_runtime_exports_pr15_sentinel():
 # ===========================================================================
 
 
-def test_AX01_projection_sentinel_present_and_not_unavailable():
-    try:
-        from core.routes.projection import INGRESS_RECOVERY_GUARD_ALIGNED_PR18
-
-        assert INGRESS_RECOVERY_GUARD_ALIGNED_PR18
-        assert "UNAVAILABLE" not in INGRESS_RECOVERY_GUARD_ALIGNED_PR18
-        assert "PR18" in INGRESS_RECOVERY_GUARD_ALIGNED_PR18
-    except ImportError:
-        pytest.skip("projection module unavailable (likely missing fastapi)")
-
-
 # ===========================================================================
 # Group AY — All 11 policy sentinels
 # ===========================================================================

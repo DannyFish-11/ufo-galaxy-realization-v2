@@ -135,7 +135,6 @@ Runtime class::
 Helpers::
 
     enrich_projection_with_runtime_authority(projection_dict) -> dict
-    build_authority_elimination_snapshot() -> AuthorityEliminationSnapshot
     assert_no_competing_authority(layer_name, fact_name, canonical_source)
 """
 
@@ -208,7 +207,7 @@ PROJECTION_ADAPTS_BUT_DOES_NOT_REDEFINE_BOUNDARY: str = (
 STATUS_SURFACE_DISPLAYS_BUT_DOES_NOT_INVENT_BOUNDARY: str = (
     "STATUS_SURFACE_DISPLAYS_BUT_DOES_NOT_INVENT_BOUNDARY_V1: "
     "Status board surfaces (desktop_projection, status_board_v2, "
-    "GET /api/v1/projection/runtime, GET /api/v1/projection/desktop-status-board) "
+    "GET /api/v1/projection/runtime) "
     "assemble payloads for display only.  They MUST consume from the "
     "canonical projection stack (enriched by ProjectionSurfaceBridge) and "
     "the OperatorSurface.  They MUST NOT maintain independent state stores "
@@ -289,7 +288,6 @@ __all__ = [
     "reset_authority_conflict_elimination_runtime",
     # Helpers
     "enrich_projection_with_runtime_authority",
-    "build_authority_elimination_snapshot",
     "assert_no_competing_authority",
 ]
 
@@ -709,15 +707,6 @@ def enrich_projection_with_runtime_authority(
         return dict(projection_dict)
 
 
-def build_authority_elimination_snapshot() -> AuthorityEliminationSnapshot:
-    """Return a snapshot of authority conflict elimination state.
-
-    Convenience wrapper around
-    :meth:`AuthorityConflictEliminationRuntime.build_snapshot`.
-    """
-    return get_authority_conflict_elimination_runtime().build_snapshot()
-
-
 def assert_no_competing_authority(
     layer_name: str,
     fact_name: str,
@@ -734,9 +723,6 @@ def assert_no_competing_authority(
     :meth:`AuthorityConflictEliminationRuntime.record_assertion_violation`
     and a warning is emitted.  The function does NOT raise; it is non-blocking
     per the Galaxy governance pattern.
-
-    In tests, inspect the violation log via :func:`build_authority_elimination_snapshot`
-    to assert zero violations.
 
     Parameters
     ----------

@@ -8,20 +8,11 @@ The endpoints in this module are **operational observability endpoints**.
 They surface live diagnostic information about routing, gateway, NATS bus,
 and trace state for dashboard/debugging consumers.
 
-For canonical projection truth (topology, routing, OneAPI, continuum posture),
-use the dedicated projection endpoints instead:
-
-    GET /api/v1/projection/runtime-truth
-        ← core.projection.runtime_truth_compiler.compile_runtime_truth()
-        ← RUNTIME_TRUTH_COMPILER_AUTHORITY sentinel (canonical)
-
-    GET /api/v1/projection/desktop-status-board
-        ← canonical integrated desktop status board payload (PR-8)
+The runtime projection for desktop consumers is ``GET /api/v1/projection/runtime``.
 
 The ``/api/v1/observability/model-route`` endpoint in this module exposes
 live routing diagnostics sourced directly from ``MultiLLMRouter`` (legacy/
-compatibility diagnostic surface).  For canonical routing truth, prefer
-the ``topology`` block in ``GET /api/v1/projection/runtime-truth``.
+compatibility diagnostic surface).
 
 See ``docs/PROJECTION_OUTPUT_AUTHORITY.md`` for the full canonical output
 authority model and endpoint directory.
@@ -88,9 +79,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
 
         **Compatibility notice**: This endpoint sources routing data directly
         from ``MultiLLMRouter`` for diagnostic/legacy dashboard consumers.
-        For canonical routing truth assembled through the single projection
-        path, prefer ``GET /api/v1/projection/runtime-truth`` (topology block)
-        or ``GET /api/v1/projection/desktop-status-board`` (integrated payload).
 
         返回当前 MultiLLMRouter 的默认模型、所有提供商状态（含 fallback 列表）
         以及最近一次路由决策。

@@ -583,65 +583,6 @@ class TestPhaseB_NodeArchitecturalClassAccess:
 # ===========================================================================
 
 
-class TestPhaseC_PurgeRegistryEntries:
-    """C1: Phase-A entries present in the legacy purge registry."""
-
-    def _get_registry(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        return PURGE_REGISTRY
-
-    def test_hybrid_executor_rename_entry_present(self):
-        registry = self._get_registry()
-        paths = {e.asset_path for e in registry}
-        assert "core/hybrid_executor.py::CapabilityRegistry" in paths, (
-            "Purge registry must contain an entry for the CapabilityRegistry → "
-            "AppExecutionCapabilityRegistry rename (Phase-A consolidation)."
-        )
-
-    def test_scheduler_mcp_prefix_entry_present(self):
-        registry = self._get_registry()
-        paths = {e.asset_path for e in registry}
-        assert "core/scheduler.py::inject_mcp_tools (mcp_ prefix)" in paths
-
-    def test_scheduler_skill_prefix_entry_present(self):
-        registry = self._get_registry()
-        paths = {e.asset_path for e in registry}
-        assert "core/scheduler.py::inject_skill_tools (skill_ prefix)" in paths
-
-    def test_scheduler_call_prefix_entry_present(self):
-        registry = self._get_registry()
-        paths = {e.asset_path for e in registry}
-        assert "core/scheduler.py::_dispatch_tool_call (call_ prefix)" in paths
-
-    def test_hybrid_executor_entry_pr_phase_a(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        entry = next(
-            (e for e in PURGE_REGISTRY if e.asset_path == "core/hybrid_executor.py::CapabilityRegistry"),
-            None,
-        )
-        assert entry is not None
-        assert entry.pr == "PR-consolidation-A"
-        assert entry.canonical_replacement is not None
-        assert "AppExecutionCapabilityRegistry" in entry.canonical_replacement
-
-    def test_scheduler_entries_pr_phase_a(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        phase_a = [e for e in PURGE_REGISTRY if e.pr == "PR-consolidation-A"]
-        assert len(phase_a) >= 4, f"Expected ≥ 4 PR-consolidation-A purge entries, got {len(phase_a)}"
-
-    def test_all_phase_a_entries_have_canonical_replacement(self):
-        from core.legacy_purge_registry import PURGE_REGISTRY
-
-        for entry in PURGE_REGISTRY:
-            if entry.pr == "PR-consolidation-A":
-                assert (
-                    entry.canonical_replacement
-                ), f"PR-consolidation-A entry {entry.asset_path!r} must have a canonical_replacement."
-
-
 # ===========================================================================
 # Integration: Phase-A canonical naming round-trip
 # ===========================================================================

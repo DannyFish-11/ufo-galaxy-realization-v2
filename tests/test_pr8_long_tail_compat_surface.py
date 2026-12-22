@@ -49,65 +49,9 @@ except ImportError:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class TestModuleSentinels:
-    def test_import_and_authority_sentinel(self):
-        from core.long_tail_compat_surface import (
-            LONG_TAIL_COMPAT_SURFACE_IS_AUTHORITY,
-            LONG_TAIL_COMPAT_SURFACE_PR8_SENTINEL,
-        )
-
-        assert "IS_CANONICAL_AUTHORITY_PR8" in LONG_TAIL_COMPAT_SURFACE_IS_AUTHORITY
-        assert "PR8_SENTINEL" in LONG_TAIL_COMPAT_SURFACE_PR8_SENTINEL
-
-    def test_policy_sentinels_present(self):
-        from core.long_tail_compat_surface import (
-            GENERIC_FORWARD_IS_TRANSITIONAL_POLICY,
-            HIGHEST_VALUE_FLOWS_REQUIRE_STATEFUL_HANDLING_POLICY,
-            LONG_TAIL_HONESTY_POLICY,
-            MINIMAL_COMPAT_PATHS_MUST_BE_CATALOGUED_POLICY,
-        )
-
-        assert "TRANSITIONAL" in GENERIC_FORWARD_IS_TRANSITIONAL_POLICY
-        assert "CATALOGUED" in MINIMAL_COMPAT_PATHS_MUST_BE_CATALOGUED_POLICY
-        assert "HIGHEST_VALUE" in HIGHEST_VALUE_FLOWS_REQUIRE_STATEFUL_HANDLING_POLICY
-        assert "HONESTY" in LONG_TAIL_HONESTY_POLICY
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # 2. 目录覆盖所有 generic-forward 路径
 # ──────────────────────────────────────────────────────────────────────────────
-
-
-class TestCatalogCoverage:
-    def test_catalog_is_non_empty(self):
-        from core.long_tail_compat_surface import get_long_tail_catalog
-
-        catalog = get_long_tail_catalog()
-        assert len(catalog) >= 12, f"Expected ≥12 entries, got {len(catalog)}"
-
-    def test_all_expected_message_types_present(self):
-        from core.long_tail_compat_surface import get_long_tail_catalog
-
-        catalog = get_long_tail_catalog()
-        types_in_catalog = {r.message_type for r in catalog}
-        expected = {
-            "file_transfer",
-            "peer_announce",
-            "peer_exchange",
-            "mesh_topology",
-            "ui_tree_request",
-            "action_execute",
-            "action_sequence_execute",
-            "app_start",
-            "app_stop",
-            "system_command",
-            "task_cancel",
-            "task_status",
-            "agent_config_update",
-            "agent_restart",
-        }
-        missing = expected - types_in_catalog
-        assert not missing, f"Message types missing from catalog: {missing}"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -115,124 +59,14 @@ class TestCatalogCoverage:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class TestHighestValueFlows:
-    _HIGHEST_VALUE_TYPES = {
-        "file_transfer",
-        "peer_announce",
-        "peer_exchange",
-        "mesh_topology",
-    }
-
-    def test_highest_value_flows_are_canonical(self):
-        from core.long_tail_compat_surface import (
-            LongTailTransitionStatus,
-            LongTailValueTier,
-            get_long_tail_catalog,
-        )
-
-        catalog = {r.message_type: r for r in get_long_tail_catalog()}
-        for mt in self._HIGHEST_VALUE_TYPES:
-            assert mt in catalog, f"Missing: {mt}"
-            record = catalog[mt]
-            assert (
-                record.value_tier == LongTailValueTier.HIGHEST
-            ), f"{mt} should have tier=HIGHEST, got {record.value_tier}"
-            assert (
-                record.transition_status == LongTailTransitionStatus.CANONICAL
-            ), f"{mt} should be CANONICAL, got {record.transition_status}"
-            assert record.is_closed_loop, f"{mt} should be is_closed_loop=True"
-            assert record.canonical_handler, f"{mt} should have a canonical_handler"
-
-    def test_highest_value_flows_have_pr8_handler_paths(self):
-        from core.long_tail_compat_surface import get_long_tail_catalog
-
-        catalog = {r.message_type: r for r in get_long_tail_catalog()}
-        assert "file_transfer" in catalog["file_transfer"].canonical_handler
-        assert "peer_exchange" in catalog["peer_announce"].canonical_handler
-        assert "peer_exchange" in catalog["peer_exchange"].canonical_handler
-        assert "mesh_topology" in catalog["mesh_topology"].canonical_handler
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # 4. 剩余路径标记为 GENERIC_FORWARD
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class TestTransitionalPaths:
-    _TRANSITIONAL_TYPES = {
-        "ui_tree_request",
-        "action_execute",
-        "action_sequence_execute",
-        "app_start",
-        "app_stop",
-        "system_command",
-        "task_cancel",
-        "task_status",
-        "agent_config_update",
-        "agent_restart",
-    }
-
-    def test_transitional_paths_are_generic_forward(self):
-        from core.long_tail_compat_surface import (
-            LongTailTransitionStatus,
-            get_long_tail_catalog,
-        )
-
-        catalog = {r.message_type: r for r in get_long_tail_catalog()}
-        for mt in self._TRANSITIONAL_TYPES:
-            assert mt in catalog, f"Missing: {mt}"
-            record = catalog[mt]
-            assert (
-                record.transition_status == LongTailTransitionStatus.GENERIC_FORWARD
-            ), f"{mt} should be GENERIC_FORWARD, got {record.transition_status}"
-            assert not record.is_closed_loop, f"{mt} should be is_closed_loop=False"
-
-    def test_transitional_paths_have_notes(self):
-        from core.long_tail_compat_surface import get_long_tail_catalog
-
-        catalog = {r.message_type: r for r in get_long_tail_catalog()}
-        for mt in self._TRANSITIONAL_TYPES:
-            assert catalog[mt].notes, f"{mt} should have non-empty notes"
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # 5. build_catalog_summary 数据一致
 # ──────────────────────────────────────────────────────────────────────────────
-
-
-class TestCatalogSummary:
-    def test_summary_counts_match_catalog(self):
-        from core.long_tail_compat_surface import (
-            LongTailTransitionStatus,
-            build_catalog_summary,
-            get_long_tail_catalog,
-        )
-
-        catalog = get_long_tail_catalog()
-        summary = build_catalog_summary()
-
-        assert summary.total == len(catalog)
-        assert summary.closed_loop_count == sum(1 for r in catalog if r.is_closed_loop)
-        assert summary.generic_forward_count == sum(
-            1 for r in catalog if r.transition_status == LongTailTransitionStatus.GENERIC_FORWARD
-        )
-
-    def test_summary_highest_tier_count(self):
-        from core.long_tail_compat_surface import (
-            LongTailValueTier,
-            build_catalog_summary,
-        )
-
-        summary = build_catalog_summary()
-        # PR-8：原始 4 个 + PR-13 新增 3 个（mesh_join/mesh_result/mesh_leave）= 7
-        assert summary.by_tier.get(LongTailValueTier.HIGHEST.value, 0) == 7
-
-    def test_summary_canonical_types_include_highest_value(self):
-        from core.long_tail_compat_surface import build_catalog_summary
-
-        summary = build_catalog_summary()
-        for mt in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert mt in summary.canonical_message_types, f"{mt} should be in canonical_message_types"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -621,81 +455,6 @@ class TestAndroidBridgeDispatch:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class TestProjectionSentinel:
-    @pytest.mark.skipif(not _FASTAPI_AVAILABLE, reason="fastapi not installed")
-    def test_projection_aligned_sentinel_present(self):
-        from core.routes.projection import LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8
-
-        assert "PR8" in LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8
-        assert (
-            "UNAVAILABLE" not in LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8
-        ), "LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8 should not be the UNAVAILABLE fallback"
-
-    @pytest.mark.skipif(not _FASTAPI_AVAILABLE, reason="fastapi not installed")
-    def test_projection_sentinel_mentions_canonical_flows(self):
-        from core.routes.projection import LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8
-
-        for flow in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert flow in LONG_TAIL_COMPAT_SURFACE_ALIGNED_PR8, f"Sentinel should mention {flow}"
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # 12. query helpers
 # ──────────────────────────────────────────────────────────────────────────────
-
-
-class TestQueryHelpers:
-    def test_get_paths_by_tier_highest(self):
-        from core.long_tail_compat_surface import (
-            LongTailValueTier,
-            get_paths_by_tier,
-        )
-
-        highest = get_paths_by_tier(LongTailValueTier.HIGHEST)
-        types = {r.message_type for r in highest}
-        # PR-8 原始四个高价值类型
-        for mt in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert mt in types, f"{mt} 应在 HIGHEST 类型中"
-        # PR-13 新增三个 mesh 生命周期类型
-        for mt in ("mesh_join", "mesh_result", "mesh_leave"):
-            assert mt in types, f"{mt} 应在 HIGHEST 类型中（PR-13）"
-
-    def test_get_generic_forward_paths(self):
-        from core.long_tail_compat_surface import get_generic_forward_paths
-
-        gf = get_generic_forward_paths()
-        types = {r.message_type for r in gf}
-        # Canonical paths should NOT appear in generic-forward list
-        for mt in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert mt not in types, f"{mt} should not be in generic-forward list"
-        # Transitional paths should appear
-        assert "ui_tree_request" in types
-        assert "action_execute" in types
-
-    def test_get_closed_loop_paths(self):
-        from core.long_tail_compat_surface import get_closed_loop_paths
-
-        cl = get_closed_loop_paths()
-        types = {r.message_type for r in cl}
-        for mt in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert mt in types, f"{mt} should be in closed-loop list"
-
-    def test_get_transitional_paths(self):
-        from core.long_tail_compat_surface import get_transitional_paths
-
-        tr = get_transitional_paths()
-        types = {r.message_type for r in tr}
-        for mt in ("file_transfer", "peer_announce", "peer_exchange", "mesh_topology"):
-            assert mt not in types, f"{mt} should not be in transitional list"
-
-    def test_get_path_record_returns_correct_record(self):
-        from core.long_tail_compat_surface import LongTailValueTier, get_path_record
-
-        record = get_path_record("file_transfer")
-        assert record is not None
-        assert record.value_tier == LongTailValueTier.HIGHEST
-
-    def test_get_path_record_returns_none_for_unknown(self):
-        from core.long_tail_compat_surface import get_path_record
-
-        assert get_path_record("nonexistent_type") is None

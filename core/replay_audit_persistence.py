@@ -11,8 +11,7 @@ Provides a **durable, append-only audit store** for:
   snapshots, runtime events, route decisions, fallback records, retry records)
 - :class:`~core.canonical_session_truth.CanonicalSessionTruthRuntime` records
   (canonical merge decisions and their truth-source evidence)
-- Conflict detection / resolution artifacts emitted by
-  :class:`~core.runtime_closure_audit.RuntimeClosureAudit`
+- Conflict detection / resolution artifacts
 
 These records are written to an append-only JSONL file (one JSON object per
 line) so they **survive process lifetime** and are available for:
@@ -78,7 +77,6 @@ Class::
 Helpers::
 
     append_replay_audit_record(record_dict, kind, *, store)
-    append_conflict_audit_record(conflict, *, store)
     load_audit_records(*, store, kind_filter) -> List[ReplayAuditRecord]
     get_replay_audit_store() -> DurableAuditStore
     reset_replay_audit_store() -> None
@@ -111,7 +109,6 @@ __all__ = [
     "DurableAuditStore",
     # Helpers
     "append_replay_audit_record",
-    "append_conflict_audit_record",
     "load_audit_records",
     "get_replay_audit_store",
     "reset_replay_audit_store",
@@ -157,7 +154,7 @@ AUDIT_STORE_IS_OBSERVATIONAL_POLICY: str = (
 
 CONFLICT_ARTIFACTS_DURABLE_POLICY: str = (
     "POLICY::CONFLICT_ARTIFACTS_DURABLE_V1: "
-    "All AuthorityConflictEntry objects emitted by RuntimeClosureAudit "
+    "All AuthorityConflictEntry objects "
     ".detect_parallel_truth_paths() MUST be appended to the DurableAuditStore "
     "so that conflict detection outcomes (both resolved and unresolved) are "
     "reviewable after process restart.  Callers must not silently discard "
@@ -277,7 +274,7 @@ class ReplayAuditRecord:
 class ConflictAuditRecord:
     """Structured record capturing a conflict detection / resolution artifact.
 
-    Wraps an :class:`~core.runtime_closure_audit.AuthorityConflictEntry` with
+    Wraps an conflict entry (any object with the fields below) with
     the additional context needed for durable audit reviewability.
 
     Parameters
@@ -337,39 +334,6 @@ class ConflictAuditRecord:
             resolution_note=d.get("resolution_note", ""),
             detected_at=float(d.get("detected_at", time.time())),
             audit_run_id=d.get("audit_run_id", ""),
-        )
-
-    @classmethod
-    def from_authority_conflict_entry(
-        cls,
-        entry: Any,
-        *,
-        audit_run_id: str = "",
-    ) -> "ConflictAuditRecord":
-        """Build from an :class:`~core.runtime_closure_audit.AuthorityConflictEntry`.
-
-        Accepts both dataclass and dict representations for forward-compat.
-        """
-        if isinstance(entry, dict):
-            return cls(
-                conflict_id=entry.get("conflict_id", ""),
-                runtime_fact=entry.get("runtime_fact", ""),
-                layer_a=entry.get("layer_a", ""),
-                layer_b=entry.get("layer_b", ""),
-                description=entry.get("description", ""),
-                is_resolved=bool(entry.get("is_resolved", False)),
-                resolution_note=entry.get("resolution_note", ""),
-                audit_run_id=audit_run_id,
-            )
-        return cls(
-            conflict_id=getattr(entry, "conflict_id", ""),
-            runtime_fact=getattr(entry, "runtime_fact", ""),
-            layer_a=getattr(entry, "layer_a", ""),
-            layer_b=getattr(entry, "layer_b", ""),
-            description=getattr(entry, "description", ""),
-            is_resolved=bool(getattr(entry, "is_resolved", False)),
-            resolution_note=getattr(entry, "resolution_note", ""),
-            audit_run_id=audit_run_id,
         )
 
 
@@ -600,36 +564,6 @@ def append_replay_audit_record(
         kind=kind,
         payload=dict(record_dict),
     )
-    return _store.append(envelope)
-
-
-def append_conflict_audit_record(
-    conflict: Any,
-    *,
-    audit_run_id: str = "",
-    store: Optional[DurableAuditStore] = None,
-) -> bool:
-    """Build a :class:`ConflictAuditRecord` from *conflict* and append to *store*.
-
-    Parameters
-    ----------
-    conflict:
-        An :class:`~core.runtime_closure_audit.AuthorityConflictEntry`
-        instance (or compatible dict).
-    audit_run_id:
-        Optional identifier linking this record to a specific audit run.
-    store:
-        Optional explicit store.  Defaults to the process-level singleton.
-
-    Returns
-    -------
-    bool
-        ``True`` on success; ``False`` on write failure.
-    """
-    _store = store or get_replay_audit_store()
-    artifact = ConflictAuditRecord.from_authority_conflict_entry(conflict, audit_run_id=audit_run_id)
-    kind = AuditRecordKind.CONFLICT_RESOLVED.value if artifact.is_resolved else AuditRecordKind.CONFLICT_DETECTED.value
-    envelope = ReplayAuditRecord(kind=kind, payload=artifact.to_dict())
     return _store.append(envelope)
 
 

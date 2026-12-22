@@ -1202,110 +1202,14 @@ class TestW_NonBlockingHarnessWrites(unittest.TestCase):
 # ===========================================================================
 
 
-class TestX_Gap512009Closure(unittest.TestCase):
-    """X) GAP-512-009 is marked is_residual=False in the closure audit."""
-
-    def test_X01_gap_512_009_not_residual(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        gaps = audit.get_residual_gap_map()
-        gap_009 = next((g for g in gaps if g.gap_id == "GAP-512-009"), None)
-        self.assertIsNotNone(gap_009, "GAP-512-009 not found in gap map")
-        self.assertFalse(
-            gap_009.is_residual,  # type: ignore[union-attr]
-            "GAP-512-009 should have is_residual=False after PR-515",
-        )
-
-    def test_X02_gap_512_009_follow_up_is_pr515(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        gaps = audit.get_residual_gap_map()
-        gap_009 = next((g for g in gaps if g.gap_id == "GAP-512-009"), None)
-        self.assertIsNotNone(gap_009)
-        self.assertEqual(gap_009.follow_up, "PR-515")  # type: ignore[union-attr]
-
-
 # ===========================================================================
 # Y)  CONFLICT-008 present and resolved
 # ===========================================================================
 
 
-class TestY_Conflict008Resolved(unittest.TestCase):
-    """Y) CONFLICT-008 is present and marked resolved in detect_parallel_truth_paths."""
-
-    def test_Y01_conflict_008_present(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        conflicts = audit.detect_parallel_truth_paths()
-        ids = [c.conflict_id for c in conflicts]
-        self.assertIn("CONFLICT-008", ids)
-
-    def test_Y02_conflict_008_resolved(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        conflicts = audit.detect_parallel_truth_paths()
-        c008 = next((c for c in conflicts if c.conflict_id == "CONFLICT-008"), None)
-        self.assertIsNotNone(c008)
-        self.assertTrue(c008.is_resolved)  # type: ignore[union-attr]
-
-    def test_Y03_conflict_008_mentions_gap_512_009(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        conflicts = audit.detect_parallel_truth_paths()
-        c008 = next((c for c in conflicts if c.conflict_id == "CONFLICT-008"), None)
-        self.assertIsNotNone(c008)
-        self.assertIn(
-            "GAP-512-009",
-            c008.resolution_note,  # type: ignore[union-attr]
-        )
-
-
 # ===========================================================================
 # Z)  PR-515 layer specs in verify_all_layers
 # ===========================================================================
-
-
-class TestZ_Pr515LayerSpecs(unittest.TestCase):
-    """Z) PR-515 layer specs are present in verify_all_layers()."""
-
-    def test_Z01_pr515_layer_specs_present(self) -> None:
-        from core.runtime_closure_audit import get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        statuses = audit.verify_all_layers()
-        pr515_statuses = [s for s in statuses if s.pr_ref == "PR-515"]
-        self.assertGreater(len(pr515_statuses), 0, "No PR-515 layer specs found")
-
-    def test_Z02_critical_path_harness_authority_verified(self) -> None:
-        from core.runtime_closure_audit import CLOSURE_STATUS_VERIFIED, get_runtime_closure_audit
-
-        audit = get_runtime_closure_audit()
-        statuses = audit.verify_all_layers()
-        harness_status = next(
-            (s for s in statuses if s.sentinel_name == "CRITICAL_PATH_HARNESS_AUTHORITY"),
-            None,
-        )
-        self.assertIsNotNone(harness_status, "CRITICAL_PATH_HARNESS_AUTHORITY spec not found")
-        self.assertEqual(harness_status.status, CLOSURE_STATUS_VERIFIED)  # type: ignore[union-attr]
-
-    def test_Z03_openclawd_ingress_sentinel_present_in_specs(self) -> None:
-        from core.runtime_closure_audit import RuntimeClosureAudit
-
-        specs = RuntimeClosureAudit._LAYER_SPECS
-        sentinel_names = [s[2] for s in specs]
-        self.assertIn("CRITICAL_PATH_MULTIMODAL_INGRESS_INTEGRATED", sentinel_names)
-
-    def test_Z04_multi_llm_router_sentinel_present_in_specs(self) -> None:
-        from core.runtime_closure_audit import RuntimeClosureAudit
-
-        specs = RuntimeClosureAudit._LAYER_SPECS
-        sentinel_names = [s[2] for s in specs]
-        self.assertIn("CRITICAL_PATH_ROUTING_AUTHORITY_INTEGRATED", sentinel_names)
 
 
 # ===========================================================================

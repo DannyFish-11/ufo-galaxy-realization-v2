@@ -41,8 +41,6 @@ Validates:
 
 from __future__ import annotations
 
-import importlib
-import sys
 import unittest
 from pathlib import Path
 
@@ -59,14 +57,6 @@ def _read(rel_path: str) -> str:
 
 def _exists(rel_path: str) -> bool:
     return (PROJECT_ROOT / rel_path).exists()
-
-
-def _import_ui_surface_authority():
-    if "core.ui_surface_authority" in sys.modules:
-        del sys.modules["core.ui_surface_authority"]
-    if str(PROJECT_ROOT) not in sys.path:
-        sys.path.insert(0, str(PROJECT_ROOT))
-    return importlib.import_module("core.ui_surface_authority")
 
 
 # ── test class ───────────────────────────────────────────────────────────────
@@ -302,16 +292,6 @@ class TestDashboardFrontendDemotion(unittest.TestCase):
     # ------------------------------------------------------------------
     # Group 10: ui_surface_authority regression guard
     # ------------------------------------------------------------------
-
-    def test_25_ui_surface_authority_registers_dashboard_as_deleted(self):
-        m = _import_ui_surface_authority()
-        role = m.get_ui_surface_role("dashboard")
-        self.assertIsNotNone(role, "dashboard must still be registered in UISurfaceAuthorityRegistry")
-        self.assertEqual(
-            role,
-            m.UISurfaceRole.DELETED,
-            "dashboard must be registered as DELETED",
-        )
 
     # ------------------------------------------------------------------
     # Group 11: legacy marker files direction content

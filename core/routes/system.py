@@ -9,16 +9,7 @@ expose service lifecycle, node registration, task queue state, and
 configuration — information that is useful for operators but is NOT the
 canonical projection truth for desktop consumers or status boards.
 
-Canonical runtime truth (topology, routing, OneAPI, continuum posture) is
-assembled in one place and exposed through a dedicated projection endpoint:
-
-    GET /api/v1/projection/runtime-truth
-        ← core.projection.runtime_truth_compiler.compile_runtime_truth()
-        ← RUNTIME_TRUTH_COMPILER_AUTHORITY sentinel
-
-Desktop status board consumers should prefer:
-    GET /api/v1/projection/desktop-status-board   (PR-8 integrated payload)
-    GET /api/v1/projection/runtime-truth          (canonical truth snapshot)
+The runtime projection for desktop consumers is ``GET /api/v1/projection/runtime``.
 
 Routes in this module:
   GET  /api/v1/system/status       - 服务运行状态（管理用途）
@@ -40,6 +31,7 @@ authority model and endpoint directory.
 import asyncio
 import logging
 from datetime import datetime
+from typing import Any, Dict
 
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
@@ -54,21 +46,25 @@ from core.version import __version__ as _galaxy_version
 
 logger = logging.getLogger("Galaxy.API")
 
-# PR-13 (node track): Import canonical node-count helper so that
-# /api/v1/system/status derives node counts from NodeFabricRegistry
-# rather than the legacy node_status_cache compat store.
-try:
-    from core.node_final_boundary_enforcement import (  # noqa: F401
-        SYSTEM_STATUS_NODES_COUNT_MUST_PREFER_CANONICAL_REGISTRY_POLICY as _NODE_COUNT_POLICY,
-    )
-    from core.node_final_boundary_enforcement import (  # noqa: F401
-        get_node_count_from_canonical_source as _get_node_count_from_canonical_source,
-    )
 
-    _CANONICAL_NODE_COUNT_AVAILABLE = True
-except ImportError:  # pragma: no cover
-    _CANONICAL_NODE_COUNT_AVAILABLE = False
-    _get_node_count_from_canonical_source = None  # type: ignore[assignment]
+def _node_counts() -> Dict[str, Any]:
+    """节点总数 / 在跑数。以节点注册表为准,它读不到才看旧的状态缓存。"""
+    try:
+        from core.nodes.node_fabric_registry import get_node_fabric_registry
+
+        registry = get_node_fabric_registry()
+        return {
+            "total": len(registry.list_nodes()),
+            "active": len(registry.list_healthy()),
+            "node_count_source": "canonical:NodeFabricRegistry",
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("节点注册表读不到,改用状态缓存计数: %s", exc)
+        return {
+            "total": len(node_status_cache),
+            "active": sum(1 for n in node_status_cache.values() if n.get("status") == "running"),
+            "node_count_source": "compat_fallback:node_status_cache",
+        }
 
 
 # 支持的 API Key 白名单
@@ -85,18 +81,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """获取系统完整状态"""
         services = service_manager.get_status() if service_manager else {}
 
-        # PR-13 (node track): Derive node counts from the canonical
-        # NodeFabricRegistry rather than the legacy node_status_cache
-        # compat store.  The response includes a node_count_source key
-        # so operators can see which authority was used.
-        if _CANONICAL_NODE_COUNT_AVAILABLE:
-            _node_counts = _get_node_count_from_canonical_source()
-        else:
-            _node_counts = {
-                "total": len(node_status_cache),
-                "active": sum(1 for n in node_status_cache.values() if n.get("status") == "running"),
-                "node_count_source": "compat_fallback:node_status_cache",
-            }
+        node_counts = _node_counts()
 
         return JSONResponse(
             {
@@ -119,9 +104,9 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                     ],
                 },
                 "nodes": {
-                    "total": _node_counts["total"],
-                    "active": _node_counts["active"],
-                    "node_count_source": _node_counts.get("node_count_source", "unknown"),
+                    "total": node_counts["total"],
+                    "active": node_counts["active"],
+                    "node_count_source": node_counts.get("node_count_source", "unknown"),
                 },
                 "tasks": {
                     "total": len(task_queue),
@@ -212,47 +197,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 "subsystems": subsystems,
             }
         )
-
-    @router.get("/api/v1/system/completion-status")
-    async def system_completion_status():
-        """获取统一的系统完成度/收口状态"""
-        try:
-            from core.system_completion_status import get_system_completion_status
-
-            # 整份完成度报告是同步聚合：在工作线程里算，不占事件循环
-            return JSONResponse(
-                await asyncio.to_thread(lambda: get_system_completion_status(force_rebuild=True).to_dict())
-            )
-        except Exception as e:
-            logger.exception("system completion status build failed: %s", e)
-            return JSONResponse(
-                {
-                    "status": "error",
-                    "timestamp": datetime.now().isoformat(),
-                    "error": str(e),
-                },
-                status_code=500,
-            )
-
-    @router.get("/api/v1/system/dual-repo-progress")
-    async def dual_repo_progress():
-        """获取双仓（V2+Android）推进进度快照（中文摘要 + 收口/审查/计划汇总）"""
-        try:
-            from core.dual_repo_progress_report import build_dual_repo_progress_report
-
-            payload = build_dual_repo_progress_report(force_rebuild=True)
-            payload["timestamp"] = datetime.now().isoformat()
-            return JSONResponse(payload)
-        except Exception as e:
-            logger.exception("dual repo progress build failed: %s", e)
-            return JSONResponse(
-                {
-                    "status": "error",
-                    "timestamp": datetime.now().isoformat(),
-                    "error": str(e),
-                },
-                status_code=500,
-            )
 
     @router.get("/api/v1/agents/status")
     async def agents_status():

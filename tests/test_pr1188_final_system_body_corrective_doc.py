@@ -47,19 +47,3 @@ def test_doc_records_structural_repairs_and_remaining_gaps() -> None:
     assert "local_cross_multi_foundation_audit" in content
     assert "task_system_body_final_audit" in content
     assert "仍然缺失" in content
-
-
-def test_doc_contains_real_code_anchors() -> None:
-    content = _read_doc()
-    required = [
-        "core/current_state_backbone_audit.py",
-        "core/routes/projection.py",
-        "core/command_router.py",
-        "core/runtime/source_dispatch_orchestrator.py",
-        "galaxy_gateway/device_router.py",
-        "core/mesh_coordinator.py",
-        "core/nats_bus.py",
-        "core/unified_result_ingress.py",
-    ]
-    for anchor in required:
-        assert anchor in content, f"missing anchor: {anchor}"

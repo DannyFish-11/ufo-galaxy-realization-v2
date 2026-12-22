@@ -481,21 +481,6 @@ def build_unified_mode_model(
     return model.to_dict()
 
 
-def build_unified_mode_model_catalog() -> Dict[str, Any]:
-    return {
-        "execution_location_layer": list(EXECUTION_LOCATION_VALUES),
-        "participation_layer": list(PARTICIPATION_LAYER_VALUES),
-        "governance_layer": list(GOVERNANCE_LAYER_VALUES),
-        "owner_summary_zh": (
-            "统一模式模型现在固定分成三层：执行位置、参与层级、治理状态；"
-            "不再要求 owner/operator 自行从 mode、tier、takeover、deferred 等字段中重建语义。"
-        ),
-        "authority": UNIFIED_MODE_MODEL_AUTHORITY,
-        "contract_version": UNIFIED_MODE_MODEL_CONTRACT_VERSION,
-        "_source": UNIFIED_MODE_MODEL_AUTHORITY,
-    }
-
-
 __all__ = [
     "UNIFIED_MODE_MODEL_AUTHORITY",
     "UNIFIED_MODE_MODEL_CONTRACT_VERSION",
@@ -507,5 +492,4 @@ __all__ = [
     "derive_execution_location",
     "derive_governance_state",
     "build_unified_mode_model",
-    "build_unified_mode_model_catalog",
 ]

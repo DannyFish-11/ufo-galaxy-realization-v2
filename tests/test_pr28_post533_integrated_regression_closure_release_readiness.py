@@ -63,14 +63,6 @@ try:
 except ImportError:
     _ORCHESTRATOR_AVAILABLE = False
 
-try:
-    from core.routes.projection import (
-        INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28,
-    )
-
-    _PROJECTION_AVAILABLE = True
-except ImportError:
-    _PROJECTION_AVAILABLE = False
 
 try:
     from core.runtime import END_TO_END_DISPATCH_EXECUTION_RESULT_COHERENCE_PR28_POLICY as _rt_e2e
@@ -229,34 +221,6 @@ class TestOrchestratorPR28Sentinels:
 # ---------------------------------------------------------------------------
 # Group B — Projection sentinel
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(
-    not _PROJECTION_AVAILABLE,
-    reason="projection module unavailable",
-)
-class TestProjectionPR28Sentinel:
-    def test_projection_sentinel_is_importable(self) -> None:
-        assert INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28
-        assert isinstance(INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28, str)
-
-    def test_projection_sentinel_is_not_unavailable(self) -> None:
-        assert "UNAVAILABLE" not in INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28
-
-    def test_projection_sentinel_mentions_pr28(self) -> None:
-        assert (
-            "PR28" in INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28
-            or "PR-28" in INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28
-            or "28" in INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28
-        )
-
-    def test_projection_sentinel_mentions_regression(self) -> None:
-        lower = INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28.lower()
-        assert "regression" in lower or "release" in lower
-
-    def test_projection_sentinel_affirms_no_new_authority(self) -> None:
-        lower = INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28.lower()
-        assert "no new" in lower or "not introduced" in lower or "not introduce" in lower
 
 
 # ---------------------------------------------------------------------------
@@ -768,14 +732,6 @@ class TestNoParallelAuthority:
         lower = INTEGRATED_SELECTION_REGISTRY_REUSE_FALLBACK_BEHAVIOR_PR28_POLICY.lower()
         # Must not introduce a new selector; should reference existing PR modules
         assert "pr-" in lower or "pr24" in lower or "pr-24" in lower or "pr-23" in lower or "registry" in lower
-
-    @pytest.mark.skipif(
-        not _PROJECTION_AVAILABLE,
-        reason="projection module unavailable",
-    )
-    def test_projection_sentinel_affirms_no_new_subsystem(self) -> None:
-        lower = INTEGRATED_REGRESSION_CLOSURE_RELEASE_READINESS_ALIGNED_PR28.lower()
-        assert "no new" in lower or "not introduced" in lower
 
 
 # ---------------------------------------------------------------------------
