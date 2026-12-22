@@ -1829,6 +1829,8 @@ def main() -> int:
         lumiv.config.host = args.host
     if args.port:
         lumiv.config.web_ui_port = args.port
+        # 给设备的地址(配对码、名片)按这个变量算;只改上面那个,手机会拿到旧端口。
+        os.environ["GALAXY_GATEWAY_PORT"] = str(args.port)
 
     async def _run() -> None:
         # ── Galaxy WebSocket Bridge — 桌面覆盖层事件推送 ──
