@@ -9167,6 +9167,7 @@ class OpenClawd:
             Agent 执行结果 dict（含 task_id / trace_id）
         """
         try:
+            from core.agent.task_context import task_context
             from core.agent_factory import get_agent_factory
 
             # PR-3: Use self._get_router() instead of directly calling get_llm_router().
@@ -9224,7 +9225,7 @@ class OpenClawd:
 
             if is_complex:
                 # 复杂任务 -> 团队协作
-                team_result = await self._execute_team_task(message, intent, factory, router)
+                team_result = await self._execute_team_task(message, intent, factory, router, session_id or "")
                 # PR154: 将 task_id / trace_id 注入团队协作结果 metadata
                 meta = team_result.get("metadata", {})
                 meta.setdefault("task_id", task_id)
@@ -9247,6 +9248,7 @@ class OpenClawd:
                 "task": message,
                 "intent": intent.intent if intent else "general",
                 "params": intent.params if intent else {"message": message},
+                "context": task_context(session_id=session_id or ""),
             }
 
             result = await factory.execute_agent_task(agent.id, task_payload)
@@ -9310,7 +9312,7 @@ class OpenClawd:
             # 降级到纯聊天
             return await self.handle_chat(message, "fallback")
 
-    async def _execute_team_task(self, message: str, intent, factory, router) -> dict:
+    async def _execute_team_task(self, message: str, intent, factory, router, session_id: str = "") -> dict:
         """执行团队协作任务 — 复杂度驱动策略 + 工具注入 + Manifest 记录"""
         try:
             from core.agent_team import TeamManager
@@ -9384,7 +9386,9 @@ class OpenClawd:
                 complexity_score=cv.weighted_score,
             )
 
-            team_result = await team.execute(message)
+            from core.agent.task_context import task_context
+
+            team_result = await team.execute(message, task_context(session_id=session_id))
 
             # 解散团队释放资源
             manager.disband_team(team.team_id)

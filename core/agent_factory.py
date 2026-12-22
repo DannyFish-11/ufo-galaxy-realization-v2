@@ -571,7 +571,10 @@ class AgentFactory:
             if result.get("unavailable") or not self._validate_agent_config(result):
                 if not result.get("unavailable"):
                     logger.warning("LLM 生成的 Agent 配置未通过 schema 校验，回退到模板兜底")
-                return self.create_from_template(self._match_template(task_description), parent_id)
+                # 任务描述里拼了整份工作规范,拿它去匹配关键词永远命中「分析」「数据」;调用方按用户原话选的才准
+                hint = (context or {}).get("template_hint")
+                template = hint if hint in AGENT_TEMPLATES else self._match_template(task_description)
+                return self.create_from_template(template, parent_id)
 
             # 从 LLM 响应构建 AgentConfig
             role_str = result.get("role", "executor")
@@ -1062,7 +1065,8 @@ class AgentFactory:
             # 图像不进 json.dumps：MultiModalContext 不可序列化，且 base64 当文本发过去
             # 只烧 token，模型不会当图看。摘出来走 OpenAI content 数组。
             mm_ctx = task.get(MULTIMODAL_TASK_KEY)
-            serializable_task = {k: v for k, v in task.items() if k != MULTIMODAL_TASK_KEY}
+            # 工具表也摘掉:工具单独传给模型,在这段文字里再抄一遍白占一万五千字
+            serializable_task = {k: v for k, v in task.items() if k not in (MULTIMODAL_TASK_KEY, "tools")}
             task_text = json.dumps(serializable_task, ensure_ascii=False)
             messages = [
                 {"role": "system", "content": agent.config.system_prompt},
@@ -1090,6 +1094,7 @@ class AgentFactory:
             import time as _time
 
             from core.agent.react_loop import ReactConfig, run_react_tool_loop
+            from core.react_wrap_up import plain_account
             from core.schemas.tool_call import ToolCallRecord, ToolCallStatus
 
             cfg = ReactConfig.from_env()
@@ -1159,7 +1164,7 @@ class AgentFactory:
             record_divergence(agent.supply, getattr(resp, "provider", "") or "", getattr(resp, "model", "") or "")
             return {
                 "task": _task_echo(task),
-                "output": (resp.content if resp else None) or "Agent 达到最大迭代次数",
+                "output": (resp.content if resp else None) or plain_account(tool_records, "没走到最后一步"),
                 "provider": getattr(resp, "provider", "") if resp else "",
                 "model": getattr(resp, "model", "") if resp else "",  # 真正写出回答的型号(回执里要说实话)
                 "tool_calls": [r.model_dump() for r in tool_records],
@@ -1189,6 +1194,8 @@ class AgentFactory:
         """
         if not self.llm_router or not hasattr(self.llm_router, "chat"):
             return None
+        from core.agent.task_context import EARLIER_KEY  # 局部 import:见 _execute_single_task 的循环导入说明
+
         try:
             crit_messages = [
                 {
@@ -1204,6 +1211,12 @@ class AgentFactory:
                     "content": json.dumps(
                         {
                             "task": task.get("description", task) if isinstance(task, dict) else task,
+                            # 审查员也要知道前文,否则「把刚才那条改短」怎么答都像没答对
+                            EARLIER_KEY: (
+                                ((task.get("context") or {}).get(EARLIER_KEY) or [])[-4:]
+                                if isinstance(task, dict)
+                                else []
+                            ),
                             "answer": answer,
                             "tools_used": [getattr(r, "tool_name", "") for r in tool_records],
                         },

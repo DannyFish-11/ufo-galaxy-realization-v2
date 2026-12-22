@@ -30,6 +30,8 @@ from core import upper_ports
 from core.agent.agent_receipt import read_agent_receipt
 from core.agent.intent_router import IntentResult
 from core.agent.multimodal_messages import MULTIMODAL_TASK_KEY
+from core.agent.task_context import task_context
+from core.anticipatory_context import strip_appended_annotations
 from core.human_wait import run_within
 
 # C阶段 4B: 任务记忆（可选依赖）
@@ -271,6 +273,7 @@ _SPECIALIZED_KEYWORDS: tuple = ("team", "团队", "并行", "多个", "分工", 
 
 def _estimate_complexity(message: str) -> float:
     """粗略估算任务复杂度 0~1。"""
+    message = strip_appended_annotations(message)  # 机器注解有两百多字,不算用户说得长
     m = message.lower()
     score = 0.3  # baseline
     score += min(len(message) / 500, 0.3)  # 消息越长越复杂
@@ -503,7 +506,8 @@ class ExecutionPlanner:
 
     def _auto_select_template(self, message: str, intent: IntentResult) -> str:
         """根据消息内容和意图自动选择最合适的 Agent 模板。"""
-        msg = message.lower()
+        # 末尾的机器注解([Multimodal context: device=…])不是用户说的:不剥掉,每句话都命中「device」
+        msg = strip_appended_annotations(message).lower()
         for keywords, template in self._TEMPLATE_MAP:
             if any(kw in msg for kw in keywords):
                 return template
@@ -1219,7 +1223,9 @@ class ExecutionPlanner:
             t1 = time.monotonic()
             task_dict = {
                 "description": plan.message,
-                "context": {"soul": plan.soul_policy, "agents_policy": plan.agents_policy},
+                "context": task_context(
+                    soul=plan.soul_policy, agents_policy=plan.agents_policy, session_id=plan.session_id
+                ),
                 "session_id": plan.session_id,
                 "tools": plan.tool_schemas,
             }
@@ -1323,12 +1329,7 @@ class ExecutionPlanner:
             # 执行 Team 任务
             exec_step = StepRecord(name="Team 执行", tool="team_execute")
             t1 = time.monotonic()
-            context = {
-                "soul": plan.soul_policy,
-                "agents_policy": plan.agents_policy,
-                "session_id": plan.session_id,
-                "tools": plan.tool_schemas,
-            }
+            context = task_context(soul=plan.soul_policy, agents_policy=plan.agents_policy, session_id=plan.session_id)
             # 图像走独立形参,不进 context —— context 在 _execute_parallel / MoA 第 1 层
             # 会被 json.dumps,MultiModalContext 是 pydantic 对象,塞进去当场抛 TypeError。
             team_result = await manager.execute_team(
@@ -1405,12 +1406,7 @@ class ExecutionPlanner:
 
             exec_step = StepRecord(name="Fractal 执行", tool="fractal_execute")
             t1 = time.monotonic()
-            context = {
-                "soul": plan.soul_policy,
-                "agents_policy": plan.agents_policy,
-                "session_id": plan.session_id,
-                "tools": plan.tool_schemas,
-            }
+            context = task_context(soul=plan.soul_policy, agents_policy=plan.agents_policy, session_id=plan.session_id)
             fractal_result = await executor.run(
                 plan.message,
                 context,

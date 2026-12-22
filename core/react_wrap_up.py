@@ -43,7 +43,14 @@ def _pair_every_tool_call(messages: List[Dict[str, Any]]) -> None:
         return
 
 
-def _plain_account(records: Sequence[Any], why: str) -> str:
+def ask_to_wrap_up(messages: List[Dict[str, Any]], why: str) -> None:
+    """往对话里加一句「别再做事了,把做成的和没做成的说清楚」。"""
+    _pair_every_tool_call(messages)
+    messages.append({"role": "user", "content": _ASK.format(why=why)})
+
+
+def plain_account(records: Sequence[Any], why: str) -> str:
+    """模型说不出收尾的话时,照实列做过的几步。"""
     lines = [f"- {r.tool_name}:{'做成了' if r.error is None else '没做成 —— ' + str(r.error)[:120]}" for r in records]
     done = "\n".join(lines[-8:])
     return f"这件事还没做完({why})。" + (f"到目前为止做过这些:\n{done}" if done else "还没有一步做完。")
@@ -61,8 +68,7 @@ async def wrap_up(
 ) -> Tuple[str, int]:
     """返回(给人的话, 用掉的 token)。永不抛出,永不返回空串。"""
     why = "这一轮的时间用完了" if ran_out else "这一轮能走的步数用完了"
-    _pair_every_tool_call(messages)
-    messages.append({"role": "user", "content": _ASK.format(why=why)})
+    ask_to_wrap_up(messages, why)
     try:
         if stream is not None and getattr(stream, "chars", 0):
             stream.reset()
@@ -81,10 +87,10 @@ async def wrap_up(
         tokens = int(reply.input_tokens or 0) + int(reply.output_tokens or 0)
         if text and not reply.tool_calls:
             return text, tokens
-        return _plain_account(records, why), tokens
+        return plain_account(records, why), tokens
     except Exception as exc:  # noqa: BLE001 — 收尾说不出来就照实列
         logger.warning("收尾的那一次生成没成: %s", exc)
-        return _plain_account(records, why), 0
+        return plain_account(records, why), 0
 
 
-__all__ = ["WRAP_UP_S", "wrap_up"]
+__all__ = ["WRAP_UP_S", "ask_to_wrap_up", "plain_account", "wrap_up"]

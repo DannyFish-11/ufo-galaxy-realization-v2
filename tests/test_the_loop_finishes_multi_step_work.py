@@ -137,3 +137,46 @@ async def test_out_of_time_mid_call_never_ends_in_silence():
     asked = {c["id"] for m in router.last_messages for c in m.get("tool_calls") or []}
     answered = {m.get("tool_call_id") for m in router.last_messages if m["role"] == "tool"}
     assert asked <= answered, "有调用没配上结果,厂商会拒绝这次请求"
+
+
+# ── 子 Agent 的循环(core/agent/react_loop.py)也一样 ────────────────────────────────
+
+
+def _sub_loop(replies, **kw):
+    from types import SimpleNamespace
+
+    from core.agent.react_loop import run_react_tool_loop
+
+    did = []
+
+    async def llm(messages):
+        step = replies.pop(0)
+        if isinstance(step, str):
+            return SimpleNamespace(content=step, tool_calls=None)
+        call = {"id": f"c{len(did)}", "type": "function", "function": {"name": step[0], "arguments": step[1]}}
+        return SimpleNamespace(content="", tool_calls=[call])
+
+    async def dispatch(name, args):
+        did.append((name, args))
+        return {"success": True, "result": "ok"}
+
+    return asyncio.run(run_react_tool_loop(messages=[], llm_call=llm, dispatch_tool=dispatch, **kw)), did
+
+
+def test_a_sub_agent_may_do_the_same_thing_twice():
+    from core.agent.react_loop import ReactConfig
+
+    cfg = ReactConfig()
+    back = ("press_back", "{}")
+    out, did = _sub_loop([back, back, "回到桌面了"], max_iterations=8, loop_detection_window=cfg.loop_detection_window)
+    assert len(did) == 2 and out.stop_reason == "final" and out.final_response.content == "回到桌面了"
+
+
+@pytest.mark.parametrize(
+    "limits, why", [({"max_iterations": 2}, "max_iterations"), ({"max_iterations": 9}, "loop_detected")]
+)
+def test_a_sub_agent_that_is_stopped_says_what_it_did(limits, why):
+    steps = [("tap", "{}")] * (2 if why == "max_iterations" else 3)
+    out, _ = _sub_loop([*steps, "点了两下,还没打开"], loop_detection_window=3, **limits)
+    assert out.stop_reason == why
+    assert out.final_response.content == "点了两下,还没打开"

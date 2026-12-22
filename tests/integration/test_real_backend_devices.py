@@ -371,7 +371,10 @@ def test_a_request_on_the_desktop_is_carried_out_step_by_step_on_the_phone(backe
     async def desktop(ready, done):
         await ready.wait()
         async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
-            said = {"message": "PHONETASK 用手机查一下我在哪、亮不亮、今天有什么安排", "client_surface": "desktop_shell"}
+            said = {
+                "message": "PHONETASK 用手机查一下我在哪、亮不亮、今天有什么安排",
+                "client_surface": "desktop_shell",
+            }
             reply = await client.post(f"{backend}/api/v1/chat", json=said, headers=_owner())
         done.set()
         return reply.json()
@@ -386,6 +389,21 @@ def test_a_request_on_the_desktop_is_carried_out_step_by_step_on_the_phone(backe
     assert all("devices__invoke" in names and len(names) < 128 for names in _Model.tools_seen)
     for action in did:
         assert f"手机做了{action}" in reply["response"], reply
+
+
+def test_a_follow_up_request_still_knows_what_it_refers_to(backend):
+    """「把刚才那条改短」走任务链路时,模型要看得到「刚才那条」是什么。"""
+    session = uuid.uuid4().hex
+
+    def say(text):
+        body = {"message": text, "session_id": session, "client_surface": "desktop_shell"}
+        with httpx.Client(trust_env=False, timeout=120) as client:
+            return client.post(f"{backend}/api/v1/chat", json=body, headers=_owner()).json()
+
+    say("帮我写一条短信告诉小王,会议改到三点")
+    before = len(_Model.asked)
+    assert say("把刚才那条再改短一点")["response"]
+    assert any("把刚才那条" in said and "小王" in said for said in _Model.asked[before:])
 
 
 # ── 令牌:续期、移除 ──────────────────────────────────────────────────────────────

@@ -45,9 +45,9 @@ def _env_bool(name: str, default: bool) -> bool:
 class ReactConfig:
     """ReAct 循环的集中配置（单一可调来源，环境变量可覆盖）。"""
 
-    # 各上下文的迭代上限（替代散落的 8 / 6 / 10 魔数）
-    single_agent_max_iterations: int = 8
-    team_member_max_iterations: int = 6
+    # 各上下文的迭代上限。操作屏幕的事每步都要「看一眼、动一下」,原先的 8 / 6 轮只够点四下
+    single_agent_max_iterations: int = 20
+    team_member_max_iterations: int = 12
     manifest_max_turns: int = 10
 
     # 反思自检（Reflexion 式）
@@ -55,18 +55,18 @@ class ReactConfig:
     max_reflection_rounds: int = 1
 
     # 环路检测：连续重复相同 tool-call 签名达到该次数即提前终止
-    # （0 表示关闭）。避免模型在同一工具/参数上空转耗尽预算。
-    loop_detection_window: int = 2
+    # （0 表示关闭）。避免模型在同一工具/参数上空转耗尽预算。连做两次一样的很常见(返回两下、再看一眼屏幕),三次才算空转
+    loop_detection_window: int = 3
 
     @classmethod
     def from_env(cls) -> "ReactConfig":
         return cls(
-            single_agent_max_iterations=_env_int("GALAXY_AGENT_MAX_ITERATIONS", 8),
-            team_member_max_iterations=_env_int("GALAXY_TEAM_MAX_ITERATIONS", 6),
+            single_agent_max_iterations=_env_int("GALAXY_AGENT_MAX_ITERATIONS", 20),
+            team_member_max_iterations=_env_int("GALAXY_TEAM_MAX_ITERATIONS", 12),
             manifest_max_turns=_env_int("GALAXY_MANIFEST_MAX_TURNS", 10),
             reflection_enabled=_env_bool("GALAXY_AGENT_REFLECTION", True),
             max_reflection_rounds=_env_int("GALAXY_AGENT_MAX_REFLECTION", 1),
-            loop_detection_window=_env_int("GALAXY_AGENT_LOOP_WINDOW", 2),
+            loop_detection_window=_env_int("GALAXY_AGENT_LOOP_WINDOW", 3),
         )
 
 
@@ -96,6 +96,20 @@ class ToolLoopResult:
     iterations: int  # 实际 LLM 调用轮数
     reflection_rounds: int  # 反思触发轮数
     stop_reason: str  # "final" | "max_iterations" | "loop_detected"
+
+
+async def _closing_words(messages: List[Dict[str, Any]], llm_call: Callable[..., Awaitable[Any]], why: str) -> Any:
+    """没自然说完就停了:请模型凭已有的工具结果说一句做成了什么、还差什么。说不出来返回 None。"""
+    from core.react_wrap_up import ask_to_wrap_up
+
+    try:
+        ask_to_wrap_up(messages, why)
+        resp = await llm_call(messages)
+    except Exception as exc:  # noqa: BLE001 — 收尾说不出来由调用方照实列步骤
+        logger.warning("子循环收尾的那一次生成没成: %s", exc)
+        return None
+    said = str(getattr(resp, "content", "") or "").strip()
+    return resp if said and not getattr(resp, "tool_calls", None) else None
 
 
 async def run_react_tool_loop(
@@ -166,6 +180,7 @@ async def run_react_tool_loop(
                 loop_detection_window,
                 iteration,
             )
+            resp = await _closing_words(messages, llm_call, "一直在重复同一步") or resp
             return ToolLoopResult(resp, iteration, reflection_rounds, "loop_detected")
 
         # 装配 assistant(tool_calls) 轮
@@ -214,4 +229,6 @@ async def run_react_tool_loop(
                 }
             )
 
+    if iteration:
+        resp = await _closing_words(messages, llm_call, "这一轮能走的步数用完了") or resp
     return ToolLoopResult(resp, iteration, reflection_rounds, "max_iterations")

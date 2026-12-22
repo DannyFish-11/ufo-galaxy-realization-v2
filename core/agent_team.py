@@ -108,6 +108,22 @@ def _soul_prefix(soul: str) -> str:
     return f"【SOUL约束 - 必须严格遵守】\n{soul}\n\n" if soul else ""
 
 
+def _background(context: Optional[Dict]) -> str:
+    """每个成员的 system 前缀:人格约束,加这段对话前面说过什么(没有前文就只有前者)。"""
+    from core.agent.task_context import EARLIER_KEY  # 局部 import:避开 core.agent 的循环导入
+
+    said = (context or {}).get(EARLIER_KEY) or []
+    earlier = "【这段对话前面说过的】\n" + "\n".join(said) + "\n\n" if said else ""
+    return _soul_prefix((context or {}).get("soul", "")) + earlier
+
+
+def _other_context(context: Optional[Dict]) -> Dict:
+    """背景里除 :func:`_background` 已经说过的以外的部分。"""
+    from core.agent.task_context import EARLIER_KEY
+
+    return {k: v for k, v in (context or {}).items() if k not in ("soul", EARLIER_KEY)}
+
+
 def _seeing(text: str, mm: Any) -> Any:
     """把用户消息构造成【能带图】的形态；``mm`` 为 None 或开关未开时原样返回字符串。
 
@@ -534,7 +550,7 @@ class AgentTeam:
 
     async def _execute_parallel(self, task: str, context: Optional[Dict], mm: Any = None) -> TeamResult:
         """每个成员用不同 LLM 独立回答同一任务，最后综合"""
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
 
         async def _call_member(member: TeamMember) -> MemberResult:
             messages = [
@@ -545,7 +561,7 @@ class AgentTeam:
                 {"role": "user", "content": _seeing(task, mm)},
             ]
             if context:
-                messages[0]["content"] += f"\n\n上下文:\n{json.dumps(context, ensure_ascii=False)}"
+                messages[0]["content"] += f"\n\n上下文:\n{json.dumps(_other_context(context), ensure_ascii=False)}"
             try:
                 return await asyncio.wait_for(
                     self._call_member_with_tools(member, messages), timeout=90.0  # 单成员最多 90 秒
@@ -624,7 +640,7 @@ class AgentTeam:
         与其它策略的分工：这一支要的是"最强的组合"，选脑走智能路由的 Agent 用途
         （质量第一），且优先云端；team / swarm / parallel / critic 不受影响。
         """
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
 
         # Step 1: 用 LLM 分解任务（同时标出每个子任务该派的角色）
         subtasks = await self._decompose_task(task, context, mm)
@@ -711,7 +727,7 @@ class AgentTeam:
 
     async def _execute_swarm(self, task: str, context: Optional[Dict], mm: Any = None) -> TeamResult:
         """批量 Agent 并行执行同一任务，多数投票或综合合并"""
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
 
         async def _call_member(member: TeamMember) -> MemberResult:
             messages = [
@@ -745,7 +761,7 @@ class AgentTeam:
         """
         import os as _os
 
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
         max_rounds = max(1, int(_os.environ.get("GALAXY_CRITIC_MAX_ROUNDS", "2")))
 
         executor = self._member_by_role("executor") or (self.members[0] if self.members else None)
@@ -871,7 +887,7 @@ class AgentTeam:
 
         成员顺序即流水线阶段顺序（由 _create_members 按角色绑定合适的脑）。
         """
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
         if not self.members:
             return TeamResult(
                 team_id=self.team_id, strategy="pipeline", task=task, member_results=[], synthesized="无可用成员"
@@ -940,7 +956,7 @@ class AgentTeam:
         """
         import os as _os
 
-        soul_pfx = _soul_prefix((context or {}).get("soul", ""))
+        soul_pfx = _background(context)
         try:
             n_layers = max(2, min(4, int(_os.environ.get("GALAXY_MOA_LAYERS", "2"))))
         except (TypeError, ValueError):
@@ -986,7 +1002,7 @@ class AgentTeam:
                     user_content = f"原始任务:\n{task}\n\n上一层候选回答:\n{_candidates_text(prev_outputs)}"
                 msgs = [{"role": "system", "content": sys}, {"role": "user", "content": user_content}]
                 if _layer == 1 and context:
-                    msgs[0]["content"] += f"\n\n上下文:\n{json.dumps(context, ensure_ascii=False)}"
+                    msgs[0]["content"] += f"\n\n上下文:\n{json.dumps(_other_context(context), ensure_ascii=False)}"
                 try:
                     return await asyncio.wait_for(self._call_member_with_tools(member, msgs), timeout=90.0)
                 except asyncio.TimeoutError:
