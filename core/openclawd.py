@@ -8536,8 +8536,8 @@ class OpenClawd:
         # Phase 9: 频率限制计数器
         _total_tool_calls = 0
         _MAX_TOOL_CALLS = 20  # 单次请求最大工具调用次数
-        _consecutive_same: Dict[str, int] = {}  # 连续同名工具计数
-        _last_tool_name = ""
+        _same_in_a_row = 0  # 连续几次一字不差的同一个调用(工具 + 参数)
+        _last_call = ""
 
         from core.react_progress import ProgressTracker as _ProgressTracker
 
@@ -8556,7 +8556,7 @@ class OpenClawd:
 
         async def _inner_loop():
             nonlocal last_response, total_tokens
-            nonlocal _total_tool_calls, _last_tool_name
+            nonlocal _total_tool_calls, _same_in_a_row, _last_call
             nonlocal hit_max_iterations
 
             for iteration in range(max_iterations):
@@ -8697,17 +8697,18 @@ class OpenClawd:
                         )
                         break
 
-                    # 连续同一工具检查(保留:这是最廉价、也最常见的一种打转,
-                    # 且能在**派发之前**就拦下,省掉一次真实工具调用)
-                    if tc_name == _last_tool_name:
-                        _consecutive_same[tc_name] = _consecutive_same.get(tc_name, 1) + 1
-                        if _consecutive_same[tc_name] >= 3:
-                            logger.warning(f"连续调用同一工具 {tc_name} 达 3 次，疑似幻觉循环，终止")
-                            _answer_remaining_tool_calls(f"[系统] 检测到重复调用 {tc_name}，请直接给出最终回答")
-                            break
-                    else:
-                        _consecutive_same.clear()
-                    _last_tool_name = tc_name
+                    # 一字不差的同一个调用连着第三次:派发之前就拦下。只看工具名会把正经的多步操作
+                    # 拦在半路 —— 打开应用、点、输入都是 devices__invoke,第三步起就不做了;一批读
+                    # 三个文件也只读到两个。参数不同就是不同的事(core/react_progress.py 同一条规矩)。
+                    _this_call = f"{tc_name}\x00{_json.dumps(tc_args, sort_keys=True, ensure_ascii=False)}"
+                    _same_in_a_row = _same_in_a_row + 1 if _this_call == _last_call else 1
+                    _last_call = _this_call
+                    if _same_in_a_row >= 3:
+                        logger.warning(f"连续三次用同样的参数调用 {tc_name}，停止继续派发")
+                        _answer_remaining_tool_calls(
+                            f"[系统] 检测到用同样的参数重复调用 {tc_name}，请换参数、换工具，或直接给出最终回答"
+                        )
+                        break
 
                     # 任务成本账本:记一次工具调用(账本故障绝不反噬)
                     try:
@@ -8765,6 +8766,7 @@ class OpenClawd:
                         tc_args,
                         _outcome,
                         error=(result.get("error", "") if isinstance(result, dict) else ""),
+                        result=result_str,
                     )
                     tool_records.append(
                         ToolCallRecord(
@@ -8811,9 +8813,15 @@ class OpenClawd:
                 # 都是 break)→ 触顶迭代上限。
                 hit_max_iterations = True
 
+        from core.human_wait import run_within as _run_within
+
+        _ran_out = False
         try:
-            await _asyncio.wait_for(_inner_loop(), timeout=timeout)
+            # 等人点头、等设备做完不算进这一轮的时限(core/human_wait.py):它们各有自己的期限。
+            # 用 wait_for 的话,手机上一段 180 秒的委派、手表上第 100 秒才点的「批准」都会被拦腰掐断。
+            await _run_within(_inner_loop(), timeout)
         except _asyncio.TimeoutError:
+            _ran_out = True
             logger.warning(f"ReAct 循环总超时 ({timeout}s)，返回已有内容")
         finally:
             # 循环一结束就摘掉那份消息列表句柄。留着的后果不是内存,是**语义**:
@@ -8829,6 +8837,14 @@ class OpenClawd:
 
         final_text = full_answer(_token_sink, last_response.content) if last_response else ""
         timed_out = last_response is None  # 如果整个循环超时还没拿到 response
+        if (_ran_out or hit_max_iterations) and last_response is not None and last_response.tool_calls:
+            # 停在「还想调工具」上:那一条的正文多半是空的,原样返回就是「成功」加一句空话。
+            from core.react_wrap_up import wrap_up
+
+            final_text, _tokens = await wrap_up(
+                router, messages, tools, tool_records, task_type=task_type, stream=_token_sink, ran_out=_ran_out
+            )
+            total_tokens += _tokens
 
         # 返回兼容 dict (同时携带结构化 tool_records)
         return {

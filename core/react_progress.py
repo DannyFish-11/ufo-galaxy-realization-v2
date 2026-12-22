@@ -252,13 +252,21 @@ class ProgressTracker:
         self.thrash_threshold = thrash_threshold
         self.same_error_threshold = same_error_threshold
         self._calls: Deque[Tuple[str, str]] = deque(maxlen=window)
+        self._results: Deque[Tuple[str, str]] = deque(maxlen=window)
         self._fp_counts: Dict[str, int] = {}
         self._error_counts: Dict[str, int] = {}
 
-    def record(self, tool_name: str, arguments: Any, outcome: ToolOutcome, error: str = "") -> ProgressVerdict:
-        """登记一次调用并给出进展判定。"""
-        fp = _fingerprint(tool_name, arguments)
+    def record(
+        self, tool_name: str, arguments: Any, outcome: ToolOutcome, error: str = "", result: str = ""
+    ) -> ProgressVerdict:
+        """登记一次调用并给出进展判定。
+
+        ``result`` 是这次拿到的结果文字:**结果变了就是有进展**。「看一眼屏幕 → 点一下 → 再看一眼」
+        里每次「看」的参数都一样、两个工具也确实在交替,可屏幕在变 —— 那正是操作界面的正常走法。
+        """
+        fp = _fingerprint(tool_name, [arguments, result])
         self._calls.append((tool_name, fp))
+        self._results.append((tool_name, result))
         self._fp_counts[fp] = self._fp_counts.get(fp, 0) + 1
 
         # ① 同名同参重复 —— 不要求相邻,中间隔了别的调用照样算。
@@ -268,7 +276,7 @@ class ProgressTracker:
                 kind="repeat",
                 reason=(
                     f"[系统] 已用完全相同的参数调用 {tool_name} {self._fp_counts[fp]} 次,"
-                    "结果不会改变。请换一个工具或换一组参数,或直接根据已有信息给出最终回答。"
+                    "每次结果都一样。请换一个工具或换一组参数,或直接根据已有信息给出最终回答。"
                 ),
             )
 
@@ -276,7 +284,11 @@ class ProgressTracker:
         if len(self._calls) >= self.thrash_threshold * 2:
             recent = list(self._calls)[-self.thrash_threshold * 2 :]
             names = [n for n, _ in recent]
-            if len(set(names)) == 2 and all(names[i] != names[i + 1] for i in range(len(names) - 1)):
+            if (
+                len(set(names)) == 2
+                and all(names[i] != names[i + 1] for i in range(len(names) - 1))
+                and len(set(list(self._results)[-self.thrash_threshold * 2 :])) <= 2  # 两边拿到的都一直是老样子
+            ):
                 a, b = names[0], names[1]
                 return ProgressVerdict(
                     stuck=True,

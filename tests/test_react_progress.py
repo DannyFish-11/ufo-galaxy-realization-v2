@@ -167,3 +167,25 @@ def test_unserialisable_arguments_do_not_crash():
     for _ in range(2):
         assert t.record("f", {"o": obj}, _ok()).stuck is False
     assert t.record("f", {"o": obj}, _ok()).stuck is True
+
+
+# ---------------------------------------------------------------------------
+# 结果变了就是有进展
+# ---------------------------------------------------------------------------
+
+
+def test_look_act_look_act_on_a_changing_screen_is_progress():
+    """「看屏幕 → 点一下 → 再看」:每次「看」的参数都一样、两个工具在交替,可屏幕在变。"""
+    t = ProgressTracker()
+    for i in range(6):
+        assert t.record("screen__look", {}, _ok(), result=f"第 {i} 屏").stuck is False
+        assert t.record("screen__tap", {"i": i}, _ok(), result="ok").stuck is False
+
+
+def test_look_act_on_a_screen_that_never_changes_is_stuck():
+    t = ProgressTracker()
+    verdicts = []
+    for i in range(3):
+        verdicts.append(t.record("screen__look", {}, _ok(), result="同一屏"))
+        verdicts.append(t.record("screen__tap", {"i": i}, _ok(), result="ok"))
+    assert any(v.stuck for v in verdicts)
