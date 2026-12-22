@@ -39,9 +39,14 @@ pytestmark = [
 
 
 class _Model(BaseHTTPRequestHandler):
-    """假大模型:平时答 ANSWER;话里带 SLOW 的头一次慢 6 秒;带 BOOM 就 500。"""
+    """假大模型,像中转站那样只有 chat/completions。
+
+    平时答 ANSWER;话里带 SLOW 的头一次慢 6 秒;带 BOOM 就 500;带 PHONETASK 就按 ``steps`` 一步步调手机。
+    """
 
     asked: list = []
+    steps: list = []
+    tools_seen: list = []
     slept = False
 
     def do_GET(self):  # noqa: N802
@@ -49,6 +54,8 @@ class _Model(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path.endswith("/responses"):
+            return self._json(404, {"error": {"message": "Invalid URL (POST /v1/responses)"}})
         said = json.dumps([m for m in body.get("messages", []) if m.get("role") == "user"], ensure_ascii=False)
         type(self).asked.append(said)
         if "BOOM" in said:
@@ -58,12 +65,23 @@ class _Model(BaseHTTPRequestHandler):
             time.sleep(6)
         usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
         base = {"id": "x", "created": 1, "model": body.get("model", "gpt-4o")}
-        if not body.get("stream"):
-            message = {"role": "assistant", "content": ANSWER}
-            choice = {"index": 0, "message": message, "finish_reason": "stop"}
+        message = {"role": "assistant", "content": ANSWER}
+        if "PHONETASK" in said and body.get("tools"):
+            type(self).tools_seen.append([t["function"]["name"] for t in body["tools"]])
+            results = [m["content"] for m in body["messages"] if m.get("role") == "tool"]
+            if len(results) < len(self.steps):
+                args = json.dumps(self.steps[len(results)], ensure_ascii=False)
+                call = {"id": f"c{len(results)}", "type": "function"}
+                call["function"] = {"name": "devices__invoke", "arguments": args}
+                message = {"role": "assistant", "content": None, "tool_calls": [call]}
+            else:
+                message["content"] = "办完了:" + " / ".join(results)
+        if message.get("tool_calls") or not body.get("stream"):
+            why = "tool_calls" if message.get("tool_calls") else "stop"
+            choice = {"index": 0, "message": message, "finish_reason": why}
             return self._json(200, {**base, "object": "chat.completion", "choices": [choice], "usage": usage})
         chunk = {**base, "object": "chat.completion.chunk"}
-        first = {"index": 0, "delta": {"role": "assistant", "content": ANSWER}, "finish_reason": None}
+        first = {"index": 0, "delta": message, "finish_reason": None}
         last = {"index": 0, "delta": {}, "finish_reason": "stop"}
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -309,6 +327,65 @@ def test_a_frame_that_names_another_device_counts_as_the_one_that_logged_in(back
         return await sock.until("capability_report_ack")
 
     assert _on_socket(backend, device_id, body)["device_id"] == device_id
+
+
+# ── 电脑上说一句,手机上真的做几步 ──────────────────────────────────────────────────
+
+
+def test_a_request_on_the_desktop_is_carried_out_step_by_step_on_the_phone(backend):
+    """对话接口 → 智能体 → 模型连着三次调 devices__invoke → 真 WebSocket 到手机 → 结果回到模型 → 回答。
+
+    此前这条链断在三处:工具被整批丢掉;工具太多时设备工具被裁掉;同一个工具第三次就不许用了。
+    """
+    from tests.device_self_frames import phone_self
+
+    device_id, token = _pair(backend)
+    actions = ["location", "sensor_data", "calendar"]
+    _Model.steps = [{"device_id": device_id, "action": a, "params": {}} for a in ("location", "calendar")]
+    _Model.steps.insert(1, {"device_id": device_id, "action": "sensor_data", "params": {"sensor": "light"}})
+
+    async def phone(sock, ready, done):
+        assert (await sock.log_in(token))["type"] == "auth_ok"
+        await sock.send("device_register", device_type="Android_Agent", platform="android", capabilities=[])
+        await sock.until("device_register_ack")
+        await sock.send(
+            "capability_report",
+            platform="android",
+            device_type="Android_Agent",
+            supported_actions=actions,
+            self_description=phone_self(actions),
+            metadata={"cross_device_enabled": True},
+        )
+        await sock.until("capability_report_ack")
+        ready.set()
+        did = []
+        while len(did) < len(_Model.steps):
+            cmd = await sock.until("command")
+            did.append(cmd["command"])
+            result = {"success": True, "note": f"手机做了{cmd['command']}"}
+            ids = {"command_id": cmd["command_id"], "correlation_id": cmd["command_id"]}
+            await sock.send("command_result", success=True, payload=result, **ids)
+        await done.wait()
+        return did
+
+    async def desktop(ready, done):
+        await ready.wait()
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            said = {"message": "PHONETASK 用手机查一下我在哪、亮不亮、今天有什么安排", "client_surface": "desktop_shell"}
+            reply = await client.post(f"{backend}/api/v1/chat", json=said, headers=_owner())
+        done.set()
+        return reply.json()
+
+    async def both():
+        ready, done = asyncio.Event(), asyncio.Event()
+        async with _ws_connect(backend.replace("http", "ws", 1) + f"/ws/device/{device_id}", proxy=None) as ws:
+            return await asyncio.gather(phone(_Socket(ws, device_id), ready, done), desktop(ready, done))
+
+    did, reply = asyncio.run(asyncio.wait_for(both(), 150))
+    assert did == ["location", "sensor_data", "calendar"]
+    assert all("devices__invoke" in names and len(names) < 128 for names in _Model.tools_seen)
+    for action in did:
+        assert f"手机做了{action}" in reply["response"], reply
 
 
 # ── 令牌:续期、移除 ──────────────────────────────────────────────────────────────
