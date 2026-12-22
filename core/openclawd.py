@@ -8296,7 +8296,9 @@ class OpenClawd:
             observe_system_head(messages)
 
             tag = main_brain()
-            n_ctx, _why = get_compute_scheduler().context_budget_for(tag)
+            from core.cloud_context_window import cloud_only_window
+
+            n_ctx = cloud_only_window() or get_compute_scheduler().context_budget_for(tag)[0]
             # 把观测序列一起交过去 —— 速率触发器靠它。不给就只剩水位那一条，
             # 而水位漏掉的正是"单轮一步跨过去"那种形态。
             if not should_compact(messages, n_ctx, getattr(self, "_react_token_marks", None)):
@@ -8338,7 +8340,9 @@ class OpenClawd:
                 from core.compute_scheduler import get_compute_scheduler
                 from core.model_catalog import main_brain
 
-                n_ctx, _why = get_compute_scheduler().context_budget_for(main_brain())
+                from core.cloud_context_window import cloud_only_window
+
+                n_ctx = cloud_only_window() or get_compute_scheduler().context_budget_for(main_brain())[0]
                 self._react_n_ctx = n_ctx
 
             # 每条工具结果之后记一次占用 —— 这就是烧率的观测点。记在这里而不是每轮

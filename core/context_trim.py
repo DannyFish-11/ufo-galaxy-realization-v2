@@ -31,7 +31,22 @@ logger = logging.getLogger("Galaxy.ContextTrim")
 #
 # ``context__`` 在列是有讲究的:``slim_tools`` 在**工具表过大**时才裁,而工具表过大
 # 恰恰是最需要上下文管理的时刻。把它裁掉等于"窗口越紧,模型越没法自救"——方向反了。
-_CORE_TOOL_MARKERS = ("memory__", "ask_human__", "context__", "tuning__", "nodes__")
+#
+# 「看设备、让设备做事」与「在这台电脑上落手」在列:挑选按词面相关性打分,而这几个工具的说明是英文的 ——
+# 「在手机上打开微信」与它们一个词都对不上,得 0 分,24 个名额全给了论文检索和 GitHub,
+# 模型手里一个设备工具都没有,只能说自己做不到。加入 / 移除 / 找驱动那几个不常用,仍按相关性挑。
+_CORE_TOOL_MARKERS = (
+    "memory__",
+    "ask_human__",
+    "context__",
+    "tuning__",
+    "nodes__",
+    "devices__list",
+    "devices__invoke",
+    "devices__delegate",
+    "devices__plan",
+    "computer_use__",
+)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -330,7 +345,7 @@ def slim_tools(
     """工具数 ≤ 阈值时原样返回(零行为变化);超了才挑 top-K。
 
     GALAXY_TOOLS_SLIM=auto(默认)|off;阈值 GALAXY_TOOLS_MAX=24。
-    核心工具(memory__/ask_human__)始终入选。
+    核心工具(见 _CORE_TOOL_MARKERS)始终入选。
 
     session_unlocked: 调用方按 session 持有的【已解锁工具名】列表。传入且
       GALAXY_TOOLS_JIT=on 时,改走单调追加式 JIT(见 select_tools_jit)——
