@@ -22,11 +22,12 @@ core/memory/ — 统一记忆层（Unified Memory Layer）
 from __future__ import annotations
 
 from core.memory.base import MemoryHit, MemoryProvider
-from core.memory.unified import UnifiedMemory, get_unified_memory
+from core.memory.unified import UnifiedMemory, get_unified_memory, memory_enabled
 
 __all__ = [
     "MemoryHit",
     "MemoryProvider",
     "UnifiedMemory",
     "get_unified_memory",
+    "memory_enabled",
 ]

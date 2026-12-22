@@ -45,6 +45,9 @@ except ImportError:
 
 logger = logging.getLogger("Galaxy.Agent.ExecutionPlanner")
 
+#: 单 Agent 路径用的模板(``core/agent_factory.py``)
+SINGLE_AGENT_TEMPLATE = "doer"
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # TaskDecomposer helper for multi-device task paths
@@ -367,67 +370,6 @@ class ExecutionPlanner:
 
     # Auto-agent template selection mapping: (keywords, template_name)
     # Type: List[Tuple[List[str], str]]
-    _TEMPLATE_MAP: List[tuple] = [
-        (
-            [
-                "设备",
-                "控制",
-                "device",
-                "hardware",
-                "phone",
-                "手机",
-                "电脑",
-                "平板",
-                "screenshot",
-                "截图",
-                "截屏",
-                "click",
-                "点击",
-                "swipe",
-                "滑动",
-            ],
-            "device_controller",
-        ),
-        (
-            [
-                "代码",
-                "编程",
-                "code",
-                "script",
-                "program",
-                "写代码",
-                "写脚本",
-                "python",
-                "javascript",
-                "java",
-                "function",
-                "函数",
-                "调试",
-            ],
-            "code_executor",
-        ),
-        (
-            [
-                "分析",
-                "数据",
-                "统计",
-                "analyze",
-                "analyse",
-                "data",
-                "stat",
-                "报告",
-                "report",
-                "insight",
-                "chart",
-                "图表",
-            ],
-            "data_analyst",
-        ),
-        (["搜索", "调研", "research", "search", "查找", "find", "信息", "news", "latest", "最新"], "research"),
-        (["计划", "规划", "plan", "strategy", "策略", "步骤", "steps", "schedule", "路线图", "roadmap"], "planner"),
-        (["协调", "team", "并行", "parallel", "分工", "多个", "组织"], "coordinator"),
-    ]
-
     def __init__(self, llm_router: Optional[Any] = None) -> None:
         self._llm_router = llm_router
 
@@ -503,22 +445,6 @@ class ExecutionPlanner:
         if mode is not None:
             return mode
         return fallback_strategy
-
-    def _auto_select_template(self, message: str, intent: IntentResult) -> str:
-        """根据消息内容和意图自动选择最合适的 Agent 模板。"""
-        # 末尾的机器注解([Multimodal context: device=…])不是用户说的:不剥掉,每句话都命中「device」
-        msg = strip_appended_annotations(message).lower()
-        for keywords, template in self._TEMPLATE_MAP:
-            if any(kw in msg for kw in keywords):
-                return template
-        # Fallback: check task_hint from intent result
-        if intent.task_hint:
-            hint = intent.task_hint.lower()
-            for keywords, template in self._TEMPLATE_MAP:
-                if any(kw in hint for kw in keywords):
-                    return template
-        # Default: coordinator handles general/complex tasks
-        return "coordinator"
 
     async def execute(
         self, plan: ExecutionPlan, *, activation_budget: Optional[Any] = None, memory_bias: Optional[Any] = None
@@ -723,7 +649,7 @@ class ExecutionPlanner:
 
             from core.memory import get_unified_memory
 
-            _um = get_unified_memory()
+            _um = await _aio.to_thread(get_unified_memory)  # 第一次要载向量模型
             if _um.enabled and plan.message:
                 # _um.recall 对 Chroma 后端要先把 query 编码成向量(CPU 密集的同步
                 # 调用);execute() 是 async 方法,直接调用会占住共享事件循环——
@@ -851,7 +777,7 @@ class ExecutionPlanner:
             try:
                 from core.memory import get_unified_memory
 
-                _um_w = get_unified_memory()
+                _um_w = await asyncio.to_thread(get_unified_memory)
                 if _um_w.enabled and plan.message:
                     _outcome = "成功" if result.success else "失败"
                     _lesson = (result.reply or result.error or "")[:200]
@@ -859,7 +785,8 @@ class ExecutionPlanner:
                         f"经验: 任务[{plan.message[:160]}] 策略[{result.chosen_strategy or strategy}] "
                         f"结果[{_outcome}] 要点[{_lesson}]"
                     )
-                    _um_w.remember(
+                    await asyncio.to_thread(  # 写之前要先编码成向量,不占事件循环
+                        _um_w.remember,
                         _exp_text,
                         modality="text",
                         tags=["experience", "success" if result.success else "failure"],
@@ -1130,12 +1057,10 @@ class ExecutionPlanner:
         steps: List[StepRecord],
         tool_calls: List[ToolCallRecord],
     ) -> ExecutionResult:
-        """通过 AgentFactory 创建单 Agent 执行任务。
+        """一个 Agent 用工具把这件事从头做到尾。
 
-        创建策略（LLM 优先）：
-          1. LLM 动态生成 Agent（主路径）—— 模板蓝图作为 schema 约束
-          2. 若 LLM 不可用/失败 → 根据关键词匹配选择模板（兜底）
-          3. 若模板也失败 → coordinator 模板兜底
+        直接用现成的 ``doer`` 模板:先请模型写一份 Agent 配置再开工,要多等一整次生成,而写出来的角色描述
+        不改变它能用的工具,也不改变它看到的任务。它的回答就是给人的那一句,边生成边流出(``speaks``)。
 
         同时为主控 Agent 自动创建数字孪生（默认 LOOSE 耦合模式）。
         """
@@ -1147,51 +1072,13 @@ class ExecutionPlanner:
 
             factory = get_agent_factory(self._llm_router)
 
-            # 构建带策略注入的任务描述
-            task_with_policy = self._build_task_prompt(plan)
-
-            # 自动选择最合适的 Agent 模板（作为蓝图约束，不是静态产物）
-            selected_template = self._auto_select_template(plan.message, plan.intent)
-            agent = None
-
-            # ── LLM 优先：动态生成 Agent（主路径）──────────────────────────
-            if self._llm_router is not None:
-                try:
-                    agent = await factory.create_from_llm(
-                        task_description=task_with_policy,
-                        context={
-                            "session_id": plan.session_id,
-                            "template_hint": selected_template,  # 蓝图约束
-                        },
-                        soul_policy=plan.soul_policy,  # SOUL 全局约束注入（B阶段）
-                    )
-                    logger.info(
-                        "ExecutionPlanner: LLM 动态生成 Agent %s (蓝图参考: %s)",
-                        agent.id,
-                        selected_template,
-                    )
-                except Exception as llm_err:
-                    logger.debug("LLM 动态生成 Agent 失败，回退到模板: %s", llm_err)
-                    agent = None
-
-            # ── 模板兜底：LLM 不可用或失败时使用 ─────────────────────────
-            if agent is None:
-                try:
-                    agent = factory.create_from_template(selected_template)
-                    logger.info(
-                        "ExecutionPlanner: 模板兜底 '%s' → Agent %s",
-                        selected_template,
-                        agent.id,
-                    )
-                except Exception as tmpl_err:
-                    logger.warning("模板创建失败 (%s): %s，使用 coordinator 兜底", selected_template, tmpl_err)
-                    selected_template = "coordinator"
-                    agent = factory.create_from_template(selected_template)
+            agent = factory.create_from_template(SINGLE_AGENT_TEMPLATE, inherited_soul=plan.soul_policy)
+            agent.speaks = True
 
             step.output = {
                 "agent_id": agent.id,
                 "agent_name": agent.config.name,
-                "template": selected_template,
+                "template": SINGLE_AGENT_TEMPLATE,
             }
             steps.append(step)
 
@@ -1258,7 +1145,7 @@ class ExecutionPlanner:
                 task_result=exec_result,
                 model=receipt.model,
                 auto_agent_id=agent.id,
-                auto_agent_template=selected_template or None,
+                auto_agent_template=SINGLE_AGENT_TEMPLATE,
                 chosen_strategy="single_agent",
                 chosen_providers=chosen_providers,
                 twin_id=twin_id,
@@ -1445,13 +1332,3 @@ class ExecutionPlanner:
     # ──────────────────────────────────────────────────────────────────
     # 辅助
     # ──────────────────────────────────────────────────────────────────
-
-    def _build_task_prompt(self, plan: ExecutionPlan) -> str:
-        """构建注入了 SOUL + AGENTS 策略的任务 prompt。"""
-        parts = []
-        if plan.agents_policy:
-            parts.append(f"【工作规范】\n{plan.agents_policy}")
-        if plan.soul_policy:
-            parts.append(f"【Agent 人格与能力边界】\n{plan.soul_policy}")
-        parts.append(f"【用户任务】\n{plan.message}")
-        return "\n\n".join(parts)

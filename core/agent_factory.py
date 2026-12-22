@@ -46,6 +46,20 @@ ANSWER_PEOPLE = (
 )
 
 
+#: 自检多问一次模型(约多等三分之一)。工具一两下就都办成了、话也说了的,没什么可审的。
+CHECK_AFTER_TOOL_CALLS = 3
+
+
+def worth_checking(answer: str, tool_records: List[Any]) -> bool:
+    """这个回答值不值得再请模型审一遍:没动手就说完了、有哪一步没成、步子多容易漏、或没说出话来。"""
+    return (
+        not (answer or "").strip()
+        or not tool_records
+        or len(tool_records) > CHECK_AFTER_TOOL_CALLS
+        or any(getattr(r, "error", None) for r in tool_records)
+    )
+
+
 def _task_echo(task: Any) -> Any:
     """回显 task 时剥掉图像负载。
 
@@ -258,6 +272,7 @@ class TaskAgent:
         }
     )
     supply: Optional[SupplyDecision] = None  # 造出来时一次算定、按 agent_id 绑在这里（断点 4）
+    speaks: bool = False  # 它的回答就是给人的那一句(单 Agent 路径):边生成边流出。团队成员的不流
 
     def to_dict(self) -> Dict:
         return {
@@ -280,6 +295,16 @@ class TaskAgent:
 # ───────────────────── 模板库 ─────────────────────
 
 AGENT_TEMPLATES: Dict[str, AgentConfig] = {
+    "doer": AgentConfig(
+        role=AgentRole.EXECUTOR,
+        name="执行 Agent",
+        description="把用户要的一件事从头做到尾",
+        capabilities=[AgentCapability("task_execution", "用工具把事情办完")],
+        system_prompt=(
+            "你是替用户把这一件事办完的 Agent。用工具直接动手,看着每一步的结果决定下一步,一直做到办完。\n"
+            "做不到就说清卡在哪、已经做了什么;只有缺了它就没法做、猜错又代价大的信息才问用户。"
+        ),
+    ),
     "coordinator": AgentConfig(
         role=AgentRole.COORDINATOR,
         name="协调 Agent",
@@ -579,10 +604,7 @@ class AgentFactory:
             if result.get("unavailable") or not self._validate_agent_config(result):
                 if not result.get("unavailable"):
                     logger.warning("LLM 生成的 Agent 配置未通过 schema 校验，回退到模板兜底")
-                # 任务描述里拼了整份工作规范,拿它去匹配关键词永远命中「分析」「数据」;调用方按用户原话选的才准
-                hint = (context or {}).get("template_hint")
-                template = hint if hint in AGENT_TEMPLATES else self._match_template(task_description)
-                return self.create_from_template(template, parent_id)
+                return self.create_from_template(self._match_template(task_description), parent_id)
 
             # 从 LLM 响应构建 AgentConfig
             role_str = result.get("role", "executor")
@@ -1107,6 +1129,11 @@ class AgentFactory:
 
             cfg = ReactConfig.from_env()
             tool_records: list = []
+            from core.live_check import full_answer
+            from core.llm_stream import current_stream
+
+            sink = current_stream() if agent.speaks else None
+            streaming = {"stream": sink} if sink is not None else {}
 
             async def _llm_call(msgs):
                 async def _call():
@@ -1115,7 +1142,7 @@ class AgentFactory:
                     # 断点 3：声明过需求的 Agent 在 on 档按角色的 task_type 与决定的脑调用；其余逐字段照旧。
                     if hasattr(self.llm_router, "chat_with_tools"):
                         return await self.llm_router.chat_with_tools(
-                            messages=msgs, tools=tools if tools else None, **call_kwargs(agent.supply)
+                            messages=msgs, tools=tools if tools else None, **call_kwargs(agent.supply), **streaming
                         )
                     return await self.llm_router.chat(
                         messages=msgs, tools=tools if tools else None, **call_kwargs(agent.supply)
@@ -1155,6 +1182,8 @@ class AgentFactory:
                 )
 
             async def _reflect_cb(content):
+                if not worth_checking(content, tool_records):
+                    return None
                 return await self._reflect_on_result(task, content, tool_records)
 
             loop = await run_react_tool_loop(
@@ -1167,12 +1196,14 @@ class AgentFactory:
                 max_reflection_rounds=cfg.max_reflection_rounds,
                 loop_detection_window=cfg.loop_detection_window,
                 tools=tools or None,
+                sink=sink,
             )
             resp = loop.final_response
             record_divergence(agent.supply, getattr(resp, "provider", "") or "", getattr(resp, "model", "") or "")
             return {
                 "task": _task_echo(task),
-                "output": (resp.content if resp else None) or plain_account(tool_records, "没走到最后一步"),
+                "output": full_answer(sink, resp.content if resp else "")
+                or plain_account(tool_records, "没走到最后一步"),
                 "provider": getattr(resp, "provider", "") if resp else "",
                 "model": getattr(resp, "model", "") if resp else "",  # 真正写出回答的型号(回执里要说实话)
                 "tool_calls": [r.model_dump() for r in tool_records],

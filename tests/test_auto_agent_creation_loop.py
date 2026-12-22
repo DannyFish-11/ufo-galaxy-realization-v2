@@ -299,45 +299,17 @@ class TestSafeFallbackOnCreationFailure:
     """Loop C-4: task continues with fallback if auto-agent creation fails."""
 
     @pytest.mark.asyncio
-    async def test_run_single_agent_falls_back_to_coordinator_template(self, factory):
-        """_run_single_agent falls back to 'coordinator' template if primary fails."""
+    async def test_a_failed_creation_is_recorded_as_a_failed_step(self, factory):
+        """模板只有一个、内置在代码里;真造不出来就如实记成那一步失败,不悄悄换一个角色去做。"""
         from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
         from core.agent.intent_router import IntentMode, IntentResult
 
-        planner = ExecutionPlanner(llm_router=None)
-        plan = ExecutionPlan(
-            message="do something impossible",
-            intent=IntentResult(
-                mode=IntentMode.TASK_EXECUTE,
-                raw_intent="task_execute",
-                confidence=0.9,
-            ),
-        )
-
-        original_create = factory.create_from_template
-        call_count = [0]
-
-        def failing_first_create(template):
-            call_count[0] += 1
-            if call_count[0] == 1:
-                raise ValueError("Template 'impossible' not found")
-            return original_create("coordinator")
-
-        factory.create_from_template = failing_first_create
-
-        with (
-            patch("core.agent_factory.get_agent_factory", return_value=factory),
-            patch.object(factory, "execute_agent_task", new_callable=AsyncMock) as mock_exec,
-        ):
-            mock_exec.return_value = {
-                "status": "success",
-                "reply": "fallback result",
-                "results": [{"output": "fallback result"}],
-            }
-            # Should not raise; coordinator fallback must be used
-            result = await planner._run_single_agent(plan, [], [])
-
-        assert result.success is True or result.auto_agent_id is not None
+        plan = ExecutionPlan(message="do something", intent=IntentResult(mode=IntentMode.TASK_EXECUTE))
+        steps = []
+        factory.create_from_template = MagicMock(side_effect=ValueError("模板坏了"))
+        with patch("core.agent_factory.get_agent_factory", return_value=factory), pytest.raises(ValueError):
+            await ExecutionPlanner(llm_router=None)._run_single_agent(plan, steps, [])
+        assert [(s.success, s.error) for s in steps] == [(False, "模板坏了")]
 
     @pytest.mark.asyncio
     async def test_execute_plan_returns_error_result_not_raise_on_all_failures(self, factory):

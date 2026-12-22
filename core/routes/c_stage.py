@@ -13,6 +13,7 @@ C阶段新增路由:
   GET  /api/v1/strategy/mappings       - 任务类型→策略映射表 (3B)
 """
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -35,7 +36,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         try:
             from core.memory import get_unified_memory
 
-            um = get_unified_memory()
+            um = await asyncio.to_thread(get_unified_memory)
             return {
                 "success": True,
                 "enabled": um.enabled,

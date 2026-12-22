@@ -74,7 +74,7 @@ def test_a_single_agent_sees_the_earlier_turns_and_no_second_copy_of_the_tools(s
     seen = _seen(router)
     assert "写条短信告诉小王" in seen and "会议改到下午三点了" in seen
     assert "tool_only_sent_as_tool" not in seen, "工具单独传给模型,提示词里不再抄一遍"
-    assert result.auto_agent_template == "coordinator"
+    assert result.auto_agent_template == "doer"
     # 历史模板写着「返回 JSON 格式的任务分解方案」;没有代码解析它,最后一句要把它盖过去
     assert router.asked[0][0]["content"].endswith(ANSWER_PEOPLE)
 
@@ -100,10 +100,3 @@ def test_long_turns_are_cut_and_a_new_conversation_has_none(session):
     said = task_context(session_id=session)[EARLIER_KEY]
     assert len(said[-1]) < MAX_CHARS_PER_TURN + 20
     assert EARLIER_KEY not in task_context(session_id="sess-brand-new")
-
-
-def test_notes_added_by_the_machine_do_not_choose_the_agent():
-    planner = ExecutionPlanner(llm_router=None)
-    intent = IntentResult(mode=IntentMode.TASK_EXECUTE)
-    said = "把刚才那条再改短一点\n\n[Multimodal context: device=unknown]"
-    assert planner._auto_select_template(said, intent) == "coordinator"

@@ -206,11 +206,25 @@ class UnifiedMemory:
 _instance: Optional[UnifiedMemory] = None
 
 
-def _build() -> UnifiedMemory:
+def _wanted_backends() -> set:
     # GALAXY_MEMORY_BACKENDS: 逗号分隔，默认 "vector"（本地后端零依赖永远可用）。
     # 加 "omni" 启用 Omni-SimpleMem 跨模态记忆（需 pip install simplemem）。
     raw = os.getenv("GALAXY_MEMORY_BACKENDS", "vector")
-    wanted = {b.strip().lower() for b in raw.split(",") if b.strip()}
+    return {b.strip().lower() for b in raw.split(",") if b.strip()}
+
+
+def memory_enabled() -> bool:
+    """统一记忆开着没有。**不为了回答这一句去建它** —— 第一次建要载向量模型(十几秒),而问的人在事件循环上。
+
+    还没建时看配置:本地向量后端总能用,配了它就是开着。
+    """
+    if _instance is None and {"vector", "vector_backend"} & _wanted_backends():
+        return True
+    return get_unified_memory().enabled
+
+
+def _build() -> UnifiedMemory:
+    wanted = _wanted_backends()
     providers: List[MemoryProvider] = []
     if {"vector", "vector_backend"} & wanted:
         from core.memory.vector_backend_provider import VectorBackendProvider

@@ -82,7 +82,7 @@ async def test_single_agent_puts_images_into_task_dict(monkeypatch):
             name = "tester"
 
     class _FakeFactory:
-        def create_from_template(self, name):
+        def create_from_template(self, name, **_):
             return _FakeAgent()
 
         async def execute_agent_task(self, agent_id, task):
@@ -113,7 +113,7 @@ async def test_single_agent_omits_key_when_no_images(monkeypatch):
             name = "tester"
 
     class _FakeFactory:
-        def create_from_template(self, name):
+        def create_from_template(self, name, **_):
             return _FakeAgent()
 
         async def execute_agent_task(self, agent_id, task):

@@ -1223,7 +1223,7 @@ async def handle_device_perception_emission(connection_id: str, aip_msg):
 
         from core.memory import get_unified_memory
 
-        um = get_unified_memory()
+        um = await asyncio.to_thread(get_unified_memory)
         # 文本语义入记忆（仅当确有内容时；纯头部无信息量则跳过文本，仍可走截图）
         if content and len(content) > len(head) + 2:
             await asyncio.to_thread(um.remember, content, metadata=meta)

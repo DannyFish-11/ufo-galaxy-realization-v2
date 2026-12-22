@@ -123,6 +123,7 @@ async def run_react_tool_loop(
     max_reflection_rounds: int = 0,
     loop_detection_window: int = 2,
     tools: Optional[List[Dict[str, Any]]] = None,
+    sink: Any = None,
 ) -> ToolLoopResult:
     """统一的 native function-calling ReAct 循环（供同构的两处复用）。
 
@@ -139,6 +140,8 @@ async def run_react_tool_loop(
         loop_detection_window: 连续相同 tool-call 签名达此次数即终止（0 关闭）。
         tools: 这一轮提供给模型的工具表。给了就在派发前做规则校验(``core.tool_call_validator``:工具在不在表里、
             参数合不合 schema),不合格不派发、把原因回喂 —— 与主循环同一道校验。
+        sink: 调用方把回答边生成边流给人时用的令牌流(``core.llm_stream.TokenStream``):过场话在动手前作废,
+            核对线中途驳倒一句时带着更正接着说 —— 与主循环同一套。
     """
     resp: Any = None
     iteration = 0
@@ -151,9 +154,15 @@ async def run_react_tool_loop(
 
         tool_calls = getattr(resp, "tool_calls", None)
         if not tool_calls:
+            from core.live_check import full_answer, take_correction
+
+            fix = take_correction(sink, getattr(resp, "content", "") or "")
+            if fix is not None and iteration < max_iterations:
+                messages.extend(fix)
+                continue
             # 候选最终答案 —— 反思自检（有界；任何 None/异常都放行）
             if reflect is not None and reflection_rounds < max_reflection_rounds and iteration < max_iterations:
-                content = getattr(resp, "content", "") or ""
+                content = full_answer(sink, getattr(resp, "content", "") or "")
                 try:
                     verdict = await reflect(content)
                 except Exception as exc:  # noqa: BLE001 — 反思失败必须放行
@@ -161,6 +170,8 @@ async def run_react_tool_loop(
                     verdict = None
                 if verdict and not verdict.get("sufficient", True):
                     reflection_rounds += 1
+                    if sink is not None:
+                        sink.reset()  # 已经流出去的那份不作数了,重新说
                     critique = verdict.get("critique", "") or "结果可能不完整，请补全并复核后再给出最终答案。"
                     messages.append({"role": "assistant", "content": content})
                     messages.append(
@@ -171,6 +182,9 @@ async def run_react_tool_loop(
                     )
                     continue
             return ToolLoopResult(resp, iteration, reflection_rounds, "final")
+
+        if sink is not None and getattr(sink, "chars", 0):
+            sink.reset()  # 动手之前的过场话(「我来查一下…」)不和最终回答拼在一起
 
         # 环路检测：模型在相同工具+参数上空转 → 提前终止，避免耗尽预算
         sig_history.append(tool_call_signature(tool_calls))

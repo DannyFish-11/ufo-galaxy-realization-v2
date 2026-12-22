@@ -24,7 +24,7 @@ FIRST_USE_MODULES = (
 
 
 def warm_first_use() -> None:
-    """把 :data:`FIRST_USE_MODULES` 先 import 一遍,节点目录先读一遍。永不抛出。"""
+    """把 :data:`FIRST_USE_MODULES` 先 import 一遍,节点目录先读一遍,记忆的向量模型先载好。永不抛出。"""
     for name in FIRST_USE_MODULES:
         try:
             importlib.import_module(name)
@@ -37,6 +37,13 @@ def warm_first_use() -> None:
         _num_to_dir()
     except Exception as exc:  # noqa: BLE001
         logger.debug("节点目录预热没做成: %s", exc)
+    try:
+        from core.memory import get_unified_memory
+
+        # 向量模型第一次用到才载,十几秒:从前全压在第一句话上(真跑过一次 26.8 秒)。放最后,不和上面抢解释器。
+        get_unified_memory().recall("你好", top_k=1)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("记忆预热没做成: %s", exc)
 
 
 __all__ = ["FIRST_USE_MODULES", "warm_first_use"]

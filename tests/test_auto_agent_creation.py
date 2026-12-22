@@ -5,7 +5,7 @@ Tests for automatic Agent creation and task execution.
 
 Covers:
   1. IntentRouter — task/chat classification
-  2. ExecutionPlanner._auto_select_template — template selection
+  2. ExecutionPlanner._run_single_agent — one agent does the whole task
   3. ExecutionPlanner._run_single_agent — auto_agent_id/template in result
   4. End-to-end: intent routing → auto agent creation → execution result
 
@@ -15,7 +15,6 @@ Note on running:
   No external services are required; all LLM calls are mocked.
 """
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -181,64 +180,6 @@ class TestIntentRouter:
         assert result.mode == IntentMode.CHAT_ONLY
 
 
-# ─────────────────────── ExecutionPlanner Template Selection ────────────────
-
-
-class TestAutoTemplateSelection:
-    """Tests for ExecutionPlanner._auto_select_template."""
-
-    def test_code_keywords_select_code_executor(self, planner):
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="write code")
-        template = planner._auto_select_template("写代码实现排序", intent)
-        assert template == "code_executor"
-
-    def test_data_analysis_keywords(self, planner):
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="analyze data")
-        template = planner._auto_select_template("分析这些数据", intent)
-        assert template == "data_analyst"
-
-    def test_device_keywords(self, planner):
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="device control")
-        template = planner._auto_select_template("控制手机截图", intent)
-        assert template == "device_controller"
-
-    def test_research_keywords(self, planner):
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="search")
-        template = planner._auto_select_template("搜索关于AI的最新信息", intent)
-        assert template == "research"
-
-    def test_planner_keywords(self, planner):
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="plan")
-        template = planner._auto_select_template("制定一个项目规划方案", intent)
-        assert template == "planner"
-
-    def test_coordinator_fallback(self, planner):
-        """Messages without specific keywords → coordinator."""
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="")
-        template = planner._auto_select_template("执行这个任务", intent)
-        assert template == "coordinator"
-
-    def test_task_hint_fallback(self, planner):
-        """task_hint used when message doesn't have keywords."""
-        intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="分析数据")
-        template = planner._auto_select_template("帮我处理一下", intent)
-        assert template == "data_analyst"
-
-    def test_all_templates_valid(self, planner):
-        """All auto-selected templates must exist in AGENT_TEMPLATES."""
-        test_cases = [
-            ("写代码", "code_executor"),
-            ("分析数据", "data_analyst"),
-            ("控制设备", "device_controller"),
-            ("搜索信息", "research"),
-            ("制定计划", "planner"),
-        ]
-        for msg, expected in test_cases:
-            intent = IntentResult(mode=IntentMode.TASK_EXECUTE)
-            template = planner._auto_select_template(msg, intent)
-            assert template in AGENT_TEMPLATES, f"Template '{template}' not in AGENT_TEMPLATES"
-
-
 # ──────────────────────── ExecutionResult Model ──────────────────────────────
 
 
@@ -318,32 +259,8 @@ async def test_run_single_agent_returns_auto_fields(factory):
     assert result.success is True
     assert result.auto_agent_id is not None
     assert result.auto_agent_id.startswith("agent_")
-    assert result.auto_agent_template == "data_analyst"
+    assert result.auto_agent_template == "doer"
     assert len(steps) >= 2  # "创建 Agent" + "Agent 执行"
-
-
-@pytest.mark.asyncio
-async def test_run_single_agent_code_template(factory):
-    """_run_single_agent picks code_executor for code-related tasks."""
-    planner = ExecutionPlanner(llm_router=None)
-
-    with patch("core.agent_factory.get_agent_factory", return_value=factory):
-        with patch.object(factory, "execute_agent_task", new_callable=AsyncMock) as mock_exec:
-            mock_exec.return_value = {
-                "success": True,
-                "reply": "代码生成完成",
-                "tool_calls": [],
-            }
-
-            intent = IntentResult(mode=IntentMode.TASK_EXECUTE, task_hint="write code")
-            plan = ExecutionPlan(message="帮我写一段Python排序代码", intent=intent)
-
-            steps = []
-            tool_calls = []
-            result = await planner._run_single_agent(plan, steps, tool_calls)
-
-    assert result.auto_agent_template == "code_executor"
-    assert result.auto_agent_id is not None
 
 
 # ──────────────────────── End-to-End: Intent → Agent ─────────────────────────
@@ -411,30 +328,6 @@ async def test_e2e_chat_message_no_agent_creation():
         assert not result.is_execution(), (
             f"Chat message '{msg}' should not be classified as execution, " f"got mode={result.mode}"
         )
-
-
-@pytest.mark.asyncio
-async def test_e2e_multiple_task_types():
-    """Multiple task types should all produce valid agent selections."""
-    router = IntentRouter(llm_router=None)
-    factory = AgentFactory(llm_router=None)
-    factory.agents.clear()
-    planner = ExecutionPlanner(llm_router=None)
-
-    task_cases = [
-        ("写一段Python代码实现快速排序", "code_executor"),
-        ("分析一下这份销售数据", "data_analyst"),
-        ("控制手机截图", "device_controller"),
-        ("搜索关于深度学习的最新论文", "research"),
-        ("制定一个产品发布计划", "planner"),
-    ]
-
-    for message, expected_template in task_cases:
-        intent_result = await router.route(message, use_llm=False)
-        selected = planner._auto_select_template(message, intent_result)
-        assert (
-            selected == expected_template
-        ), f"Message '{message}': expected template '{expected_template}', got '{selected}'"
 
 
 # ──────────────────────── New Flow: Strategy Selection ───────────────────────

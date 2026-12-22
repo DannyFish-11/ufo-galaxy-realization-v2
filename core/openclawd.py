@@ -7194,9 +7194,9 @@ class OpenClawd:
 
         # ── 记忆召回工具(JIT 检索;仅在统一记忆启用时暴露,避免广告死工具) ──
         try:
-            from core.memory import get_unified_memory
+            from core.memory import memory_enabled
 
-            if get_unified_memory().enabled:
+            if memory_enabled():
                 tools.extend(_MEMORY_BUILTIN_TOOLS)
         except Exception as _mem_exc:  # noqa: BLE001
             logger.debug("memory__recall 工具收集跳过: %s", _mem_exc)
@@ -7690,7 +7690,7 @@ class OpenClawd:
 
             from core.memory import get_unified_memory
 
-            um = get_unified_memory()
+            um = await asyncio.to_thread(get_unified_memory)
             if not um.enabled:
                 return {"success": True, "result": {"hits": [], "count": 0, "note": "长期记忆未启用"}}
             hits = await asyncio.to_thread(um.recall, query, top_k=top_k)

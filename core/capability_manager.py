@@ -555,22 +555,25 @@ class CapabilityManager:
             with open(self.config_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
+            from core.network_graph_runtime import get_network_graph_runtime
+
             capabilities_data = data.get("capabilities", [])
-            for cap_data in capabilities_data:
-                cap = Capability.from_dict(cap_data)
-                self.capabilities[cap.name] = cap
-                self._bridge_to_canonical_registry(cap)
+            with get_network_graph_runtime().batched_persistence():  # 两百来次登记，拓扑图只落盘一次
+                for cap_data in capabilities_data:
+                    cap = Capability.from_dict(cap_data)
+                    self.capabilities[cap.name] = cap
+                    self._bridge_to_canonical_registry(cap)
 
-                # 重建索引
-                node_id = cap.node_id
-                if node_id not in self.node_capabilities:
-                    self.node_capabilities[node_id] = set()
-                self.node_capabilities[node_id].add(cap.name)
+                    # 重建索引
+                    node_id = cap.node_id
+                    if node_id not in self.node_capabilities:
+                        self.node_capabilities[node_id] = set()
+                    self.node_capabilities[node_id].add(cap.name)
 
-                category = cap.category
-                if category not in self.category_index:
-                    self.category_index[category] = set()
-                self.category_index[category].add(cap.name)
+                    category = cap.category
+                    if category not in self.category_index:
+                        self.category_index[category] = set()
+                    self.category_index[category].add(cap.name)
 
             logger.info(f"已加载 {len(self.capabilities)} 个能力")
 
