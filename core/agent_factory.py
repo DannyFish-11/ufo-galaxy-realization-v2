@@ -1075,7 +1075,13 @@ class AgentFactory:
                 from core.openclawd import get_openclawd
 
                 clawd = get_openclawd()
-                tools = clawd._collect_tools()
+                # 全带上有一百四十多个:OpenAI 一次最多收 128 个,超了整个请求被拒;其余几家也越多越挑错。
+                # 核心的(设备、节点、问人……)永远在,节点还能经 nodes__list 查到再调。
+                from core.context_trim import TASK_TOOLS_MAX, slim_tools
+
+                tools = slim_tools(
+                    clawd._collect_tools(), str(task.get("description") or task_text), max_tools=TASK_TOOLS_MAX
+                )
             except Exception as e:
                 logger.debug(f"Agent 工具收集失败（降级为无工具模式）: {e}")
 

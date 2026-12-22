@@ -49,6 +49,10 @@ _CORE_TOOL_MARKERS = (
 )
 
 
+#: 派给单个 Agent 的任务一次最多带多少工具。比对话宽(任务要动手),但离 OpenAI 的 128 上限留足余量。
+TASK_TOOLS_MAX = 64
+
+
 def _env_int(name: str, default: int) -> int:
     try:
         return int(os.environ.get(name, str(default)))

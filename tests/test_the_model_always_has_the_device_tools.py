@@ -25,7 +25,9 @@ def real_tools():
     return pad + tools
 
 
-@pytest.mark.parametrize("ask", ["在手机上打开微信给小王发一句我晚点到", "帮我把客厅灯关了", "turn on my phone's flashlight"])
+@pytest.mark.parametrize(
+    "ask", ["在手机上打开微信给小王发一句我晚点到", "帮我把客厅灯关了", "turn on my phone's flashlight"]
+)
 @pytest.mark.parametrize("local_brain", ["", "qwen3:8b"])
 def test_device_tools_survive_the_cut(monkeypatch, real_tools, ask, local_brain):
     monkeypatch.setenv("OLLAMA_MODEL", local_brain)

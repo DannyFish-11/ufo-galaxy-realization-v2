@@ -9370,6 +9370,9 @@ class OpenClawd:
             )
 
             # 注入工具能力
+            from core.context_trim import TASK_TOOLS_MAX, slim_tools
+
+            tools = slim_tools(tools, message, max_tools=TASK_TOOLS_MAX)  # 全带上会超过 OpenAI 一次 128 个的上限
             team.set_tools(tools, dispatch_fn=self._dispatch_tool_call)
 
             # 生成 Manifest 记录

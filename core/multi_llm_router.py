@@ -1529,6 +1529,39 @@ class MultiLLMRouter:
 
         return self._responses_adapter_for(provider, model, base)
 
+    #: 实测没有 /responses 的那几家(按地址:重新发现厂商时清空)
+    _no_responses: frozenset = frozenset()
+
+    def _model_whose_tools_work(self, provider: str, model: str, tools: Any) -> str:
+        """这个地址没有 /responses、而这个型号的工具只在那儿工作 → 换成同一家工具照常能用的型号。
+
+        自己填的 OpenAI 地址多半是中转站,只有 chat/completions。照旧用原型号的话,要么 404、
+        要么工具被丢掉;两样都让智能体办不了事,而人看到的是「请检查 API Key」。
+        """
+        from core.provider_registry import quirks_for
+
+        if not tools or provider not in self._no_responses or not quirks_for(model).get("needs_responses_for_tools"):
+            return model
+        cfg = self.providers.get(provider)
+        table = PROVIDER_MODEL_MAP.get(provider, {})
+        options = [table.get(TaskType.AGENT_CONTROL), table.get(TaskType.GENERAL)]
+        options += [cfg.default_model, *cfg.models] if cfg is not None else []
+        for option in options:
+            if option and not quirks_for(option).get("needs_responses_for_tools"):
+                return option
+        return model
+
+    def _endpoint_lacks_responses(self, provider: str, adapter: Any, exc: Exception) -> bool:
+        """这次失败是不是「地址上根本没有 /responses」。是就记住,往后这一家不再去试。"""
+        if not isinstance(adapter, ResponsesAdapter) or provider in self._no_responses:
+            return False
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status not in (404, 405, 501):
+            return False
+        self._no_responses = self._no_responses | {provider}
+        logger.warning("%s 的地址没有 /responses(HTTP %s):要用工具的轮次改用它家别的型号", provider, status)
+        return True
+
     def _responses_adapter_for(self, provider: str, model: str, base: Any) -> Any:
         """拿(必要时建)这一家的 Responses 传输。建不出来就如实退回原来那条。"""
         cfg = self.providers.get(provider)
@@ -2952,7 +2985,10 @@ class MultiLLMRouter:
         _sink = kwargs.get("stream")
         last: Optional[LLMResponse] = None
         for stage, (provider, model) in enumerate(ladder):
-            adapter = self.adapters.get(provider)
+            # 走哪条传输只在 _pick_adapter 判:直接取 self.adapters 的话,工具只在 Responses 上工作的型号
+            # 会走进 chat/completions,工具被整批丢掉 —— 模型手里什么都没有,只能空口说「好的」。
+            model = self._model_whose_tools_work(provider, model, tools)
+            adapter = self._pick_adapter(provider, model, tools)
             if adapter is None:
                 continue
             if _sink is not None and _sink.chars:
@@ -2967,6 +3003,7 @@ class MultiLLMRouter:
                     **kwargs,
                 )
             except Exception as exc:  # noqa: BLE001
+                self._endpoint_lacks_responses(provider, adapter, exc)  # 记住,下一次就不走这条了
                 logger.info("级联第 %d 档 %s:%s 调用失败,升级: %s", stage, provider, model, exc)
                 self._record_call(provider, model, task_type, None, success=False)
                 continue
@@ -3345,14 +3382,17 @@ class MultiLLMRouter:
         # 真流式:failover 换 provider 前作废已流出的半截内容(消费端清屏重来)。
         _sink = kwargs.get("stream")
 
-        for candidate in candidates:
+        for position, candidate in enumerate(candidates):
             prov_name, mdl = candidate.split(":", 1) if ":" in candidate else (candidate, None)
             if prov_name not in self.adapters:
                 continue
             if mdl is None:
                 mdl = self.providers[prov_name].default_model
 
-            adapter = self._pick_adapter(prov_name, model, tools)
+            mdl = self._model_whose_tools_work(prov_name, mdl, tools)
+            # 按**实际要用的**型号(mdl)判传输。传调用方强制指定的 model 的话,平时它是 None,
+            # 「这个型号的工具只在 Responses 上工作」永远判不中 —— 工具整批丢掉,智能体两手空空。
+            adapter = self._pick_adapter(prov_name, mdl, tools)
             tried_providers.append(prov_name)
 
             # 断路器检查
@@ -3451,6 +3491,11 @@ class MultiLLMRouter:
                         _sink.reset()  # 半截草稿作废,下一个候选重新流
                     except Exception:  # noqa: BLE001
                         pass
+                if self._endpoint_lacks_responses(prov_name, adapter, e):
+                    # 不是这家坏了,是这个地址(多半是中转站)没有 /responses:换同一家工具能用的型号,当场再来
+                    candidates.insert(position + 1, f"{prov_name}:{mdl}")
+                    tried_providers.pop()
+                    continue
                 self.providers[prov_name].error_count += 1
                 self.providers[prov_name].last_error = str(e)
                 if cb:
@@ -3703,6 +3748,7 @@ class MultiLLMRouter:
         self.providers.clear()
         self.adapters.clear()
         self.circuit_breakers.clear()
+        self._no_responses = frozenset()  # 地址可能换了,重新认一次
 
         # 重新发现——_discover_providers() 是同步方法,内部对 Ollama/OneAPI 等
         # 做阻塞 httpx.get(timeout=2~5s) 网络探测。refresh_providers() 本身是
