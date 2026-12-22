@@ -164,9 +164,12 @@ class _Phone:
 
 
 def _session_texts(device_id):
-    from core.session_memory_facade import get_session_context
+    # 手机上的话进对话主线(共用一份上下文);按设备筛出这台说的 / 答给这台的
+    from core.conversation_mainline import mainline_session_id
+    from core.session_manager import get_session_manager
 
-    return [str(t.get("content")) for t in get_session_context(phone_bridge.bridge_session_id(device_id), max_turns=50)]
+    turns = get_session_manager().get_full_history(mainline_session_id())
+    return [str(t.get("content")) for t in turns if t.get("device_id") == device_id]
 
 
 # ── 登记:手机的凭证在连接上,不在登记帧里 ──────────────────────────────────────
@@ -279,6 +282,7 @@ def test_what_the_person_says_on_the_phone_reaches_the_central_agent_and_the_ans
     gateway, phone_id, monkeypatch
 ):
     import core.desktop_presence_runtime as dpr
+    from core.conversation_mainline import mainline_session_id
 
     calls = []
 
@@ -299,7 +303,8 @@ def test_what_the_person_says_on_the_phone_reaches_the_central_agent_and_the_ans
     message, kw = calls[0]
     assert message == "就订七点的"
     assert kw["source"] == "device_chat", "手机上说的话算人发起的回合,不进电脑三态"
-    assert kw["session_id"] == phone_bridge.bridge_session_id(phone_id), "和交接过来的上下文是同一个会话"
+    assert kw["session_id"] == mainline_session_id(), "进对话主线:和电脑、手表是同一份上下文"
+    assert kw["session_id"] != phone_bridge.bridge_session_id(phone_id), "链路号只标识链路,不是对话"
     assert kw["device_id"] == phone_id
 
 
@@ -356,6 +361,7 @@ def test_delegating_to_a_device_that_cannot_take_an_agent_is_refused_up_front(ga
 
 
 def test_turning_cross_device_off_on_the_phone_returns_the_context(gateway, phone_id):
+    from core.conversation_mainline import mainline_session_id
     from core.session_memory_facade import record_session_turn
 
     with _connect(gateway, phone_id) as ws:
@@ -365,7 +371,7 @@ def test_turning_cross_device_off_on_the_phone_returns_the_context(gateway, phon
 
         async def _answer():
             await record_session_turn(
-                conversation_session_id=phone_bridge.bridge_session_id(phone_id),
+                conversation_session_id=mainline_session_id(create=True),
                 role="assistant",
                 content="车订好了,明早七点楼下",
                 device_id=phone_id,

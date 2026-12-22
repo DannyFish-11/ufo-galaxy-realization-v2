@@ -661,14 +661,14 @@ async def submit_participant_task(
     if refused:
         return refused
 
+    from core.conversation_mainline import window_conversation_id
     from core.desktop_presence_runtime import get_desktop_presence_runtime
 
     return await get_desktop_presence_runtime().handle_request(
         message=message,
         source=PARTICIPANT_TASK_SOURCE,
         device_id=device_id,
-        session_id=session_id or f"participant_{device_id}",
-        user_id=device_id,
+        session_id=window_conversation_id(session_id or ""),
         entry_mode="cross_device",
     )
 

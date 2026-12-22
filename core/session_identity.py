@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from core.conversation_mainline import DEFAULT_MAINLINE_OWNER, conversation_owner, mainline_session_id
 from core.schemas.ugcp.shared import (
     normalize_conversation_session_id,
     normalize_runtime_attachment_session_id,
@@ -31,6 +32,15 @@ class CanonicalSessionIdentity:
         }
 
 
+def _conversation_without_id(owner: str) -> str:
+    """没带会话号的话归哪条：智能体主人的 → 对话主线（几扇窗口共用）；明说是别的用户的 → 他自己那条。"""
+    if owner == DEFAULT_MAINLINE_OWNER:
+        sid = mainline_session_id(create=True)
+        if sid:
+            return sid
+    return get_session_manager().get_or_create_session_sync(owner, "").conversation_session_id
+
+
 def build_canonical_session_identity(
     *,
     session_id: str = "",
@@ -42,6 +52,7 @@ def build_canonical_session_identity(
 ) -> CanonicalSessionIdentity:
     conversation_session_id = ""
     runtime_attachment_session_id = ""
+    owner = conversation_owner(user_id)
 
     if payload is not None:
         conversation_session_id = normalize_conversation_session_id(payload) or ""
@@ -61,14 +72,7 @@ def build_canonical_session_identity(
 
     if not conversation_session_id:
         if create_session:
-            sm = get_session_manager()
-            owner = user_id or f"device::{device_id or 'default'}"
-            # 本函数是 sync，必须用同步入口；此前直接调异步 get_or_create_session →
-            # 在返回的协程上取 .conversation_session_id 会 AttributeError。
-            conversation_session_id = sm.get_or_create_session_sync(
-                owner,
-                device_id or "",
-            ).conversation_session_id
+            conversation_session_id = _conversation_without_id(owner)
         else:
             conversation_session_id = f"session_{uuid.uuid4().hex[:12]}"
 
@@ -81,7 +85,7 @@ def build_canonical_session_identity(
         # 同步 ensure（此前调异步 ensure_session → 协程被丢弃、会话其实从未确保）。
         get_session_manager().ensure_session_sync(
             conversation_session_id,
-            user_id=user_id or f"device::{device_id or 'default'}",
+            user_id=owner,
             device_id=device_id or "",
         )
 

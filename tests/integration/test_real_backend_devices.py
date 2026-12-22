@@ -406,6 +406,112 @@ def test_a_follow_up_request_still_knows_what_it_refers_to(backend):
     assert any("把刚才那条" in said and "小王" in said for said in _Model.asked[before:])
 
 
+class _BridgedPhone:
+    """手机上的桥接 Agent 那一半(BridgeAgentRuntime.kt):报能力 → 接下派来的 Agent → 说话 / 交接 / 要回上下文。"""
+
+    def __init__(self, sock):
+        self.sock, self.link = sock, None
+
+    async def join(self, token: str) -> None:
+        assert (await self.sock.log_in(token))["type"] == "auth_ok"
+        caps = {"capabilities": ["screen_capture"], "device_type": "android_phone"}
+        await self.sock.send("device_register", payload={**caps, "platform": "android"})
+        await self.sock.send("capability_report", bridge_agent="bridge/1", payload={**caps, "bridge_agent": "bridge/1"})
+        await self.take("agent_dispatch")
+        await self.say("agent_installed", {"runtime": "android", "bridge_version": "bridge/1"})
+
+    async def take(self, kind: str, timeout: float = 30) -> dict:
+        from core import a2a_link as a2a
+
+        async with asyncio.timeout(timeout):
+            while True:
+                env = a2a.Envelope.from_dict((await self.sock.until("a2a"))["payload"])
+                if self.link is None:
+                    self.link = a2a.Link(env.session_id, a2a.agent_id_for(self.sock.device_id), a2a.CENTER_AGENT)
+                _, ack = self.link.accept(env)
+                if ack:
+                    await self.sock.ws.send(json.dumps(ack.to_aip_frame(self.sock.device_id)))
+                if env.kind == kind and not env.body.get("progress"):
+                    return env.body
+
+    async def say(self, kind: str, body: dict) -> None:
+        frame = self.link.make(kind, body).to_aip_frame(self.sock.device_id)
+        await self.sock.ws.send(json.dumps(frame, ensure_ascii=False))
+
+    async def ask(self, text: str) -> str:
+        await self.say("conversation", {"role": "user", "text": text})
+        return (await self.take("conversation"))["text"]
+
+
+def test_the_desktop_the_phone_and_the_watch_share_one_context(backend):
+    """跨设备打开以后,手机、手表、电脑是同一个智能体的几扇窗口:哪边说过的,别处接着说都知道。"""
+
+    async def on_the_desktop(text: str) -> None:
+        body = {"message": text, "client_surface": "desktop_shell"}
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            assert (await client.post(f"{backend}/api/v1/chat", json=body, headers=_owner())).json()["response"]
+
+    async def heard_when(asking, marker: str) -> str:
+        """问这句时模型看到的人话(含前文)。"""
+        before = len(_Model.asked)
+        await asking
+        return "\n".join(said for said in _Model.asked[before:] if marker in said)
+
+    phone_id, phone_token = _pair(backend)
+    watch_id, watch_token = _pair(backend, "wearos_watch")
+
+    async def body(sock):
+        await on_the_desktop("我家的猫叫团子")
+        phone = _BridgedPhone(sock)
+        await phone.join(phone_token)
+        await phone.say("context_handoff", {"dialog": [{"role": "user", "text": "我的车停在负二层"}]})
+        heard = await heard_when(phone.ask("猫叫什么来着"), "猫叫什么来着")
+        assert "团子" in heard, "电脑上说过的,手机上知道"
+        assert "负二层" in heard, "手机本地聊过的,交接过来也在"
+
+        heard = await heard_when(on_the_desktop("车停在哪一层"), "车停在哪一层")
+        assert "负二层" in heard and "猫叫什么来着" in heard, "手机上说过的,电脑上知道"
+
+        async with _ws_connect(backend.replace("http", "ws", 1) + f"/ws/device/{watch_id}", proxy=None) as ws:
+            watch = _Socket(ws, watch_id)
+            assert (await watch.log_in(watch_token))["type"] == "auth_ok"
+
+            async def on_the_watch(text: str) -> None:
+                said = {"text": text, "source": "wear_os"}
+                await watch.send("command", payload={"id": 1, "command": "voice_query", "payload": said})
+                assert (await watch.until("command_result", "error"))["success"] is True
+
+            heard = await heard_when(on_the_watch("帮我回忆一下猫和车"), "帮我回忆一下猫和车")
+            assert "团子" in heard and "负二层" in heard, "手表上也是同一份"
+
+        # 关掉跨设备:带走的是这份共用的上下文,手机的本地循环接着用
+        await phone.say("context_return", {"request": True})
+        turns = [t["text"] for t in (await phone.take("context_return"))["turns"]]
+        assert "帮我回忆一下猫和车" in turns and "车停在哪一层" in turns, turns
+
+    _on_socket(backend, phone_id, body)
+
+
+def test_two_windows_talking_at_once_take_turns(backend):
+    """手机正在问、电脑也说了一句:排着队一轮一轮做,后一轮看得到前一轮,上下文不交错。"""
+    device_id, token = _pair(backend)
+    _Model.slept = False
+
+    async def body(sock):
+        phone = _BridgedPhone(sock)
+        await phone.join(token)
+        first = asyncio.create_task(phone.ask("SLOW 先帮我想想晚饭吃什么"))
+        await asyncio.sleep(1.5)
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            said = {"message": "刚才手机上问的是什么", "client_surface": "desktop_shell"}
+            assert (await client.post(f"{backend}/api/v1/chat", json=said, headers=_owner())).json()["response"]
+        assert first.done(), "电脑这句排在手机那轮后面"
+        await first
+
+    _on_socket(backend, device_id, body)
+    assert any("刚才手机上问的是什么" in said and "晚饭吃什么" in said for said in _Model.asked)
+
+
 # ── 令牌:续期、移除 ──────────────────────────────────────────────────────────────
 
 

@@ -194,7 +194,7 @@ async def chat_endpoint(
             message=request.message,
             source="chat",
             device_id=request.device_id,
-            session_id=request.session_id or "gateway_default",
+            session_id=request.session_id or None,  # 没带就归对话主线
             context=_context,
             multimodal_context=request.multimodal_context,
             entry_mode=_entry_mode,

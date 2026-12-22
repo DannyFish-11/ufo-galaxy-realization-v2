@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from typing import Any, List, Optional
 
 from core.memory.base import MemoryHit, MemoryProvider
@@ -232,10 +233,15 @@ def _build() -> UnifiedMemory:
     return um
 
 
+_build_lock = threading.Lock()
+
+
 def get_unified_memory() -> UnifiedMemory:
     global _instance
     if _instance is None:
-        _instance = _build()
+        with _build_lock:  # 事件循环上与工作线程里会同时来要第一份:只建一次
+            if _instance is None:
+                _instance = _build()
     return _instance
 
 

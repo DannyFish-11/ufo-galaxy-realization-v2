@@ -41,8 +41,9 @@
 ``SessionManager`` 的 owner 有三种来源:
 
 * 真实 ``user_id`` —— 认得出人;
-* ``device::<id>`` —— 认不出人,但认得出设备。同一台设备上的对话仍是同一条线,
-  这是当前能拿到的最好身份;
+* ``device::default`` —— 没有明说是谁,就是这台智能体的主人,不论从哪台设备说
+  (``core.conversation_mainline.conversation_owner``)。以前按设备另记成
+  ``device::<设备号>``,手机、手表各成一套记忆;落盘的老会话在恢复时并进来;
 * ``session::<id>`` —— **这是拿会话自己的 id 现编的 owner**,每个会话一个,
   它根本不标识任何人。
 
@@ -142,7 +143,7 @@ def resolve_thread(
     """判定这次新会话该接到哪条记忆上。
 
     Args:
-        owner: 会话属主(真实 user_id、``device::<id>``、或 ``session::<id>``)。
+        owner: 会话属主(真实 user_id、``device::default``、或 ``session::<id>``)。
         previous_session: 该 owner 名下**上一条**会话对象(需带 ``id`` 与
             ``root_id`` 属性);没有就传 ``None``。
         new_root: 调用方显式要求另起一根。

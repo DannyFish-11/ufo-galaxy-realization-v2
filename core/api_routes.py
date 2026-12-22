@@ -1203,6 +1203,8 @@ def create_websocket_routes(app: FastAPI, service_manager=None):
 
                 elif msg_type == "chat":
                     try:
+                        from core.conversation_mainline import window_conversation_id
+
                         runtime = _get_desktop_presence_runtime()
                         _context = _normalize_chat_context(data.get("context", []))
 
@@ -1210,8 +1212,8 @@ def create_websocket_routes(app: FastAPI, service_manager=None):
                             message=data.get("message", ""),
                             source="chat",
                             device_id=device_id,
-                            session_id=data.get("session_id", device_id),
-                            user_id=data.get("user_id") or device_id or "default",
+                            session_id=window_conversation_id(data.get("session_id") or ""),
+                            user_id=data.get("user_id") or "default",
                             context=_context,
                             multimodal_context=data.get("multimodal_context"),
                             entry_mode=data.get("entry_mode", "local"),

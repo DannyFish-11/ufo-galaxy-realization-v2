@@ -552,33 +552,19 @@ class SessionManager:
             sessions = [s for s in sessions if s.user_id == user_id]
         return [s.to_summary() for s in sessions]
 
-    def get_primary_session_id(
-        self,
-        *,
-        exclude_prefixes: tuple = ("ambient", "control", "worker", "session::"),
-    ) -> str:
-        """电脑这边最近活跃的**真实对话**会话 id(排除 ambient/control/worker 等系统桶)。
+    def get_primary_session_id(self) -> str:
+        """当前对话主线：最近活跃的那条**真实对话**的 id，没有就返回空串。
 
-        供 ambient 自发委托「续到用户正在进行的对话主线」、语音 / 自发开口记话、面板重开读上下文
-        用——让这些动作共享真实上下文,而非跑在一次性隔离会话里。没有任何真实会话时返回 ""。
-
-        **只在电脑这边的对话里选**(``core.presence_line.session_is_desktop_thread``):手机、手表、
-        平板各有各的对话,不因为它们刚说过话就成了电脑的主线。别的设备要接电脑这条主线,显式带上
-        它的 session_id(``GET /api/v1/sessions/primary``)或经 reconcile 认领 —— 接进来之后它仍是
-        电脑起头的那条。
+        电脑、手机、手表、别的能说话的设备共用它（``core/conversation_mainline.py``）；自发委托、语音、
+        自发开口、面板重开读的也是它。哪些会话算「对话」只有一处判据：
+        :func:`core.conversation_mainline.session_is_a_conversation`。
         """
-        try:
-            from core.presence_line import session_is_desktop_thread
-        except Exception:  # noqa: BLE001 — 判据拿不到就退回「全设备最近活跃」，不让说话没处记
-            session_is_desktop_thread = None  # type: ignore[assignment]
+        from core.conversation_mainline import session_is_a_conversation
+
         best_id, best_ts = "", -1.0
         for sid, s in self._sessions.items():
-            if any(sid.startswith(p) for p in exclude_prefixes):
-                continue
-            if session_is_desktop_thread is not None and not session_is_desktop_thread(s):
-                continue
             ts = getattr(s, "updated_at", 0.0) or 0.0
-            if ts > best_ts:
+            if ts > best_ts and session_is_a_conversation(sid, s):
                 best_ts, best_id = ts, sid
         return best_id
 
@@ -1001,9 +987,34 @@ class SessionManager:
             self._user_active_session = data.get("user_active_session", {})
             self._user_thread_root = data.get("user_thread_root", {})
             self._session_aliases = data.get("session_aliases", {}) or {}
+            self._adopt_device_owned_sessions()
             logger.info(f"已恢复 {len(self._sessions)} 个会话")
         except Exception as e:
             logger.warning(f"会话恢复失败: {e}")
+
+    def _adopt_device_owned_sessions(self) -> None:
+        """把以前按设备各记各的会话（属主 ``device::<设备号>``）并到同一个人名下、同一套记忆里。
+
+        会话内容一个字不动，只改「属于谁、接哪条记忆」：手机、手表以前聊过的，在哪扇窗口都想得起来。
+        """
+        from core.conversation_mainline import DEFAULT_MAINLINE_OWNER as OWNER
+
+        def per_device(owner: Any) -> bool:
+            return str(owner).startswith("device::") and owner != OWNER
+
+        for table in (self._user_active_session, self._user_thread_root):
+            for key in [k for k in table if per_device(k)]:
+                table.pop(key)
+        theirs = [s for s in self._sessions.values() if per_device(s.user_id)]
+        if not theirs:
+            return
+        root = self._user_thread_root.get(OWNER, "")
+        if not root:
+            root = min(theirs, key=lambda s: s.created_at).root_id
+            self._user_thread_root[OWNER] = root
+        for s in theirs:
+            s.user_id, s.root_id = OWNER, root
+        logger.info("以前按设备分开记的 %d 条会话已并入同一套记忆", len(theirs))
 
 
 # ═══════════════════ 单例 ═══════════════════

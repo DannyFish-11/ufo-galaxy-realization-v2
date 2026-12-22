@@ -164,6 +164,27 @@ def call_instructions(mode: str, *, device_id: str) -> str:
     return text + "这条通话里没法替他做事;他要你做事时照实告诉他,可以挂断后用文字或语音问答让你去做。"
 
 
+def _said_before(before: float) -> List[Dict[str, str]]:
+    """通话开始前,对话主线上最近说过的(电脑、手机、手表上说的都在里面)。取不到就是空。"""
+    try:
+        from core.conversation_mainline import mainline_session_id
+        from core.session_manager import get_session_manager
+
+        turns = get_session_manager().get_full_history(mainline_session_id())
+        said = [{"role": t["role"], "content": t["content"]} for t in turns if t["content"] and t["timestamp"] < before]
+        return said[-MAX_CONTEXT_TURNS:]
+    except Exception as exc:  # noqa: BLE001 — 少了前文,电话照打
+        logger.debug("取不到通话前的对话: %s", exc)
+        return []
+
+
+def _said_before_text() -> str:
+    """交给实时语音模型的前文:它接的是同一份对话,不是从零开始。"""
+    names = {"user": "用户", "assistant": "你"}
+    lines = [f"{names[t['role']]}:{t['content'][:120]}" for t in _said_before(time.time()) if t["role"] in names]
+    return "打电话之前你们聊到:\n" + "\n".join(lines[-6:]) if lines else ""
+
+
 def configure_call_session(cfg: Any, *, device_id: str) -> str:
     """给一条实时会话配上说明和工具。返回事情怎么交给智能体:``tools`` / ``listen`` / ``""``(只聊)。
 
@@ -199,7 +220,13 @@ def configure_call_session(cfg: Any, *, device_id: str) -> str:
     try:
         cfg.tools = [dict(t) for t in CALL_TOOLS] if mode == "tools" else []
         cfg.instructions = "\n".join(
-            x for x in (getattr(cfg, "instructions", ""), call_instructions(mode, device_id=device_id)) if x
+            x
+            for x in (
+                getattr(cfg, "instructions", ""),
+                call_instructions(mode, device_id=device_id),
+                _said_before_text(),
+            )
+            if x
         )
     except AttributeError:  # 配置对象不让设(冻结的、带 __slots__ 的):不声明工具,智能体旁听
         return "listen" if mode else ""
@@ -243,6 +270,9 @@ class CallAgent:
         #: 会话里没声明工具:模型交不过来,智能体自己旁听。
         self.listening = not getattr(getattr(session, "config", None), "tools", None)
         self._send_event = send_event
+        self.started = time.time()
+        #: 上一句还没记完就等它:记进主线的顺序和说的顺序一致
+        self._recording: Optional["asyncio.Task[None]"] = None
         self.tasks: Dict[str, _Task] = {}
         self.transcript: List[Dict[str, str]] = []
         self._reply = ""
@@ -294,6 +324,30 @@ class CallAgent:
     def _remember(self, role: str, text: str) -> None:
         self.transcript.append({"role": role, "content": text})
         del self.transcript[:-MAX_CONTEXT_TURNS]
+        if self.device_id:  # 本机的实时语音由 DuplexPresenceBridge 记,别记两遍
+            self._record(role, text)
+
+    def _record(self, role: str, text: str) -> None:
+        """通话里说的话也是这份对话的一部分:记进主线,挂了电话在电脑、手机上都接得上。"""
+
+        async def _write(previous: Optional["asyncio.Task[None]"]) -> None:
+            if previous is not None:
+                await asyncio.wait([previous])
+            try:
+                from core.conversation_mainline import mainline_session_id
+                from core.session_memory_facade import record_session_turn
+
+                await record_session_turn(
+                    conversation_session_id=mainline_session_id(create=True),
+                    role=role,
+                    content=text,
+                    device_id=self.device_id,
+                    metadata={"channel": "voice_call", "call_id": self.call_id},
+                )
+            except Exception as exc:  # noqa: BLE001 — 记不下来不该影响通话
+                logger.warning("call=%s 通话里的话没记进对话: %s", self.call_id, exc)
+
+        self._recording = asyncio.get_running_loop().create_task(_write(self._recording))
 
     def _track(self, coro: Any) -> None:
         task = asyncio.get_running_loop().create_task(coro)
@@ -355,7 +409,7 @@ class CallAgent:
                 source=self.source,
                 device_id=self.device_id,
                 session_id=self.session_id,
-                context=context,
+                context=_said_before(self.started) + context,
             )
             reply = str(rt.get("response") or rt.get("error") or "").strip()
             if rt.get("stopped"):
@@ -406,6 +460,7 @@ class CallAgent:
         result = task.result[:MAX_REPORT_CHARS]
         self._tell_device(f"{verdict}:{task.what}")
         if self.closed:
+            self._record("assistant", f"(通话里交办的「{task.what}」{verdict}:{result})")
             await self._hand_over_after_hangup(task.what, verdict, result)
             return
         self._notes.append((f"【回报】交给你做的「{task.what}」{verdict}。结果:{result}", ""))

@@ -63,7 +63,9 @@ async def handle_task_submit(
     # an AttributeError and crash this Step-3 handler.  Normalise to a dict.
     payload = message.get("payload") if isinstance(message.get("payload"), dict) else {}
     device_id = message.get("device_id") or payload.get("device_id", "unknown")
-    session_id = payload.get("session_id") or message.get("session_id") or "android_default"
+    from core.conversation_mainline import window_conversation_id
+
+    session_id = window_conversation_id(payload.get("session_id") or message.get("session_id") or "")
     trace_id = message.get("trace_id") or f"trace_{uuid.uuid4().hex[:12]}"
     task_id = payload.get("task_id") or message.get("task_id") or str(uuid.uuid4())
     # Likewise guard a present-but-None task_text: None.strip() would crash.

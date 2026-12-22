@@ -843,6 +843,7 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                 result = {"success": False, "error": "empty voice transcript"}
             else:
                 try:
+                    from core.conversation_mainline import window_conversation_id
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
 
                     runtime = get_desktop_presence_runtime()
@@ -850,7 +851,7 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                         message=transcript,
                         source="device_voice",
                         device_id=device_id,
-                        session_id=_payload.get("session_id") or None,
+                        session_id=window_conversation_id(_payload.get("session_id")),
                     )
                     reply = str(rt.get("response") or "")
                     result = {
@@ -978,6 +979,7 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                 result = {"success": False, "error": "empty human input", "decision_id": decision_id}
             else:
                 try:
+                    from core.conversation_mainline import window_conversation_id
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
 
                     runtime = get_desktop_presence_runtime()
@@ -985,7 +987,7 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                         message=human_msg,
                         source="device_decision",
                         device_id=device_id,
-                        session_id=_payload.get("session_id") or None,
+                        session_id=window_conversation_id(_payload.get("session_id")),
                         context=(
                             [
                                 {

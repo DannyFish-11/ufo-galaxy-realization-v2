@@ -6,10 +6,10 @@
 全部走对外 A2A(:mod:`core.a2a_link`),四段:
 
 1. **接入握手**:手机报完能力 → 中心发 ``agent_dispatch``(桥接 Agent 的说明:代表哪个中心智能体、
-   上下文归到哪个会话、手机本地有哪些动作、自治档位与要人确认的动作)→ 手机回 ``agent_installed``;
+   A2A 链路号、手机本地有哪些动作、自治档位与要人确认的动作)→ 手机回 ``agent_installed``;
 2. **上交上下文**:手机发 ``context_handoff``(最近对话、正在跑的本地循环进度、最近几次本地执行)→
-   并进这台手机在中心的会话(:func:`core.session_memory_facade.record_session_turn`,智能体读的就是它);
-3. **对话桥接**:手机上说的话(``conversation``)进中心智能体的同一个会话,回答以 ``conversation`` 回到
+   并进对话主线(:func:`core.session_memory_facade.record_session_turn`,智能体读的就是它);
+3. **对话桥接**:手机上说的话(``conversation``)进中心智能体的对话主线,回答以 ``conversation`` 回到
    手机界面;来源是 ``device_chat`` —— 算人发起的回合,不进电脑三态(设备上说的话都是同一套来源分类)。
    中心要手机做一整段事时用 ``devices__delegate``(``delegate_goal`` → 手机本地循环 →
    ``delegate_progress`` / ``delegate_result``);
@@ -19,7 +19,9 @@ Agent 载体(阶段 5:别的电脑、Linux 服务器、云主机上的 ``python 
 报能力时声明 ``bridge_agent`` → 派过去 → ``devices__delegate`` 交整段目标。载体上的推理加行动循环要模型时
 发 ``tool_call``(``llm.chat``),中心用自己的模型答(钥匙只在中心)。
 
-接了桥接 Agent 的设备不分是什么,会话都叫 ``bridge:<设备号>``;来源都是 ``device_chat``。
+链路和对话是两回事:A2A **链路**号是 ``bridge:<设备号>``(一台设备一条,不分设备是什么);设备上说的话进
+**对话主线**(:func:`core.conversation_mainline.window_conversation_id`),和电脑、手表是同一份上下文。
+来源都是 ``device_chat``。
 
 手机上那一半在 ufo-galaxy-android ``app/.../bridge/BridgeAgentRuntime.kt``;载体那一半在
 ``device_client/carrier_agent.py``。
@@ -60,7 +62,7 @@ _tasks: Set["asyncio.Task[Any]"] = set()
 
 
 def bridge_session_id(device_id: str) -> str:
-    """这台设备的对话在中心归到哪个会话(也是 A2A 链路的会话号)。不分设备是什么,都是 ``bridge:<设备号>``。"""
+    """这台设备的 A2A 链路号。只标识链路;设备上说的话归对话主线,不记在这个号下。"""
     return f"bridge:{device_id}"
 
 
@@ -77,6 +79,13 @@ class _Bridge:
     delegations: Dict[str, "asyncio.Future[Dict[str, Any]]"] = field(default_factory=dict)
     progress: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     returned_at: float = 0.0
+
+
+def _conversation() -> str:
+    """设备上说的话此刻归哪条对话:主线。每次现取 —— 人在电脑上开了新对话,手机跟着过去。"""
+    from core.conversation_mainline import window_conversation_id
+
+    return window_conversation_id()
 
 
 _bridges: Dict[str, _Bridge] = {}
@@ -278,6 +287,7 @@ async def _on_context_handoff(device_id: str, env: a2a.Envelope) -> None:
 
     b = _bridge(device_id)
     body = env.body
+    conversation = _conversation()
     dialog = body.get("dialog") if isinstance(body.get("dialog"), list) else []
     count = 0
     for turn in dialog:
@@ -292,7 +302,7 @@ async def _on_context_handoff(device_id: str, env: a2a.Envelope) -> None:
             continue  # 重连后又交了一遍的,不重复记
         b.seen_turns.add(key)
         await record_session_turn(
-            conversation_session_id=b.session_id,
+            conversation_session_id=conversation,
             role=role,
             content=text,
             device_id=device_id,
@@ -303,7 +313,7 @@ async def _on_context_handoff(device_id: str, env: a2a.Envelope) -> None:
     note = _render_state_note(body)
     if note:
         await record_session_turn(
-            conversation_session_id=b.session_id,
+            conversation_session_id=conversation,
             role="system",
             content=note,
             device_id=device_id,
@@ -315,9 +325,20 @@ async def _on_context_handoff(device_id: str, env: a2a.Envelope) -> None:
     logger.info("phone bridge: %s handed over %d turn(s)", device_id, count)
 
 
+def _someone_else_is_talking(conversation: str) -> bool:
+    """这条对话正有一轮在做(别的窗口说的,或上一句还没做完):新来的要排队,得告诉人一声。"""
+    from core.session_execution_lane import get_session_execution_lane_manager
+
+    lane = get_session_execution_lane_manager().snapshot(conversation)
+    return bool(lane and lane.get("locked"))
+
+
 async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
     b = _bridge(device_id)
     reply, ok = "", False
+    conversation = _conversation()
+    if _someone_else_is_talking(conversation):
+        note_to_device(device_id, "前面还有一件事在做,做完就轮到你这句。")
     try:
         from core.desktop_presence_runtime import get_desktop_presence_runtime
 
@@ -325,7 +346,7 @@ async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
             message=text,
             source=BRIDGE_CHAT_SOURCE,
             device_id=device_id,
-            session_id=b.session_id,
+            session_id=conversation,
         )
         ok = bool(result.get("success", True))
         reply = str(result.get("response") or result.get("reply") or "")
@@ -408,7 +429,7 @@ async def _on_context_return(device_id: str, env: a2a.Envelope) -> None:
     try:
         from core.session_memory_facade import get_session_context
 
-        for t in get_session_context(b.session_id, max_turns=MAX_RETURN_TURNS) or []:
+        for t in get_session_context(_conversation(), max_turns=MAX_RETURN_TURNS) or []:
             if isinstance(t, dict):
                 turns.append({"role": str(t.get("role") or ""), "text": str(t.get("content") or "")[:500]})
     except Exception as exc:  # noqa: BLE001

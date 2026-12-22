@@ -402,11 +402,10 @@ class WorkflowRunner:
         self.workflow = workflow
 
     async def run(self, session_id: str, task: str, *, user_id: str = "", device_id: str = "") -> SessionT:
+        from core.conversation_mainline import conversation_owner
         from core.session_manager import get_session_manager
 
         sm = get_session_manager()
-        session = await sm.ensure_session(
-            session_id, user_id=user_id or f"device::{device_id or 'default'}", device_id=device_id
-        )
+        session = await sm.ensure_session(session_id, user_id=conversation_owner(user_id), device_id=device_id)
         set_task(session, task)
         return await self.workflow.forward(session)

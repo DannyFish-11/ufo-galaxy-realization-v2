@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from core.conversation_mainline import conversation_owner
 from core.session_manager import get_session_manager
 
 logger = logging.getLogger("Galaxy.SessionMemoryFacade")
@@ -128,7 +129,7 @@ async def record_session_turn(
     sm = get_session_manager()
     await sm.ensure_session(
         conversation_session_id,
-        user_id=user_id or f"device::{device_id or 'default'}",
+        user_id=conversation_owner(user_id),
         device_id=device_id,
     )
     await sm.add_message(
@@ -155,7 +156,8 @@ async def record_session_turn(
 
             from core.memory import get_unified_memory
 
-            _um = get_unified_memory()
+            # 第一次要时会加载向量模型(几秒到几十秒):放在线程里,别把整个后端的事件循环卡住
+            _um = await _aio.to_thread(get_unified_memory)
             if _um.enabled:
                 await _aio.to_thread(
                     _um.remember,
@@ -598,7 +600,7 @@ class MemoryScope:
         try:
             await get_session_manager().ensure_session(
                 self.session_id,
-                user_id=self.user_id or f"device::{self.device_id or 'default'}",
+                user_id=conversation_owner(self.user_id),
                 device_id=self.device_id,
             )
         except Exception as exc:  # noqa: BLE001

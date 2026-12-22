@@ -104,7 +104,7 @@ async def reconcile_session_to_canonical(
 ) -> Dict[str, Any]:
     """把设备本地/离线自建的 ``local_session_id`` 认领到用户 canonical 会话主线。
 
-    目标主线的选择优先级:显式 ``canonical_session_id`` > 用户活跃会话 > 新建一条。
+    目标主线的选择优先级:显式 ``canonical_session_id`` > 对话主线 / 该用户的活跃会话 > 新建一条。
     步骤:
       1. 解析/确定目标 canonical 主线(必要时新建并确保存在)。
       2. 可选:把本地会话已记录的历史轮次并入主线(经统一记忆门,自带相邻去重)。
@@ -120,12 +120,14 @@ async def reconcile_session_to_canonical(
     if not local_session_id:
         return {"success": False, "status_code": 422, "error": "local_session_id required"}
 
-    owner = user_id or f"device::{device_id or 'default'}"
+    from core.conversation_mainline import DEFAULT_MAINLINE_OWNER, conversation_owner, mainline_session_id
+
+    owner = conversation_owner(user_id)
 
     # 1. 目标主线
     target = sm.resolve_session_alias(canonical_session_id) if canonical_session_id else ""
-    if not target and user_id:
-        target = sm._user_active_session.get(user_id, "")
+    if not target and owner == DEFAULT_MAINLINE_OWNER:
+        target = mainline_session_id()
     if not target:
         target = sm.get_or_create_session_sync(owner, device_id or "").conversation_session_id
     canonical = sm.resolve_session_alias(target)
