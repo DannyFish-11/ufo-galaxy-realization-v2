@@ -206,6 +206,16 @@ def reset_revoked_cache() -> None:
 
 
 # ── 签发 / 验证 ───────────────────────────────────────────────────────────────
+#: 设备配对令牌的有效期,也是上限。设备大约每天续一次(手机、手表、笔记本客户端同一个规矩),
+#: 所以一周没连上过才需要重新配对。
+PAIRED_TOKEN_TTL_S = 7 * 24 * 3600.0
+
+
+def paired_token_ttl(requested_s: float) -> float:
+    """设备要的有效期可以更短,不能更长:这个数是设备自己报的,不封顶就能给自己签一枚永不过期的。"""
+    return requested_s if requested_s <= PAIRED_TOKEN_TTL_S else PAIRED_TOKEN_TTL_S  # NaN 也落到上限
+
+
 def issue_token(subject: str, scopes: List[str], *, ttl_s: float = 3600.0, now: Optional[float] = None) -> str:
     """签发一张能力令牌。``now`` 可注入(测试/确定性)。"""
     issued = float(now if now is not None else time.time())

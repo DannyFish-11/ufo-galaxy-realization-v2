@@ -34,10 +34,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("galaxy-device-client.pairing")
 
-#: 离过期还剩这么久就换新令牌。
-RENEW_AHEAD_S = 6 * 3600.0
+#: 离过期还剩这么久就换新令牌:7 天的令牌大约每天换一次,关机好几天回来手里的还能用。
+RENEW_AHEAD_S = 6 * 24 * 3600.0
 #: 向主脑申请的令牌有效期(与 /api/v1/pair/claim 的默认一致)。
-TOKEN_TTL_S = 24 * 3600.0
+TOKEN_TTL_S = 7 * 24 * 3600.0
 
 
 class PairingError(Exception):

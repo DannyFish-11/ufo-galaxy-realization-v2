@@ -33,6 +33,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from core.capability_token import PAIRED_TOKEN_TTL_S, paired_token_ttl
+
 logger = logging.getLogger("Galaxy.API.Pairing")
 
 #: 各信任级别对应的能力令牌作用域。
@@ -168,8 +170,8 @@ class ClaimRequest(BaseModel):
     trust: str = "ask"
     auto_accept: Optional[List[str]] = None
     note: str = ""
-    #: 能力令牌有效期
-    token_ttl_s: float = 24 * 3600.0
+    #: 能力令牌有效期(秒);最长 7 天,要得更长也只给 7 天
+    token_ttl_s: float = PAIRED_TOKEN_TTL_S
 
 
 #: 续期之后旧令牌还能用多久(秒):够一次丢了回包的续期重来,又短到换下来的令牌很快没用
@@ -180,7 +182,7 @@ class RenewRequest(BaseModel):
     device_id: str
     #: 手里这枚还没过期的配对令牌
     token: str
-    token_ttl_s: float = 24 * 3600.0
+    token_ttl_s: float = PAIRED_TOKEN_TTL_S
 
 
 class LeaveRequest(BaseModel):
@@ -321,7 +323,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 try:
                     from core.capability_token import issue_token
 
-                    token = issue_token(subject, scopes, ttl_s=req.token_ttl_s)
+                    token = issue_token(subject, scopes, ttl_s=paired_token_ttl(req.token_ttl_s))
                 except Exception as exc:  # noqa: BLE001
                     # 令牌签发失败不该让配对整体回滚(对端已登记、信任已生效),
                     # 但必须让调用方知道它没拿到令牌,否则会以为拿到了。
@@ -369,7 +371,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
     async def renew_token(req: RenewRequest):
         """凭一枚**还有效**的配对令牌换一枚新的。
 
-        常驻设备(笔记本)不能每 24 小时重新配一次对。换发条件三条都要满足:
+        常驻设备不能到期就重新配一次对。换发条件三条都要满足:
         旧令牌签名对、没过期、没撤销;它签给的就是请求里的 device_id;这台设备
         还在对端名册里(被移除/拉黑的换不到)。新令牌的作用域按**当前**信任级别算;
         旧令牌过 :data:`RENEW_GRACE_S` 作废,不当场作废:设备没收到回包时还能拿旧的再续一次。
@@ -391,7 +393,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             scopes = _scopes_for_trust(rec.trust) if rec is not None else []
             if not scopes:
                 return JSONResponse({"success": False, "error": "这台设备已被移除或拉黑"}, status_code=403)
-            token = issue_token(device_id, scopes, ttl_s=req.token_ttl_s)
+            token = issue_token(device_id, scopes, ttl_s=paired_token_ttl(req.token_ttl_s))
             if verdict.jti:
                 retire(verdict.jti, RENEW_GRACE_S)
             return JSONResponse({"success": True, "capability_token": token, "token_scopes": scopes})

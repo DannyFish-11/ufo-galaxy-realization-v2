@@ -278,7 +278,7 @@ def test_the_token_renews_and_the_old_one_stops_working(gateway):
     _, state, _ = _pair(gateway)
     old = state["token"]
     assert dp.renew_if_due(state) is False  # 离过期还远
-    assert dp.renew_if_due(state, now=time.time() + 23 * 3600) is True
+    assert dp.renew_if_due(state, now=time.time() + 25 * 3600) is True, "7 天的令牌大约每天换一次"
     assert state["token"] != old
     assert verify_token(state["token"]).valid
     assert verify_token(old).valid, "回包丢了的设备手里只有旧的:宽限期内还得能用"
@@ -290,6 +290,27 @@ def test_the_token_renews_and_the_old_one_stops_working(gateway):
     ct.revoke(verify_token(old).jti)  # 宽限期过了
     with pytest.raises(dp.PairingError):  # 旧令牌不能再拿来换
         dp.renew_if_due({**state, "token": old, "token_expires_at": 0}, now=time.time())
+
+
+def test_a_device_cannot_ask_for_a_token_longer_than_a_week(gateway):
+    """有效期是设备自己报的:要一百年、要「不是数」都只给 7 天;要得短照给。"""
+    from core.capability_token import PAIRED_TOKEN_TTL_S, paired_token_ttl, verify_token
+    from device_client import pairing as dp
+
+    assert PAIRED_TOKEN_TTL_S == dp.TOKEN_TTL_S == 7 * 24 * 3600
+    assert (
+        paired_token_ttl(1e12) == paired_token_ttl(float("nan")) == paired_token_ttl(float("inf")) == PAIRED_TOKEN_TTL_S
+    )
+    assert paired_token_ttl(60) == 60
+
+    def greedy(url, body):
+        return dp._post_json(url, {**body, "token_ttl_s": 1e12})
+
+    _, state, _ = _pair(gateway)
+    assert dp.renew_if_due({**state, "token_expires_at": 0}, post=greedy)
+    renewed = {**state, "token_expires_at": 0}
+    dp.renew_if_due(renewed, post=greedy)
+    assert not verify_token(renewed["token"], now=time.time() + PAIRED_TOKEN_TTL_S + 60).valid
 
 
 def test_a_removed_laptop_cannot_renew(gateway):
