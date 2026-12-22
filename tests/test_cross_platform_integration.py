@@ -108,6 +108,7 @@ class TestHeartbeat:
         hb_msg = {
             "type": MessageType.DEVICE_HEARTBEAT.value,
             "device_id": "android-hb-001",
+            "token": os.environ["GALAXY_API_TOKEN"],
         }
         response = await self.bridge.handle_message(_make_ws(), hb_msg)
 
@@ -132,6 +133,7 @@ class TestHeartbeat:
         hb_msg = {
             "type": MessageType.DEVICE_HEARTBEAT.value,
             "device_id": "android-hb-002",
+            "token": os.environ["GALAXY_API_TOKEN"],
         }
         await self.bridge.handle_message(_make_ws(), hb_msg)
         after = time.time()
@@ -258,6 +260,7 @@ class TestTaskResult:
         result_msg = {
             "type": MessageType.TASK_RESULT.value,
             "device_id": "android-tr-002",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "task_id": task_id,
             "status": "success",
         }

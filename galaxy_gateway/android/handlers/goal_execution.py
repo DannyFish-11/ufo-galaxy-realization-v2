@@ -400,6 +400,19 @@ def _try_ingest_goal_result_truth(message: Dict[str, Any]) -> None:
         )
 
 
+def _center_turn_failed(device_id: str, task_id: str, response_text: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    """中心这一轮没跑成:如实回错误。此前照样派 ``task_assign``,把报错文字当目标交给手机去点屏幕。"""
+    why = str(result.get("error") or response_text or "中心没有给出回答").strip()
+    logger.warning("device goal failed at the center: task_id=%s reason=%s", task_id, why[:200])
+    return MessageBuilder.error(
+        device_id,
+        "TASK_FAILED",
+        response_text.strip() or why,
+        details={"task_id": task_id, "reason": why},
+        correlation_id=task_id,
+    )
+
+
 async def handle_goal_execution(
     bridge: "AndroidBridge", websocket: Any, message: Dict[str, Any]
 ) -> Optional[Dict[str, Any]]:
@@ -535,7 +548,6 @@ async def handle_goal_execution(
             source="android_goal_execution",
             device_id=device_id,
             session_id=session_id,
-            runtime_session_id=trace_id,
             entry_mode="cross_device",
         )
     except Exception as runtime_err:
@@ -554,6 +566,8 @@ async def handle_goal_execution(
 
     success = result.get("success", False)
     response_text = result.get("response", "") or str(result.get("reply", ""))
+    if not result.get("success", False):
+        return _center_turn_failed(device_id, task_id, response_text, result)
     runtime_session_id = result.get("runtime_session_id", "")
     ingress_ok, ingress_result, governance_context, ingress_reason = _evaluate_main_chain_ingress(
         task_id=task_id,
@@ -595,7 +609,8 @@ async def handle_goal_execution(
 
     goal_task_assign_payload: Dict[str, Any] = {
         "task_id": task_id,
-        "goal": response_text if response_text else goal,
+        "goal": goal,  # 设备要做的是人说的目标;中心的回答是给人看的文字,不拿它当目标
+        "center_response": response_text,
         "constraints": payload.get("constraints", []),
         "max_steps": payload.get("max_steps", 10),
         "require_local_agent": True,  # goal_execution 强制本地执行
@@ -620,7 +635,7 @@ async def handle_goal_execution(
     logger.info(
         "GOAL_EXECUTION → task_assign: task_id=%s goal=%r",
         task_id,
-        response_text[:80] if response_text else goal[:80],
+        goal[:80],
     )
 
     # 网格镜像:目标已被受理并派给了这台设备。网格里其它节点据此知道这个目标
@@ -628,7 +643,7 @@ async def handle_goal_execution(
     mesh_mirror.mirror_goal_execution(
         device_id=device_id,
         task_id=task_id,
-        goal=response_text if response_text else goal,
+        goal=goal,
         payload=payload,
         session_id=session_id,
         trace_id=trace_id,
@@ -782,7 +797,6 @@ async def handle_parallel_subtask(
             source="android_goal_execution",
             device_id=device_id,
             session_id=session_id,
-            runtime_session_id=trace_id,
             entry_mode="cross_device",
         )
     except Exception as runtime_err:
@@ -800,6 +814,8 @@ async def handle_parallel_subtask(
         )
 
     response_text = result.get("response", "") or str(result.get("reply", ""))
+    if not result.get("success", False):
+        return _center_turn_failed(device_id, task_id, response_text, result)
     runtime_session_id = result.get("runtime_session_id", "")
     ingress_ok, ingress_result, governance_context, ingress_reason = _evaluate_main_chain_ingress(
         task_id=task_id,
@@ -932,7 +948,7 @@ async def handle_parallel_subtask(
         fanout_summary = await bridge._fan_out_task_assign(
             task_id=task_id,
             task_type="parallel_subtask",
-            goal=response_text if response_text else goal,
+            goal=goal,
             device_ids=target_device_ids,
             session_id=session_id,
             trace_id=trace_id,
@@ -987,7 +1003,8 @@ async def handle_parallel_subtask(
         # 无 fan-out 结果（无设备或 UCM 异常），fallback 到本地单设备执行
         parallel_task_assign_payload: Dict[str, Any] = {
             "task_id": task_id,
-            "goal": response_text if response_text else goal,
+            "goal": goal,  # 设备要做的是人说的目标;中心的回答是给人看的文字,不拿它当目标
+            "center_response": response_text,
             "constraints": constraints,
             "max_steps": max_steps,
             "require_local_agent": True,
@@ -1015,7 +1032,7 @@ async def handle_parallel_subtask(
         logger.info(
             "PARALLEL_SUBTASK → task_assign(fallback): task_id=%s goal=%r",
             task_id,
-            response_text[:80] if response_text else goal[:80],
+            goal[:80],
         )
 
         return MessageBuilder.task_assign(

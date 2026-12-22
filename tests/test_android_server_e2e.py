@@ -184,12 +184,14 @@ class TestLegacyCompatibility:
             {
                 "type": "register",
                 "device_id": "legacy-hb-001",
+                "token": os.environ["GALAXY_API_TOKEN"],
                 "platform": "android",
             },
         )
         hb = {
             "type": "agent_heartbeat",
             "device_id": "legacy-hb-001",
+            "token": os.environ["GALAXY_API_TOKEN"],
         }
         response = await bridge.handle_message(ws, hb)
         assert response is not None
@@ -545,6 +547,7 @@ class TestPRS2WSv3Parsing:
             {
                 "type": "registration",
                 "device_id": "prs2-legacy-hb",
+                "token": os.environ["GALAXY_API_TOKEN"],
             },
         )
         response = await bridge.handle_message(
@@ -552,6 +555,7 @@ class TestPRS2WSv3Parsing:
             {
                 "type": "agent_heartbeat",
                 "device_id": "prs2-legacy-hb",
+                "token": os.environ["GALAXY_API_TOKEN"],
             },
         )
         assert response is not None

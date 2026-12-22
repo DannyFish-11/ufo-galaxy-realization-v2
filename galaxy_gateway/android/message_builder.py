@@ -238,6 +238,30 @@ class MessageBuilder:
         return msg
 
     @classmethod
+    def response(
+        cls,
+        device_id: str,
+        content: str,
+        *,
+        task_id: str = "",
+        session_id: str = "",
+        runtime_session_id: str = "",
+        trace_id: str = "",
+    ) -> Dict[str, Any]:
+        """中心对设备一句话的回答:给人看的文字,不是要设备去做的事(那是 :meth:`task_assign`)。"""
+        msg = cls._base_message(MessageType.RESPONSE, device_id)
+        if task_id:
+            msg["correlation_id"] = msg["task_id"] = task_id
+        msg["payload"] = {
+            "content": content,
+            "task_id": task_id,
+            "session_id": session_id,
+            "runtime_session_id": runtime_session_id,
+            "trace_id": trace_id,
+        }
+        return msg
+
+    @classmethod
     def error(
         cls,
         device_id: str,
@@ -250,6 +274,7 @@ class MessageBuilder:
         msg = cls._base_message(MessageType.ERROR, device_id)
         msg["error_code"] = error_code
         msg["error_message"] = error_message
+        msg["message"] = error_message  # 手机读的是 message:此前只写 error_message,它显示的错误一直是空白
         if details:
             msg["details"] = details
         if correlation_id:

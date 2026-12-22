@@ -23,9 +23,9 @@ AuthMessage.kt)早已上线:连接建立后第一帧发
   payload 的);环境令牌、每设备令牌、以及 ``/api/v1/pair/claim`` 发的配对令牌
   (绑定本设备,subject 必须等于 device_id)都算。此前这里只认顶层的环境令牌 ——
   于是手表"配上了对、连得上网关、却过不了认证"。
-- 失败语义:开了认证而令牌缺失/不匹配 → ``auth_failed`` + reason;
-  服务端不在此处强行断连(传输层归属 websocket 路由),由客户端按
-  契约自行断开并停止重连风暴。
+- 失败语义:开了认证而令牌缺失/不匹配 → ``auth_failed`` + reason,回包写出去之后
+  规范入口(``routes/websocket.py``)以 4401 关掉这条连接。此前只等客户端自己断开:
+  不守约的一方留在线上,后面的帧照样被受理。
 - 连接级状态:结果记入 ``bridge`` 的连接认证表,供后续按需门控。
 """
 
@@ -49,6 +49,19 @@ def _mask(value: str, keep: int = 4) -> str:
     if len(value) <= keep * 2:
         return "*" * len(value)
     return f"{value[:keep]}…{value[-keep:]}"
+
+
+def auth_refusal(device_id: str, correlation_id: str, reason: str) -> Dict[str, Any]:
+    """认证没过的统一回包;规范入口见到它就在写回之后关连接。"""
+    return {
+        "version": "3.0",
+        "type": "auth_failed",
+        "message_id": str(uuid.uuid4()),
+        "correlation_id": correlation_id,
+        "device_id": device_id,
+        "auth_enforced": True,
+        "reason": reason,
+    }
 
 
 async def handle_auth(bridge: "AndroidBridge", websocket: Any, message: Dict[str, Any]) -> Dict[str, Any]:

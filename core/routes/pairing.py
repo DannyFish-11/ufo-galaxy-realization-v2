@@ -110,6 +110,19 @@ async def _tailnet_join_for(tailnet: str, device_id: str = "") -> Dict[str, obje
     return {"tailnet_join": grant.to_dict()}
 
 
+async def _cut_off(device_id: str) -> None:
+    """不再信任这台设备:作废签给它的全部令牌,并断开它此刻的连接。
+
+    此前移除 / 拉黑只改名册:它手里的令牌到期之前照样连得进来,已经连着的更是一直连着 —— 丢了的手机
+    在面板上点了移除,一天之内仍能收发。
+    """
+    from core.capability_token import revoke_subject
+    from core.unified.connection_manager import get_unified_connection_manager
+
+    revoke_subject(device_id)
+    await get_unified_connection_manager().close_device(device_id, code=4401, reason="device_removed")
+
+
 def _server_error(where: str, exc: Exception) -> JSONResponse:
     """把内部异常转成脱敏响应:完整异常只进服务端日志。
 
@@ -157,6 +170,10 @@ class ClaimRequest(BaseModel):
     note: str = ""
     #: 能力令牌有效期
     token_ttl_s: float = 24 * 3600.0
+
+
+#: 续期之后旧令牌还能用多久(秒):够一次丢了回包的续期重来,又短到换下来的令牌很快没用
+RENEW_GRACE_S = 600.0
 
 
 class RenewRequest(BaseModel):
@@ -354,13 +371,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
         常驻设备(笔记本)不能每 24 小时重新配一次对。换发条件三条都要满足:
         旧令牌签名对、没过期、没撤销;它签给的就是请求里的 device_id;这台设备
-        还在对端名册里(被移除/拉黑的换不到)。新令牌的作用域按**当前**信任级别算,
-        旧令牌随即撤销 —— 同一时刻只有一枚在用。
+        还在对端名册里(被移除/拉黑的换不到)。新令牌的作用域按**当前**信任级别算;
+        旧令牌过 :data:`RENEW_GRACE_S` 作废,不当场作废:设备没收到回包时还能拿旧的再续一次。
 
         和 claim 一样对鉴权豁免:设备手里只有配对令牌,没有 API 令牌。
         """
         try:
-            from core.capability_token import issue_token, revoke, verify_token
+            from core.capability_token import issue_token, retire, verify_token
             from core.peer_trust import get_peer_trust_book
 
             device_id = req.device_id.strip()
@@ -376,7 +393,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 return JSONResponse({"success": False, "error": "这台设备已被移除或拉黑"}, status_code=403)
             token = issue_token(device_id, scopes, ttl_s=req.token_ttl_s)
             if verdict.jti:
-                revoke(verdict.jti)
+                retire(verdict.jti, RENEW_GRACE_S)
             return JSONResponse({"success": True, "capability_token": token, "token_scopes": scopes})
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_renew", exc)
@@ -406,6 +423,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 )
             if verdict.jti:
                 revoke(verdict.jti)
+            await _cut_off(device_id)
             removed = get_peer_trust_book().remove(device_id)
             get_unified_device_manager().unregister_device(device_id)
             tailnet = await asyncio.to_thread(forget_device, device_id)
@@ -547,6 +565,8 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 auto_accept=req.auto_accept,
                 note=req.note,
             )
+            if not _scopes_for_trust(rec.trust):
+                await _cut_off(req.device_id)
             return JSONResponse(
                 {
                     "success": True,
@@ -563,6 +583,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             from core.peer_trust import get_peer_trust_book
 
             removed = get_peer_trust_book().remove(device_id)
+            await _cut_off(device_id)
             # 移除设备 = 收回它的网络:不删 headscale 里的节点,丢了的手表仍是你
             # tailnet 的正式成员 —— 配对令牌作废了,网却还通着。
             from core.tailnet_membership import forget_device

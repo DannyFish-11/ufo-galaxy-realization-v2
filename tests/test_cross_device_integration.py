@@ -151,6 +151,7 @@ async def test_task_result_processed(bridge, mock_ws):
     message = {
         "type": "task_result",
         "device_id": DEVICE_ID,
+        "token": os.environ["GALAXY_API_TOKEN"],
         "task_id": "task-42",
         "status": "completed",
         "result": {"output": "ok"},
@@ -173,6 +174,7 @@ async def test_diagnostics_payload_processed(bridge, mock_ws):
     message = {
         "type": "diagnostics_payload",
         "device_id": DEVICE_ID,
+        "token": os.environ["GALAXY_API_TOKEN"],
         "error_type": "NullPointerException",
         "error_context": "During task execution in MainActivity",
         "task_id": "task-99",

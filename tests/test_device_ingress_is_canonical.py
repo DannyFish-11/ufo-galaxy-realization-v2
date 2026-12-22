@@ -70,7 +70,8 @@ def _build_launcher_style_app(canonical_first: bool = True):
 def _send(app, message: dict) -> dict:
     from fastapi.testclient import TestClient
 
-    with TestClient(app).websocket_connect("/ws/device/probe-device") as ws:
+    headers = {"Authorization": f"Bearer {os.environ['GALAXY_API_TOKEN']}"}  # 没认证过的连接,业务帧一律不受理
+    with TestClient(app, headers=headers).websocket_connect("/ws/device/probe-device") as ws:
         ws.send_json(message)
         return ws.receive_json()
 

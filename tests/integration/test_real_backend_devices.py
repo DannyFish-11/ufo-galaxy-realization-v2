@@ -1,0 +1,404 @@
+"""设备对着**真的后端**走一遍:真的 ``main.py --backend`` 进程、真的配对、真的 WebSocket。
+
+别的设备用例多半自己拼一个只挂了设备入口的小 app,或者把 ``handle_request`` 换成替身 —— 手机说一句话会让
+整个请求死在参数错误上、报错又被当成屏幕操作目标发回手机,这样的错它们一条都看不见(2026-12 真跑才看见)。
+这里只替掉一处:大模型换成本机上的一个假服务(按 OpenAI 的 chat/completions 说话),其余全是产品代码。
+
+后端跑在工作树的一份拷贝里:它启动时会往自己的目录写 ``.env``、密钥和撤销表。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import httpx
+import pytest
+from websockets.asyncio.client import connect as _ws_connect
+from websockets.exceptions import ConnectionClosed
+
+ROOT = Path(__file__).resolve().parents[2]
+OWNER = "real-backend-owner-token-0123456789"
+ANSWER = "现在是下午三点。"
+UNAUTHENTICATED = 4401
+
+pytestmark = [
+    pytest.mark.timeout(240),  # 第一条要等后端起来
+    pytest.mark.skipif(os.name == "nt", reason="用例只在 POSIX 上起后端进程"),
+]
+
+
+class _Model(BaseHTTPRequestHandler):
+    """假大模型:平时答 ANSWER;话里带 SLOW 的头一次慢 6 秒;带 BOOM 就 500。"""
+
+    asked: list = []
+    slept = False
+
+    def do_GET(self):  # noqa: N802
+        self._json(200, {"object": "list", "data": [{"id": "gpt-4o", "object": "model"}]})
+
+    def do_POST(self):  # noqa: N802
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        said = json.dumps([m for m in body.get("messages", []) if m.get("role") == "user"], ensure_ascii=False)
+        type(self).asked.append(said)
+        if "BOOM" in said:
+            return self._json(500, {"error": {"message": "model exploded", "type": "server_error"}})
+        if "SLOW" in said and not type(self).slept:
+            type(self).slept = True
+            time.sleep(6)
+        usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+        base = {"id": "x", "created": 1, "model": body.get("model", "gpt-4o")}
+        if not body.get("stream"):
+            message = {"role": "assistant", "content": ANSWER}
+            choice = {"index": 0, "message": message, "finish_reason": "stop"}
+            return self._json(200, {**base, "object": "chat.completion", "choices": [choice], "usage": usage})
+        chunk = {**base, "object": "chat.completion.chunk"}
+        first = {"index": 0, "delta": {"role": "assistant", "content": ANSWER}, "finish_reason": None}
+        last = {"index": 0, "delta": {}, "finish_reason": "stop"}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for part in ({**chunk, "choices": [first]}, {**chunk, "choices": [last], "usage": usage}):
+            self.wfile.write(f"data: {json.dumps(part, ensure_ascii=False)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def _json(self, code, obj):
+        raw = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *_args):
+        pass
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _copy_worktree(dest: Path) -> None:
+    listed = subprocess.run(
+        ["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, check=True
+    ).stdout.decode()
+    for name in filter(None, listed.split("\0")):
+        src = ROOT / name
+        if name.startswith(("tests/", "docs/")) or not src.is_file():
+            continue
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+
+
+@pytest.fixture(scope="module")
+def backend(tmp_path_factory):
+    home = tmp_path_factory.mktemp("backend")
+    _copy_worktree(home / "app")
+    model = ThreadingHTTPServer(("127.0.0.1", 0), _Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    port = _free_port()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GALAXY_") and not k.endswith("_API_KEY")}
+    env.pop("PYTEST_CURRENT_TEST", None)
+    env.update(
+        GALAXY_API_TOKEN=OWNER,
+        GALAXY_DATA_DIR=str(home / "data"),
+        GALAXY_SKIP_DESKTOP_SURFACE="1",
+        GALAXY_SKIP_ELECTRON="1",
+        GALAXY_AIP_TCP_PORT=str(_free_port()),
+        GALAXY_AIP_UDP_PORT=str(_free_port()),
+        GALAXY_MESH_PORT=str(_free_port()),
+        OPENAI_API_KEY="sk-test-local-000000000000000000000000",
+        OPENAI_API_BASE=f"http://127.0.0.1:{model.server_port}/v1",
+        NO_PROXY="127.0.0.1,localhost",
+        no_proxy="127.0.0.1,localhost",
+    )
+    log = home / "backend.log"
+    with open(log, "wb") as out:
+        proc = subprocess.Popen(
+            [sys.executable, "main.py", "--backend", "--port", str(port), "--host", "127.0.0.1"],
+            cwd=home / "app",
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+        )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.time() + 180
+        while True:
+            try:
+                if (
+                    httpx.get(f"{url}/api/v1/pair/card", headers=_owner(), timeout=5, trust_env=False).status_code
+                    == 200
+                ):
+                    break
+            except httpx.HTTPError:
+                pass
+            if proc.poll() is not None or time.time() > deadline:
+                pytest.fail(f"后端没起来(退出码 {proc.poll()}):\n{log.read_text(errors='replace')[-4000:]}")
+            time.sleep(0.5)
+        yield url
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        model.shutdown()
+
+
+def _owner() -> dict:
+    return {"Authorization": f"Bearer {OWNER}"}
+
+
+def _post(url: str, path: str, body: dict, **kw) -> httpx.Response:
+    return httpx.post(url + path, json=body, timeout=20, trust_env=False, **kw)
+
+
+def _pair(url: str, kind: str = "android_phone") -> tuple:
+    """凭面板名片上的短码配一次对,换回签给这台设备的令牌。"""
+    device_id = f"{kind}-{uuid.uuid4().hex[:8]}"
+    card = httpx.get(f"{url}/api/v1/pair/card", headers=_owner(), timeout=20, trust_env=False).json()
+    got = _post(url, "/api/v1/pair/claim", {"code": card["code"], "device_id": device_id, "device_type": kind}).json()
+    assert got.get("capability_token"), got
+    return device_id, got["capability_token"]
+
+
+class _Socket:
+    """像 App 那样收发:发一帧,等到想要的那一帧。"""
+
+    def __init__(self, ws, device_id):
+        self.ws, self.device_id, self.seen = ws, device_id, []
+
+    async def send(self, type_: str, **fields) -> None:
+        frame = {"version": "3.0", "type": type_, "device_id": self.device_id, "message_id": uuid.uuid4().hex,
+                 "timestamp": int(time.time() * 1000), **fields}  # fmt: skip
+        await self.ws.send(json.dumps(frame, ensure_ascii=False))
+
+    async def until(self, *types: str, timeout: float = 60) -> dict:
+        async with asyncio.timeout(timeout):
+            while True:
+                frame = json.loads(await self.ws.recv())
+                self.seen.append(frame)
+                if frame.get("type") in types:
+                    return frame
+
+    async def closed_with(self, timeout: float = 10) -> int:
+        try:
+            async with asyncio.timeout(timeout):
+                while True:
+                    self.seen.append(json.loads(await self.ws.recv()))
+        except ConnectionClosed as closed:
+            return closed.rcvd.code if closed.rcvd else -1
+
+    async def log_in(self, token: str) -> dict:
+        await self.send("auth", token=token, device_type="android")
+        return await self.until("auth_ok", "auth_failed")
+
+
+def _on_socket(url: str, device_id: str, body):
+    async def run():
+        async with _ws_connect(url.replace("http", "ws", 1) + f"/ws/device/{device_id}", proxy=None) as ws:
+            return await body(_Socket(ws, device_id))
+
+    return asyncio.run(run())
+
+
+# ── 没认证过的连接 ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("type_", "fields"),
+    [
+        ("heartbeat", {}),
+        ("capability_report", {"payload": {"capabilities": ["screen_capture"], "device_type": "android_phone"}}),
+        ("task_submit", {"payload": {"task_text": "没登录也想让你干活 STRANGER"}}),
+        ("vision_request", {"image_base64": "aGVsbG8="}),
+        ("goal_execution_result", {"payload": {"task_id": "t", "status": "success"}}),
+    ],
+)
+def test_a_connection_that_never_authenticated_gets_nothing_done(backend, type_, fields):
+    async def body(sock):
+        await sock.send(type_, **fields)
+        code = await sock.closed_with()
+        return sock.seen, code
+
+    seen, code = _on_socket(backend, "stranger-1", body)
+    assert [f["type"] for f in seen] == ["auth_failed"] and seen[0]["reason"] == "not_authenticated", seen
+    assert code == UNAUTHENTICATED
+    assert not any("STRANGER" in said for said in _Model.asked), "没认证的话到了大模型那里"
+
+
+def test_a_wrong_token_is_told_why_and_then_cut_off(backend):
+    async def body(sock):
+        return await sock.log_in("not-a-real-token"), await sock.closed_with()
+
+    answer, code = _on_socket(backend, "stranger-2", body)
+    assert answer["type"] == "auth_failed" and answer["reason"] == "invalid_token"
+    assert code == UNAUTHENTICATED
+
+
+# ── 手机说一句话 ─────────────────────────────────────────────────────────────────
+
+
+def test_what_a_person_types_on_the_phone_comes_back_as_an_answer(backend):
+    device_id, token = _pair(backend)
+
+    async def body(sock):
+        assert (await sock.log_in(token))["type"] == "auth_ok"
+        await sock.send("task_submit", payload={"task_text": "几点了", "task_id": "ask-1", "device_id": device_id})
+        return await sock.until("response", "error", "task_assign")
+
+    reply = _on_socket(backend, device_id, body)
+    assert reply["type"] == "response", reply  # 不是 task_assign:那会让手机拿这句话当目标去点屏幕
+    assert ANSWER in reply["payload"]["content"]
+    assert reply["correlation_id"] == "ask-1"
+
+
+def test_the_phone_is_still_heard_while_the_agent_is_busy_with_its_request(backend):
+    """一整轮要跑很久时,同一条连接上的心跳(和批准)照样有人应,不用排在这一轮后面。"""
+    device_id, token = _pair(backend)
+
+    async def body(sock):
+        await sock.log_in(token)
+        await sock.send("task_submit", payload={"task_text": "SLOW 慢慢想", "task_id": "ask-3"})
+        await asyncio.sleep(0.5)
+        await sock.send("heartbeat")
+        await sock.until("heartbeat_ack", timeout=5)
+        order = [f["type"] for f in sock.seen]
+        await sock.until("response", "error")
+        return order
+
+    assert "response" not in _on_socket(backend, device_id, body)
+
+
+def test_a_screenshot_reaches_the_agent(backend):
+    device_id, token = _pair(backend)
+
+    async def body(sock):
+        await sock.log_in(token)
+        await sock.send("vision_request", task_id="see-1", image_base64="aGVsbG8=", mode="full", task_context="看图")
+        return await sock.until("task_assign", "error")
+
+    result = _on_socket(backend, device_id, body)["payload"]
+    assert result["source"] == "runtime_shell_multimodal", result  # 不是退到旧的 VisionPipeline
+    assert ANSWER in result["analysis"]["response"]
+
+
+def test_a_frame_that_names_another_device_counts_as_the_one_that_logged_in(backend):
+    device_id, token = _pair(backend)
+
+    async def body(sock):
+        await sock.log_in(token)
+        report = {"capabilities": ["screen_capture"], "device_type": "android_phone"}
+        await sock.send("capability_report", device_id="someone-elses-watch", payload=report)
+        return await sock.until("capability_report_ack")
+
+    assert _on_socket(backend, device_id, body)["device_id"] == device_id
+
+
+# ── 令牌:续期、移除 ──────────────────────────────────────────────────────────────
+
+
+def _auth(url: str, device_id: str, token: str) -> str:
+    async def body(sock):
+        return (await sock.log_in(token))["type"]
+
+    return _on_socket(url, device_id, body)
+
+
+def test_renewing_gives_a_working_token_and_forgives_a_lost_reply(backend):
+    device_id, old = _pair(backend)
+    renewed = _post(backend, "/api/v1/pair/renew", {"device_id": device_id, "token": old}).json()
+    new = renewed["capability_token"]
+    assert new != old and _auth(backend, device_id, new) == "auth_ok"
+    # 设备没收到上面那条回包:手里还是旧的 —— 照样连得上,也能再续一次
+    assert _auth(backend, device_id, old) == "auth_ok"
+    assert _post(backend, "/api/v1/pair/renew", {"device_id": device_id, "token": old}).json()["success"] is True
+
+
+def test_an_expired_token_cannot_be_renewed_only_paired_again(backend):
+    device_id = f"watch-{uuid.uuid4().hex[:8]}"
+    card = httpx.get(f"{backend}/api/v1/pair/card", headers=_owner(), timeout=20, trust_env=False).json()
+    claim = {"code": card["code"], "device_id": device_id, "device_type": "wear_os", "token_ttl_s": 1}
+    token = _post(backend, "/api/v1/pair/claim", claim).json()["capability_token"]
+    time.sleep(1.2)
+    assert _post(backend, "/api/v1/pair/renew", {"device_id": device_id, "token": token}).status_code == 401
+    assert _auth(backend, device_id, token) == "auth_failed"
+
+
+def test_removing_a_device_cuts_it_off_right_away(backend):
+    """面板上点了「移除」:连着的当场断开,手里的令牌(没到期的、宽限期里的)都不再管用。"""
+    device_id, token = _pair(backend)
+    new = _post(backend, "/api/v1/pair/renew", {"device_id": device_id, "token": token}).json()["capability_token"]
+
+    async def body(sock):
+        await sock.log_in(new)
+        await sock.send("device_register", token=new, device_type="android_phone", platform="android")
+        assert (await sock.until("device_register_ack"))["success"] is True
+        async with httpx.AsyncClient(trust_env=False) as http:
+            gone = await http.delete(f"{backend}/api/v1/pair/peers/{device_id}", headers=_owner(), timeout=30)
+        assert gone.json()["removed"] is True
+        return await sock.closed_with()
+
+    assert _on_socket(backend, device_id, body) == UNAUTHENTICATED
+    assert _auth(backend, device_id, new) == "auth_failed"
+    assert _auth(backend, device_id, token) == "auth_failed"
+
+
+def test_the_phone_shows_offline_when_its_connection_drops(backend):
+    """手机连接地址里的 id 和登记用的 id 不是同一个:断开时收尾的得是登记的那台。"""
+    device_id, token = _pair(backend)
+
+    def online() -> bool:
+        fresh = f"{backend}/api/v1/devices?at={uuid.uuid4().hex}"  # 这个列表带 15 秒缓存,换个查询串取现查的
+        listed = httpx.get(fresh, headers=_owner(), timeout=20, trust_env=False).json()
+        rows = listed.get("devices") or []
+        mine = [d for d in rows if d.get("device_id") == device_id or d.get("id") == device_id]
+        assert mine, listed
+        return bool(mine[0].get("online", mine[0].get("status") == "online"))
+
+    async def body(sock):
+        sock.device_id = device_id
+        await sock.log_in(token)
+        await sock.send("device_register", token=token, device_type="android_phone", platform="android")
+        assert (await sock.until("device_register_ack"))["success"] is True
+        return await asyncio.to_thread(online)
+
+    assert _on_socket(backend, "Google_Pixel_9", body) is True
+    deadline = time.time() + 5
+    while online() and time.time() < deadline:
+        time.sleep(0.2)
+    assert not online()
+
+
+# ── 放最后:模型连着失败几次会让这个提供商被熔断一阵子,排在前面会连累别的用例 ──────────────
+
+
+def test_a_failed_turn_comes_back_as_an_error_not_as_something_to_do(backend):
+    device_id, token = _pair(backend)
+
+    async def body(sock):
+        await sock.log_in(token)
+        await sock.send("task_submit", payload={"task_text": "BOOM", "task_id": "ask-2"})
+        return await sock.until("response", "error", "task_assign")
+
+    reply = _on_socket(backend, device_id, body)
+    assert reply["type"] != "task_assign", reply
+    text = reply.get("message") or (reply.get("payload") or {}).get("content")
+    assert text and text.strip(), f"手机上要有字可看:{reply}"
+    assert "keyword argument" not in text

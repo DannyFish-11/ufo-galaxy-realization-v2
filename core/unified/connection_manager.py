@@ -158,6 +158,17 @@ class UnifiedConnectionManager:
             }
         )
 
+    async def close_device(self, device_id: str, code: int, reason: str) -> bool:
+        """由中心断开这台设备此刻的连接（被移除 / 拉黑）；收尾照常走入口的断开流程。没连着返回 False。"""
+        websocket = self._websockets.get(device_id)
+        if websocket is None:
+            return False
+        try:
+            await websocket.close(code=code, reason=reason)
+        except Exception as exc:  # noqa: BLE001 — 已经断了
+            logger.debug("close_device(%s): %s", device_id, exc)
+        return True
+
     def get_connection(self, device_id: str) -> Optional[UnifiedConnectionInfo]:
         """返回连接信息，不存在则返回 None。"""
         return self._connections.get(device_id)

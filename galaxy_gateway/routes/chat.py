@@ -198,7 +198,6 @@ async def chat_endpoint(
             context=_context,
             multimodal_context=request.multimodal_context,
             entry_mode=_entry_mode,
-            source_runtime_posture=request.source_runtime_posture,
             **request_origin(http_request, getattr(request, "client_surface", None)),
         )
         # Backward-compatible alias (reply = response) for legacy clients

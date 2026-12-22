@@ -256,6 +256,8 @@ class MessageType(str, Enum):
 
     # === AIP_STANDARD: 错误处理 ===
     ERROR = "error"
+    # 中心对设备一句话的回答(文字在 payload.content)。手机一直认这个类型、直接显示成一条回复。
+    RESPONSE = "response"
     ERROR_RECOVERY = "error_recovery"
 
     # === AIP_STANDARD: 唤醒与会话漫游 ===

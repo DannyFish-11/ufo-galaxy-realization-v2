@@ -1078,6 +1078,14 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         # 现在：显式传了以它为准，没传才退回按 source 判。
         _explicit_operator = kwargs.pop("is_operator_request", None)
 
+        # 走到这里还剩下的,就是下游(``OpenClawd.process``)不认识的键。原样传下去整个请求死在
+        # TypeError 上,而报错又被当成回答发回给用户 —— 手机发来的话、截图理解就是这么全断的
+        # (调用方多带了 ``runtime_session_id`` / ``mode``)。多带一个标签不该弄死一次请求:丢掉并记错误日志;
+        # tests/test_runtime_shell_callers_fit.py 在 CI 里逐个核对调用方,新写错的当场就红。
+        if kwargs:
+            logger.error("handle_request(source=%s): 丢弃下游不认识的参数 %s", source, sorted(kwargs))
+            kwargs.clear()
+
         lane_snapshot = None
         try:
             lane_manager = get_session_execution_lane_manager()

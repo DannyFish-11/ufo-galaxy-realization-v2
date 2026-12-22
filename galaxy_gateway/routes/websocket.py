@@ -80,6 +80,10 @@ DEVICE_WS_INGRESS_SURFACE_REGISTRY = [
 # ── Canonical Android/device WebSocket handler ──
 
 
+#: 认证没过时关连接用的关闭码。手机、手表见到它就停止自动重连(拿同一枚令牌重试没有意义),提示重新配对。
+WS_CLOSE_UNAUTHENTICATED = 4401
+
+
 async def _handle_android_ws(
     websocket,
     device_id: str,
@@ -97,6 +101,7 @@ async def _handle_android_ws(
     """
     from fastapi import WebSocketDisconnect
 
+    from galaxy_gateway.android.ingress_trust import connection_identities
     from galaxy_gateway.android_bridge import android_bridge
     from galaxy_gateway.device_turns import runs_an_agent_turn
 
@@ -125,6 +130,9 @@ async def _handle_android_ws(
     async def _reply(response) -> None:
         async with send_lock:
             await websocket.send_json(response)
+        if response.get("type") == "auth_failed":
+            # 说清原因(上面那一帧)再关:认证没过的连接留着,后面的帧就又有机会被受理。读循环随之收到断开、收尾。
+            await websocket.close(code=WS_CLOSE_UNAUTHENTICATED, reason=str(response.get("reason") or "auth_failed"))
 
     async def _run_turn(message) -> None:
         """交给智能体的一整轮在后台跑,读循环接着读(这一轮里设备对批准的回答、心跳都靠它),见 galaxy_gateway/device_turns.py。"""
@@ -154,6 +162,8 @@ async def _handle_android_ws(
             response = await android_bridge.handle_message(websocket, message)
             if response is not None:
                 await _reply(response)
+                if response.get("type") == "auth_failed":
+                    break
             if message.get("type") == "auth" and (response or {}).get("type") == "auth_ok":
                 transport_token = _frame_token(message) or transport_token
             if message.get("type") == "device_register" and (response or {}).get("success") is True:
@@ -171,9 +181,13 @@ async def _handle_android_ws(
             await close_voice_route(voice_route_key(websocket))
         except Exception as exc:  # noqa: BLE001
             logger.debug("device ws voice route cleanup failed: %s", exc)
-        if device_id:
+        # 断开的是这条连接上**登记过的**设备,不只是地址里那个 id:手机地址里写的是「厂商_型号」、登记用的是
+        # 带后缀的安装 id,只按地址收尾,登记过的那台就一直显示在线(连接早没了),派给它的活全落空。
+        for gone in dict.fromkeys([*connection_identities(android_bridge, websocket), device_id]):
+            if not gone:
+                continue
             try:
-                await android_bridge.disconnect_device(device_id, websocket=websocket)
+                await android_bridge.disconnect_device(gone, websocket=websocket)
             except Exception as exc:
                 logger.debug("device ws disconnect cleanup failed: %s", exc)
 

@@ -77,3 +77,21 @@ class TestRevocation:
         ct.reset_revoked_cache()  # 模拟另一进程读持久化的撤销表
         v2 = ct.verify_token(tok, now=1002.0)
         assert not v2.valid and v2.reason == "已撤销"
+
+    def test_a_retired_token_works_until_its_time_then_stops(self):
+        jti = ct.verify_token(tok := ct.issue_token("d", ["device:tap"], now=1000.0), now=1000.0).jti
+        ct.retire(jti, 600, now=1000.0)
+        ct.retire(jti, 600, now=1500.0)  # 再续一次不把期限往后推
+        ct.reset_revoked_cache()
+        assert ct.verify_token(tok, now=1599.0).valid
+        assert ct.verify_token(tok, now=1600.0).reason == "已撤销"
+
+    def test_revoking_a_device_covers_every_token_it_has_but_not_a_later_pairing(self):
+        first = ct.issue_token("lost-phone", ["device:tap"], now=1000.0)
+        second = ct.issue_token("lost-phone", ["device:tap"], now=1001.0)
+        other = ct.issue_token("my-watch", ["device:tap"], now=1000.0)
+        ct.revoke_subject("lost-phone", now=1002.0)
+        ct.reset_revoked_cache()
+        assert not ct.verify_token(first, now=1003.0).valid and not ct.verify_token(second, now=1003.0).valid
+        assert ct.verify_token(other, now=1003.0).valid
+        assert ct.verify_token(ct.issue_token("lost-phone", ["device:tap"], now=1003.0), now=1004.0).valid

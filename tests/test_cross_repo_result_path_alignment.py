@@ -31,6 +31,7 @@ H  REST result endpoint — response carries the canonical status in the payload
 
 from __future__ import annotations
 
+import os
 import asyncio
 import uuid
 from typing import Any, Dict
@@ -243,6 +244,7 @@ class TestCanonicalGoalResultPath:
             {
                 "type": "device_register",
                 "device_id": device_id,
+                "token": os.environ["GALAXY_API_TOKEN"],
                 "payload": {"platform": "android"},
             },
         )

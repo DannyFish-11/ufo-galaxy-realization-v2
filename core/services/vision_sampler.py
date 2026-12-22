@@ -289,7 +289,7 @@ async def run_sampling_session(
         }
 
     # ── Build MultiModalContext ──────────────────────────────────────────────
-    mm_context = MultiModalContext(images=images)
+    mm_context = MultiModalContext(images=images, metadata={"mode": mode} if mode else {})
 
     # ── Call runtime shell ───────────────────────────────────────────────────
     runtime_response: Optional[Dict[str, Any]] = None
@@ -308,7 +308,6 @@ async def run_sampling_session(
             user_id=device_id or "vision_sampler",
             multimodal_context=mm_context,
             entry_mode="local",
-            mode=mode,
         )
         logger.info(
             "VisionSampler: runtime shell processed %d frame(s) for device=%s",

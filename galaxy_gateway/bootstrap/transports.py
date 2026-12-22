@@ -130,6 +130,7 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         transport.register_adapter(adapter)
         status[adapter.transport_type] = "registered"
 
+    tcp.set_authenticator(_authenticated_sender)
     if await _listen(status, "tcp", tcp.start_server, tcp_port, "GALAXY_AIP_TCP_PORT"):
         # 在局域网里广播这个 TCP 入口(lan_discovery 按 _galaxy-aip3 找对端)。zeroconf 注册是阻塞的、
         # 这里要好几秒:放到后台线程,不卡住启动、也不卡住事件循环
@@ -159,6 +160,16 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
     return dict(status)
 
 
+def _authenticated_sender(message: dict) -> Optional[str]:
+    """直连 / mesh 上来的一帧是谁发的:和 WebSocket 入口认同一套凭证(配对令牌只认签给的那台设备);不过返回 None。"""
+    from core.participant_admission import evaluate_ingress_authentication
+
+    verdict = evaluate_ingress_authentication(message)
+    if verdict.get("token_valid") or verdict.get("state") == "not_enforced_no_token":
+        return str(message.get("device_id") or "").strip() or "tcp_unknown"
+    return None
+
+
 def _tcp_inbound(message_handler: Any) -> Any:
     async def on_tcp_message(device_id: str, message: dict) -> Optional[dict]:
         from galaxy_gateway.protocol import parse_message
@@ -183,7 +194,12 @@ def _mesh_inbound(message_handler: Any) -> Any:
     async def on_mesh_message(aip: dict, meta: dict) -> None:
         from galaxy_gateway.protocol import parse_message
 
-        await message_handler.handle_message(str(meta.get("src", "") or "mesh_unknown"), parse_message(aip))
+        # 信封里的 src 谁都能填:认帧里的凭证。抛出去,对端会在回执里看到没被受理,不会以为送到了。
+        sender = _authenticated_sender(aip)
+        if sender is None:
+            logger.warning("mesh 上来的帧没带有效凭证,不受理: src=%s type=%s", meta.get("src"), aip.get("type"))
+            raise PermissionError("not_authenticated")
+        await message_handler.handle_message(sender, parse_message(aip))
 
     return on_mesh_message
 

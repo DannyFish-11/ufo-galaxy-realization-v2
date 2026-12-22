@@ -22,6 +22,7 @@ Tests for the Android cross-device compatibility layer:
 """
 
 import json
+import os
 import uuid
 
 import pytest
@@ -195,6 +196,7 @@ class TestLegacyWebSocketPaths:
                         "version": "3.0",
                         "type": "heartbeat",
                         "device_id": device_id,
+                        "token": os.environ["GALAXY_API_TOKEN"],
                     }
                 )
             )

@@ -589,6 +589,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "handoff_result",
             "device_id": "dev_schema_missing",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "message_id": "msg_schema_missing",
             "timestamp": int(time.time() * 1000),
             "payload": {
@@ -608,6 +609,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "handoff_envelope_v2_result",
             "device_id": "dev_contract_mismatch",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "message_id": "msg_contract_mismatch",
             "timestamp": int(time.time() * 1000),
             "payload": {
@@ -628,6 +630,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "reconciliation_signal",
             "device_id": "dev_reconcile_old_schema",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "message_id": "msg_reconcile_old_schema",
             "timestamp": int(time.time() * 1000),
             "payload": {
@@ -658,6 +661,7 @@ class TestAndroidBridgeDispatch:
                 "type": "task_result_ack",
                 "message_id": "ack-task-result-schema-compat",
                 "device_id": message["device_id"],
+                "token": os.environ["GALAXY_API_TOKEN"],
                 "status": "acknowledged",
             }
 
@@ -666,6 +670,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "task_result",
             "device_id": "dev_task_result_schema_missing",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "message_id": "msg_task_result_schema_missing",
             "timestamp": int(time.time() * 1000),
             "task_id": "task-bridge-legacy",
@@ -687,6 +692,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "device_state_snapshot",
             "device_id": "dev_snapshot_schema_match",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "message_id": "msg_snapshot_schema_match",
             "timestamp": int(time.time() * 1000),
             "payload": {
@@ -721,6 +727,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "task_cancel",
             "device_id": "dispatch_cancel_01",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "task_id": "some_task",
             "message_id": "msg_cancel",
             "timestamp": 1000,
@@ -741,6 +748,7 @@ class TestAndroidBridgeDispatch:
             "version": "3.0",
             "type": "task_status",
             "device_id": "dispatch_status_01",
+            "token": os.environ["GALAXY_API_TOKEN"],
             "task_id": "some_task",
             "message_id": "msg_status",
             "timestamp": 1000,

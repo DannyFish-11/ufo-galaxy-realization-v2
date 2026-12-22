@@ -136,8 +136,7 @@ async def _process_via_runtime_shell(
         session_id=_session_id,
         user_id=device_id or "android",
         multimodal_context=mm_context,
-        entry_mode="local",
-        mode=mode,
+        entry_mode="local",  # ``mode`` 已在 multimodal_context 的 screen / metadata 里
     )
 
     return {

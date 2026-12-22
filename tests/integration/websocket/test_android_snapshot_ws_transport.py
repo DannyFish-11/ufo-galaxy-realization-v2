@@ -6,6 +6,7 @@ Android → V2 runtime state snapshot — WebSocket transport-layer evidence.
 """
 
 import json
+import os
 import time
 import uuid
 from typing import Any, Dict
@@ -24,6 +25,7 @@ def _v3(msg_type: str, device_id: str, **extra) -> Dict[str, Any]:
         "type": msg_type,
         "message_id": str(uuid.uuid4()),
         "device_id": device_id,
+        "token": os.environ["GALAXY_API_TOKEN"],  # 没认证过的连接,业务帧一律不受理
         "timestamp": int(time.time() * 1000),
         **extra,
     }

@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
 import socket
 from pathlib import Path
 
@@ -108,8 +109,10 @@ def test_a_tcp_frame_reaches_the_gateways_message_handler(ports):
 
     async def body(status):
         reader, writer = await asyncio.open_connection("127.0.0.1", ports["GALAXY_AIP_TCP_PORT"])
-        frame = json.dumps({"version": "3.0", "type": "heartbeat", "device_id": "pc-tcp-1", "timestamp": 1}).encode()
-        writer.write(len(frame).to_bytes(4, "big") + frame)
+        frame = {"version": "3.0", "type": "heartbeat", "device_id": "pc-tcp-1", "timestamp": 1}
+        frame["token"] = os.environ["GALAXY_API_TOKEN"]
+        raw = json.dumps(frame).encode()
+        writer.write(len(raw).to_bytes(4, "big") + raw)
         await writer.drain()
         for _ in range(50):
             if seen:
@@ -120,6 +123,46 @@ def test_a_tcp_frame_reaches_the_gateways_message_handler(ports):
 
     got = _run(_with_transports(body, _Handler()))
     assert got and got[0][0] == "pc-tcp-1", got
+
+
+def test_a_stranger_on_the_lan_cannot_use_the_tcp_or_mesh_ports(ports):
+    """这两个端口听在 0.0.0.0 上:没凭证的不受理,也不能靠自报 device_id 顶成那台设备的直连对端(那样发给它的活会送过来)。"""
+    from core.aip_transport import get_aip_transport
+
+    seen = []
+
+    class _Handler:
+        async def handle_message(self, device_id, message):
+            seen.append(device_id)
+
+    async def ask(port, obj):
+        reader, writer = await asyncio.open_connection("127.0.0.1", ports[port])
+        raw = json.dumps(obj).encode()
+        writer.write(len(raw).to_bytes(4, "big") + raw)
+        await writer.drain()
+        size = int.from_bytes(await asyncio.wait_for(reader.readexactly(4), 5), "big")
+        answer = json.loads(await reader.readexactly(size))
+        return answer, reader, writer
+
+    async def body(status):
+        frame = {"version": "3.0", "type": "heartbeat", "device_id": "my-phone", "timestamp": 1}
+        answer, reader, _w = await ask("GALAXY_AIP_TCP_PORT", frame)
+        assert answer["type"] == "auth_failed"
+        assert await asyncio.wait_for(reader.read(), 5) == b"", "没过的连接要断开"
+        assert not await get_aip_transport().get_adapter("tcp").is_available("my-phone")
+        envelope = {
+            "message_id": "m1",
+            "message_type": "data_request",
+            "source_id": "my-phone",
+            "target_id": "gateway",
+            "payload": {"aip": frame, "path": []},
+        }
+        for port in ("GALAXY_AIP_TCP_PORT", "GALAXY_MESH_PORT"):  # tcp 端口也收 mesh 信封
+            answer, _r, _w = await ask(port, envelope)
+            assert answer["payload"]["success"] is False and "not_authenticated" in answer["payload"]["error"]
+
+    _run(_with_transports(body, _Handler()))
+    assert seen == []
 
 
 def test_a_busy_port_leaves_that_transport_send_only_and_the_rest_comes_up(ports):

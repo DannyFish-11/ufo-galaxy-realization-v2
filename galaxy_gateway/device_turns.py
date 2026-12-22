@@ -21,6 +21,9 @@ from typing import Any, Dict
 #: 交给智能体跑一整轮的设备命令（可能要等人点头、跑很久）
 AGENT_TURN_COMMANDS = frozenset({"voice_query"})
 
+#: 同样要跑一整轮的帧(手机上打的字、目标、截图理解):留在读循环里,这一轮里手机的批准和心跳都读不到
+AGENT_TURN_FRAMES = frozenset({"task_submit", "goal_execution", "parallel_subtask", "vision_request"})
+
 
 def _command(message: Dict[str, Any]) -> tuple:
     payload = message.get("payload") if isinstance(message.get("payload"), dict) else {}
@@ -31,7 +34,11 @@ def _command(message: Dict[str, Any]) -> tuple:
 
 def runs_an_agent_turn(message: Dict[str, Any]) -> bool:
     """这一帧要交给智能体跑一整轮吗（是 → 后台跑，读循环接着读下一帧）。"""
-    if not isinstance(message, dict) or message.get("type") != "command":
+    if not isinstance(message, dict):
+        return False
+    if message.get("type") in AGENT_TURN_FRAMES:
+        return True
+    if message.get("type") != "command":
         return False
     command, inner = _command(message)
     if command in AGENT_TURN_COMMANDS:
@@ -50,4 +57,4 @@ def runs_an_agent_turn(message: Dict[str, Any]) -> bool:
         return False
 
 
-__all__ = ["AGENT_TURN_COMMANDS", "runs_an_agent_turn"]
+__all__ = ["AGENT_TURN_COMMANDS", "AGENT_TURN_FRAMES", "runs_an_agent_turn"]

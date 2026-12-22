@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from galaxy_gateway.android.message_builder import MessageBuilder
 
@@ -51,9 +51,12 @@ async def handle_task_submit(
 ) -> Optional[Dict[str, Any]]:
     """处理 TASK_SUBMIT — Android → Gateway 的自然语言任务提交。
 
-    AIP v3 链路：Step 3 (Android → Gateway) — Android 发送 task_submit，
-    Gateway 内部通过 DesktopPresenceRuntime → OpenClawd 处理，
-    然后返回 task_assign（Step 6: Gateway → Android）。
+    人在手机上说了一句话：交给 DesktopPresenceRuntime → OpenClawd 跑完一整轮，把**回答**以 ``response``
+    发回手机显示；没跑成发 ``error``，说清是什么没成。
+
+    此前两种情况都回 ``task_assign``：把回答（或者报错文字）填进 ``goal``、再标上「由手机本地执行」——
+    问一句「几点了」，手机收到的是一个叫「现在是下午三点。」的屏幕操作目标，真的会去点屏幕。要手机动手
+    的时候，智能体这一轮里自己会派（设备工具 / 桥接 Agent），不靠把这句回答再当目标发一遍。
     """
     # get()'s {} default only applies when the key is absent; a present-but-None
     # (or non-dict) payload from an Android sender would make payload.get(...)
@@ -82,9 +85,7 @@ async def handle_task_submit(
         task_text[:80],
     )
 
-    # entry_mode 决定是否允许 Android 桥接到远程 Agent Runtime
     entry_mode = str(message.get("entry_mode", "local")).lower()
-    require_local_agent = entry_mode == "local"
 
     result: Dict[str, Any] = {"success": False, "response": "Processing failed"}
 
@@ -97,7 +98,6 @@ async def handle_task_submit(
             source="chat",
             device_id=device_id,
             session_id=session_id,
-            runtime_session_id=trace_id,
             entry_mode=entry_mode,
         )
     except Exception as runtime_err:
@@ -118,39 +118,23 @@ async def handle_task_submit(
     response_text = result.get("response", "") or str(result.get("reply", ""))
     runtime_session_id = result.get("runtime_session_id", "")
 
-    # 当本地执行失败或 OpenClawd 无响应时，fallback 到 Android 本地执行
-    if not success or response_text == "":
-        require_local_agent = True
+    if not success or not response_text.strip():
+        why = str(result.get("error") or response_text or "中心没有给出回答").strip()
+        logger.warning("TASK_SUBMIT failed: task_id=%s reason=%s", task_id, why[:200])
+        return MessageBuilder.error(
+            device_id,
+            "TASK_FAILED",
+            response_text.strip() or why,
+            details={"task_id": task_id, "reason": why, "trace_id": trace_id},
+            correlation_id=task_id,
+        )
 
-    goal = response_text if response_text else task_text
-    constraints: List[str] = []
-    if not success:
-        constraints.append(f"Processing failed: {result.get('error', 'unknown error')}")
-    if runtime_session_id:
-        constraints.append(f"session: {runtime_session_id}")
-
-    task_assign_payload: Dict[str, Any] = {
-        "task_id": task_id,
-        "goal": goal,
-        "constraints": constraints,
-        "max_steps": 10,
-        "require_local_agent": require_local_agent,
-        "trace_id": trace_id,
-        "session_id": session_id,
-        "runtime_session_id": runtime_session_id,
-        "success": success,
-    }
-
-    logger.info(
-        "TASK_SUBMIT → task_assign: task_id=%s require_local_agent=%s goal=%r",
-        task_id,
-        require_local_agent,
-        goal[:80],
-    )
-
-    return MessageBuilder.task_assign(
-        device_id=device_id,
+    logger.info("TASK_SUBMIT answered: task_id=%s chars=%d", task_id, len(response_text))
+    return MessageBuilder.response(
+        device_id,
+        response_text,
         task_id=task_id,
-        task_type="task_submit",
-        payload=task_assign_payload,
+        session_id=session_id,
+        runtime_session_id=runtime_session_id,
+        trace_id=trace_id,
     )

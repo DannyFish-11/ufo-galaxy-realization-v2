@@ -118,6 +118,10 @@ def _revoked_path() -> str:
 
 _revoked_lock = threading.Lock()
 _revoked_cache: Optional[set] = None
+#: jti → 到这一刻才作废(续期换下来的旧令牌)
+_retiring: Dict[str, float] = {}
+#: subject → 这一刻及之前签给它的令牌全部作废(设备被移除 / 拉黑)
+_subject_cutoff: Dict[str, float] = {}
 
 
 def _load_revoked() -> set:
@@ -129,7 +133,10 @@ def _load_revoked() -> set:
             return _revoked_cache
         try:
             with open(_revoked_path(), encoding="utf-8") as f:
-                _revoked_cache = set(json.load(f).get("revoked", []))
+                data = json.load(f)
+            _retiring.update({str(k): float(v) for k, v in (data.get("retiring") or {}).items()})
+            _subject_cutoff.update({str(k): float(v) for k, v in (data.get("subjects") or {}).items()})
+            _revoked_cache = set(data.get("revoked", []))
         except Exception:  # noqa: BLE001
             _revoked_cache = set()
         return _revoked_cache
@@ -137,7 +144,12 @@ def _load_revoked() -> set:
 
 def _save_revoked() -> None:
     try:
-        atomic_write_json(_revoked_path(), {"revoked": sorted(_load_revoked())}, ensure_ascii=False, indent=2)
+        table: Dict[str, Any] = {"revoked": sorted(_load_revoked())}
+        if _retiring:
+            table["retiring"] = dict(_retiring)
+        if _subject_cutoff:
+            table["subjects"] = dict(_subject_cutoff)
+        atomic_write_json(_revoked_path(), table, ensure_ascii=False, indent=2)
     except Exception as exc:  # noqa: BLE001
         logger.warning("撤销表持久化失败: %s", exc)
 
@@ -153,11 +165,44 @@ def revoke(jti: str) -> None:
     logger.info("能力令牌已撤销 jti=%s", jti)
 
 
+def retire(jti: str, after_s: float, *, now: Optional[float] = None) -> None:
+    """过 ``after_s`` 秒再作废(续期换下来的旧令牌用)。
+
+    当场作废的话,设备没收到那条带新令牌的回包(弱网常事),手里就只剩一枚死令牌 —— 得有人走过去重新配对。
+    留一小段时间,它拿旧的再续一次就行。
+    """
+    _load_revoked()
+    cur = float(now if now is not None else time.time())
+    with _revoked_lock:
+        for old in [j for j, at in _retiring.items() if at < cur - 30 * 86400]:  # 令牌本身早已过期,不必再记
+            del _retiring[old]
+        _retiring[jti] = min(_retiring.get(jti, float("inf")), cur + float(after_s))  # 再续一次不把期限往后推
+    _save_revoked()
+
+
+def revoke_subject(subject: str, *, now: Optional[float] = None) -> None:
+    """作废此前签给这个主体的**全部**令牌(设备被移除 / 拉黑)。之后重新配对签的新令牌不受影响。"""
+    _load_revoked()
+    with _revoked_lock:
+        _subject_cutoff[subject] = float(now if now is not None else time.time())
+    _save_revoked()
+    logger.info("已作废签给 %s 的全部能力令牌", subject)
+
+
+def _is_revoked(jti: str, subject: str, issued_at: float, now: float) -> bool:
+    revoked = _load_revoked()
+    if jti in revoked or now >= _retiring.get(jti, float("inf")):
+        return True
+    return subject in _subject_cutoff and issued_at <= _subject_cutoff[subject]
+
+
 def reset_revoked_cache() -> None:
     """测试用。"""
     global _revoked_cache
     with _revoked_lock:
         _revoked_cache = None
+        _retiring.clear()
+        _subject_cutoff.clear()
 
 
 # ── 签发 / 验证 ───────────────────────────────────────────────────────────────
@@ -220,7 +265,7 @@ def verify_token(token: str, *, required_scope: Optional[str] = None, now: Optio
 
     if cur >= exp:
         return TokenVerdict(False, "已过期", subject, jti, tuple(scopes))
-    if jti in _load_revoked():
+    if _is_revoked(jti, subject, float(claims.get("iat", 0) or 0), cur):
         return TokenVerdict(False, "已撤销", subject, jti, tuple(scopes))
     if required_scope is not None and not _scope_grants(scopes, required_scope):
         return TokenVerdict(False, f"作用域不含 {required_scope!r}", subject, jti, tuple(scopes))

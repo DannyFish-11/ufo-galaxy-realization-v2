@@ -59,6 +59,16 @@ class TCPAdapter(TransportAdapter):
         self._message_handler = None
         # mesh 信封处理器:async handler(message_dict) -> Optional[dict](应答帧)。
         self._envelope_handler = None
+        # 认人:frame -> 这条连接是哪台设备(凭证不过返回 None)。网关装上;不装就谁说自己是谁都信。
+        self._authenticator = None
+
+    def set_authenticator(self, authenticator) -> None:
+        """装上之后,一条连接的第一帧必须带有效凭证;没过就回一句 ``auth_failed`` 断开。
+
+        端口听在局域网上,而连上来的人只要自报一个 device_id 就会被记成那台设备的直连对端 —— 之后**发给**那台
+        设备的活也会送到这条连接上。所以要在登记对端之前认人,不能只靠后面的处理器。
+        """
+        self._authenticator = authenticator
 
     def set_message_handler(self, handler) -> None:
         """接入入站消费方(网关侧 lifecycle 把它接到 message_handler.handle_message)。"""
@@ -164,6 +174,7 @@ class TCPAdapter(TransportAdapter):
         """处理 incoming TCP 连接。"""
         addr = writer.get_extra_info("peername")
         logger.debug("TCP incoming connection from %s", addr)
+        identity: Optional[str] = None  # 这条连接认证成了哪台设备
 
         while self._running:
             try:
@@ -189,6 +200,18 @@ class TCPAdapter(TransportAdapter):
                     except Exception as env_exc:  # noqa: BLE001
                         logger.warning("mesh 信封帧处理失败(连接保持): %s", env_exc)
                     continue
+
+                if self._authenticator is not None:
+                    if identity is None:
+                        identity = self._authenticator(message)
+                    if identity is None:
+                        logger.warning("TCP 直连没带有效凭证,断开: %s 自称 %s", addr, message.get("device_id"))
+                        refusal = {"type": "auth_failed", "reason": "not_authenticated", "auth_enforced": True}
+                        payload = json.dumps(refusal).encode("utf-8")
+                        writer.write(len(payload).to_bytes(4, "big") + payload)
+                        await writer.drain()
+                        break
+                    message["device_id"] = identity  # 认证成谁就是谁,后面的帧改口也不算
 
                 device_id = message.get("device_id", "")
                 if device_id:

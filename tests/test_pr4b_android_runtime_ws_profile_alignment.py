@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -60,6 +61,7 @@ async def test_bridge_handles_agent_status_mesh_and_transfer_signals_explicitly(
     reg = {
         "type": MessageType.DEVICE_REGISTER.value,
         "device_id": "android-pr4b-001",
+        "token": os.environ["GALAXY_API_TOKEN"],
         "platform": "android",
         "version": "3.0",
     }
@@ -68,16 +70,19 @@ async def test_bridge_handles_agent_status_mesh_and_transfer_signals_explicitly(
     agent_status = {
         "type": MessageType.AGENT_STATUS.value,
         "device_id": "android-pr4b-001",
+        "token": os.environ["GALAXY_API_TOKEN"],
         "status": {"readiness": "ready", "posture": "foreground"},
     }
     mesh = {
         "type": MessageType.MESH_TOPOLOGY.value,
         "device_id": "android-pr4b-001",
+        "token": os.environ["GALAXY_API_TOKEN"],
         "payload": {"mesh_session_id": "mesh-1", "state": "joined"},
     }
     transfer = {
         "type": MessageType.FILE_TRANSFER.value,
         "device_id": "android-pr4b-001",
+        "token": os.environ["GALAXY_API_TOKEN"],
         "payload": {"transfer_id": "tx-1"},
     }
 

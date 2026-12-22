@@ -271,6 +271,7 @@ def test_pairing_is_reachable_with_auth_on_but_the_rest_of_pairing_is_not(gatewa
 
 
 def test_the_token_renews_and_the_old_one_stops_working(gateway):
+    import core.capability_token as ct
     from core.capability_token import verify_token
     from device_client import pairing as dp
 
@@ -279,8 +280,14 @@ def test_the_token_renews_and_the_old_one_stops_working(gateway):
     assert dp.renew_if_due(state) is False  # 离过期还远
     assert dp.renew_if_due(state, now=time.time() + 23 * 3600) is True
     assert state["token"] != old
-    assert verify_token(state["token"]).valid and not verify_token(old).valid
+    assert verify_token(state["token"]).valid
+    assert verify_token(old).valid, "回包丢了的设备手里只有旧的:宽限期内还得能用"
 
+    from core.routes.pairing import RENEW_GRACE_S
+
+    later = time.time() + RENEW_GRACE_S + 1
+    assert verify_token(state["token"], now=later).valid and not verify_token(old, now=later).valid
+    ct.revoke(verify_token(old).jti)  # 宽限期过了
     with pytest.raises(dp.PairingError):  # 旧令牌不能再拿来换
         dp.renew_if_due({**state, "token": old, "token_expires_at": 0}, now=time.time())
 

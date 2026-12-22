@@ -12,6 +12,7 @@ import time
 import uuid
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from core import a2a_link as a2a
 from core import phone_bridge
@@ -197,7 +198,13 @@ def test_a_phone_whose_handshake_carries_the_token_can_register(gateway, phone_i
 def test_a_connection_with_no_credential_still_cannot_register(gateway, phone_id):
     with _connect(gateway, phone_id) as ws:
         ws.send_json({**_phone_auth(phone_id), "token": "not-a-real-token"})
-        assert _until(ws, lambda m: str(m.get("type", "")).startswith("auth_"))
+        refused = _until(ws, lambda m: str(m.get("type", "")).startswith("auth_"))
+        assert refused.get("type") == "auth_failed", refused
+        with pytest.raises(WebSocketDisconnect) as closed:  # 说清原因之后,这条连接由中心关掉
+            while True:
+                ws.receive_json()
+        assert closed.value.code == 4401
+    with _connect(gateway, phone_id) as ws:  # 另开一条、什么凭证都不带,登记照样被拒
         ack = _register_ack(ws, phone_id)
     assert ack.get("success") is False and ack.get("error_code") == "INGRESS_AUTHENTICATION_FAILED", ack
 

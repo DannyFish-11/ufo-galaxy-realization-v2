@@ -46,7 +46,7 @@ from core.device_types import DevicePlatform
 # 子模块：能力、模型、消息构建器
 from galaxy_gateway.android.capabilities import DeviceCapability
 from galaxy_gateway.android.handlers.acceptance_report import handle_device_acceptance_report
-from galaxy_gateway.android.handlers.auth import handle_auth
+from galaxy_gateway.android.handlers.auth import auth_refusal, handle_auth
 from galaxy_gateway.android.handlers.capability_report import handle_capability_report
 from galaxy_gateway.android.handlers.delegated_signal import handle_delegated_execution_signal
 from galaxy_gateway.android.handlers.device_command import register_device_command_handlers
@@ -92,7 +92,7 @@ from galaxy_gateway.android.handlers.task_lifecycle import (
 )
 from galaxy_gateway.android.handlers.task_submit import handle_task_execute, handle_task_submit
 from galaxy_gateway.android.handlers.vision import handle_vision_request
-from galaxy_gateway.android.ingress_trust import forget_connection_auth
+from galaxy_gateway.android.ingress_trust import admit_frame, forget_connection_auth
 from galaxy_gateway.android.message_builder import MessageBuilder
 from galaxy_gateway.android.models import AndroidDevice, Rect, UIElement  # noqa: F401
 from galaxy_gateway.android.runtime_ws_profile import classify_android_runtime_ws_mapping
@@ -1222,6 +1222,12 @@ class AndroidBridge:
                 "UNKNOWN_MESSAGE_TYPE",
                 f"Unknown message type: {msg_type_str}",
             )
+
+        # 默认不受理没认证过的连接(websocket 为 None 是进程内调用,不是从网络来的)。
+        if websocket is not None and not admit_frame(self, websocket, message, msg_type.value):
+            logger.warning("refused %s from an unauthenticated connection: device_id=%s", msg_type.value, device_id)
+            return auth_refusal(str(device_id), str(message.get("message_id") or ""), "not_authenticated")
+        device_id = message.get("device_id")
 
         # LIQUID-ISLAND: 任何非心跳消息都标记发送设备为当前对话设备
         if device_id and msg_type not in (MessageType.DEVICE_HEARTBEAT, MessageType.AGENT_PING):

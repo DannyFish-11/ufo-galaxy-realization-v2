@@ -20,7 +20,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, Dict, List
+
+logger = logging.getLogger(__name__)
 
 
 def sender_is_trusted(bridge: Any, websocket: Any, device_id: str) -> bool:
@@ -43,6 +46,62 @@ def sender_is_trusted(bridge: Any, websocket: Any, device_id: str) -> bool:
 
     device = (getattr(bridge, "_devices", None) or {}).get(device_id)
     return device is not None and getattr(device, "websocket", None) is websocket
+
+
+#: 没认证也受理的帧：只有「证明自己是谁」这两种。登记自己会验凭证，不过就拒。
+PRE_AUTH_TYPES = frozenset({"auth", "device_register"})
+
+#: 处理器自己查认证、并按各自形状回绝的帧（手表按 ``command_result`` 认领回包，换成通用的回绝它就认不出来）。
+SELF_GUARDED_TYPES = frozenset({"command", "a2a", "voice_call_start", "voice_call_end", "voice_ice", "voice_interrupt"})
+
+
+def connection_identities(bridge: Any, websocket: Any) -> List[str]:
+    """这条连接上认证过 / 登记过的设备（通常一台）；还没认证过是空的。"""
+    if websocket is None:
+        return []
+    found: List[str] = []
+    for device_id, state in list((getattr(bridge, "_connection_auth_state", None) or {}).items()):
+        ref = state.get("ws")
+        if state.get("authenticated") and callable(ref) and ref() is websocket:
+            found.append(str(device_id))
+    for device_id, device in list((getattr(bridge, "_devices", None) or {}).items()):
+        if getattr(device, "websocket", None) is websocket and str(device_id) not in found:
+            found.append(str(device_id))
+    return found
+
+
+def _carries_its_own_credential(message: Dict[str, Any]) -> bool:
+    """帧自己（或握手头里的 Bearer，入口已并进帧里）带着签给这台设备的有效凭证。"""
+    from core.participant_admission import evaluate_ingress_authentication
+
+    return bool(evaluate_ingress_authentication(message).get("token_valid"))
+
+
+def admit_frame(bridge: Any, websocket: Any, message: Dict[str, Any], msg_type: str) -> bool:
+    """这一帧能不能交给处理器。**默认不能**，例外只有 :data:`PRE_AUTH_TYPES`。
+
+    此前是反过来的：默认受理，少数几个处理器自己记得查。于是没带令牌的连接照样能替别的设备报能力、
+    打心跳、把一整段任务交给智能体去跑。
+
+    连接已经认证成设备 A、帧里却自称 B 时，这一帧算 A 的（``message`` 就地改写并留一行日志）：手机早先的
+    版本登记用一个 id、回结果用另一个，按自称的算，结果会落到一台不存在的设备头上；而算成 A 的，
+    谁也没法借此冒充 B。
+    """
+    if msg_type in PRE_AUTH_TYPES or msg_type in SELF_GUARDED_TYPES:
+        return True
+    claimed = str(message.get("device_id") or "").strip()
+    if sender_is_trusted(bridge, websocket, claimed) or _carries_its_own_credential(message):
+        return True
+    owners = connection_identities(bridge, websocket)
+    if not owners:
+        return False
+    owner = owners[0]
+    logger.warning("%s claims device_id=%s on the connection of %s; attributed to the latter", msg_type, claimed, owner)
+    message["device_id"] = owner
+    payload = message.get("payload")
+    if isinstance(payload, dict) and payload.get("device_id") == claimed:
+        payload["device_id"] = owner
+    return True
 
 
 def forget_connection_auth(bridge: Any, device_id: str, websocket: Any) -> None:
