@@ -1,5 +1,7 @@
 # 系统整体定位审查
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > 审查方法：从真实代码结构反推，不以文档为依据。
 > 代码来源：`core/`、`galaxy_gateway/`、`contracts/`（V2）；`com.ufo.galaxy.runtime/`、`com.ufo.galaxy.network/`、`com.ufo.galaxy.protocol/`、`com.ufo.galaxy.agent/`（Android）
 

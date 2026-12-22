@@ -1,5 +1,7 @@
 # Desktop Semantic Closure
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **Canonical architectural contract** — this document formally closes the
 > tri-state desktop semantic model for the Galaxy runtime.  All surfaces,
 > docs, tests, and future PRs must conform to these definitions.

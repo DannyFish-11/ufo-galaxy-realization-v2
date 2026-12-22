@@ -1041,19 +1041,6 @@ class TestI_S7_CanonicalResultSurface(unittest.TestCase):
 # ===========================================================================
 
 
-class TestJ_S8_ProjectionRuntimeView(unittest.TestCase):
-    """J) S8: Projection enrichment — canonical enrichment keys present."""
-
-    def test_J7_projection_canonicalization_integrated_in_projection_routes(self):
-        """J7. MULTI_DEVICE_PROJECTION_CANONICALIZATION_INTEGRATED importable from projection routes."""
-        import inspect
-
-        import core.routes.projection as proj_mod
-
-        src = inspect.getsource(proj_mod)
-        self.assertIn("MULTI_DEVICE_PROJECTION_CANONICALIZATION_INTEGRATED", src)
-
-
 # ===========================================================================
 # K) Operator / audit visibility
 # ===========================================================================

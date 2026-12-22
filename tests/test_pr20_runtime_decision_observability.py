@@ -220,11 +220,6 @@ class TestGroupA_Sentinels:
         except ImportError:
             pytest.skip("kernel.py not importable (pydantic missing)")
 
-    def test_A08_projection_sentinel_present_in_file(self):
-        with open("core/routes/projection.py") as f:
-            content = f.read()
-        assert "RUNTIME_DECISION_OBSERVABILITY_ALIGNED_PR20" in content
-
     def test_A09_governance_sentinel_exists(self):
         from core.node_invocation_governance import RUNTIME_DECISION_OBSERVABILITY_ALIGNED_GOVERNANCE_PR20
 

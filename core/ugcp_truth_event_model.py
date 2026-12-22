@@ -180,85 +180,6 @@ def build_session_truth_authoritative_event(
     )
 
 
-def build_snapshot_projection_surface(
-    snapshot: Any,
-    *,
-    source_event_sequence: Optional[int] = None,
-    metadata: Optional[Mapping[str, Any]] = None,
-) -> Dict[str, Any]:
-    snapshot_id = _pick(snapshot, "snapshot_id", default="")
-    return {
-        "surface_class": TruthSurfaceClass.durable_snapshot.value,
-        "event_type": CanonicalTruthEventType.session_truth_snapshot.value,
-        "snapshot_id": snapshot_id,
-        "source_event_sequence": source_event_sequence,
-        "authoritative_transition": False,
-        "event_model_authority": UGCP_TRUTH_EVENT_MODEL_AUTHORITY,
-        "snapshot_read_model_policy": SNAPSHOT_IS_DURABLE_READ_MODEL_POLICY,
-        "payload": {
-            "total_records": int(_pick(snapshot, "total_records", default=0) or 0),
-            "successful_merge_count": int(_pick(snapshot, "successful_merge_count", default=0) or 0),
-            "control_only_session_count": int(_pick(snapshot, "control_only_session_count", default=0) or 0),
-            "join_runtime_session_count": int(_pick(snapshot, "join_runtime_session_count", default=0) or 0),
-            "metadata": dict(metadata or {}),
-        },
-    }
-
-
-def build_replay_checkpoint(
-    event: CanonicalTruthEventEnvelope,
-    *,
-    replay_epoch: str = "live",
-    metadata: Optional[Mapping[str, Any]] = None,
-) -> Dict[str, Any]:
-    return {
-        "surface_class": TruthSurfaceClass.replay_checkpoint.value,
-        "event_type": event.event_type,
-        "ordering_key": event.ordering_key,
-        "event_sequence": event.event_sequence,
-        "authoritative_transition": event.authoritative_transition,
-        "trace_id": event.trace_id,
-        "task_id": event.task_id,
-        "runtime_session_id": event.runtime_session_id,
-        "replay_epoch": replay_epoch,
-        "reconstruction_policy": REPLAY_RECONSTRUCTION_AVOIDS_SEMANTIC_DRIFT_POLICY,
-        "dedupe_key": ":".join(
-            [
-                event.ordering_key or "-",
-                event.event_type,
-                str(event.event_sequence if event.event_sequence is not None else "-"),
-                event.trace_id or "-",
-                event.task_id or "-",
-            ]
-        ),
-        "metadata": dict(metadata or {}),
-    }
-
-
-def build_runtime_observational_stream_event(
-    event: CanonicalTruthEventEnvelope,
-    *,
-    stream_name: str = "runtime_truth_updates",
-    metadata: Optional[Mapping[str, Any]] = None,
-) -> Dict[str, Any]:
-    return {
-        "surface_class": TruthSurfaceClass.observational_stream.value,
-        "stream_name": stream_name,
-        "event_type": event.event_type,
-        "ordering_key": event.ordering_key,
-        "event_sequence": event.event_sequence,
-        "authoritative_transition": False,
-        "derived_from_authoritative_transition": event.authoritative_transition,
-        "event_stream_policy": EVENT_STREAM_IS_OBSERVATIONAL_NOT_AUTHORITY_POLICY,
-        "payload": {
-            "trace_id": event.trace_id,
-            "task_id": event.task_id,
-            "runtime_session_id": event.runtime_session_id,
-            "metadata": dict(metadata or {}),
-        },
-    }
-
-
 __all__ = [
     "UGCP_TRUTH_EVENT_MODEL_AUTHORITY",
     "TRUTH_EVENT_VOCABULARY_IS_FROZEN_POLICY",
@@ -273,7 +194,4 @@ __all__ = [
     "is_authoritative_transition_event",
     "get_canonical_transition_event_types",
     "build_session_truth_authoritative_event",
-    "build_snapshot_projection_surface",
-    "build_replay_checkpoint",
-    "build_runtime_observational_stream_event",
 ]

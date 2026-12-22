@@ -386,48 +386,6 @@ class TestLegacyFilesystemRouteIsNotCanonical:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class TestProjectionSentinelPR3:
-    """Verify CANONICAL_NODE_LIST_DETAIL_STATUS_ALIGNED_PR3 is present in projection.py."""
-
-    def test_sentinel_present_in_projection(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "CANONICAL_NODE_LIST_DETAIL_STATUS_ALIGNED_PR3" in src
-
-    def test_sentinel_references_node_fabric_registry(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "NodeFabricRegistry" in src
-
-    def test_sentinel_references_filesystem_demotion(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "filesystem" in src.lower()
-
-    def test_sentinel_references_node_status_cache(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "node_status_cache" in src
-
-    def test_sentinel_references_legacy_compat_path(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "legacy" in src.lower() and "compat" in src.lower()
-
-    def test_sentinel_imports_pr3_policies_from_node_fabric_registry(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "CANONICAL_NODE_LIST_SURFACE_READS_FROM_REGISTRY_POLICY" in src
-        assert "FILESYSTEM_SCAN_IS_NOT_NODE_MEMBERSHIP_AUTHORITY_POLICY" in src
-        assert "NODE_STATUS_CACHE_IS_NOT_CANONICAL_STATUS_SOURCE_POLICY" in src
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # No competing filesystem authority in canonical surfaces
 # ─────────────────────────────────────────────────────────────────────────────

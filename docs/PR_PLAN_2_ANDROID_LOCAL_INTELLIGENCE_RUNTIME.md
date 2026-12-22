@@ -1,5 +1,7 @@
 # PR-2：Android Local Intelligence Runtime Closure
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **目标仓库**：`DannyFish-11/ufo-galaxy-android`（主要）+ `DannyFish-11/ufo-galaxy-realization-v2`（能力状态联动）  
 > **优先级**：次高（关闭 P1 gap `GAP_ANDROID_LOCAL_AI_DEFAULT_OFF`）  
 > **核心问题**：Android 是成熟的执行 participant，但本地 AI runtime 默认是 NoOp，不是 managed runtime

@@ -81,7 +81,7 @@ import json
 import time
 import uuid
 from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -1477,34 +1477,9 @@ class TestCoreUnifiedReExports:
 # ---------------------------------------------------------------------------
 
 
-class TestMultiDeviceProjectionEndpointAdditive:
-    def test_endpoint_exists_in_router(self):
-        from core.routes.projection import create_router
-
-        router = create_router()
-        routes = [r.path for r in router.routes]
-        assert "/api/v1/projection/runtime/multi-device" in routes
-
-
 # ---------------------------------------------------------------------------
 # 61. Projection endpoint — returns valid JSON
 # ---------------------------------------------------------------------------
-
-
-class TestMultiDeviceProjectionEndpointResponse:
-    def test_endpoint_returns_json(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app, raise_server_exceptions=False)
-        response = client.get("/api/v1/projection/runtime/multi-device")
-        assert response.status_code == 200
-        data = response.json()
-        assert isinstance(data, dict)
 
 
 # ---------------------------------------------------------------------------
@@ -1512,60 +1487,9 @@ class TestMultiDeviceProjectionEndpointResponse:
 # ---------------------------------------------------------------------------
 
 
-class TestMultiDeviceProjectionEndpointKeys:
-    def test_stable_keys_present(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app, raise_server_exceptions=False)
-        response = client.get("/api/v1/projection/runtime/multi-device")
-        data = response.json()
-        required_keys = [
-            "projection_id",
-            "generated_at",
-            "runtime_devices",
-            "runtime_hosts",
-            "mesh_memberships",
-            "mesh_sessions",
-            "source_dispatches",
-            "handoff_summaries",
-            "takeover_summaries",
-            "coordinator_summaries",
-            "merged_results",
-            "metadata",
-        ]
-        for key in required_keys:
-            assert key in data, f"Missing key in response: {key}"
-
-
 # ---------------------------------------------------------------------------
 # 63. Projection endpoint — graceful when registry unavailable
 # ---------------------------------------------------------------------------
-
-
-class TestMultiDeviceProjectionEndpointGraceful:
-    def test_graceful_degradation(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        # Even if internals fail, endpoint should return 200 with a valid dict
-        with patch(
-            "core.mesh.body_mesh_registry.get_body_mesh_registry",
-            side_effect=RuntimeError("registry unavailable"),
-        ):
-            app = FastAPI()
-            app.include_router(create_router())
-            client = TestClient(app, raise_server_exceptions=False)
-            response = client.get("/api/v1/projection/runtime/multi-device")
-            assert response.status_code == 200
-            data = response.json()
-            assert "projection_id" in data
 
 
 # ---------------------------------------------------------------------------

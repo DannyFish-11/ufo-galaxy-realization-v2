@@ -52,7 +52,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — canonicalises the
+* PR-1  (``contracts.source_posture_contract``) — canonicalises the
   posture value that is consumed here.
 * PR-2  (``core.source_execution_eligibility``) — provides per-posture
   eligibility checks; this module is a higher-level scheduling composition.

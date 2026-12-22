@@ -1,5 +1,7 @@
 # Distributed Release Gate Skeleton
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **Repository**: `DannyFish-11/ufo-galaxy-realization-v2`
 > **Companion**: `DannyFish-11/ufo-galaxy-android` (Android PR #255, PR #7)
 > **PR**: `PR-7V2` — Reopen PR-7: Add canonical release gate skeleton for distributed readiness evidence

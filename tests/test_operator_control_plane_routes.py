@@ -326,7 +326,7 @@ def test_device_ecosystem_single_has_runtime_visible_authority_source_fingerprin
 def test_operator_snapshot_still_works(client):
     resp = client.get("/api/v1/operator/snapshot")
     assert resp.status_code == 200
-    assert "governance_state" in resp.json()
+    assert "active_task_count" in resp.json()
     assert "mesh_runtime_state" in resp.json()
 
 

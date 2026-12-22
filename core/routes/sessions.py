@@ -242,17 +242,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
     router = APIRouter()
     sm = get_session_manager()
 
-    # 设置 WebSocket 广播回调
-    def _on_session_update(session_id: str, message: dict, devices: list):
-        """会话更新时广播到所有关联设备"""
-        payload = {
-            "type": "session_update",
-            "session_id": session_id,
-            "message": message,
-        }
-        for device_id in devices:
-            asyncio.ensure_future(connection_manager.send_to_device(device_id, payload))
-        # 同时推送给 status 订阅者
+    def _on_session_update(session_id: str, message: dict, devices: list):  # noqa: ARG001
+        """主线上多了一句话:告诉电脑上订阅状态的界面。
+
+        不推给会话里的其他设备:所有窗口共用一份上下文,但话只回到说话的那个窗口。以前这里把每句全文
+        推给每台设备,而手机、手表都不认这种帧。
+        """
+        payload = {"type": "session_update", "session_id": session_id, "message": message}
         asyncio.ensure_future(connection_manager.broadcast_status(payload))
 
     sm.set_update_callback(_on_session_update)

@@ -535,23 +535,17 @@ class TestBuildRegisteredRuntimeDevice:
     def test_participant_identity_and_adapter_model(self):
         from contracts.registered_runtime_device import (
             RuntimeDeviceExecutionModel,
-            RuntimeParticipantTier,
             build_registered_runtime_device,
         )
 
         c = build_registered_runtime_device(
             device_id="bridge_dev_01",
             participant_id="p_bridge_01",
-            participant_tier="bridged",
             participant_role="observer",
             participant_attached_via_adapter=True,
             participant_bridge_id="mqtt_bridge",
         )
         assert c.participant_identity.participant_id == "p_bridge_01"
-        assert c.participant_identity.participant_tier in (
-            RuntimeParticipantTier.BRIDGED,
-            RuntimeParticipantTier.BRIDGED.value,
-        )
         assert c.participant_identity.attached_via_adapter is True
         assert c.participant_identity.bridge_id == "mqtt_bridge"
         assert c.device_execution_model in (
@@ -725,14 +719,12 @@ class TestContractsPackageExports:
             RuntimeDeviceFormFactor,
             RuntimeDevicePlatform,
             RuntimeDeviceStatus,
-            RuntimeParticipantTier,
         )
 
         assert RuntimeDevicePlatform.ANDROID.value == "android"
         assert RuntimeDeviceFormFactor.PHONE.value == "phone"
         assert RuntimeDeviceStatus.ONLINE.value == "online"
         assert RuntimeConnectionState.CONNECTED.value == "connected"
-        assert RuntimeParticipantTier.UNASSIGNED.value == "unassigned"
         assert RuntimeDeviceExecutionModel.UNKNOWN.value == "unknown"
 
     def test_existing_execution_trace_exports_still_work(self):

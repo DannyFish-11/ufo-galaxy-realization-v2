@@ -1,5 +1,7 @@
 # V2 Canonical Android Truth Contract
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > Maintainer reference for the Android-originated evidence that V2 governance
 > is allowed to trust after the PR-5 / PR-7A / PR-8 / PR-13 / PR-14 hardening
 > work.

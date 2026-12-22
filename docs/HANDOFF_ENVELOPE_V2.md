@@ -1,5 +1,7 @@
 # Handoff Envelope v2 — PR-31
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 This document describes the **Handoff Envelope v2** contract introduced in
 PR-31.  It is the canonical cross-device runtime-handoff package that one
 runtime host sends to another, and the stable foundation that future mesh and

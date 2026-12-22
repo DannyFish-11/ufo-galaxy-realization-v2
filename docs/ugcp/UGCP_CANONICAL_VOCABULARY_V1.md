@@ -1,5 +1,7 @@
 # UGCP Canonical Vocabulary v1
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 ## 1) Identity and session taxonomy freeze
 
 | Canonical term | Definition | Status in realization-v2 | Current grounding / mapping |

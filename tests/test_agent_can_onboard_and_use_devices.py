@@ -123,7 +123,7 @@ def test_the_agent_is_offered_the_device_tools():
 
 
 def test_list_shows_each_member_as_a_whole_card_and_candidates(env):
-    # 能主动发起看设备自己说的(登记时报 join_runtime),不看类型
+    # 位置看设备自己说的(登记时报 join_runtime),不看类型
     _udm().register_device_from_dict(
         "phone-1", {"device_type": "Android_Agent", "transport": "websocket", "source_runtime_posture": "join_runtime"}
     )
@@ -131,7 +131,7 @@ def test_list_shows_each_member_as_a_whole_card_and_candidates(env):
     out = _agent("devices__list", {})
     assert out["success"]
     [m] = out["members"]
-    assert m["device_id"] == "phone-1" and m["can_initiate"] is True
+    assert m["device_id"] == "phone-1" and m["position"] == "有界相对主体"
     assert {"form", "status", "actions", "can_take_agent", "recent"} <= set(m)
     [c] = out["candidates"]
     assert (c["name"], c["join_path"], c["human_step"]) == (_SERIAL_NAME, "local_bus", "approve")

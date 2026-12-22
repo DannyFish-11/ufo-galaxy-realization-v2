@@ -27,14 +27,13 @@
 验证过这个探针两头都成立:撤掉引导它报 ``ModuleNotFoundError``,装上引导它退出 0,
 而 ``microsoft_ufo_integration`` 在它下面安静通过(不再触发 UI 初始化)。
 
-**完整执行**只留给 CI 真的当脚本跑的那几个 —— 从 workflow 里扫出来,不写死。
+CI 里现在没有哪一步直接 ``python core/x.py``(那道闸已删),所以没有「完整执行」这一档。
 """
 
 from __future__ import annotations
 
 import ast
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -96,27 +95,12 @@ def _executable_core_modules() -> list[str]:
     ]
 
 
-def _modules_ci_runs_as_scripts() -> list[str]:
-    """从 workflow 里扫出 CI 真的用 ``python core/x.py`` 跑的模块。
-
-    不写死名单:哪天有人在 workflow 里加一条 ``python core/新东西.py``,
-    它自动进入"必须完整跑通"这一档。
-    """
-    pattern = re.compile(r"python\s+(core/[\w/]+\.py)")
-    found: set[str] = set()
-    for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
-        found.update(pattern.findall(workflow.read_text(encoding="utf-8", errors="replace")))
-    return sorted(f for f in found if (REPO / f).exists())
-
-
 ALL_EXECUTABLE = _executable_core_modules()
-CI_RUNS = _modules_ci_runs_as_scripts()
 
 
 def test_discovery_actually_found_something():
     """自动发现不能悄悄退化成空集合 —— 那样下面的用例会全部"通过"。"""
     assert ALL_EXECUTABLE, "core/ 里一个带 __main__ 守卫的模块都没找到,发现逻辑坏了"
-    assert CI_RUNS, "workflow 里一条 `python core/*.py` 都没扫到,扫描逻辑坏了"
 
 
 @pytest.mark.parametrize("module_path", ALL_EXECUTABLE)
@@ -141,24 +125,6 @@ def test_module_body_loads_when_run_as_a_script(module_path):
         f"而 `python core/x.py` 的 sys.path[0] 是 core/ 不是仓库根:\n{result.stderr[-1500:]}"
     )
     assert result.returncode == 0, f"{module_path} 模块体执行失败(退出码 {result.returncode})\n{result.stderr[-1500:]}"
-
-
-@pytest.mark.parametrize("module_path", CI_RUNS)
-@pytest.mark.timeout(300)
-def test_modules_ci_executes_run_all_the_way_through(module_path):
-    """CI 真的当脚本跑的那几个,要**完整跑完并退出 0**。
-
-    这一档才是原事故的现场:``python core/release_blocking_gate.py``。
-    """
-    result = subprocess.run(
-        [sys.executable, module_path],
-        cwd=REPO,
-        env=_ci_like_env(),
-        capture_output=True,
-        text=True,
-        timeout=280,
-    )
-    assert result.returncode == 0, f"{module_path} 直接执行退出码 {result.returncode}\n{result.stderr[-2000:]}"
 
 
 def test_the_harness_really_strips_pythonpath():

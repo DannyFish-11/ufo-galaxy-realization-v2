@@ -897,58 +897,6 @@ class TestBodyMeshRegistryGetMeshSession:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionEndpoint:
-    def test_endpoint_registered_in_router(self):
-        """The /api/v1/mesh/session GET route should be present."""
-        from core.routes.projection import create_router
-
-        router = create_router()
-        routes = [r.path for r in router.routes]
-        assert "/api/v1/mesh/session" in routes
-
-    @pytest.mark.asyncio
-    async def test_endpoint_returns_valid_session(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-
-        with TestClient(app) as client:
-            resp = client.get("/api/v1/mesh/session")
-        assert resp.status_code == 200
-        data = resp.json()
-        # Must have session_id field
-        assert "session_id" in data
-        assert isinstance(data["session_id"], str)
-
-    @pytest.mark.asyncio
-    async def test_endpoint_is_additive_does_not_break_memberships(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-
-        with TestClient(app) as client:
-            r1 = client.get("/api/v1/mesh/memberships")
-            r2 = client.get("/api/v1/mesh/session")
-
-        assert r1.status_code == 200
-        assert r2.status_code == 200
-
-        d1 = r1.json()
-        d2 = r2.json()
-        # memberships endpoint still has 'memberships' key
-        assert "memberships" in d1
-        # session endpoint has 'session_id' key
-        assert "session_id" in d2
-
-
 # ---------------------------------------------------------------------------
 # 14. to_compact_summary
 # ---------------------------------------------------------------------------

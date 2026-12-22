@@ -1,5 +1,7 @@
 # 基于双仓完整真实代码的最终主链与系统职责全景审查
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 **审查范围**：`DannyFish-11/ufo-galaxy-realization-v2`（V2）＋ `DannyFish-11/ufo-galaxy-android`（Android）  
 **证据基线**：V2 本仓源码；Android 侧通过 V2 仓内联合审计模块（`core/pr993_dual_repo_reevaluation.py`、`core/cross_device_integration_reality.py`、`core/center_distributed_agent_system_review.py`、`core/operational_enablement_audit.py`）获取锚点，Android commit ref `ee2ea2f3563357d386422b5b45654a9a2ba3f797`。  
 **风格**：每条判断均以真实模块/函数/字段/枚举为锚，无抽象概括。

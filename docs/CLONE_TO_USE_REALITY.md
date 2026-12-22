@@ -1,5 +1,7 @@
 # Clone-to-Use Runtime Reality (Authoritative Quick Truth)
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 This document is the shortest truthful answer to:
 
 - what can be run from a fresh clone

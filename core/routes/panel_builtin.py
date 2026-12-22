@@ -41,7 +41,6 @@ BUILTIN_GROUPS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
             "GALAXY_TASK_LEDGER_PATH",
             "GALAXY_TASK_ALLOCATION_STATE_PATH",
             "GALAXY_TASK_GRAPH_STATE_PATH",
-            "GALAXY_LAST_OPERATOR_ACTION_STATE_PATH",
             "GALAXY_PEER_TRUST_PATH",
             "GALAXY_TAILNET_MEMBERSHIP_PATH",
             "GALAXY_LOG_DIR",

@@ -178,11 +178,6 @@ class OperatorExecutionEvidenceEntry:
         }
 
     @property
-    def is_canonical_truth(self) -> bool:
-        """True iff this entry represents a canonically accepted result."""
-        return self.acceptance_verdict == "accept"
-
-    @property
     def requires_operator_attention(self) -> bool:
         """True iff operator intervention or review is indicated."""
         return self.operator_warning or self.acceptance_verdict in ("quarantine", "reject")

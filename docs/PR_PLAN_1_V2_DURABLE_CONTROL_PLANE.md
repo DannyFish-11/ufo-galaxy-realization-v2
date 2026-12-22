@@ -1,5 +1,7 @@
 # PR-1：V2 Durable Control Plane Closure
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **目标仓库**：`DannyFish-11/ufo-galaxy-realization-v2`  
 > **优先级**：最高（关闭 P0 gap `GAP_V2_TRUTH_PERSISTENCE`）  
 > **核心问题**：V2 是中心式编排权威，但 session truth 和 inflight task 状态不跨重启持久化

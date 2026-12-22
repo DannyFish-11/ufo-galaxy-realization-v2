@@ -1,5 +1,7 @@
 # Galaxy — Startup Tier Model & Active-Node Readiness Baseline
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **Authority**: `core/startup_tier_model.py` (`STARTUP_TIER_MODEL_AUTHORITY`)  
 > **Canonical config**: `node_dependencies.json` (`_startup_tier_model` key)  
 > **Launcher helpers**: `launcher/node_startup.py` (`NodeSystemLauncher`)  

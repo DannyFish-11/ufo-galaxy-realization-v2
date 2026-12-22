@@ -11,10 +11,6 @@ PR-2 (post-533 dual-repo runtime host unification): exports posture-aware
 source execution eligibility helpers from
 ``core.source_execution_eligibility``.
 
-PR package 1 (post-533 dual-repo runtime unification master plan, MAIN repo
-side): exports posture contract canonicalization enforcement helpers from
-``core.posture_contract_canonicalization``.
-
 PR-5 (post-533 dual-repo runtime unification, MAIN repo side): exports
 Android first-class runtime host classification and identity helpers from
 ``core.android_runtime_host``.
@@ -792,23 +788,6 @@ _LAZY_SOURCES: _Tuple[_Tuple[str, _Tuple[str, ...]], ...] = (
             "reset_coordination_role_runtime",
         ),
     ),
-    # PR package 1 (post-533 dual-repo runtime unification, MAIN repo side):
-    # posture contract canonicalization enforcement layer.
-    (
-        "core.posture_contract_canonicalization",
-        (
-            "POSTURE_BOUNDARY_NO_CROSS_DEVICE_FLAG_CONFLATION_POLICY",
-            "POSTURE_BOUNDARY_NO_ENTRY_MODE_CONFLATION_POLICY",
-            "POSTURE_BOUNDARY_NO_FORMATION_ROLE_CONFLATION_POLICY",
-            "POSTURE_CONTRACT_CANONICALIZATION_AUTHORITY",
-            "POSTURE_CONTRACT_PR_PACKAGE_1_SENTINEL",
-            "PostureBoundaryViolation",
-            "assert_posture_boundary_compliance",
-            "canonicalize_posture_in_payload",
-            "get_posture_from_payload",
-            "validate_posture_field_consistency",
-        ),
-    ),
     # PR-35: Source Runtime Dispatch Orchestrator
     # PR-24: dispatch selection truth consolidation; PR-25: mainline abnormal-path matrix +
     # Phase A acceptance; PR-26: client-facing result surfacing normalization; PR-27:
@@ -1139,16 +1118,6 @@ __all__ = [
     "get_canonical_session_truth_runtime",
     "reset_canonical_session_truth_runtime",
     # PR package 1: Posture Contract Canonicalization (MAIN repo side)
-    "POSTURE_CONTRACT_CANONICALIZATION_AUTHORITY",
-    "POSTURE_BOUNDARY_NO_ENTRY_MODE_CONFLATION_POLICY",
-    "POSTURE_BOUNDARY_NO_CROSS_DEVICE_FLAG_CONFLATION_POLICY",
-    "POSTURE_BOUNDARY_NO_FORMATION_ROLE_CONFLATION_POLICY",
-    "POSTURE_CONTRACT_PR_PACKAGE_1_SENTINEL",
-    "PostureBoundaryViolation",
-    "canonicalize_posture_in_payload",
-    "validate_posture_field_consistency",
-    "assert_posture_boundary_compliance",
-    "get_posture_from_payload",
     # PR-6: Multi-Device Coordination Authority and Role Modelling
     "MULTI_DEVICE_COORDINATION_AUTHORITY",
     "MULTI_DEVICE_COORDINATION_AUTHORITY_PR6_SENTINEL",

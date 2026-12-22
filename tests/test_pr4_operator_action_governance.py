@@ -917,42 +917,6 @@ class TestPR4Routes:
         for record in data["records"]:
             assert record["action_kind"] == "trigger_recovery"
 
-    def test_board_operable_truth_returns_200(self, client):
-        resp = client.get("/api/v1/operator/board/operable-truth")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "hard_block_count" in data
-        assert "available_actions" in data
-        assert "unavailable_actions" in data
-        assert "system_health_summary" in data
-        assert "android_participation_verdict" in data
-        assert "runtime_decision_reasoning" in data
-        assert "latest_closure_reasoning" in data
-        assert data["authority"] == "OPERATOR_ROUTES_V1"
-        assert (
-            data["consumption_contract_boundary"]["consumption_layer_role"] == "operator_board_projection_consumer_only"
-        )
-        assert data["consumption_contract_boundary"]["ui_visible_summary_is_backend_truth"] is False
-        fingerprint = data.get("authority_source_fingerprint")
-        assert isinstance(fingerprint, dict)
-        assert fingerprint.get("surface_path") == "/api/v1/operator/board/operable-truth"
-        assert fingerprint.get("primary_source_kind") == "operator_derived_surface"
-        assert fingerprint.get("acts_as_authority_layer") is False
-
-    def test_pr4_snapshot_returns_200(self, client):
-        resp = client.get("/api/v1/operator/pr4/snapshot")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "board" in data
-        assert "recent_audit_records" in data
-        assert "contract_version" in data
-        assert data["contract_version"] == "4.0.0"
-        assert data["authority"] == "OPERATOR_ROUTES_V1"
-        chain = data["consumption_contract_boundary"]["action_intent_approval_execution_chain"]
-        assert chain["intent_entry"] == "/api/v1/operator/action"
-        assert chain["approval_signal"] == "approval_token"
-        assert chain["execution_path"] == "OperatorSurface.execute_operator_action"
-
     def test_android_directed_action_dispatch_returns_200(self, client):
         resp = client.post(
             "/api/v1/operator/actions/android-directed",

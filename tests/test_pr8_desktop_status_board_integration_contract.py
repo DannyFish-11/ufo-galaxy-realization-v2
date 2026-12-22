@@ -594,63 +594,6 @@ def test_49_pr5_legacy_routing_fallback_active_preserved_in_model_routing_summar
 # ===========================================================================
 
 
-def test_50_minimal_fallback_payload_includes_required_keys():
-    import importlib
-
-    routes_mod = importlib.import_module("core.routes.projection")
-    fallback_fn = getattr(routes_mod, "_minimal_desktop_status_board_fallback", None)
-    assert fallback_fn is not None, "_minimal_desktop_status_board_fallback not found"
-    payload = fallback_fn()
-    for key in (
-        "payload_id",
-        "integrated_at",
-        "topology_projection",
-        "model_routing_summary",
-        "oneapi_integration",
-        "authority_indicators",
-        "integration_authority",
-        "integration_health",
-        "authority_source_fingerprint",
-    ):
-        assert key in payload, f"missing key: {key}"
-    # Authority indicators in fallback
-    ai = payload["authority_indicators"]
-    assert ai.get("oneapi_is_lower_horizon_only") is True
-    assert ai.get("topology_readiness") == "unavailable"
-    assert ai.get("topology_authoritative") is False
-
-
-def test_50b_minimal_fallback_payload_includes_operational_state_keys():
-    import importlib
-
-    routes_mod = importlib.import_module("core.routes.projection")
-    fallback_fn = getattr(routes_mod, "_minimal_desktop_status_board_fallback", None)
-    payload = fallback_fn()
-    assert "operational_state_board" in payload
-    assert "source_of_truth_boundaries" in payload
-    assert "shared_execution_visibility" in payload
-
-
-def test_50e_desktop_board_mixed_source_fallback_is_explicitly_marked(monkeypatch):
-    import importlib
-
-    routes_mod = importlib.import_module("core.routes.projection")
-
-    monkeypatch.setattr(
-        routes_mod,
-        "_compile_outward_truth",
-        lambda: (_ for _ in ()).throw(RuntimeError("outward unavailable")),
-    )
-
-    payload = routes_mod._assemble_desktop_status_board_payload(route_paths={"/api/v1/projection/runtime"})
-    evidence = payload.get("truth_compilation_evidence")
-    assert isinstance(evidence, dict)
-    assert evidence.get("assembly_mode") == "mixed_source_fallback"
-    assert evidence.get("fallback_used") is True
-    assert evidence.get("mixed_source") is True
-    assert "outward unavailable" in str(evidence.get("fallback_reason"))
-
-
 # ===========================================================================
 # 51-58: readiness and is_canonical convenience properties (PR-8 final)
 # ===========================================================================

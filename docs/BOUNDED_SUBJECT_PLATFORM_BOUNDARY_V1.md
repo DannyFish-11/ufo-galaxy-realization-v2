@@ -1,5 +1,7 @@
 # Bounded Subject Platform Boundary v1
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **适用仓库：** `DannyFish-11/ufo-galaxy-realization-v2`（V2）、`DannyFish-11/ufo-galaxy-android`（Android）  
 > **文档性质：** 准平台态边界收束声明。基于前序所有 PR 已真实建立起来的 canonical governance、distributed subject contract、Android bounded subject runtime、participant governance、multi-subject closure、operator governance plane、observability/evidence contract，对最终系统边界做最小必要固化。  
 > **PR：** PR-14V2

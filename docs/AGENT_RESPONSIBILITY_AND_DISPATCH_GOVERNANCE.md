@@ -1,5 +1,7 @@
 # Agent Responsibility & Dispatch Governance
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 **PR-18 (V4) — Agent Responsibility Graph & Dispatch Governance**
 
 This document describes the additive `core/agent_governance/` package that

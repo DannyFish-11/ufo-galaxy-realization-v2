@@ -8337,10 +8337,9 @@ class OpenClawd:
 
             n_ctx = getattr(self, "_react_n_ctx", 0)
             if not n_ctx:
+                from core.cloud_context_window import cloud_only_window
                 from core.compute_scheduler import get_compute_scheduler
                 from core.model_catalog import main_brain
-
-                from core.cloud_context_window import cloud_only_window
 
                 n_ctx = cloud_only_window() or get_compute_scheduler().context_budget_for(main_brain())[0]
                 self._react_n_ctx = n_ctx

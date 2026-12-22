@@ -44,21 +44,6 @@ def api():
         yield c
 
 
-def test_the_operator_board_is_built_off_the_loop(api, auth_headers, monkeypatch):
-    import core.pr4_operator_action_governance as gov
-
-    seen = []
-
-    def build():
-        seen.append(("build", _on_loop()))
-        return _Report(seen)
-
-    monkeypatch.setattr(gov, "build_operator_board_projection", build)
-    r = api.get("/api/v1/operator/board/operable-truth", headers=auth_headers)
-    assert r.status_code == 200, r.text
-    assert seen == [("build", False), ("to_dict", False)], f"看板在事件循环里算了: {seen}"
-
-
 def test_the_container_runtime_probe_runs_off_the_loop(api, auth_headers, monkeypatch):
     import core.container_runtime as cr
 

@@ -11,7 +11,6 @@ D. build_v2_android_truth_block：各子系统不可用时的保守降级行为�
 E. build_v2_android_truth_block：成功摄取所有子系统字段。
 F. build_v2_android_truth_block_multi：批量构建行为。
 G. get_best_v2_android_truth_block：最高等级设备选择逻辑。
-H. as_participation_evidence / as_participation_verdict 格式兼容性。
 I. unified_panel_aggregation 通过 SSOT block 消费 android_participation_verdict。
 J. unified_result_ingress 在 closure 时打入 android_truth_context。
 K. v2_unified_state_contract 通过 SSOT block 消费 participation evidence。
@@ -163,42 +162,6 @@ class TestGroupC_V2AndroidTruthBlock:
         d = blk.to_dict()
         assert "_authority" in d
         assert "V2_ANDROID_TRUTH_SSOT_V1" in d["_authority"]
-
-    def test_C04_as_participation_evidence_format_compatible(self) -> None:
-        """C04：as_participation_evidence() 与 get_android_participation_evidence() 格式兼容。"""
-        from core.v2_android_truth_ssot import V2AndroidTruthBlock
-
-        blk = V2AndroidTruthBlock(
-            device_id="dev_test",
-            participation_tier="dispatch_eligible",
-            participation_blocking_reasons=["test_reason"],
-            participation_tier_notes=["test_note"],
-        )
-        ev = blk.as_participation_evidence()
-        # Must have the same keys as get_android_participation_evidence() output
-        assert ev.get("device_id") == "dev_test"
-        assert ev.get("tier") == "dispatch_eligible"
-        assert "blocking_reasons" in ev
-        assert "tier_derivation_notes" in ev
-        assert ev.get("source") == "core.v2_android_truth_ssot"
-        assert "transition_history" in ev
-        assert "last_signal" in ev
-        assert "prior_tier" in ev
-
-    def test_C05_as_participation_verdict_format_compatible(self) -> None:
-        """C05：as_participation_verdict() 与 panel aggregation 期望格式兼容。"""
-        from core.v2_android_truth_ssot import V2AndroidTruthBlock
-
-        blk = V2AndroidTruthBlock(
-            device_id="dev_panel",
-            participation_tier="distributed_participant",
-        )
-        verdict = blk.as_participation_verdict()
-        assert verdict.get("device_id") == "dev_panel"
-        assert verdict.get("tier") == "distributed_participant"
-        assert "blocking_reasons" in verdict
-        assert "tier_derivation_notes" in verdict
-        assert "_source" in verdict
 
     def test_C06_ssot_version_is_nonempty_string(self) -> None:
         """C06：V2AndroidTruthBlock.ssot_version 为非空字符串，匹配合约版本常量。"""
@@ -667,41 +630,6 @@ class TestGroupG_GetBestBlock:
 
 class TestGroupH_FormatCompatibility:
     """H01–H02：SSOT block 输出与现有接口格式兼容。"""
-
-    def test_H01_as_participation_evidence_has_all_required_keys(self) -> None:
-        """H01：as_participation_evidence() 包含 get_android_participation_evidence() 的所有键。"""
-        from core.v2_android_truth_ssot import V2AndroidTruthBlock
-
-        # Keys expected by callers of get_android_participation_evidence()
-        expected_keys = {
-            "device_id",
-            "tier",
-            "blocking_reasons",
-            "tier_derivation_notes",
-            "source",
-            "transition_history",
-            "last_signal",
-            "prior_tier",
-        }
-        blk = V2AndroidTruthBlock(device_id="dev_compat")
-        evidence = blk.as_participation_evidence()
-        assert expected_keys.issubset(set(evidence.keys()))
-
-    def test_H02_as_participation_verdict_has_all_required_keys(self) -> None:
-        """H02：as_participation_verdict() 包含 panel aggregation 期望的所有键。"""
-        from core.v2_android_truth_ssot import V2AndroidTruthBlock
-
-        # Keys expected by unified_panel_aggregation consumers
-        expected_keys = {
-            "device_id",
-            "tier",
-            "blocking_reasons",
-            "tier_derivation_notes",
-            "_source",
-        }
-        blk = V2AndroidTruthBlock(device_id="dev_panel")
-        verdict = blk.as_participation_verdict()
-        assert expected_keys.issubset(set(verdict.keys()))
 
 
 # ---------------------------------------------------------------------------

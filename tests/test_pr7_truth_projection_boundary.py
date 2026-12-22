@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from core.truth_projection_boundary import (
     COMPAT_REGISTRIES_ARE_NOT_AUTHORITY_POLICY,
     PROJECTIONS_ARE_NOT_LIFECYCLE_OWNERS_POLICY,
@@ -73,12 +71,3 @@ def test_get_plane_boundary_contract_for_execution_plane() -> None:
     assert "command_router_orchestration" in contract.canonical_truth_surface_ids
     assert "runtime_decision_observability_projection" in contract.projection_surface_ids
     assert "dispatch_target_selection_mapping" in contract.synchronization_surface_ids
-
-
-@pytest.mark.skipif(not _HAS_FASTAPI, reason="fastapi not installed")
-def test_projection_alignment_sentinel_present() -> None:
-    from core.routes import projection
-
-    sentinel = projection.TRUTH_PROJECTION_BOUNDARY_ALIGNED_PR7
-    assert "TRUTH_PROJECTION_BOUNDARY_ALIGNED_PR7" in sentinel
-    assert "UNAVAILABLE" not in sentinel

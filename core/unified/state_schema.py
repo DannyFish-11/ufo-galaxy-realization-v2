@@ -262,10 +262,6 @@ class TaskState:
         """Return True if there are unresolved failure points."""
         return len(self.failure_points) > 0
 
-    def all_verified(self, required: List[str]) -> bool:
-        """Return True if all required items are verified."""
-        return all(r in self.verified_items for r in required)
-
 
 # ---------------------------------------------------------------------------
 # CognitiveState

@@ -454,7 +454,8 @@ def test_overview_groups_by_role(plane):
     [fan] = g["bridged"]
     assert fan["online"] is True and fan["channels"] == {"bridge": True}
     assert fan["driver"] == {"kind": "node", "node": "Node_27_SmartHome"}
-    assert fan["can_initiate"] is False and g["subjects"][0]["can_initiate"] is True
+    assert (fan["position_label"], g["subjects"][0]["position_label"]) == ("被接入设备", "有界相对主体")
+    assert plane.overview()["center"]["position_label"] == "中心主体"
 
 
 # ── SSDP 解析 ────────────────────────────────────────────────────────

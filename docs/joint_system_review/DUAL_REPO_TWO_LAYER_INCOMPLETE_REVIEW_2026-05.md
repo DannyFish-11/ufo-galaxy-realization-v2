@@ -1,5 +1,7 @@
 # 双仓联合认知审查（两层不完整真实情况）
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > 审查对象：`DannyFish-11/ufo-galaxy-realization-v2` + `DannyFish-11/ufo-galaxy-android`  
 > PR 落仓：`DannyFish-11/ufo-galaxy-realization-v2`  
 > 审查原则：仅依据真实代码路径、模块与调用关系；无法严格证明处标注“证据不足”。

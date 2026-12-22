@@ -491,7 +491,7 @@ python scripts/check_assessment_freshness.py
 | 去向 | 数量 | 在哪 |
 |---|---|---|
 | **删**（没有任何代码在读，面板上有一行、改了没有任何效果） | 7 | `UFO_NODE_HOST`、`MAIN_REPO_URL`、`GALAXY_MARKET_STORE_DIR`（技能市场 `core/api_market.py` 早已删除；技能走 `skills/` + `/api/v1/protocols/skills`，与它无关）、`GALAXY_MAX_CONTEXT_TOKENS`，以及每设备令牌注册表被删之后留下的 `GALAXY_DEVICE_TOKEN_STORE` / `_RETENTION_DAYS` / `_MAX_RECORDS` |
-| **内置**（有一个对的默认，人填错只会弄坏） | 90 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
+| **内置**（有一个对的默认，人填错只会弄坏） | 89 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
 | **对话里调**（人会说的是效果，不是去找一行设置） | +7 | 并进 `core/tuning.py`：开源优先、多模型合议、模型驻留时长、两个听写模型大小、两个音色名（共 102 个：86 数字 / 14 档位 / 2 名字）。音色名只收字母数字 `._-`，开关与档位只收登记的几档 |
 | **只在跨设备模式下才列** | 15 | 总线 / 联邦 / 打洞与中继 / 设备名 / 网格口令……判模式只认 `core.system_mode.cross_device_requested()` |
 | **留着**（账号与令牌、你自己的地址与位置、权限与安全、隐私取舍、会删数据的保留类） | 其余 | 面板 |
@@ -1715,6 +1715,28 @@ CI 4 个分片里 2 个全绿、另 2 个各红 1 条（就是上面最后一条
 - **启动**：载入已保存的能力时每登记一条就把整张拓扑图重写一遍，210 次；现在合成 1 次，全程 3 次。
 - **第一句话**：向量模型从前在第一句话上现载（真跑过一次 26.8 秒），现在网关起来后在旁边线程先载；
   问「记忆开着没有」不再为此去载模型（`core.memory.memory_enabled`）。
+
+### 6.46 2026-12-22：清理治理 / 审计冗余；设备分类收成一套
+
+所有者的要求：核心保持简洁，治理和审计里没必要的清掉；设备分类用他自己那张表。
+
+- **清掉的是什么**：只产出裁决、报告、投影，而没有任何执行路径读它们的模块 —— 删掉以后系统的行为不变。判据是从真实入口
+  （启动、路由、节点、脚本）做的符号级可达性，加上动态加载和测试引用的逐个核对。连同只测它们的测试一共约 19 万行。
+- **留下的（真的在拦或在记）**：登录认证、令牌、设备信任、危险操作审批、自治档位、操作审计日志，以及隔离 / 暂停 / 恢复设备
+  （`core/device_operation_state.py`）。
+- **接口**：删掉的都是只读 GET，手机、手表、面板都没有调用；`POST /api/v1/runtime/takeover` 真的会干活，留着，
+  挪到 `core/routes/runtime_takeover.py`。
+- **CI**：删掉治理裁决、发布阻断、平台收口几道闸和 6 条审计流水线 —— 它们检查的是被删掉的模块自己声明的状态。
+  格式、静态检查、测试、接线、可达性、证据锚点、节点治理、供应链这些照旧。
+- **设备分类**：全系统只有 `DevicePosition` 一套（中心主体 / 有界相对主体 / 成员 / 被接入设备 / 只观测设备），由设备自己说的话推出，
+  只说给模型和人听，不许代码按它分支。有没有对话窗口是另一件事，由已有的两项声明推出，没有新增声明。
+  见 `architecture/DEVICE_ONBOARDING_PLANE_V1.md` 第 2 节。
+- **顺带修好**：主线上每多一句话，会把全文推给会话里的每台设备，而手机、手表都不认这种帧；对话合成一条以后波及面更大。
+  现在只告诉电脑上订阅状态的界面，话只回到说话的那个窗口。
+- **没删、也没接**：有真实功能、但现在没人调用的（`core/task_semantics`、`core/generative_ui`、`core/return_intelligence`、
+  `core/distributed_execution` 等），见 `UNWIRED_CODE_INVENTORY.md`。
+
+删掉的模块（102 个）：`contracts/contract_compatibility.py` · `contracts/participant_lifecycle_cross_repo_contract.py` · `core/agent_governance/__init__.py` · `core/agent_governance/agent_role.py` · `core/agent_governance/dispatch_summary.py` · `core/agent_governance/handoff_policy.py` · `core/agent_governance/ownership_summary.py` · `core/agent_governance/responsibility_graph.py` · `core/android_evidence_integration_pipeline.py` · `core/android_participant_evidence_ingress.py` · `core/architecture_stabilization_baseline.py` · `core/audit_layer/__init__.py` · `core/audit_layer/dual_repo_system_reality_audit.py` · `core/audit_layer/fresh_dual_repo_code_audit.py` · `core/authority_boundary_classification.py` · `core/bounded_subject_platform_boundary.py` · `core/canonical_cross_repo_evidence_pipeline.py` · `core/canonical_roundtrip.py` · `core/closed_loop_governance_consolidation.py` · `core/closure_phase_execution_plan.py` · `core/compat_fallback_authority_guard.py` · `core/compat_freeze_enforcement.py` · `core/compat_legacy_path_blocking_canonicalization.py` · `core/compat_surface_retirement.py` · `core/complete_joint_system_review.py` · `core/concurrent_mutation_conflict_contract.py` · `core/control_plane_authority_input.py` · `core/cross_repo_acceptance_chain.py` · `core/cross_repo_consistency_gates.py` · `core/cross_repo_protocol_consistency.py` · `core/current_state_backbone_audit.py` · `core/delegated_flow_acceptance_gate.py` · `core/delegated_flow_decision_history.py` · `core/delegated_flow_post_graduation_governance.py` · `core/delegated_flow_readiness_gate.py` · `core/device_autonomy_evidence.py` · `core/distributed_release_gate_skeleton.py` · `core/dual_repo_completeness_baseline.py` · `core/dual_repo_progress_report.py` · `core/dual_repo_system_completeness_review.py` · `core/dual_repo_system_map.py` · `core/dual_repo_system_reality_audit.py` · `core/executable_lifecycle_hardening.py` · `core/execution_governance_audit_authority.py` · `core/final_acceptance_surface_boundary.py` · `core/final_cleanup_invariant_tightening.py` · `core/fresh_dual_repo_code_audit.py` · `core/full_system_baseline_v3.py` · `core/governance_validation_gate.py` · `core/human_intervention_taxonomy.py` · `core/identity_authorship_actor_binding_contract.py` · `core/inflight_task_continuity_taxonomy.py` · `core/legacy_purge_registry.py` · `core/long_tail_compat_surface.py` · `core/mesh/mesh_runtime_center_state.py` · `core/multi_device_canonical_governance.py` · `core/multi_device_projection_canonicalization.py` · `core/multi_device_truth_convergence.py` · `core/node_boundary_runtime.py` · `core/node_final_boundary_enforcement.py` · `core/offline_operational_contract.py` · `core/operational_enablement_audit.py` · `core/operational_readiness_surface.py` · `core/operational_registration_path.py` · `core/outward_runtime_truth.py` · `core/outward_truth_source_registry.py` · `core/platform_closure_audit.py` · `core/posture_contract_canonicalization.py` · `core/pr3_session_continuity_authority.py` · `core/projection/projection_helpers.py` · `core/projection/runtime_truth_compiler.py` · `core/recovery_durability_closure_validator.py` · `core/recovery_truth_surface.py` · `core/release_blocking_gate.py` · `core/release_governance_taxonomy.py` · `core/repo_layout_registry.py` · `core/resource_pressure_capacity_contract.py` · `core/routes/operational_readiness.py` · `core/runtime_closure_audit.py` · `core/runtime_invariant_enforcement.py` · `core/runtime_truth_output_chain.py` · `core/startup_tier_model.py` · `core/system_completion_status.py` · `core/system_final_acceptance_verdict.py` · `core/system_reality_checkpoint.py` · `core/telemetry_freshness_contract.py` · `core/temporal_semantics_contract.py` · `core/truth_conflict_enforcement.py` · `core/truth_integration_layer.py` · `core/ugcp_conformance_surfaces.py` · `core/ugcp_control_transfer_profile.py` · `core/ugcp_coordination_profile.py` · `core/ui_surface_authority.py` · `core/unified_governance_semantics.py` · `core/unified_panel_aggregation.py` · `core/unified_system_state_narrative.py` · `core/v2_android_recovery_continuity_hardening.py` · `core/v2_final_consolidation_coherence.py` · `core/v2_readiness_governance_evidence_surface.py` · `core/v2_unified_state_contract.py` · `core/verification_evidence_closure_contract.py` · `scripts/generate_mainline_reality_report.py`
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 

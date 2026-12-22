@@ -85,8 +85,6 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────────────────────────────────────
@@ -167,17 +165,6 @@ class TestSentinels:
 
         assert hasattr(gov_mod, "ACTIVATION_BUDGET_NARROWING_COMPATIBLE_WITH_GOVERNANCE_PR18")
         assert "PR18" in gov_mod.ACTIVATION_BUDGET_NARROWING_COMPATIBLE_WITH_GOVERNANCE_PR18
-
-    def test_a08_projection_alignment_sentinel(self):
-        """A08. COGNITIVE_ACTIVATION_BUDGET_ALIGNED_PR18 exists in projection.py."""
-        pytest.importorskip("fastapi", reason="fastapi not installed")
-        import core.routes.projection as proj_mod
-
-        assert hasattr(proj_mod, "COGNITIVE_ACTIVATION_BUDGET_ALIGNED_PR18")
-        val = proj_mod.COGNITIVE_ACTIVATION_BUDGET_ALIGNED_PR18
-        assert isinstance(val, str)
-        # Should not be the unavailable variant (module should import cleanly)
-        assert "UNAVAILABLE" not in val
 
 
 # ────────────────── Group B — ActivationBudget derivation ──────────────────

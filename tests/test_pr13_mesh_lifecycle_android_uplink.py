@@ -14,7 +14,6 @@ PR-13 验收测试 — Android Mesh 生命周期上行链路闭环
   8. /api/v1/mesh/android-lifecycle 端点存在且返回有效结构
   9. session_id 提取优先级：payload.session_id > payload.mesh_session_id > 自动生成
   10. 降级安全：store 异常时处理器仍返回有效 ACK
-  11. build_android_lifecycle_truth 输出完整真值快照
   12. 完整生命周期序列：join → result → leave 状态流转
 """
 
@@ -568,58 +567,6 @@ class TestAndroidMeshLifecycleStore:
 
 
 # ===========================================================================
-# 8. /api/v1/mesh/android-lifecycle 端点
-# ===========================================================================
-
-
-class TestAndroidLifecycleEndpoint:
-    @pytest.mark.skipif(not _FASTAPI_AVAILABLE, reason="fastapi not installed")
-    def test_endpoint_returns_valid_structure(self):
-        """直接调用 build_android_lifecycle_truth 验证输出结构。"""
-        from core.mesh.android_mesh_lifecycle_store import (
-            build_android_lifecycle_truth,
-            record_mesh_join,
-            record_mesh_result,
-            reset_android_mesh_lifecycle_store,
-        )
-
-        reset_android_mesh_lifecycle_store()
-        record_mesh_join("dev-truth", session_id="sess-t1")
-        record_mesh_result("dev-truth", session_id="sess-t1")
-
-        truth = build_android_lifecycle_truth()
-
-        assert "active_session_count" in truth
-        assert "total_session_count" in truth
-        assert "active_sessions" in truth
-        assert truth["active_session_count"] == 1
-        assert isinstance(truth["active_sessions"], list)
-        assert truth["active_sessions"][0]["session_id"] == "sess-t1"
-
-    @pytest.mark.skipif(not _FASTAPI_AVAILABLE, reason="fastapi not installed")
-    def test_endpoint_source_key_present(self):
-        from core.mesh.android_mesh_lifecycle_store import (
-            build_android_lifecycle_truth,
-            reset_android_mesh_lifecycle_store,
-        )
-
-        reset_android_mesh_lifecycle_store()
-        truth = build_android_lifecycle_truth()
-        assert "_source" in truth
-        assert "android_mesh_lifecycle_store" in truth["_source"]
-
-    @pytest.mark.skipif(not _FASTAPI_AVAILABLE, reason="fastapi not installed")
-    def test_endpoint_registered_in_projection(self):
-        """验证 /api/v1/mesh/android-lifecycle 已在 projection.py 中注册。"""
-        import inspect
-
-        from core.routes import projection
-
-        src = inspect.getsource(projection)
-        assert "android-lifecycle" in src, "/api/v1/mesh/android-lifecycle 端点应在 projection.py 中注册"
-
-
-# ===========================================================================
 # 9. session_id 提取优先级
 # ===========================================================================
 
@@ -699,7 +646,6 @@ class TestDegradationSafety:
 
 
 # ===========================================================================
-# 11. build_android_lifecycle_truth 输出完整真值快照
 # ===========================================================================
 
 
@@ -708,47 +654,6 @@ class TestBuildAndroidLifecycleTruth:
         from core.mesh.android_mesh_lifecycle_store import reset_android_mesh_lifecycle_store
 
         reset_android_mesh_lifecycle_store()
-
-    def test_empty_store_returns_valid_structure(self):
-        from core.mesh.android_mesh_lifecycle_store import build_android_lifecycle_truth
-
-        truth = build_android_lifecycle_truth()
-
-        assert truth["active_session_count"] == 0
-        assert truth["total_session_count"] == 0
-        assert truth["active_sessions"] == []
-        assert "_timestamp" in truth
-
-    def test_active_sessions_included(self):
-        from core.mesh.android_mesh_lifecycle_store import (
-            build_android_lifecycle_truth,
-            record_mesh_join,
-        )
-
-        record_mesh_join("d1", session_id="s1")
-
-        truth = build_android_lifecycle_truth()
-        assert truth["active_session_count"] == 1
-        assert len(truth["active_sessions"]) == 1
-        assert truth["active_sessions"][0]["session_id"] == "s1"
-
-    def test_left_sessions_excluded_from_active(self):
-        from core.mesh.android_mesh_lifecycle_store import (
-            build_android_lifecycle_truth,
-            record_mesh_join,
-            record_mesh_leave,
-        )
-
-        record_mesh_join("d1", session_id="s-active")
-        record_mesh_join("d1", session_id="s-left")
-        record_mesh_leave("d1", session_id="s-left")
-
-        truth = build_android_lifecycle_truth()
-        assert truth["active_session_count"] == 1
-        assert truth["total_session_count"] == 2
-        active_ids = [s["session_id"] for s in truth["active_sessions"]]
-        assert "s-active" in active_ids
-        assert "s-left" not in active_ids
 
 
 # ===========================================================================

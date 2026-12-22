@@ -40,7 +40,6 @@ from contracts.registered_runtime_device import (
     RuntimeSessionPresence,
     RuntimeParticipationHints,
     RuntimeParticipantIdentity,
-    RuntimeParticipantTier,
     RuntimeDevicePlatform,
     RuntimeDeviceFormFactor,
     RuntimeDeviceStatus,

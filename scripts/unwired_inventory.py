@@ -389,6 +389,12 @@ def load_placement() -> Dict[str, Dict[str, List[str]]]:
     return json.loads(PLACEMENT_PATH.read_text(encoding="utf-8")).get("placement", {})
 
 
+def _module_file(module: str) -> Path:
+    """模块名 → 源文件;包就是它的 ``__init__.py``。"""
+    base = REPO_ROOT / module.replace(".", "/")
+    return base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
+
+
 def _placement_key(row: dict) -> str:
     return f"{row['owner']}.{row['name']}" if row["owner"] else row["name"]
 
@@ -449,7 +455,7 @@ def collect(reachability: bool = True) -> Dict[str, object]:
     referenced = check_wiring.collect_references(check_wiring._iter_reference_files())
     unwired = check_wiring.find_unwired(definitions, referenced, def_count)
     unreachable = check_reachability.compute_unreachable() if reachability else []
-    unreachable_paths = {m.replace(".", "/") + ".py" for m in unreachable}
+    unreachable_paths = {str(_module_file(m).relative_to(REPO_ROOT)) for m in unreachable}
 
     tested = _test_referenced([n for n, _ in unwired])
     placement = load_placement()
@@ -479,7 +485,7 @@ def collect(reachability: bool = True) -> Dict[str, object]:
         rows[-1]["placement"], rows[-1]["placement_where"] = got if got else ("", "")
     modules = []
     for mod in unreachable:
-        p = REPO_ROOT / (mod.replace(".", "/") + ".py")
+        p = _module_file(mod)
         modules.append({"module": mod, "lines": len(p.read_text(encoding="utf-8").splitlines())})
     return {"rows": rows, "unreachable_modules": modules}
 

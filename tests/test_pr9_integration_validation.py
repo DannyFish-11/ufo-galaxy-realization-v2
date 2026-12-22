@@ -154,23 +154,6 @@ class TestAuthorityChain:
 # ===========================================================================
 
 
-class TestRepoLayoutRegistry:
-    """core.repo_layout_registry correctly classifies directories."""
-
-    @pytest.mark.parametrize("directory", ["core", "launcher", "nodes"])
-    def test_active_runtime_directories(self, registry_helpers, directory):
-        is_active_runtime, _, _ = registry_helpers
-        assert is_active_runtime(directory), f"{directory!r} should be ACTIVE_RUNTIME"
-
-    def test_react_panel_is_active_desktop_status(self, registry_helpers):
-        _, is_active_status, _ = registry_helpers
-        assert is_active_status("electron/renderer/panel"), "'electron/renderer/panel' should be ACTIVE_DESKTOP_STATUS"
-
-    def test_dashboard_is_legacy(self, registry_helpers):
-        _, _, is_legacy = registry_helpers
-        assert is_legacy("dashboard"), "'dashboard' should be legacy"
-
-
 # ===========================================================================
 # 4. Node Registry Consistency
 # ===========================================================================

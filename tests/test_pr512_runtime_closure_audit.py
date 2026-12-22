@@ -281,31 +281,5 @@ class TestAA_DocsArtifact(unittest.TestCase):
 # ===========================================================================
 
 
-class TestBB_ApiRoutesSentinel(unittest.TestCase):
-    """BB) core/api_routes.py contains the PR-512 closure audit sentinel."""
-
-    def _api_routes_path(self):
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        return os.path.join(repo_root, "core", "api_routes.py")
-
-    def test_BB01_api_routes_contains_pr512_comment(self) -> None:
-        path = self._api_routes_path()
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("PR-512", content)
-
-    def test_BB02_api_routes_imports_runtime_closure_audit(self) -> None:
-        path = self._api_routes_path()
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("runtime_closure_audit", content)
-
-    def test_BB03_api_routes_has_integrated_sentinel(self) -> None:
-        path = self._api_routes_path()
-        with open(path, "r", encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("RUNTIME_CLOSURE_AUDIT_INTEGRATED", content)
-
-
 if __name__ == "__main__":
     unittest.main()

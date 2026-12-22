@@ -176,20 +176,3 @@ def test_repo_workflows_are_clean():
     report = mod.check_workflows()
     assert report["files_checked"] > 0
     assert report["problems"] == [], f"仓库里的工作流有问题: {report['problems']}"
-
-
-def test_the_original_file_no_longer_has_two_env_blocks():
-    """具体钉住事故现场那一份 —— 防止将来又被加回去一个 env:。"""
-    path = REPO_ROOT / ".github" / "workflows" / "dual_repo_reality_audit.yml"
-    doc = yaml.load(path.read_text(encoding="utf-8"), Loader=mod.StrictLoader)
-    step = [s for s in doc["jobs"]["check-audit"]["steps"] if "Validate audit correctness" in str(s.get("name", ""))]
-    assert len(step) == 1
-    env = step[0]["env"]
-    # 合并之后这四个都得在 —— 只留一个 env 但把 PYTHONPATH 丢了,是另一种修坏。
-    for key in (
-        "PYTHONPATH",
-        "DUAL_RUNTIME_CROSS_REPO_PROTECTED_VERIFICATION",
-        "DISPATCH_EVIDENCE_JSON",
-        "MANUAL_EVIDENCE_JSON",
-    ):
-        assert key in env, f"{key} 在合并 env: 时丢了"

@@ -339,115 +339,16 @@ class DiagnosticsReport:
         return _to_json_dict(self)
 
 
-class ParticipantKind(str, Enum):
-    DEVICE_RUNTIME_HOST = "device_runtime_host"
-    SPECIALIZED_NODE = "specialized_node"
-    SERVICE_NODE = "service_node"
-    TOOL_ENDPOINT = "tool_endpoint"
-    OBSERVER = "observer"
-
-
-class ParticipantRuntimeTier(str, Enum):
-    FULL_RUNTIME = "full_runtime"
-    PARTIAL_RUNTIME = "partial_runtime"
-    COMMAND_ONLY = "command_only"
-    OBSERVER_ONLY = "observer_only"
-
-
 class ParticipantTier(str, Enum):
+    """一台设备**此刻**能不能承接执行(由登记、在线、就绪推出),派活前的过滤条件。
+
+    不是设备分类:设备在系统里的位置只有 ``core.device_onboarding.taxonomy`` 里那一套。
+    """
+
     FULL_RUNTIME_HOST = "full_runtime_host"
     PARTIAL_RUNTIME_NODE = "partial_runtime_node"
     COMMAND_ENDPOINT = "command_endpoint"
     OBSERVER_ENDPOINT = "observer_endpoint"
-
-
-class ParticipantAutonomyLevel(str, Enum):
-    MANUAL = "manual"
-    ASSISTED = "assisted"
-    SUPERVISED = "supervised"
-    AUTONOMOUS = "autonomous"
-
-
-class ParticipantState(str, Enum):
-    UNKNOWN = "unknown"
-    REGISTERED = "registered"
-    READY = "ready"
-    ACTIVE = "active"
-    DEGRADED = "degraded"
-    OFFLINE = "offline"
-    ARCHIVED = "archived"
-
-
-@dataclass(frozen=True)
-class ParticipantModel:
-    """Canonical system participant abstraction (additive/compat-safe)."""
-
-    participant_id: str
-    participant_kind: ParticipantKind = ParticipantKind.SPECIALIZED_NODE
-    runtime_tier: ParticipantRuntimeTier = ParticipantRuntimeTier.PARTIAL_RUNTIME
-    participant_tier: ParticipantTier = ParticipantTier.PARTIAL_RUNTIME_NODE
-    autonomy_level: ParticipantAutonomyLevel = ParticipantAutonomyLevel.SUPERVISED
-    coordination_role: str = ""
-    participation_state: ParticipantState = ParticipantState.UNKNOWN
-    supports_local_execution: bool = False
-    supports_delegation: bool = False
-    supports_attached_session: bool = False
-    supports_capability_linkage: bool = False
-    supports_device_linkage: bool = False
-    node_class: str = ""
-    device_id: Optional[str] = None
-    runtime_session_id: Optional[str] = None
-    capability_refs: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "participant_id": self.participant_id,
-            "participant_kind": self.participant_kind.value,
-            "runtime_tier": self.runtime_tier.value,
-            "participant_tier": self.participant_tier.value,
-            "autonomy_level": self.autonomy_level.value,
-            "coordination_role": self.coordination_role,
-            "participation_state": self.participation_state.value,
-            "supports_local_execution": self.supports_local_execution,
-            "supports_delegation": self.supports_delegation,
-            "supports_attached_session": self.supports_attached_session,
-            "supports_capability_linkage": self.supports_capability_linkage,
-            "supports_device_linkage": self.supports_device_linkage,
-            "node_class": self.node_class,
-            "device_id": self.device_id,
-            "runtime_session_id": self.runtime_session_id,
-            "capability_refs": list(self.capability_refs),
-            "metadata": dict(self.metadata),
-        }
-
-
-def _participant_state_from_node_status(status: str) -> ParticipantState:
-    normalized = (status or "").lower().strip()
-    if normalized == "healthy":
-        return ParticipantState.READY
-    if normalized in {"starting"}:
-        return ParticipantState.REGISTERED
-    if normalized in {"degraded", "draining"}:
-        return ParticipantState.DEGRADED
-    if normalized in {"offline", "unhealthy"}:
-        return ParticipantState.OFFLINE
-    return ParticipantState.UNKNOWN
-
-
-def map_runtime_tier_to_participant_tier(runtime_tier: ParticipantRuntimeTier) -> ParticipantTier:
-    """Map legacy runtime tiers into explicit PR-3 participant tiers.
-
-    ``OBSERVER_ENDPOINT`` is the conservative fallback for unknown/future tiers
-    to avoid accidentally promoting unclassified participants into executors.
-    """
-    if runtime_tier == ParticipantRuntimeTier.FULL_RUNTIME:
-        return ParticipantTier.FULL_RUNTIME_HOST
-    if runtime_tier == ParticipantRuntimeTier.PARTIAL_RUNTIME:
-        return ParticipantTier.PARTIAL_RUNTIME_NODE
-    if runtime_tier == ParticipantRuntimeTier.COMMAND_ONLY:
-        return ParticipantTier.COMMAND_ENDPOINT
-    return ParticipantTier.OBSERVER_ENDPOINT
 
 
 def derive_participant_tier(
@@ -476,175 +377,6 @@ def derive_participant_tier(
     if registered:
         return ParticipantTier.COMMAND_ENDPOINT
     return ParticipantTier.OBSERVER_ENDPOINT
-
-
-def map_from_node_participant_record(record: Any) -> ParticipantModel:
-    """Map node-fabric style records into the canonical participant model."""
-    data = record if isinstance(record, dict) else getattr(record, "to_dict", lambda: {})()
-    participant_id = str(
-        _pick(data, "participant_id", "runtime_participant_id", "node_id", default="unknown_participant")
-    )
-    node_class = str(_pick(data, "architectural_class", default="") or "")
-    role = str(_pick(data, "role", default="") or "")
-    raw_caps = _pick(data, "capabilities", default=[]) or []
-    capability_refs = [str(c) for c in raw_caps if isinstance(c, str)]
-
-    class_key = node_class.lower().strip()
-    kind = ParticipantKind.SPECIALIZED_NODE
-    tier = ParticipantRuntimeTier.PARTIAL_RUNTIME
-    if class_key == "service_node":
-        kind = ParticipantKind.SERVICE_NODE
-        tier = ParticipantRuntimeTier.COMMAND_ONLY
-    elif class_key == "archived_node":
-        kind = ParticipantKind.OBSERVER
-        tier = ParticipantRuntimeTier.OBSERVER_ONLY
-
-    supports_local_execution = tier in {
-        ParticipantRuntimeTier.FULL_RUNTIME,
-        ParticipantRuntimeTier.PARTIAL_RUNTIME,
-    }
-    supports_delegation = supports_local_execution and role != "monitor"
-    participant_tier = map_runtime_tier_to_participant_tier(tier)
-
-    return ParticipantModel(
-        participant_id=participant_id,
-        participant_kind=kind,
-        runtime_tier=tier,
-        participant_tier=participant_tier,
-        autonomy_level=ParticipantAutonomyLevel.SUPERVISED,
-        coordination_role=role,
-        participation_state=_participant_state_from_node_status(str(_pick(data, "status", default=""))),
-        supports_local_execution=supports_local_execution,
-        supports_delegation=supports_delegation,
-        supports_attached_session=tier == ParticipantRuntimeTier.FULL_RUNTIME,
-        supports_capability_linkage=bool(capability_refs),
-        supports_device_linkage=bool(_pick(data, "device_id")),
-        node_class=node_class,
-        device_id=_pick(data, "device_id"),
-        capability_refs=capability_refs,
-        metadata={"mapped_from": "node_participant_record"},
-    )
-
-
-def map_from_device_participation_summary(summary: Any) -> ParticipantModel:
-    """Map device-participation style records into the canonical participant model."""
-    data = summary if isinstance(summary, dict) else getattr(summary, "to_dict", lambda: {})()
-    device_id = str(_pick(data, "device_id", default="unknown_device"))
-    participant_id = str(_pick(data, "participant_id", "runtime_participant_id", default=device_id))
-    runtime_present = bool(_pick(data, "runtime_present", default=False))
-    orchestration_eligible = bool(_pick(data, "orchestration_eligible", default=False))
-    session_id = normalize_runtime_attachment_session_id(data) or _pick(data, "session_id")
-    roles = _pick(data, "roles", default=[]) or []
-    coordination_role = (
-        str(roles[0]) if isinstance(roles, list) and roles else str(_pick(data, "coordination_role", default=""))
-    )
-
-    registered = bool(_pick(data, "registered", default=False))
-    observer_role = coordination_role == "observer_only" or bool(_pick(data, "is_support", default=False))
-    participant_tier = derive_participant_tier(
-        runtime_present=runtime_present,
-        orchestration_eligible=orchestration_eligible,
-        registered=registered,
-        observer_role=observer_role,
-        has_runtime_session=bool(session_id),
-    )
-    if participant_tier == ParticipantTier.FULL_RUNTIME_HOST:
-        tier = ParticipantRuntimeTier.FULL_RUNTIME
-    elif participant_tier == ParticipantTier.PARTIAL_RUNTIME_NODE:
-        tier = ParticipantRuntimeTier.PARTIAL_RUNTIME
-    elif participant_tier == ParticipantTier.COMMAND_ENDPOINT:
-        tier = ParticipantRuntimeTier.COMMAND_ONLY
-    else:
-        tier = ParticipantRuntimeTier.OBSERVER_ONLY
-
-    if tier == ParticipantRuntimeTier.OBSERVER_ONLY:
-        kind = ParticipantKind.OBSERVER
-    elif tier == ParticipantRuntimeTier.COMMAND_ONLY:
-        kind = ParticipantKind.TOOL_ENDPOINT
-    else:
-        kind = ParticipantKind.DEVICE_RUNTIME_HOST
-
-    if runtime_present and bool(_pick(data, "routable", default=False)):
-        state = ParticipantState.ACTIVE if session_id else ParticipantState.READY
-    elif registered:
-        state = ParticipantState.REGISTERED
-    else:
-        state = ParticipantState.UNKNOWN
-
-    supports_local_execution = tier == ParticipantRuntimeTier.FULL_RUNTIME
-    supports_delegation = supports_local_execution and not observer_role
-
-    caps = _pick(data, "capabilities", default=[]) or []
-    capability_refs = [str(c) for c in caps if isinstance(c, str)]
-    return ParticipantModel(
-        participant_id=participant_id,
-        participant_kind=kind,
-        runtime_tier=tier,
-        participant_tier=participant_tier,
-        autonomy_level=ParticipantAutonomyLevel.ASSISTED,
-        coordination_role=coordination_role,
-        participation_state=state,
-        supports_local_execution=supports_local_execution,
-        supports_delegation=supports_delegation,
-        supports_attached_session=bool(session_id) or tier == ParticipantRuntimeTier.FULL_RUNTIME,
-        supports_capability_linkage=bool(capability_refs),
-        supports_device_linkage=True,
-        device_id=device_id,
-        runtime_session_id=str(session_id) if session_id else None,
-        capability_refs=capability_refs,
-        metadata={"mapped_from": "device_participation_summary"},
-    )
-
-
-def map_from_runtime_participant_surface(payload: Dict[str, Any]) -> ParticipantModel:
-    """Map runtime dispatch/session posture payloads into canonical participant form."""
-    participant_id = str(
-        _pick(payload, "participant_id", "runtime_participant_id", "source_device_id", "device_id", default="runtime")
-    )
-    posture = str(_pick(payload, "source_runtime_posture", default="control_only") or "control_only").lower().strip()
-    coordination_role = str(_pick(payload, "coordination_role", default="") or "")
-    runtime_session_id = normalize_runtime_attachment_session_id(payload)
-    device_id = _pick(payload, "source_device_id", "device_id", "target_device_id")
-    capability_refs = []
-    raw_caps = _pick(payload, "capabilities", default=[]) or []
-    if isinstance(raw_caps, list):
-        capability_refs = [str(c) for c in raw_caps if isinstance(c, str)]
-
-    if coordination_role == "observer_only":
-        tier = ParticipantRuntimeTier.OBSERVER_ONLY
-        kind = ParticipantKind.OBSERVER
-    elif posture == "join_runtime":
-        tier = ParticipantRuntimeTier.FULL_RUNTIME
-        kind = ParticipantKind.DEVICE_RUNTIME_HOST
-    else:
-        tier = ParticipantRuntimeTier.COMMAND_ONLY
-        kind = ParticipantKind.TOOL_ENDPOINT
-
-    supports_local_execution = posture == "join_runtime" and tier != ParticipantRuntimeTier.OBSERVER_ONLY
-    supports_delegation = supports_local_execution and coordination_role not in {
-        "observer_only",
-        "target_only_executor",
-    }
-    participant_tier = map_runtime_tier_to_participant_tier(tier)
-
-    return ParticipantModel(
-        participant_id=participant_id,
-        participant_kind=kind,
-        runtime_tier=tier,
-        participant_tier=participant_tier,
-        autonomy_level=ParticipantAutonomyLevel.ASSISTED,
-        coordination_role=coordination_role,
-        participation_state=ParticipantState.ACTIVE if runtime_session_id else ParticipantState.READY,
-        supports_local_execution=supports_local_execution,
-        supports_delegation=supports_delegation,
-        supports_attached_session=bool(runtime_session_id) or posture == "join_runtime",
-        supports_capability_linkage=bool(capability_refs),
-        supports_device_linkage=bool(device_id),
-        device_id=str(device_id) if device_id else None,
-        runtime_session_id=str(runtime_session_id) if runtime_session_id else None,
-        capability_refs=capability_refs,
-        metadata={"mapped_from": "runtime_participant_surface"},
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -915,12 +647,7 @@ __all__ = [
     "ReadinessProfile",
     "RuntimePosture",
     "DiagnosticsReport",
-    "ParticipantKind",
-    "ParticipantRuntimeTier",
     "ParticipantTier",
-    "ParticipantAutonomyLevel",
-    "ParticipantState",
-    "ParticipantModel",
     # coordination
     "MeshSession",
     "MeshParticipant",
@@ -945,10 +672,6 @@ __all__ = [
     "normalize_conversation_session_id",
     "normalize_runtime_attachment_session_id",
     "normalize_delegation_transfer_session_id",
-    "map_from_node_participant_record",
-    "map_from_device_participation_summary",
-    "map_from_runtime_participant_surface",
-    "map_runtime_tier_to_participant_tier",
     "derive_participant_tier",
     "to_json",
 ]

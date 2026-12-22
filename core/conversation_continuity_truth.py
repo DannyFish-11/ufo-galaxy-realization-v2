@@ -332,10 +332,6 @@ class ConversationContinuityClass(str, Enum):
         """Numeric rank (higher = more continuity).  Used for comparisons."""
         return _CONTINUITY_CLASS_RANK[self.value]
 
-    def is_at_least(self, other: "ConversationContinuityClass") -> bool:
-        """True when this class has equal or higher continuity than *other*."""
-        return self.rank >= other.rank
-
     @property
     def is_authoritative(self) -> bool:
         """True only for ``authoritative_continuity_restored``."""

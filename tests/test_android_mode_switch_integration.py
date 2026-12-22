@@ -41,7 +41,6 @@ R.  ``record_mode_switch_in_session()`` — preserves existing posture when
     new_posture is None.
 S.  ``record_mode_switch_in_session()`` — returns None for unknown device.
 T.  ``build_mode_state_for_device()`` — correctly assembles state from registry.
-U.  ``build_cross_device_readiness_panel_dict()`` — returns expected summary keys.
 V.  Dispatch eligibility after local→cross_device switch.
 W.  Takeover eligibility after cross_device→local switch (must be blocked).
 X.  Mode switch with session_id cross-check: mismatched id skips update.
@@ -70,7 +69,6 @@ from core.android_mode_gate_policy import (
     AndroidModeState,
     GateEvalResult,
     apply_mode_switch_to_registry,
-    build_cross_device_readiness_panel_dict,
     build_mode_state_for_device,
     evaluate_android_mode_readiness,
     resolve_android_execution_gate_decision,
@@ -158,9 +156,6 @@ class TestModuleImports:
 
     def test_A9_build_mode_state_for_device_callable(self):
         assert callable(build_mode_state_for_device)
-
-    def test_A10_build_cross_device_readiness_panel_dict_callable(self):
-        assert callable(build_cross_device_readiness_panel_dict)
 
 
 # ---------------------------------------------------------------------------
@@ -1097,11 +1092,6 @@ class TestBuildModeStateForDevice:
         assert state.mode == AndroidDeviceMode.local
 
 
-# ---------------------------------------------------------------------------
-# U. build_cross_device_readiness_panel_dict — summary dict keys
-# ---------------------------------------------------------------------------
-
-
 class TestBuildCrossDeviceReadinessPanelDict:
 
     def setup_method(self):
@@ -1109,41 +1099,6 @@ class TestBuildCrossDeviceReadinessPanelDict:
 
     def teardown_method(self):
         reset_session_registry()
-
-    def test_U1_returns_dict_with_required_keys(self):
-        result = build_cross_device_readiness_panel_dict([])
-        required = [
-            "devices",
-            "cross_device_ready_count",
-            "dispatch_eligible_count",
-            "takeover_eligible_count",
-            "total_devices",
-            "_source",
-        ]
-        for key in required:
-            assert key in result, f"Missing key: {key}"
-
-    def test_U2_empty_device_list_returns_zero_counts(self):
-        result = build_cross_device_readiness_panel_dict([])
-        assert result["total_devices"] == 0
-        assert result["cross_device_ready_count"] == 0
-
-    def test_U3_per_device_dicts_include_mode_and_readiness(self):
-        register_session("dev_panel", posture="join_runtime")
-        snap = _make_snapshot()
-        with (patch("core.android_device_state_store.get_device_state_snapshot", return_value=snap),):
-            result = build_cross_device_readiness_panel_dict(["dev_panel"])
-
-        assert result["total_devices"] == 1
-        assert len(result["devices"]) == 1
-        device_dict = result["devices"][0]
-        assert "mode" in device_dict
-        assert "is_cross_device_ready" in device_dict
-
-    def test_U4_source_annotation_present(self):
-        result = build_cross_device_readiness_panel_dict([])
-        assert "_source" in result
-        assert "ANDROID_MODE_GATE_POLICY_V1" in result["_source"]
 
 
 # ---------------------------------------------------------------------------

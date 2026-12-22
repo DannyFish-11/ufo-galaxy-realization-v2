@@ -1,5 +1,7 @@
 # 双仓（V2 + Android）完整认知审查与治理收口基线（中文）
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > 目标仓：`DannyFish-11/ufo-galaxy-realization-v2`
 >
 > 联动仓：`DannyFish-11/ufo-galaxy-android`

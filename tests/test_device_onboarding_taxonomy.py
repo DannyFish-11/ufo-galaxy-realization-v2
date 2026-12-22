@@ -72,10 +72,43 @@ def test_capabilities_become_classes_and_unknown_words_are_not_guessed():
     assert tx.capability_classes(["turn_on"], ha_domain="light") == ["HOME_LIGHT", "HOME_POWER"]
 
 
-def test_only_subjects_can_initiate():
-    assert tx.can_initiate(tx.FULL_RUNTIME_HOST)
-    for m in (tx.PARTIAL_RUNTIME_DEVICE, tx.ADAPTER_BRIDGED_DEVICE, tx.OBSERVER_TELEMETRY_DEVICE):
-        assert not tx.can_initiate(m)
+def test_position_comes_from_what_the_device_says_not_its_type():
+    """一张表五种位置;推导只看执行模型和自述里的声明,函数根本拿不到设备类型。"""
+    assert tx.position_of(tx.FULL_RUNTIME_HOST) == "relative_subject"
+    assert tx.position_of(tx.PARTIAL_RUNTIME_DEVICE) == "member"
+    assert tx.position_of(tx.COMMAND_ORIENTED_DEVICE) == "member"
+    assert tx.position_of(tx.ADAPTER_BRIDGED_DEVICE) == "bridged"
+    assert tx.position_of(tx.OBSERVER_TELEMETRY_DEVICE) == "observer"
+    # 跑着载体的电脑:客户端只收单条命令,但自述说能装桥接 Agent → 有界相对主体
+    carrier = {"self_description": {"declares": {"hosts_agent": "bridge/1"}}}
+    assert tx.position_of(tx.COMMAND_ORIENTED_DEVICE, carrier) == "relative_subject"
+    # 由桥代讲的设备说什么都还是被接入设备
+    assert tx.position_of(tx.ADAPTER_BRIDGED_DEVICE, carrier) == "bridged"
+    assert set(tx.POSITION_LABELS) == {p.value for p in tx.DevicePosition}
+
+
+def test_a_window_is_where_a_person_can_talk_and_not_a_position():
+    watch = {"answers_decisions": True, "shows_request_progress": False}
+    assert tx.has_window(watch) and tx.position_of(tx.PARTIAL_RUNTIME_DEVICE, watch) == "member"
+    carrier = {"answers_decisions": False, "self_description": {"declares": {"hosts_agent": "bridge/1"}}}
+    assert not tx.has_window(carrier) and tx.position_of(tx.COMMAND_ORIENTED_DEVICE, carrier) == "relative_subject"
+    assert not tx.has_window(None)
+
+
+def test_position_is_only_for_telling_people_and_the_model():
+    """位置只拿来说给人和模型听。谁按它写分支,就又回到了按设备类型决定行为。"""
+    import re
+    from pathlib import Path
+
+    root = Path(tx.__file__).resolve().parents[2]
+    allowed = {"taxonomy.py", "service.py", "device_card.py"}
+    offenders = [
+        str(f.relative_to(root))
+        for top in ("core", "galaxy_gateway", "launcher")
+        for f in (root / top).rglob("*.py")
+        if f.name not in allowed and re.search(r"\bDevicePosition\b|\bposition_of\b", f.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
 
 
 # ── 真实登记路径 → 真实解析器 ─────────────────────────────────────────────

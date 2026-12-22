@@ -30,7 +30,7 @@
 |---|---|---|
 | 设备身份与状态写权威 | `core/unified/device_manager.py`(UDM) | `register_device` 一次登记,自动:能力上 CapabilityBus(`device__<id>__<cap>`)、同化进能力图、同步 CapabilityAuthority、登记为 NATS Worker、喂给设备解析平面 |
 | 连接与在线态权威 | `core/unified/connection_manager.py`(UCM) | `UCM_CONNECTION_AUTHORITY`;`get_presence_view()` 是在线/可路由的权威投影 |
-| 单设备读契约 | `contracts/registered_runtime_device.py` | 已有 `platform` / 细分 `device_type` / `form_factor` / `execution_model`(full_runtime_host · partial_runtime_device · command_oriented · observer_telemetry · **adapter_bridged_device**)/ `participant_tier` / `attached_via_adapter` + `bridge_id` |
+| 单设备读契约 | `contracts/registered_runtime_device.py` | 已有 `platform` / 细分 `device_type` / `form_factor` / `execution_model`(full_runtime_host · partial_runtime_device · command_oriented · observer_telemetry · **adapter_bridged_device**)/ `attached_via_adapter` + `bridge_id` |
 | 设备→驱动 | `registry/device_node_map.yaml` + `core/device_node_resolver.py` + `core/node_activation_policy.py` + `launcher/launcher_adapter` | 按 AIP 细分类型 → 传输 → 能力 解析到节点,按需拉起 |
 | 传输 | `core/aip_transport.py` + `core/adapters/` | 同一条 AIP v3 消息走 WS / Tailscale P2P / MQTT / TCP / UDP / BLE |
 | 消息总线 | `core/nats_bus.py` | 核心组件;无外部 NATS 时自起内嵌,有 Tailscale 时绑 100.x |
@@ -55,19 +55,32 @@
 
 ---
 
-## 2. 统一模型:三种角色,全部复用已有契约词汇
+## 2. 统一模型:一个中心,多个相对主体
 
-不新造角色枚举。`RegisteredRuntimeDevice` 已经给了全部词汇,这里只规定**怎么取值**:
+全系统只有这一套设备分类,取值在 `core/device_onboarding/taxonomy.py` 的 `DevicePosition`。它**只说给模型和人听**:
+派给谁由模型看设备自己报的动作决定,准不准做由在线、名册、权限过滤,没有一行代码按位置分支
+(`tests/test_device_onboarding_taxonomy.py` 守着这条)。
 
-| 角色 | 例子 | `execution_model` | `participant_tier` | 进 tailnet | 讲 AIP v3 | 能发起 |
-|---|---|---|---|---|---|---|
-| **中心主体** | 跑智能体的电脑 | `full_runtime_host` | `primary` | 是 | 原生 | 能 |
-| **有界相对主体** | 手机(本地模型、本地判断) | `full_runtime_host` | `secondary` | 是 | 原生 | 有界(见 DISTRIBUTED_SUBJECT_CONTRACT) |
-| **成员** | 手表、其他电脑、树莓派、edge worker | `partial_runtime_device` / `command_oriented_device` | `secondary` | 是 | 原生 | 只响应 |
-| **被接入设备** | 灯、插座、Matter、投屏、打印机 | `adapter_bridged_device` | `bridged` | 否 | 由桥代讲 | 不能,只上报 |
-| 只观测设备 | 纯传感器 | `observer_telemetry_device` | `observer` | 视情况 | 视情况 | 不能 |
+| 位置 | 例子 | 怎么认出来 | 有对话窗口 | 进 tailnet | 讲 AIP v3 |
+|---|---|---|---|---|---|
+| **中心主体** | 跑着中心智能体的那台电脑 | 它自己 | 有(面板) | 是 | 原生 |
+| **有界相对主体** | 手机(自带本地模型、循环、执行);跑着桥接 Agent 载体的电脑 | 登记时报完整运行时,或自述里 `hosts_agent` 有值 | 手机有,电脑载体没有 | 是 | 原生 |
+| **成员** | 手表、只跑客户端的电脑、树莓派、edge worker | 自己讲 AIP v3、按指令做事 | 手表有,其余没有 | 是 | 原生 |
+| **被接入设备** | 灯、插座、Matter、投屏、打印机 | 有 `bridge_id` | 没有 | 否 | 由桥代讲 |
+| **只观测设备** | 纯传感器 | 只有传感类能力 | 没有 | 视情况 | 视情况 |
 
-"能不能发起任务"由 `can_initiate` 派生(`execution_model == full_runtime_host`),不由设备自报。
+**有没有对话窗口是另一件事**,和位置互不推导。不另加声明,由设备已有的两项推出(`taxonomy.has_window`):
+能把问题摆到人面前并交回回答(`answers_decisions`),或会显示自己发起的请求的进度(`shows_request_progress`)。
+
+- 有窗口的设备(电脑面板、手机、手表)上说的话,进**同一条对话主线**,共用一份上下文;回答只回到说话的那个窗口。
+- 没有窗口的设备只提供能力和状态,由中心来协调。
+- 手机打开跨设备以后,是带着自己那一整套(本地模型、循环、执行)作为一个整体接进来的;关掉以后上下文交还给它,
+  它自己接着跑。
+
+还有几样东西名字像分类、其实说的是别的,不与上表重复,保留:`execution_model`(设备能跑到什么程度,位置由它推出)、
+`ParticipantTier`(此刻能不能承接执行)、`core.mesh` 的 `DeviceRole`(感知 / 动作 / 在场,能力标签)、
+`core.cross_device_policy` 的 `DeviceRole`(一件任务里谁发起、谁执行)、`NodeParticipantKind`(节点不是设备)、
+`DeviceProfileClass`(设备有没有明说能跑 Agent)、`DeviceType` / `AIPDeviceType`(硬件是什么,只用来找驱动)。
 
 **桥(bridge)**:一个跑在某台成员上、一边讲厂商协议一边讲 AIP v3 的适配者。被接入设备在 UDM 里
 `bridge_id = "<桥类型>:<桥实例>"`(如 `ha:192.168.1.20:8123`),下行命令由桥执行。

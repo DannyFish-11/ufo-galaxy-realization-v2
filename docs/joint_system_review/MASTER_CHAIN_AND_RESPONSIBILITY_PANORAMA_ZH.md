@@ -1,5 +1,7 @@
 # 基于双仓完整真实代码的最终主链与系统职责全景审查（中文）
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **定位**：本文是针对 `DannyFish-11/ufo-galaxy-realization-v2`（V2 中心仓）与 `DannyFish-11/ufo-galaxy-android`（Android 端仓）的最终全景级系统审查。所有结论以真实代码路径、函数名、模块名为锚点，不含文档噪音，不含含糊抽象。  
 > **代码基准**：V2 本仓截至最新合入 PR（覆盖 PR-533 及其后所有收口 PR）；Android 仓以 `bfddd285a0116efd999ad0a866258a5de8a73f4f` 为代码锚点及文档引用。
 

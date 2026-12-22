@@ -1,5 +1,7 @@
 # 双仓执行模型预实施基线（代码实况版）
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > 范围：`DannyFish-11/ufo-galaxy-realization-v2` + `DannyFish-11/ufo-galaxy-android`（以 V2 仓内可验证代码证据为准）  
 > 目的：在后续实现波次前，先锁定“真实运行路径/边界/缺口”的统一基线。  
 > 约束：本基线不做新功能实现，不做 roadmap 许诺，只陈述当前代码已证实事实。

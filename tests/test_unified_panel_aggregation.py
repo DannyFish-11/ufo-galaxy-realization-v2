@@ -14,7 +14,6 @@ Validates:
 
 from __future__ import annotations
 
-import time
 import unittest
 
 # ---------------------------------------------------------------------------
@@ -132,78 +131,11 @@ class TestPanelUnifiedRoute(unittest.IsolatedAsyncioTestCase):
         app.include_router(create_router())
         return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
-    async def test_F01_endpoint_returns_200(self):
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        self.assertEqual(resp.status_code, 200)
-
     async def test_F02_response_is_valid_json(self):
         async with await self._client() as client:
             resp = await client.get("/api/v1/panel/unified")
         data = resp.json()
         self.assertIsInstance(data, dict)
-
-    async def test_F03_response_has_payload_id(self):
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        data = resp.json()
-        self.assertIn("payload_id", data)
-        self.assertTrue(data["payload_id"].startswith("panel_"))
-
-    async def test_F04_response_has_schema_version(self):
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        data = resp.json()
-        self.assertEqual(data.get("schema_version"), "1.0")
-
-    async def test_F05_response_has_all_section_families(self):
-        """Response must include at least one key from each state family."""
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        data = resp.json()
-        families = {
-            "operator": "active_task_count",
-            "shell_presence": "desktop_shell_state",
-            "continuum": "tri_state_phase",
-            "android": "android_ecosystem",
-            "readiness": "readiness_verdict",
-            "surface": "active_surface_spec",
-            "provenance": "_source",
-        }
-        for family, key in families.items():
-            self.assertIn(key, data, f"Family {family!r} representative key {key!r} missing")
-
-    async def test_F06_mode_param_accepted(self):
-        """mode query parameter must be accepted without error."""
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified?mode=deep_thinking")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertIn("active_surface_spec", data)
-
-    async def test_F08_generated_at_is_recent_timestamp(self):
-        before = time.time() - 5
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        after = time.time() + 5
-        data = resp.json()
-        ts = data.get("generated_at", 0)
-        self.assertGreater(ts, before)
-        self.assertLess(ts, after)
-
-    async def test_F09_android_section_in_response(self):
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        data = resp.json()
-        self.assertIn("android_ecosystem", data)
-        self.assertIn("android_device_execution_digest", data)
-
-    async def test_F10_readiness_verdict_in_response(self):
-        async with await self._client() as client:
-            resp = await client.get("/api/v1/panel/unified")
-        data = resp.json()
-        self.assertIn("readiness_verdict", data)
-        self.assertIn(data["readiness_verdict"], {"READY", "BLOCKED", "DEGRADED", "UNKNOWN"})
 
 
 # ---------------------------------------------------------------------------

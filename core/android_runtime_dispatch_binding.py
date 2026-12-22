@@ -106,7 +106,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — posture field is
+* PR-1  (``contracts.source_posture_contract``) — posture field is
   validated against the contract-layer canonicalization rules.
 * PR-3  (``core.canonical_handoff_path``) — the canonical handoff path
   consumes the binding record's contract_id when constructing envelopes.

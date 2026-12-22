@@ -1290,59 +1290,6 @@ class TestContractsPackageReExports:
 # ---------------------------------------------------------------------------
 
 
-class TestRuntimeRecoveryRoute:
-    def test_route_present(self):
-        from core.routes.projection import create_router
-
-        router = create_router()
-        routes = [r.path for r in router.routes]
-        assert "/api/v1/projection/runtime/recovery" in routes
-
-    def test_route_returns_valid_json(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app)
-        resp = client.get("/api/v1/projection/runtime/recovery")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert isinstance(data, dict)
-
-    def test_route_stable_top_level_keys(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app)
-        resp = client.get("/api/v1/projection/runtime/recovery")
-        data = resp.json()
-        for key in (
-            "summary_id",
-            "overall_status",
-            "incident_count",
-            "resolved_incident_count",
-            "pending_incident_count",
-            "needs_intervention_count",
-            "replay_required",
-            "resume_allowed",
-            "merge_confirmation_required",
-            "has_barrier",
-            "recommended_action_types",
-            "most_recent_incident_type",
-            "most_recent_recovery_id",
-            "reason",
-            "metadata",
-        ):
-            assert key in data, f"Missing key in recovery route response: {key}"
-
-
 # ---------------------------------------------------------------------------
 # Test: MultiDeviceRuntimeProjection integration
 # ---------------------------------------------------------------------------

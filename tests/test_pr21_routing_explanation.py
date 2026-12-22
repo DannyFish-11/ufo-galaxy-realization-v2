@@ -841,17 +841,3 @@ class TestGetExplanationHints:
 # ---------------------------------------------------------------------------
 # 35-36. Integration endpoint
 # ---------------------------------------------------------------------------
-
-
-class TestRoutingExplanationEndpoint:
-    def _get_router(self):
-        from core.routes.projection import create_router
-
-        return create_router()
-
-    def test_endpoint_registered(self):
-        from fastapi import APIRouter
-
-        router = self._get_router()
-        routes = [r.path for r in router.routes]
-        assert "/api/v1/projection/routing-explanation" in routes

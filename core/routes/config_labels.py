@@ -368,7 +368,6 @@ LABELS: Dict[str, str] = {
     "GALAXY_TASK_LEDGER_PATH": "任务成本账本路径",
     "GALAXY_TASK_ALLOCATION_STATE_PATH": "任务分配真相文件",
     "GALAXY_TASK_GRAPH_STATE_PATH": "任务图状态文件",
-    "GALAXY_LAST_OPERATOR_ACTION_STATE_PATH": "面板最近操作记录",
     # ── security ──
     "GALAXY_PEER_TRUST_PATH": "设备信任名单文件",
     # ── advanced ──

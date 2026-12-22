@@ -12,20 +12,13 @@ from core.schemas.ugcp import (
     UGCP_CANONICAL_PARTICIPANT_TIERS_PR3_SENTINEL,
     UGCP_SHARED_SCHEMA_FAMILY_AUTHORITY,
     UGCP_SHARED_SCHEMA_FAMILY_PR2_SENTINEL,
-    ParticipantKind,
-    ParticipantRuntimeTier,
-    ParticipantState,
-    ParticipantTier,
     RuntimeTruth,
     TaskTruth,
     TerminalReason,
     TerminalState,
     map_from_delegated_dispatch_record,
     map_from_delegated_handoff_contract,
-    map_from_device_participation_summary,
     map_from_message_interop_payload,
-    map_from_node_participant_record,
-    map_from_runtime_participant_surface,
     map_from_runtime_session_snapshot,
     map_from_task_envelope,
 )
@@ -220,100 +213,3 @@ def test_map_from_message_interop_payload_accepts_conversation_session_aliases()
     mapped = map_from_message_interop_payload(payload)
 
     assert mapped.control_session_id == "conv_4b"
-
-
-def test_map_from_node_participant_record_maps_service_node_command_only() -> None:
-    mapped = map_from_node_participant_record(
-        {
-            "node_id": "svc-1",
-            "architectural_class": "service_node",
-            "role": "tool",
-            "status": "healthy",
-            "capabilities": ["ocr", "extract"],
-        }
-    )
-
-    assert mapped.participant_id == "svc-1"
-    assert mapped.participant_kind is ParticipantKind.SERVICE_NODE
-    assert mapped.runtime_tier is ParticipantRuntimeTier.COMMAND_ONLY
-    assert mapped.participant_tier is ParticipantTier.COMMAND_ENDPOINT
-    assert mapped.participation_state is ParticipantState.READY
-    assert mapped.supports_capability_linkage is True
-
-
-def test_map_from_device_participation_summary_maps_full_runtime_host() -> None:
-    mapped = map_from_device_participation_summary(
-        {
-            "device_id": "dev-1",
-            "runtime_present": True,
-            "orchestration_eligible": True,
-            "registered": True,
-            "routable": True,
-            "session_id": "rt-1",
-            "roles": ["participant"],
-            "capabilities": ["screen", "touch"],
-        }
-    )
-
-    assert mapped.participant_id == "dev-1"
-    assert mapped.participant_kind is ParticipantKind.DEVICE_RUNTIME_HOST
-    assert mapped.runtime_tier is ParticipantRuntimeTier.FULL_RUNTIME
-    assert mapped.participant_tier is ParticipantTier.FULL_RUNTIME_HOST
-    assert mapped.participation_state is ParticipantState.ACTIVE
-    assert mapped.supports_attached_session is True
-    assert mapped.supports_local_execution is True
-
-
-def test_map_from_runtime_participant_surface_maps_observer_role() -> None:
-    mapped = map_from_runtime_participant_surface(
-        {
-            "source_device_id": "dev-obs",
-            "source_runtime_posture": "join_runtime",
-            "coordination_role": "observer_only",
-            "runtime_session_id": "rs-obs",
-        }
-    )
-    assert mapped.participant_id == "dev-obs"
-    assert mapped.participant_kind is ParticipantKind.OBSERVER
-    assert mapped.runtime_tier is ParticipantRuntimeTier.OBSERVER_ONLY
-    assert mapped.participant_tier is ParticipantTier.OBSERVER_ENDPOINT
-    assert mapped.participation_state is ParticipantState.ACTIVE
-    assert mapped.supports_delegation is False
-
-
-def test_map_from_runtime_participant_surface_accepts_runtime_attachment_session_alias() -> None:
-    mapped = map_from_runtime_participant_surface(
-        {
-            "source_device_id": "dev-runtime",
-            "source_runtime_posture": "join_runtime",
-            "runtime_attachment_session_id": "rt-attach-runtime",
-        }
-    )
-
-    assert mapped.runtime_session_id == "rt-attach-runtime"
-    assert mapped.participation_state is ParticipantState.ACTIVE
-
-
-def test_map_from_device_participation_summary_maps_partial_runtime_node() -> None:
-    mapped = map_from_device_participation_summary(
-        {
-            "device_id": "dev-partial",
-            "runtime_present": True,
-            "orchestration_eligible": False,
-            "registered": True,
-            "routable": True,
-        }
-    )
-    assert mapped.runtime_tier is ParticipantRuntimeTier.PARTIAL_RUNTIME
-    assert mapped.participant_tier is ParticipantTier.PARTIAL_RUNTIME_NODE
-
-
-def test_map_from_device_participation_summary_accepts_runtime_attachment_session_alias() -> None:
-    mapped = map_from_device_participation_summary(
-        {
-            "device_id": "dev-attach",
-            "runtime_attachment_session_id": "rt-attach-device",
-            "registered": True,
-        }
-    )
-    assert mapped.runtime_session_id == "rt-attach-device"

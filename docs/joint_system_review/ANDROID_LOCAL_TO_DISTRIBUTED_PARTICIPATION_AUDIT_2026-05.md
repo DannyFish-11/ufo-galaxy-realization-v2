@@ -1,5 +1,7 @@
 # Android 本地态 → 跨设备启用 → 分布式参与 代码审计基线（Follow-up on #1129）
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > 审计问题：**Android 到底在什么“真实代码条件”下，才从 local-only 进入 true cross-device-enabled / distributed-network participant。**  
 > 范围：仅做审计/澄清/基线硬化；不实现新状态机或新功能。
 

@@ -1,5 +1,7 @@
 # Galaxy-Nexus × Galaxy-Android 双仓联合深度系统审查
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **审查范围**：`DannyFish-11/ufo-galaxy-realization-v2`（V2，Python）+ `DannyFish-11/ufo-galaxy-android`（Android，Kotlin）
 >
 > **审查方法**：基于两个仓库真实代码，不以文档为主要依据。对每个判断提供代码坐标作为证据。

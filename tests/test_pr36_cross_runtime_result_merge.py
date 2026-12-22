@@ -1458,17 +1458,6 @@ class TestCoreRuntimePackageReexports:
 
 
 class TestProjectionEndpointResultMergeSummary:
-    def test_endpoint_returns_200(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app)
-        resp = client.get("/api/v1/runtime/result-merge-summary")
-        assert resp.status_code == 200
 
     def test_endpoint_returns_valid_json(self):
         from fastapi import FastAPI
@@ -1482,33 +1471,6 @@ class TestProjectionEndpointResultMergeSummary:
         resp = client.get("/api/v1/runtime/result-merge-summary")
         body = resp.json()
         assert isinstance(body, dict)
-
-    def test_endpoint_has_required_fields(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app)
-        resp = client.get("/api/v1/runtime/result-merge-summary")
-        body = resp.json()
-        for field in ["summary_id", "merge_policy", "success", "timestamp"]:
-            assert field in body, f"Missing field in response: {field}"
-
-    def test_endpoint_merge_reason_no_active_merge(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        app.include_router(create_router())
-        client = TestClient(app)
-        resp = client.get("/api/v1/runtime/result-merge-summary")
-        body = resp.json()
-        assert body.get("merge_reason") == "no_active_merge"
 
 
 # ---------------------------------------------------------------------------

@@ -59,8 +59,6 @@ import uuid
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -1143,44 +1141,6 @@ class TestCoreRuntimeReExports:
 # ---------------------------------------------------------------------------
 # 44. Projection endpoint — GET /api/v1/runtime/source-dispatch-summary
 # ---------------------------------------------------------------------------
-
-
-class TestSourceDispatchSummaryEndpoint:
-    def test_endpoint_exists_and_returns_200(self):
-        """GET /api/v1/runtime/source-dispatch-summary should return 200."""
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        router = create_router()
-        app.include_router(router)
-
-        client = TestClient(app)
-        response = client.get("/api/v1/runtime/source-dispatch-summary")
-        assert response.status_code == 200
-
-    def test_endpoint_returns_json_with_mode(self):
-        """GET /api/v1/runtime/source-dispatch-summary returns JSON with mode field."""
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router
-
-        app = FastAPI()
-        router = create_router()
-        app.include_router(router)
-
-        client = TestClient(app)
-        response = client.get("/api/v1/runtime/source-dispatch-summary")
-        body = response.json()
-        assert "mode" in body
-        assert "success" in body or "summary_id" in body
 
 
 # ---------------------------------------------------------------------------

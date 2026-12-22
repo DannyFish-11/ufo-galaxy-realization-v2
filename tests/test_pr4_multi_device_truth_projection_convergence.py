@@ -217,41 +217,6 @@ class TestTruthProjectionBoundaryPR4Entries:
         assert entry.role == BoundaryRole.CANONICAL_TRUTH
         assert entry.lifecycle_owner is True
 
-    def test_multi_device_truth_convergence_in_catalog(self):
-        from core.truth_projection_boundary import (
-            BoundaryRole,
-            build_truth_projection_boundary_catalog,
-        )
-
-        catalog = build_truth_projection_boundary_catalog()
-        entry = next((e for e in catalog if e.surface_id == "multi_device_truth_convergence"), None)
-        assert entry is not None
-        assert entry.role == BoundaryRole.SYNCHRONIZATION_MAPPING
-        assert entry.lifecycle_owner is False
-
-    def test_formation_truth_convergence_projection_in_catalog(self):
-        from core.truth_projection_boundary import (
-            BoundaryRole,
-            build_truth_projection_boundary_catalog,
-        )
-
-        catalog = build_truth_projection_boundary_catalog()
-        entry = next((e for e in catalog if e.surface_id == "formation_truth_convergence_projection"), None)
-        assert entry is not None
-        assert entry.role == BoundaryRole.PROJECTION_READ_MODEL
-        assert entry.lifecycle_owner is False
-
-    def test_topology_truth_convergence_projection_in_catalog(self):
-        from core.truth_projection_boundary import (
-            BoundaryRole,
-            build_truth_projection_boundary_catalog,
-        )
-
-        catalog = build_truth_projection_boundary_catalog()
-        entry = next((e for e in catalog if e.surface_id == "topology_truth_convergence_projection"), None)
-        assert entry is not None
-        assert entry.role == BoundaryRole.PROJECTION_READ_MODEL
-
 
 # ---------------------------------------------------------------------------
 # I) multi_device_projection_canonicalization — PR-4 sentinel

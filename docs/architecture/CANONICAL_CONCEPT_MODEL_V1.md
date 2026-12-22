@@ -28,25 +28,9 @@ This artifact defines a single canonical concept model shared by:
 
 ## Canonical participant model (primary abstraction)
 
-`core.schemas.ugcp.shared.ParticipantModel` is the canonical participant abstraction for
-runtime/system actors. It is additive and compatibility-safe, and is designed to sit
-above existing node/device/runtime structures while preserving current behavior.
-
-The model explicitly captures:
-
-- participant kind
-- runtime tier
-- autonomy level
-- coordination role
-- readiness/participation state
-- support surfaces (`local_execution`, `delegation`, `attached_session`)
-- linkage surfaces (`device_id`, `capability_refs`)
-
-Low-risk adapters map existing node/device/runtime records into this model:
-
-- `map_from_node_participant_record(...)`
-- `map_from_device_participation_summary(...)`
-- `map_from_runtime_participant_surface(...)`
+设备在系统里的位置只有一套分类:中心主体 / 有界相对主体 / 成员 / 被接入设备 / 只观测设备,见
+`docs/architecture/DEVICE_ONBOARDING_PLANE_V1.md` 第 2 节与 `core/device_onboarding/taxonomy.py` 的 `DevicePosition`。
+原来的 `core.schemas.ugcp.shared.ParticipantModel`(参与者类型 / 运行时层级 / 自主级别)没有任何生产代码使用,已删除。
 
 ## Cross-plane boundary contract index
 

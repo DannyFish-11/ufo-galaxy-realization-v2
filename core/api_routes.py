@@ -35,6 +35,7 @@ Domain → 子模块映射：
   /api/v1/channels      → core/routes/channels.py     （渠道插件）
   /api/v1/federation    → core/routes/federation.py   （多实例联邦）
   /api/v1/projection    → core/routes/projection.py   （运行时状态投影）
+  /api/v1/runtime       → core/routes/runtime_takeover.py（别的机器把活交到这台）
   /api/v1/operator      → core/routes/operator.py     （算子检查面 ★ PR-510）
   /api/v1/panel         → core/routes/panel.py         （统一面板聚合 ★ PR-1）
   /api/v1/stream        → (inline SSE endpoint below)  （服务端推送流）
@@ -512,6 +513,13 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
         router.include_router(projection_routes.create_router(), dependencies=_auth_deps)
     except Exception as _e:
         logger.warning("投影路由加载失败（可选）: %s", _e)
+    # 别的机器把一件活交到这台来干(交接信封 → 本机执行 → 结果)
+    try:
+        from core.routes import runtime_takeover as runtime_takeover_routes
+
+        router.include_router(runtime_takeover_routes.create_router(), dependencies=_auth_deps)
+    except Exception as _e:
+        logger.warning("交接执行路由加载失败（可选）: %s", _e)
     # PR-16: Cross-Plane Contract Map — read-only contract introspection endpoints
     # PR-19: Reliability Contract — GET /api/v1/contracts/reliability is also
     #        served by this router (delivery semantics for existing runtime paths).

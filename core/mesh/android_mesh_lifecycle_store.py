@@ -52,7 +52,6 @@ Android GalaxyConnectionService.kt 在 ``parallel_subtask`` 路径中会依次�
 :func:`record_mesh_leave`
 :func:`get_sessions_for_device`
 :func:`get_all_active_sessions`
-:func:`build_android_lifecycle_truth`
 """
 
 from __future__ import annotations
@@ -84,7 +83,6 @@ __all__ = [
     "record_mesh_leave",
     "get_sessions_for_device",
     "get_all_active_sessions",
-    "build_android_lifecycle_truth",
 ]
 
 logger = logging.getLogger("Galaxy.Mesh.AndroidLifecycle")
@@ -667,37 +665,3 @@ def get_all_active_sessions() -> List[AndroidMeshSessionRecord]:
     except Exception as exc:
         logger.warning("get_all_active_sessions: %s", exc)
         return []
-
-
-def build_android_lifecycle_truth() -> Dict[str, Any]:
-    """构建供运营端消费的 Android mesh 生命周期真值快照。
-
-    返回的字典包含：
-
-    * ``active_session_count`` — 当前活跃（非 LEFT）session 数量。
-    * ``total_session_count`` — 存储中的 session 总数。
-    * ``active_sessions`` — 活跃 session 的序列化列表。
-    * ``_source`` — 模块标识。
-    * ``_timestamp`` — 快照时间戳。
-    """
-    try:
-        store = get_android_mesh_lifecycle_store()
-        active = store.get_all_active_sessions()
-        total = store.session_count()
-        return {
-            "active_session_count": len(active),
-            "total_session_count": total,
-            "active_sessions": [s.to_dict() for s in active],
-            "_source": "core.mesh.android_mesh_lifecycle_store.build_android_lifecycle_truth",
-            "_timestamp": time.time(),
-        }
-    except Exception as exc:
-        logger.warning("build_android_lifecycle_truth: %s", exc)
-        return {
-            "active_session_count": 0,
-            "total_session_count": 0,
-            "active_sessions": [],
-            "_source": "core.mesh.android_mesh_lifecycle_store.build_android_lifecycle_truth",
-            "_error": str(exc),
-            "_timestamp": time.time(),
-        }

@@ -2391,12 +2391,6 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "advanced",
         "description": "任务图状态文件（留空=用内置默认位置）",
     },
-    "GALAXY_LAST_OPERATOR_ACTION_STATE_PATH": {
-        "default": "",
-        "type": "string",
-        "category": "advanced",
-        "description": "面板最近操作记录（留空=runtime/panel_last_operator_action.json）",
-    },
     "GALAXY_PEER_TRUST_PATH": {
         "default": "",
         "type": "string",

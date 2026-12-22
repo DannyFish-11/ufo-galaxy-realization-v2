@@ -835,69 +835,6 @@ class TestBodyMeshRegistryIntegration:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionEndpoint:
-    def test_endpoint_registered_in_router(self):
-        """Router has GET /api/v1/mesh/memberships route."""
-        from core.routes.projection import create_router
-
-        router = create_router()
-        route_paths = [r.path for r in router.routes]
-        assert "/api/v1/mesh/memberships" in route_paths
-
-    def test_endpoint_returns_valid_structure(self):
-        """Endpoint response has expected keys."""
-        import asyncio
-        from unittest.mock import patch
-
-        from core.routes.projection import create_router
-
-        router = create_router()
-
-        # Find the route handler
-        handler = None
-        for route in router.routes:
-            if hasattr(route, "path") and route.path == "/api/v1/mesh/memberships":
-                handler = route.endpoint
-                break
-
-        assert handler is not None
-
-        with patch("core.mesh.body_mesh_registry.get_body_mesh_registry") as mock_reg:
-            mock_registry = MagicMock()
-            mock_registry.get_mesh_memberships.return_value = []
-            mock_reg.return_value = mock_registry
-
-            response = asyncio.run(handler())
-            body = json.loads(response.body)
-            assert "mesh_id" in body
-            assert "total" in body
-            assert "memberships" in body
-            assert isinstance(body["memberships"], list)
-
-    def test_endpoint_handles_exception_gracefully(self):
-        """Endpoint does not raise when registry throws."""
-        import asyncio
-        from unittest.mock import patch
-
-        from core.routes.projection import create_router
-
-        router = create_router()
-        handler = None
-        for route in router.routes:
-            if hasattr(route, "path") and route.path == "/api/v1/mesh/memberships":
-                handler = route.endpoint
-                break
-
-        with patch(
-            "core.mesh.body_mesh_registry.get_body_mesh_registry",
-            side_effect=RuntimeError("registry unavailable"),
-        ):
-            response = asyncio.run(handler())
-            body = json.loads(response.body)
-            assert body["total"] == 0
-            assert "error" in body
-
-
 # ---------------------------------------------------------------------------
 # 14. to_compact_summary
 # ---------------------------------------------------------------------------

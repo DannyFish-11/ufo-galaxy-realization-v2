@@ -1,5 +1,7 @@
 # Desktop Display Boundaries
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **Canonical architectural contract** — this document is the authoritative
 > definition of what belongs on each display layer of the Galaxy desktop
 > runtime.  All surfaces, docs, and tests must conform to this contract.

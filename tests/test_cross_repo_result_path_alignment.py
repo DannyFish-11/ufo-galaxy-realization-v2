@@ -31,8 +31,8 @@ H  REST result endpoint — response carries the canonical status in the payload
 
 from __future__ import annotations
 
-import os
 import asyncio
+import os
 import uuid
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch

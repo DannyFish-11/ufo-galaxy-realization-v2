@@ -49,7 +49,7 @@ Most mapping tables use:
 
 | center concept / surface | android concept / surface | cls | notes |
 |---|---|---|---|
-| `participant` (`core.schemas.ugcp.ParticipantModel`) | `participant` (UGCP-aligned naming target) | `≡` | Canonical concept shared by both repos. A real runtime/system actor in execution and coordination. Android side adopts this name under UGCP alignment. |
+| `participant` (`core.device_onboarding.taxonomy.DevicePosition`) | `participant` (UGCP-aligned naming target) | `≡` | Canonical concept shared by both repos. A real runtime/system actor in execution and coordination. Android side adopts this name under UGCP alignment. |
 | `device` (`core.unified.device_manager`, `contracts.registered_runtime_device.RegisteredRuntimeDevice`) | `device` (device registration/identity surface) | `≡` | Hardware/software endpoint identity carrying platform facts, transport, and declared capabilities. Identity anchor in both repos. |
 | `runtime` (`core.attached_runtime_session_registry`, runtime host surfaces) | `runtime` / `runtime host` (Android local execution host) | `≈` | Both repos treat runtime as an executable host surface. Center side governs runtime truth authority; Android side is a runtime-profile participant (not a parallel truth authority). |
 | `capability` (`contracts.RuntimeCapabilityProfile`, `core.unified.capability_contract.CapabilityContract`) | `capability` (Android capability report surface) | `≈` | Both repos use capability as a declared ability surface. Center side governs capability-routing and readiness; Android side reports capabilities as evidence, not as identity replacement. |
@@ -172,7 +172,6 @@ trace_id → task_id → control_session_id → runtime_session_id → mesh_sess
 
 | canonical concept | center grounding | android grounding | cls | notes |
 |---|---|---|---|---|
-| `ParticipantModel` (`core.schemas.ugcp.shared`) | `core.schemas.ugcp.ParticipantModel` | UGCP-aligned participant concept (alignment target) | `≡` | Canonical participant model; both repos target this vocabulary. |
 | `TaskEnvelope` (`core.schemas.ugcp`) | `core.schemas.task_envelope.TaskEnvelope` (center) | Task envelope / task payload (android) | `≈` | Center has a canonical schema type; Android aligns to this via UGCP vocabulary. Not yet fully unified at wire level. |
 | `DispatchDecision` (`core.schemas.ugcp`) | `core.delegated_runtime_dispatch_intent.DelegatedRuntimeDispatchRecord` | Android dispatch intent record | `≈` | Center mapping shim: `map_from_delegated_dispatch_record(...)`. Android-side is partially aligned. |
 | `HandoffRequest` (`core.schemas.ugcp`) | `core.delegated_runtime_handoff_contract.DelegatedHandoffContractRecord` | Android handoff event | `≈` | Center mapping shim: `map_from_delegated_handoff_contract(...)`. Android-side is partially aligned. |

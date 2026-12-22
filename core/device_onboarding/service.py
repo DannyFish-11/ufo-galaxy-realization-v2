@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import platform
 import time
 from typing import Any, Dict, List, Optional
 
@@ -31,13 +32,12 @@ from core.device_onboarding.models import (
 )
 from core.device_onboarding.store import JsonRecordStore
 from core.device_onboarding.taxonomy import (
-    ADAPTER_BRIDGED_DEVICE,
-    FULL_RUNTIME_HOST,
-    OBSERVER_TELEMETRY_DEVICE,
-    ROLE_LABELS,
-    can_initiate,
+    POSITION_LABELS,
+    DevicePosition,
     classify_type,
+    has_window,
     is_native_transport,
+    position_of,
 )
 
 logger = logging.getLogger("Galaxy.Onboarding")
@@ -109,14 +109,13 @@ def mesh_roles_for(classes: List[str]) -> List[Any]:
     return roles
 
 
-def _role_group(execution_model: str) -> str:
-    if execution_model == FULL_RUNTIME_HOST:
-        return "subjects"
-    if execution_model == ADAPTER_BRIDGED_DEVICE:
-        return "bridged"
-    if execution_model == OBSERVER_TELEMETRY_DEVICE:
-        return "observers"
-    return "members"
+#: 位置 → 总览里的分组名。
+_GROUP_OF = {
+    DevicePosition.RELATIVE_SUBJECT.value: "subjects",
+    DevicePosition.MEMBER.value: "members",
+    DevicePosition.BRIDGED.value: "bridged",
+    DevicePosition.OBSERVER.value: "observers",
+}
 
 
 def _type_of(d: Any) -> str:
@@ -400,14 +399,17 @@ class OnboardingService:
         online = any(c.get("online") for c in channels.values()) if channels else bool(rrd.online)
         rec = self.roster.get(d.device_id)
         model = str(getattr(d, "execution_model", "") or "")
+        meta = dict(getattr(d, "metadata", None) or {})
+        position = position_of(model, meta)
         return {
             "device_id": d.device_id,
             "name": d.device_name or d.device_id,
             "type": _type_of(d),
             "form_factor": d.form_factor,
             "role": model,
-            "role_label": ROLE_LABELS.get(model, "成员"),
-            "can_initiate": can_initiate(model),
+            "position": position,
+            "position_label": POSITION_LABELS[position],
+            "has_window": has_window(meta),
             "online": online,
             "channels": {k: bool(v.get("online")) for k, v in channels.items()},
             # 最近一次任一通道报到的时间(秒);0 = 从没报到过
@@ -425,7 +427,7 @@ class OnboardingService:
         groups: Dict[str, List[Dict[str, Any]]] = {"subjects": [], "members": [], "bridged": [], "observers": []}
         for d in _udm().list_devices():
             v = self.member_view(d)
-            groups[_role_group(v["role"])].append(v)
+            groups[_GROUP_OF[v["position"]]].append(v)
         for g in groups.values():
             g.sort(key=lambda v: (not v["online"], v["name"]))
 
@@ -442,6 +444,12 @@ class OnboardingService:
         cands.sort(key=lambda c: (not c["present"], -c["last_seen"]))
         members_all = [v for g in groups.values() for v in g]
         return {
+            "center": {
+                "name": platform.node() or "center",
+                "position": DevicePosition.CENTER.value,
+                "position_label": POSITION_LABELS[DevicePosition.CENTER.value],
+                "has_window": True,
+            },
             "groups": groups,
             "candidates": cands,
             "summary": {

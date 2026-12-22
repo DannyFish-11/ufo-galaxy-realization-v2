@@ -218,23 +218,6 @@ class RuntimeDeviceExecutionModel(str, Enum):
             return cls.UNKNOWN
 
 
-class RuntimeParticipantTier(str, Enum):
-    """Participant-tier hint kept separate from device identity."""
-
-    PRIMARY = "primary"
-    SECONDARY = "secondary"
-    OBSERVER = "observer"
-    BRIDGED = "bridged"
-    UNASSIGNED = "unassigned"
-
-    @classmethod
-    def from_string(cls, value: str) -> "RuntimeParticipantTier":
-        try:
-            return cls(value.lower())
-        except (ValueError, AttributeError):
-            return cls.UNASSIGNED
-
-
 # ---------------------------------------------------------------------------
 # Sub-contract models
 # ---------------------------------------------------------------------------
@@ -417,15 +400,11 @@ class RuntimeParticipationHints(BaseModel):
 
 
 class RuntimeParticipantIdentity(BaseModel):
-    """Participant identity and tier metadata, decoupled from device identity."""
+    """Participant identity metadata, decoupled from device identity."""
 
     participant_id: Optional[str] = Field(
         default=None,
         description="Participant identifier when this device maps to a participant entity.",
-    )
-    participant_tier: RuntimeParticipantTier = Field(
-        default=RuntimeParticipantTier.UNASSIGNED,
-        description="Participant-tier hint independent from runtime-host assumptions.",
     )
     participant_role: str = Field(
         default="",
@@ -562,7 +541,7 @@ class RegisteredRuntimeDevice(BaseModel):
     participant_identity: RuntimeParticipantIdentity = Field(
         default_factory=RuntimeParticipantIdentity,
         description=(
-            "Participant identity/tier linkage for this device. Kept separate "
+            "Participant identity linkage for this device. Kept separate "
             "from device identity and runtime-host posture."
         ),
     )
@@ -692,7 +671,6 @@ def _build_participant_identity(
             participant_id_raw = value
             break
     participant_id = str(participant_id_raw).strip() if participant_id_raw not in (None, "") else None
-    tier_raw = source.get("participant_tier", source.get("tier", ""))
     role_raw = source.get("participant_role", source.get("coordination_role", ""))
     attached_raw = source.get("attached_via_adapter", source.get("via_adapter", False))
     bridge_raw = source.get("bridge_id", source.get("adapter_bridge_id"))
@@ -700,7 +678,6 @@ def _build_participant_identity(
     attached_via_adapter = bool(attached_raw) or bool(bridge_id)
     return RuntimeParticipantIdentity(
         participant_id=participant_id,
-        participant_tier=RuntimeParticipantTier.from_string(str(tier_raw)),
         participant_role=str(role_raw or ""),
         attached_via_adapter=attached_via_adapter,
         bridge_id=bridge_id,
@@ -1052,7 +1029,6 @@ def from_device_registry_record(device: Any) -> RegisteredRuntimeDevice:
         participant_identity = _build_participant_identity(
             direct={
                 "participant_id": getattr(device, "participant_id", None),
-                "participant_tier": getattr(device, "participant_tier", None),
                 "participant_role": getattr(device, "participant_role", None),
                 "attached_via_adapter": getattr(device, "attached_via_adapter", None),
                 "bridge_id": getattr(device, "bridge_id", None),
@@ -1183,7 +1159,6 @@ def from_device_agent_manager_record(device: Any) -> RegisteredRuntimeDevice:
         participant_identity = _build_participant_identity(
             direct={
                 "participant_id": getattr(device, "participant_id", None),
-                "participant_tier": getattr(device, "participant_tier", None),
                 "participant_role": getattr(device, "participant_role", None),
                 "attached_via_adapter": getattr(device, "attached_via_adapter", None),
                 "bridge_id": getattr(device, "bridge_id", None),
@@ -1262,7 +1237,6 @@ def build_registered_runtime_device(
     is_runtime_host: bool = False,
     device_execution_model: str = "unknown",
     participant_id: Optional[str] = None,
-    participant_tier: str = "unassigned",
     participant_role: str = "",
     participant_attached_via_adapter: bool = False,
     participant_bridge_id: Optional[str] = None,
@@ -1344,8 +1318,6 @@ def build_registered_runtime_device(
         Architecture-neutral execution model classification.
     participant_id:
         Optional participant identity linked to this device.
-    participant_tier:
-        Participant-tier hint, separate from device identity.
     participant_role:
         Optional participant role label.
     participant_attached_via_adapter:
@@ -1366,7 +1338,6 @@ def build_registered_runtime_device(
     participant_identity = _build_participant_identity(
         direct={
             "participant_id": participant_id,
-            "participant_tier": participant_tier,
             "participant_role": participant_role,
             "attached_via_adapter": participant_attached_via_adapter,
             "bridge_id": participant_bridge_id,
@@ -1454,7 +1425,7 @@ DEVICE_MODEL_ARCHITECTURE_NEUTRAL_PR6 = (
     "DEVICE_MODEL_ARCHITECTURE_NEUTRAL_PR6"
 )
 
-# Sentinel confirming participant identity/tier linkage is explicit and
+# Sentinel confirming participant identity linkage is explicit and
 # separated from device identity/runtime-host assumptions (PR-6).
 DEVICE_PARTICIPANT_IDENTITY_SEPARATION_PR6 = (
     "DEVICE_PARTICIPANT_IDENTITY_SEPARATION_PR6"

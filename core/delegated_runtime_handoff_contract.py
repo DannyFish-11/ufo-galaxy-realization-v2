@@ -74,7 +74,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — posture field in
+* PR-1  (``contracts.source_posture_contract``) — posture field in
   contracts is validated against the contract-layer canonicalization rules.
 * PR-3  (``core.canonical_handoff_path``) — the downstream handoff path
   consumes the contract payload produced here.

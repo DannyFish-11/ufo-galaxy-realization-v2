@@ -1,4 +1,4 @@
-"""core/device_onboarding/taxonomy.py — 设备的统一词汇:类型、能力、角色。
+"""core/device_onboarding/taxonomy.py — 设备的统一词汇:类型、能力、位置。
 
 为什么要有这一层
 ================
@@ -20,8 +20,10 @@
 2. :func:`capability_classes` —— 任意能力串 → 归一的能力类(AIP v3 ``DeviceCapability``
    全部名字 + 本仓侧的 ``HOME_*`` 执行器类)。原始能力串**原样保留**在
    ``UnifiedDevice.capabilities`` 里,下行派发仍用它。
-3. :func:`execution_model_for` —— 设备在系统里的角色,取值沿用
-   ``contracts/registered_runtime_device.RuntimeDeviceExecutionModel``,不另立枚举。
+3. :func:`execution_model_for` —— 设备能跑到什么程度,取值就是
+   ``contracts/registered_runtime_device.RuntimeDeviceExecutionModel``;
+   :func:`position_of` —— 由它推出设备在系统里的位置(中心主体 / 有界相对主体 / 成员 / 被接入设备 /
+   只观测设备),全系统唯一的一套设备分类,只给模型和人看。
 
 同义词表是声明式的:认识一种新设备 = 在表里加几个词,不改逻辑。
 
@@ -33,7 +35,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from contracts.registered_runtime_device import RuntimeDeviceExecutionModel
 
 # ── AIP v3 细分设备类型(与 galaxy_gateway/protocol/aip_v3.AIPDeviceType 逐项一致)──────
 AIP_DEVICE_TYPES = frozenset(
@@ -400,30 +405,64 @@ def is_native_transport(transport: Any) -> bool:
 
 # ── 角色 ───────────────────────────────────────────────────────────────────────────
 
-FULL_RUNTIME_HOST = "full_runtime_host"
-PARTIAL_RUNTIME_DEVICE = "partial_runtime_device"
-COMMAND_ORIENTED_DEVICE = "command_oriented_device"
-OBSERVER_TELEMETRY_DEVICE = "observer_telemetry_device"
-ADAPTER_BRIDGED_DEVICE = "adapter_bridged_device"
+#
+# 执行模型(设备能跑到什么程度)的取值只在契约里定义一次,这里不重抄字符串。
 
-EXECUTION_MODELS = frozenset(
-    {
-        FULL_RUNTIME_HOST,
-        PARTIAL_RUNTIME_DEVICE,
-        COMMAND_ORIENTED_DEVICE,
-        OBSERVER_TELEMETRY_DEVICE,
-        ADAPTER_BRIDGED_DEVICE,
-    }
-)
+FULL_RUNTIME_HOST = RuntimeDeviceExecutionModel.FULL_RUNTIME_HOST.value
+PARTIAL_RUNTIME_DEVICE = RuntimeDeviceExecutionModel.PARTIAL_RUNTIME_DEVICE.value
+COMMAND_ORIENTED_DEVICE = RuntimeDeviceExecutionModel.COMMAND_ORIENTED_DEVICE.value
+OBSERVER_TELEMETRY_DEVICE = RuntimeDeviceExecutionModel.OBSERVER_TELEMETRY_DEVICE.value
+ADAPTER_BRIDGED_DEVICE = RuntimeDeviceExecutionModel.ADAPTER_BRIDGED_DEVICE.value
 
-#: 各角色的中文名 —— 面板与智能体工具共用,不各写一份。
-ROLE_LABELS: Dict[str, str] = {
-    FULL_RUNTIME_HOST: "主体",
-    PARTIAL_RUNTIME_DEVICE: "成员",
-    COMMAND_ORIENTED_DEVICE: "成员",
-    OBSERVER_TELEMETRY_DEVICE: "观测设备",
-    ADAPTER_BRIDGED_DEVICE: "被接入设备",
+EXECUTION_MODELS = frozenset(m.value for m in RuntimeDeviceExecutionModel if m.value != "unknown")
+
+
+class DevicePosition(str, Enum):
+    """设备在整套系统里的位置 —— **全系统只有这一套分类**(``docs/architecture/DEVICE_ONBOARDING_PLANE_V1.md`` 第 2 节)。
+
+    一个中心、多个相对主体。只用来说给模型和人听:派给谁、准不准做,看设备自己报的动作、在不在线、有没有权限,
+    任何代码都不许按位置分支。
+    """
+
+    CENTER = "center"
+    """中心主体:跑着中心智能体的这台电脑。"""
+
+    RELATIVE_SUBJECT = "relative_subject"
+    """有界相对主体:自带一整套(模型 / 循环 / 执行)的设备 —— 手机,或跑着桥接 Agent 载体的电脑。"""
+
+    MEMBER = "member"
+    """成员:自己讲 AIP v3、按指令做事 —— 手表、只跑客户端的电脑、树莓派、edge worker。"""
+
+    BRIDGED = "bridged"
+    """被接入设备:由桥代讲协议 —— 灯、插座、投屏、打印机。"""
+
+    OBSERVER = "observer"
+    """只观测设备:只往上报数据的传感器。"""
+
+
+#: 中文名 —— 面板与智能体工具共用,不各写一份。
+POSITION_LABELS: Dict[str, str] = {
+    DevicePosition.CENTER.value: "中心主体",
+    DevicePosition.RELATIVE_SUBJECT.value: "有界相对主体",
+    DevicePosition.MEMBER.value: "成员",
+    DevicePosition.BRIDGED.value: "被接入设备",
+    DevicePosition.OBSERVER.value: "只观测设备",
 }
+
+
+def position_of(execution_model: str, metadata: Optional[Mapping[str, Any]] = None) -> str:
+    """一台已接入设备的位置,从它自己说的话推出来,不看它是什么类型的设备。
+
+    中心自己不在设备名册里,所以这里不会返回 ``center``。
+    """
+    if execution_model == ADAPTER_BRIDGED_DEVICE:
+        return DevicePosition.BRIDGED.value
+    if execution_model == OBSERVER_TELEMETRY_DEVICE:
+        return DevicePosition.OBSERVER.value
+    declares = ((metadata or {}).get("self_description") or {}).get("declares") or {}
+    if execution_model == FULL_RUNTIME_HOST or declares.get("hosts_agent"):
+        return DevicePosition.RELATIVE_SUBJECT.value
+    return DevicePosition.MEMBER.value
 
 
 def execution_model_for(
@@ -434,10 +473,9 @@ def execution_model_for(
     metadata: Optional[Mapping[str, Any]] = None,
     classes: Iterable[str] = (),
 ) -> str:
-    """设备在系统里的角色。
+    """设备能跑到什么程度(执行模型)。
 
-    顺序:显式声明 → 经桥接入 → 讲 AIP 的主体类设备(手机/电脑) → 手表等成员 →
-    只有传感类能力的观测设备 → 有能力的命令型设备。
+    顺序:显式声明 → 经桥接入 → 登记时自报完整运行时 → 只有传感类能力的观测设备 → 有能力的命令型设备。
     """
     e = str(explicit or "").strip().lower()
     if e in EXECUTION_MODELS:
@@ -456,9 +494,14 @@ def execution_model_for(
     return ""
 
 
-def can_initiate(execution_model: str) -> bool:
-    """能不能主动发起任务:只有主体能。成员只响应,被接入设备只上报。"""
-    return execution_model == FULL_RUNTIME_HOST
+def has_window(metadata: Optional[Mapping[str, Any]]) -> bool:
+    """人能不能在这台设备上直接跟中心智能体说话(说的进同一条对话)。
+
+    不另加声明,由设备已有的两项推出:能把问题摆到人面前并交回回答,或会显示自己发起的请求的进度 ——
+    两样都得有人在它的界面上对话才成立。没有窗口的设备只提供能力和状态。
+    """
+    meta = metadata or {}
+    return meta.get("answers_decisions") is True or meta.get("shows_request_progress") is True
 
 
 # ── 一次性归一 ─────────────────────────────────────────────────────────────────────

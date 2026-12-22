@@ -97,7 +97,6 @@ Group J — UnifiedResultIngress integration (PR-4 evidence gate)
 
 Group K — OperatorExecutionEvidenceEntry
   K01  to_dict() returns expected fields
-  K02  is_canonical_truth: True only for accept verdict
   K03  requires_operator_attention: True for quarantine/reject/warning
 
 Group L — OperatorExecutionObservabilitySnapshot
@@ -888,12 +887,6 @@ class TestGroupK_OperatorExecutionEvidenceEntry:
             "classified_at",
         }
         assert expected_keys <= set(d.keys())
-
-    def test_k02_is_canonical_truth_only_for_accept(self) -> None:
-        accept_entry = self._make_entry("accept")
-        prov_entry = self._make_entry("accept_provisional")
-        assert accept_entry.is_canonical_truth is True
-        assert prov_entry.is_canonical_truth is False
 
     def test_k03_requires_operator_attention(self) -> None:
         quar_entry = self._make_entry("quarantine")

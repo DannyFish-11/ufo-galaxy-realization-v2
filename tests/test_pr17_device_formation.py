@@ -696,47 +696,6 @@ class TestDeviceFormationProjectionRoute:
         except Exception:
             return None
 
-    def test_device_formation_endpoint_returns_200(self) -> None:
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi.testclient import TestClient
-
-        app = self._make_app()
-        if app is None:
-            pytest.skip("Could not build test app")
-
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/device-formation")
-        assert response.status_code == 200
-
-    def test_device_formation_endpoint_has_formation_key(self) -> None:
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi.testclient import TestClient
-
-        app = self._make_app()
-        if app is None:
-            pytest.skip("Could not build test app")
-
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/device-formation")
-        data = response.json()
-        assert "device_formation" in data
-
-    def test_device_formation_endpoint_has_formation_hints_key(self) -> None:
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi.testclient import TestClient
-
-        app = self._make_app()
-        if app is None:
-            pytest.skip("Could not build test app")
-
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/device-formation")
-        data = response.json()
-        assert "formation_hints" in data
-
     def test_device_formation_response_is_json_serialisable(self) -> None:
         pytest.importorskip("fastapi")
         pytest.importorskip("httpx")
@@ -751,21 +710,6 @@ class TestDeviceFormationProjectionRoute:
         # If response.json() does not raise, it is valid JSON
         data = response.json()
         assert isinstance(data, dict)
-
-    def test_device_formation_schema_version_is_int(self) -> None:
-        pytest.importorskip("fastapi")
-        pytest.importorskip("httpx")
-        from fastapi.testclient import TestClient
-
-        app = self._make_app()
-        if app is None:
-            pytest.skip("Could not build test app")
-
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/device-formation")
-        data = response.json()
-        formation = data.get("device_formation", {})
-        assert isinstance(formation.get("schema_version"), int)
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 # PR-3：Dual-Repo Runtime E2E / Enforcement / Release Closure
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **目标仓库**：`DannyFish-11/ufo-galaxy-realization-v2`（主要）+ `DannyFish-11/ufo-galaxy-android`（E2E 触发端）  
 > **优先级**：P0（关闭 `GAP_JOINT_INTEGRATION_TEST` + `GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT`）  
 > **可与 PR-1 并行推进**  

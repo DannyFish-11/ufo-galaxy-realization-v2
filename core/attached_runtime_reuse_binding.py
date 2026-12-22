@@ -67,7 +67,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — posture field
+* PR-1  (``contracts.source_posture_contract``) — posture field
   validated against contract-layer rules.
 * PR-5  (``core.android_runtime_host``) — android_host_role carried from
   attached-session into reuse binding record.

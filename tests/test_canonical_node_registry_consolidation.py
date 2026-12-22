@@ -295,31 +295,6 @@ class TestNodesStatusEndpointLogic:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class TestProjectionSentinel:
-    """Verify the CANONICAL_RUNTIME_NODE_REGISTRY_ALIGNED sentinel is present."""
-
-    def test_sentinel_importable_from_projection_module(self):
-        """CANONICAL_RUNTIME_NODE_REGISTRY_ALIGNED must be importable from projection.py."""
-        # We can't import the full projection.py without fastapi, so we verify
-        # at the source level by checking the sentinel can be retrieved via
-        # direct module attribute inspection.
-        import ast
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "CANONICAL_RUNTIME_NODE_REGISTRY_ALIGNED" in src, (
-            "CANONICAL_RUNTIME_NODE_REGISTRY_ALIGNED sentinel must be defined " "in core/routes/projection.py"
-        )
-        assert "CANONICAL_RUNTIME_NODE_REGISTRY_ALIGNED_V1" in src
-
-    def test_sentinel_references_node_fabric_registry(self):
-        import pathlib
-
-        src = pathlib.Path("core/routes/projection.py").read_text(encoding="utf-8")
-        assert "node_fabric_registry" in src
-        assert "NodeFabricRegistry" in src
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # No ambiguous competing authority
 # ─────────────────────────────────────────────────────────────────────────────

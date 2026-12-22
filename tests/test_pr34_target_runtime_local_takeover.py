@@ -747,14 +747,14 @@ class TestCoreUnifiedReExports:
 # ---------------------------------------------------------------------------
 
 
-class TestProjectionEndpoint:
+class TestTakeoverEndpoint:
     @pytest.mark.asyncio
     async def test_endpoint_returns_valid_result(self):
         """POST /api/v1/runtime/takeover returns a LocalTakeoverResult payload."""
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        from core.routes.projection import create_router
+        from core.routes.runtime_takeover import create_router
 
         app = FastAPI()
         router = create_router()
@@ -783,7 +783,7 @@ class TestProjectionEndpoint:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        from core.routes.projection import create_router
+        from core.routes.runtime_takeover import create_router
 
         app = FastAPI()
         router = create_router()
@@ -800,7 +800,7 @@ class TestProjectionEndpoint:
 
     def test_endpoint_registered_in_router(self):
         """The /api/v1/runtime/takeover POST route is registered."""
-        from core.routes.projection import create_router
+        from core.routes.runtime_takeover import create_router
 
         router = create_router()
         routes = [r.path for r in router.routes]

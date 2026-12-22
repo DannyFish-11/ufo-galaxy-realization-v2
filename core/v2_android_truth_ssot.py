@@ -346,38 +346,6 @@ class V2AndroidTruthBlock:
             "_authority": V2_ANDROID_TRUTH_SSOT_AUTHORITY,
         }
 
-    def as_participation_evidence(self) -> Dict[str, Any]:
-        """将此 block 转为 participation_evidence 格式，供 v2_unified_state_contract 消费。
-
-        该方法保证与 get_android_participation_evidence() 的现有返回格式兼容，
-        使下游无需改变消费接口。
-        """
-        return {
-            "device_id": self.device_id,
-            "tier": self.participation_tier,
-            "blocking_reasons": list(self.participation_blocking_reasons),
-            "tier_derivation_notes": list(self.participation_tier_notes),
-            "source": "core.v2_android_truth_ssot",
-            "upstream_source": ANDROID_PARTICIPATION_PROVENANCE,
-            "transition_history": list(self.participation_transition_history),
-            "last_signal": self.participation_last_signal,
-            "prior_tier": self.participation_prior_tier,
-        }
-
-    def as_participation_verdict(self) -> Dict[str, Any]:
-        """将此 block 转为 android_participation_verdict 格式，供 panel / board 消费。
-
-        该方法保证与 unified_panel_aggregation._fill_android_participation_verdict()
-        的现有输出格式兼容，使下游无需改变消费接口。
-        """
-        return {
-            "device_id": self.device_id,
-            "tier": self.participation_tier,
-            "blocking_reasons": list(self.participation_blocking_reasons),
-            "tier_derivation_notes": list(self.participation_tier_notes),
-            "_source": "core.v2_android_truth_ssot",
-        }
-
 
 # ---------------------------------------------------------------------------
 # build_v2_android_truth_block

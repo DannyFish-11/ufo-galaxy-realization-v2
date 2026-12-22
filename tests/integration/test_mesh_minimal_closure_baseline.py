@@ -10,7 +10,6 @@ def test_mesh_minimal_closed_loop_is_machine_verifiable() -> None:
     import core.mesh_coordinator as mesh_module
     import core.unified_result_ingress as result_ingress_module
     from core.routes.hybrid import create_router as create_hybrid_router
-    from core.routes.projection import create_router as create_projection_router
     from core.unified_result_ingress import (
         NormalizedResultEvent,
         ResultSourceChannel,
@@ -34,7 +33,6 @@ def test_mesh_minimal_closed_loop_is_machine_verifiable() -> None:
     try:
         app = FastAPI()
         app.include_router(create_hybrid_router())
-        app.include_router(create_projection_router())
         client = TestClient(app)
         mesh_module.get_mesh_coordinator()._relay_send = _mock_relay_send
 
@@ -95,15 +93,6 @@ def test_mesh_minimal_closed_loop_is_machine_verifiable() -> None:
         assert canonical_closure["closure_authority"] == "canonical_result_ingress"
         assert "merged_result_summary" in canonical_closure
         assert topology_after_body["loop_baseline"]["overlay_coordination"]["last_dispatch"]["success"] is True
-
-        projection_resp = client.get("/api/v1/projection/runtime/multi-device")
-        assert projection_resp.status_code == 200
-        projection_body = projection_resp.json()
-        mesh_loop_baseline = projection_body["metadata"]["mesh_loop_baseline"]
-        assert projection_body["metadata"]["mesh_topology_readiness"] == "ready"
-        assert mesh_loop_baseline["overlay_coordination"]["authority"] == "mesh_overlay_coordination"
-        assert mesh_loop_baseline["canonical_closure"]["closure_authority"] == "canonical_result_ingress"
-        assert mesh_loop_baseline["canonical_closure"]["task_id"] == task_id
     finally:
         mesh_module._mesh_instance = old_mesh_singleton
         result_ingress_module._singleton = old_result_singleton

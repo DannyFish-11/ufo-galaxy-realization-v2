@@ -73,7 +73,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — posture is validated
+* PR-1  (``contracts.source_posture_contract``) — posture is validated
   via contract-layer sentinels before delegation intent is accepted.
 * PR-2  (``core.source_execution_eligibility``) — eligibility check results
   inform whether delegation is permitted at all.

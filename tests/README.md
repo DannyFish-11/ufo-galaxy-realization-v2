@@ -1,5 +1,7 @@
 # Galaxy — Test Layout
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../docs/SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 This directory is the **single canonical home for all project tests**.
 Do not add test files to source packages (`core/`, `galaxy_gateway/`,
 `nodes/`, `enhancements/`, etc.) — all tests live here.

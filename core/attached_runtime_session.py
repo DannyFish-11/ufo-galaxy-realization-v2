@@ -60,7 +60,7 @@ Design principles
 
 Relationship to other PR packages
 ----------------------------------
-* PR-1  (``core.posture_contract_canonicalization``) — canonicalises the
+* PR-1  (``contracts.source_posture_contract``) — canonicalises the
   posture value stored in session records.
 * PR-2  (``core.source_execution_eligibility``) — attachment state informs
   eligibility; an ``attached`` session with ``join_runtime`` posture is

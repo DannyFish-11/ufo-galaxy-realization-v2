@@ -1296,61 +1296,6 @@ class TestPackageReExports:
 # ---------------------------------------------------------------------------
 
 
-class TestRuntimeSessionSnapshotRoute:
-    def test_route_present(self):
-        from core.routes.projection import create_router as create_projection_router
-
-        router = create_projection_router()
-        route_paths = [r.path for r in router.routes]
-        assert "/api/v1/projection/runtime/session-snapshot" in route_paths
-
-    def test_route_returns_valid_json(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router as create_projection_router
-
-        app = FastAPI()
-        app.include_router(create_projection_router())
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/runtime/session-snapshot")
-        assert response.status_code == 200
-        data = response.json()
-        assert isinstance(data, dict)
-
-    def test_route_stable_top_level_keys(self):
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router as create_projection_router
-
-        app = FastAPI()
-        app.include_router(create_projection_router())
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/runtime/session-snapshot")
-        data = response.json()
-        expected_keys = {
-            "summary_id",
-            "status",
-            "generated_at",
-        }
-        for key in expected_keys:
-            assert key in data, f"Key {key!r} missing from response"
-
-    def test_route_graceful_on_failure(self):
-        """Route always returns 200, never 500."""
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from core.routes.projection import create_router as create_projection_router
-
-        app = FastAPI()
-        app.include_router(create_projection_router())
-        client = TestClient(app)
-        response = client.get("/api/v1/projection/runtime/session-snapshot")
-        assert response.status_code == 200
-
-
 # ---------------------------------------------------------------------------
 # 106–109. MultiDeviceRuntimeProjection integration
 # ---------------------------------------------------------------------------

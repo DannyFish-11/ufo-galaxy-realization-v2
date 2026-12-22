@@ -5,13 +5,15 @@
 规则只做过滤(在不在名册、在不在线、有没有权限),不替模型挑设备;固定的「感知 / 动作 / 在场」角色
 (``core/mesh/device_role_allocator.py``)不给模型看,只留作观测标签。
 
-一张卡回答五件事,都取自已有的权威,不另存一份:
+一张卡回答六件事,都取自已有的权威,不另存一份:
 
     是什么        名称、自报类型、一句形态描述            设备自述(core/device_self.py)/ UDM
     能做什么      设备自己报的每个动作,附一句说明和做了    能力权威面 + 设备自述(effect、needs_human);
                   会怎样;此刻做不了的附原因                此刻做不了的在自述的 unavailable
     现在怎么样    在线、电量、网络路径、忙不忙、能否打扰  UCM / UDM 状态上报 / 可打扰性登记
     能否接 Agent  设备自己声明能装(hosts_agent)          设备自己的声明 / 自报的运行时姿态;装上了没有看桥接 Agent
+    处在什么位置  有界相对主体 / 成员 / 被接入设备 /       taxonomy.position_of,由设备自己说的话推出
+                  只观测设备;有没有对话窗口
     最近做过什么  最近几次下发与结果                    任务流程图(task_graph_runtime)
 
 卡要短:它进模型上下文,动作最多列 ``MAX_ACTIONS`` 个、最近做过的最多 ``MAX_RECENT`` 条。
@@ -228,7 +230,9 @@ def build_device_card(view: Dict[str, Any], metadata: Optional[Dict[str, Any]] =
         "device_id": view["device_id"],
         "name": name,
         "type": view.get("type") or "",
-        "can_initiate": bool(view.get("can_initiate")),
+        # 在整套系统里的位置(taxonomy.DevicePosition)和有没有对话窗口:说给模型听,代码不按它分支
+        "position": view.get("position_label") or "",
+        "has_window": bool(view.get("has_window")),
         "status": _status(view, meta, now),
         "actions": _actions(
             view["device_id"], raw_caps, {a["name"]: a for a in said.get("actions") or [] if a.get("name")}

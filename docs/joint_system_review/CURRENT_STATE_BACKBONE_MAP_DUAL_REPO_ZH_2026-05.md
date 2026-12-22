@@ -1,5 +1,7 @@
 # 基于双仓真实代码澄清中心分布式 AI 系统现状、主骨架与未闭合点
 
+> **2026-12-22 标注**：本文提到的一部分治理 / 审计模块已经删除，清单见 [`SYSTEM_STATUS.md`](../SYSTEM_STATUS.md) 第 6.46 节；其余内容没有重核。
+
 > **文档编号**：CURRENT_STATE_BACKBONE_MAP_DUAL_REPO_ZH_2026-05  
 > **审计范围**：`DannyFish-11/ufo-galaxy-realization-v2`（V2 中心侧）+ `DannyFish-11/ufo-galaxy-android`（Android 端侧）  
 > **Android 审计参考提交**：`2857b93be7e8e6ea01e37d9a2af01ff2cae92c5c`  
