@@ -32,6 +32,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from core.cognitive.bm25_index import tokenize
 from core.data_paths import data_path_or_legacy
 
 logger = logging.getLogger("Galaxy.VectorBackend")
@@ -64,8 +65,16 @@ class SearchResult:
 # ---------------------------------------------------------------------------
 
 
+#: 几乎每句话都有的单字,搜的时候不算数 —— 否则随便一句都因为一个「我」「的」被翻出来。
+_FUNCTION_CHARS = frozenset("我你他她它的了是在和与也都就不有没吗呢吧啊这那个么什把被给到要会")
+
+
 class _LocalKeywordBackend:
-    """本地 Jaccard 关键词搜索后端（零外部依赖）"""
+    """本地 Jaccard 关键词搜索后端（零外部依赖）。
+
+    向量模型没下载成功时跨会话记忆就靠它。中文要切成词元再比:按空格切,一整句中文是一个「词」,
+    连搜「团子」都搜不到「我家的猫叫团子」。
+    """
 
     name = "local"
 
@@ -73,7 +82,7 @@ class _LocalKeywordBackend:
         self._index: Dict[str, Dict[str, Any]] = {}
 
     def add_document(self, doc_id: str, content: str, metadata: Optional[Dict] = None):
-        words = set(content.lower().split())
+        words = set(tokenize(content))
         self._index[doc_id] = {
             "content": content,
             "words": words,
@@ -82,7 +91,7 @@ class _LocalKeywordBackend:
         }
 
     def search(self, query: str, top_k: int = 5) -> List[SearchResult]:
-        query_words = set(query.lower().split())
+        query_words = set(tokenize(query)) - _FUNCTION_CHARS
         scores = []
         for doc_id, doc in self._index.items():
             intersection = query_words & doc["words"]

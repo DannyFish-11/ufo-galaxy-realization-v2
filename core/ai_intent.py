@@ -653,7 +653,9 @@ class SemanticSearch:
             except Exception as exc:
                 logger.warning(f"vector_backend.add_document 失败: {exc}，写入内置索引")
         # 内置本地索引（备用）
-        words = set(content.lower().split())
+        from core.cognitive.bm25_index import tokenize
+
+        words = set(tokenize(content))  # 中文按词元切,按空格切等于搜不到
         self._index[doc_id] = {
             "content": content,
             "words": words,
@@ -695,7 +697,9 @@ class SemanticSearch:
             except Exception as exc:
                 logger.warning(f"vector_backend.search 失败: {exc}，使用内置搜索")
         # 内置本地 Jaccard 搜索（备用）
-        query_words = set(query.lower().split())
+        from core.cognitive.bm25_index import tokenize
+
+        query_words = set(tokenize(query))
         scores = []
 
         for doc_id, doc in self._index.items():

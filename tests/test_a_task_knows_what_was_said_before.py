@@ -17,7 +17,7 @@ import pytest
 from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
 from core.agent.intent_router import IntentMode, IntentResult
 from core.agent.task_context import EARLIER_KEY, MAX_CHARS_PER_TURN, task_context
-from core.agent_factory import AGENT_TEMPLATES, AgentFactory
+from core.agent_factory import ANSWER_PEOPLE
 from core.session_memory_facade import record_session_turn
 
 
@@ -75,9 +75,8 @@ def test_a_single_agent_sees_the_earlier_turns_and_no_second_copy_of_the_tools(s
     assert "写条短信告诉小王" in seen and "会议改到下午三点了" in seen
     assert "tool_only_sent_as_tool" not in seen, "工具单独传给模型,提示词里不再抄一遍"
     assert result.auto_agent_template == "coordinator"
-    assert router.asked[0][0]["content"].startswith(
-        "你负责把用户交代的事办成"
-    ), "兜底模板要按用户的话选,不能被工作规范里的「分析」「数据」带偏"
+    # 历史模板写着「返回 JSON 格式的任务分解方案」;没有代码解析它,最后一句要把它盖过去
+    assert router.asked[0][0]["content"].endswith(ANSWER_PEOPLE)
 
 
 @pytest.mark.parametrize("strategy", ["parallel", "swarm", "pipeline"])
@@ -101,13 +100,6 @@ def test_long_turns_are_cut_and_a_new_conversation_has_none(session):
     said = task_context(session_id=session)[EARLIER_KEY]
     assert len(said[-1]) < MAX_CHARS_PER_TURN + 20
     assert EARLIER_KEY not in task_context(session_id="sess-brand-new")
-
-
-def test_templates_in_force_answer_people_rather_than_machines():
-    factory = AgentFactory(None)
-    for name in AGENT_TEMPLATES:
-        prompt = factory.create_from_template(name).config.system_prompt
-        assert "JSON" not in prompt, f"{name}:没有代码解析它,用户会直接看到一坨 JSON"
 
 
 def test_notes_added_by_the_machine_do_not_choose_the_agent():

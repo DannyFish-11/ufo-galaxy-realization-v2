@@ -62,6 +62,20 @@ class TestLocalKeywordBackend:
         results = self.backend.search("machine learning", top_k=3)
         assert len(results) <= 3
 
+    def test_chinese_is_found_by_what_it_says(self):
+        # 向量模型下不来时跨会话记忆就靠这个后端;按空格切词,中文一句也搜不到
+        self.backend.add_document("cat", "我家的猫叫团子,记一下", {})
+        self.backend.add_document("meeting", "明天下午三点和小王开会", {})
+        self.backend.add_document("coffee", "我喜欢喝冰美式", {})
+        for asked, doc in (
+            ("我的猫叫什么", "cat"),
+            ("团子", "cat"),
+            ("什么时候开会", "meeting"),
+            ("我爱喝什么", "coffee"),
+        ):
+            assert [r.doc_id for r in self.backend.search(asked)][:1] == [doc], asked
+        assert self.backend.search("这是我的吗") == []
+
     def test_delete_document(self):
         self.backend.add_document("doc1", "test content", {})
         assert self.backend.document_count == 1

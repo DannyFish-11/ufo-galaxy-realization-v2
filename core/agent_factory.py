@@ -38,6 +38,14 @@ except ImportError:
 logger = logging.getLogger("Galaxy.AgentFactory")
 
 
+#: 接在每个 Agent 的提示词后面,盖过前面「返回 JSON」「只给分解方案」一类的话:没有代码解析那些 JSON,
+#: 回答直接给人看。模板、模型现场生成的配置都经过这里,所以只写一处。
+ANSWER_PEOPLE = (
+    "最后的回答是直接给用户看的:能做的先用工具做完,再用人能看懂的话说结果。"
+    "任务本身没有要 JSON 或只要方案时,不要只给 JSON、只给方案。"
+)
+
+
 def _task_echo(task: Any) -> Any:
     """回显 task 时剥掉图像负载。
 
@@ -1069,7 +1077,7 @@ class AgentFactory:
             serializable_task = {k: v for k, v in task.items() if k not in (MULTIMODAL_TASK_KEY, "tools")}
             task_text = json.dumps(serializable_task, ensure_ascii=False)
             messages = [
-                {"role": "system", "content": agent.config.system_prompt},
+                {"role": "system", "content": f"{agent.config.system_prompt}\n\n{ANSWER_PEOPLE}"},
                 {"role": "user", "content": build_user_message_content(task_text, mm_ctx)},
             ]
 

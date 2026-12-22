@@ -170,8 +170,10 @@ def _text_similarity(a: str, b: str) -> float:
         return 1.0
     if not a or not b:
         return 0.0
-    set_a = set(a.lower().split())
-    set_b = set(b.lower().split())
+    from core.cognitive.bm25_index import tokenize
+
+    set_a = set(tokenize(a))  # 中文按词元切:按空格切,两句中文只有逐字相同才算像
+    set_b = set(tokenize(b))
     if not set_a and not set_b:
         return 1.0
     intersection = set_a & set_b
