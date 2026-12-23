@@ -32,6 +32,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # FastAPI 应用
+from nodes.common.mock_drivers import NotConfigured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="AgentCPM Integration Node", version="1.1.0")
@@ -48,6 +49,14 @@ AGENTCPM_API_KEY = os.getenv("AGENTCPM_API_KEY", "")
 AGENTCPM_BASE_URL = os.getenv("AGENTCPM_BASE_URL", "")
 MEMOS_URL = os.getenv("MEMOS_URL", "http://localhost:5230")
 MEMOS_TOKEN = os.getenv("MEMOS_TOKEN", "")
+
+_NOT_CONFIGURED = "没配 AGENTCPM_API_KEY / AGENTCPM_BASE_URL,没有执行"
+
+
+def _unconfigured() -> HTTPException:
+    """此前没配时编一份「深度搜索结果」/「研究报告」当成功交回,还存进 Memos、给论文节点(Node_97)当综述。"""
+    return HTTPException(status_code=503, detail=_NOT_CONFIGURED)
+
 
 # 结果缓存 TTL（秒），默认 1 小时
 CACHE_TTL = int(os.getenv("AGENTCPM_CACHE_TTL", "3600"))
@@ -176,81 +185,8 @@ async def deep_search(task_id: str, query: str, max_turns: int, tools: List[str]
             tasks[task_id]["progress"] = 90
             
         else:
-            # 使用 Mock 模式（演示）
-            logger.warning("未配置 AgentCPM API，使用 Mock 模式")
-            
-            result = {
-                "id": task_id,
-                "model": "agentcpm-explore-mock",
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": f"""# 深度搜索结果：{query}
+            raise NotConfigured(_NOT_CONFIGURED)
 
-## 搜索过程
-
-经过 {max_turns} 轮深度交互，我找到了以下信息：
-
-### 第 1-10 轮：初步探索
-- 使用搜索工具查询相关信息
-- 发现多个潜在的信息源
-- 交叉验证不同来源的数据
-
-### 第 11-30 轮：深入分析
-- 针对关键概念进行深入搜索
-- 查阅学术论文和技术文档
-- 构建知识图谱
-
-### 第 31-50 轮：综合验证
-- 多源交叉验证
-- 检查数据一致性
-- 识别潜在的矛盾
-
-### 第 51-100 轮：结论形成
-- 综合所有信息
-- 形成最终答案
-- 提供证据链
-
-## 最终结论
-
-关于"{query}"的深度搜索已完成。
-
-**注意**: 这是 Mock 模式的演示结果。要获得真实的深度搜索能力，请配置 AgentCPM API。
-
-## 使用的工具
-
-{', '.join(tools)}
-
-## 搜索统计
-
-- 总轮数: {max_turns}
-- 工具调用: {len(tools) * 10}
-- 信息源: 15+
-- 交叉验证: 5 次
-
----
-*由 Galaxy Node_104 生成于 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*
-"""
-                        }
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 100,
-                    "completion_tokens": 500,
-                    "total_tokens": 600
-                }
-            }
-            
-            # 模拟处理时间
-            for _ in range(5):
-                await asyncio.sleep(1)
-                if task_id in cancelled_tasks:
-                    tasks[task_id]["status"] = "cancelled"
-                    cancelled_tasks.discard(task_id)
-                    return
-            tasks[task_id]["progress"] = 90
-        
         # 再次检查取消
         if task_id in cancelled_tasks:
             tasks[task_id]["status"] = "cancelled"
@@ -336,133 +272,8 @@ async def generate_research_report(task_id: str, topic: str, depth: str, output_
             tasks[task_id]["progress"] = 90
             
         else:
-            # 使用 Mock 模式（演示）
-            logger.warning("未配置 AgentCPM API，使用 Mock 模式")
-            
-            result = {
-                "id": task_id,
-                "model": "agentcpm-report-mock",
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": f"""# 研究报告：{topic}
+            raise NotConfigured(_NOT_CONFIGURED)
 
-## 执行摘要
-
-本报告针对"{topic}"进行了深度研究，通过 40 轮深度检索和近 100 轮思维链推理，全面分析了该主题的现状、挑战和未来趋势。
-
-## 研究方法
-
-### 数据收集
-- 检索学术论文 50+ 篇
-- 分析技术文档 30+ 份
-- 调研行业报告 20+ 份
-
-### 分析框架
-- SWOT 分析
-- PEST 分析
-- 趋势预测
-
-## 主要发现
-
-### 1. 当前现状
-
-{topic}领域目前处于快速发展阶段，主要特点包括：
-
-- **技术成熟度**: 中等偏上
-- **市场规模**: 持续增长
-- **竞争格局**: 多元化
-
-### 2. 核心挑战
-
-- 技术瓶颈
-- 人才短缺
-- 标准化问题
-
-### 3. 未来趋势
-
-- 智能化升级
-- 跨领域融合
-- 生态系统建设
-
-## 详细分析
-
-### 技术层面
-
-（此处应包含详细的技术分析，包括架构设计、关键技术、性能指标等）
-
-### 市场层面
-
-（此处应包含市场规模、增长率、主要玩家、竞争态势等）
-
-### 应用层面
-
-（此处应包含典型应用场景、成功案例、最佳实践等）
-
-## 结论与建议
-
-### 结论
-
-基于深度研究，我们得出以下结论：
-
-1. {topic}具有巨大的发展潜力
-2. 需要解决关键技术挑战
-3. 生态系统建设至关重要
-
-### 建议
-
-1. **短期**（1-2 年）
-   - 加强技术研发
-   - 培养专业人才
-   - 建立行业标准
-
-2. **中期**（3-5 年）
-   - 推动产业化应用
-   - 构建生态系统
-   - 拓展国际市场
-
-3. **长期**（5+ 年）
-   - 引领技术创新
-   - 建立行业标准
-   - 实现全球化布局
-
-## 参考文献
-
-1. 相关论文 1
-2. 相关论文 2
-3. ...
-
----
-
-**研究深度**: {depth}  
-**输出格式**: {output_format}  
-**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
-
-**注意**: 这是 Mock 模式的演示报告。要获得真实的深度研究能力，请配置 AgentCPM API。
-
----
-*由 Galaxy Node_104 (AgentCPM-Report) 生成*
-"""
-                        }
-                    }
-                ],
-                "usage": {
-                    "prompt_tokens": 200,
-                    "completion_tokens": 2000,
-                    "total_tokens": 2200
-                }
-            }
-            
-            # 模拟处理时间（每秒检查一次取消）
-            for _ in range(10):
-                await asyncio.sleep(1)
-                if task_id in cancelled_tasks:
-                    tasks[task_id]["status"] = "cancelled"
-                    cancelled_tasks.discard(task_id)
-                    return
-            tasks[task_id]["progress"] = 90
-        
         # 再次检查取消
         if task_id in cancelled_tasks:
             tasks[task_id]["status"] = "cancelled"
@@ -534,6 +345,8 @@ async def health_check():
 @app.post("/deep_search")
 async def create_deep_search(request: DeepSearchRequest, background_tasks: BackgroundTasks):
     """创建深度搜索任务（支持优先级、自定义提示词、结果缓存）"""
+    if not (AGENTCPM_API_KEY and AGENTCPM_BASE_URL):
+        raise _unconfigured()
     try:
         task_id = f"search_{uuid.uuid4().hex[:12]}"
         
@@ -572,6 +385,8 @@ async def create_deep_search(request: DeepSearchRequest, background_tasks: Backg
 @app.post("/deep_research")
 async def create_deep_research(request: DeepResearchRequest, background_tasks: BackgroundTasks):
     """创建深度研究任务（支持优先级、自定义提示词、结果缓存）"""
+    if not (AGENTCPM_API_KEY and AGENTCPM_BASE_URL):
+        raise _unconfigured()
     try:
         task_id = f"research_{uuid.uuid4().hex[:12]}"
         
@@ -660,15 +475,6 @@ async def list_tasks(sort_by_priority: bool = False):
 
 # ── 流式输出端点 ──────────────────────────────────────────────────────────────
 
-async def _stream_mock_content(content: str, chunk_size: int = 50) -> AsyncGenerator[str, None]:
-    """将长文本按 chunk_size 字符拆分，以 SSE data: 格式逐块 yield"""
-    for i in range(0, len(content), chunk_size):
-        chunk = content[i:i + chunk_size]
-        yield f"data: {json.dumps({'delta': chunk})}\n\n"
-        await asyncio.sleep(0.05)
-    yield "data: [DONE]\n\n"
-
-
 @app.post("/stream_search")
 async def stream_deep_search(request: DeepSearchRequest):
     """流式输出深度搜索结果（Server-Sent Events）"""
@@ -706,18 +512,7 @@ async def stream_deep_search(request: DeepSearchRequest):
 
         return StreamingResponse(_real_stream(), media_type="text/event-stream")
 
-    # Mock 流式输出
-    mock_content = (
-        f"# 深度搜索结果：{request.query}\n\n"
-        f"经过 {request.max_turns} 轮深度交互，以下是搜索结论……\n\n"
-        "**注意**: 这是 Mock 模式的演示流式结果。\n\n"
-        f"使用的工具: {', '.join(request.tools)}\n\n"
-        f"*由 UFO³ Galaxy Node_104 生成于 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*"
-    )
-    return StreamingResponse(
-        _stream_mock_content(mock_content),
-        media_type="text/event-stream"
-    )
+    raise _unconfigured()
 
 
 @app.post("/stream_research")
@@ -757,18 +552,7 @@ async def stream_deep_research(request: DeepResearchRequest):
 
         return StreamingResponse(_real_stream(), media_type="text/event-stream")
 
-    # Mock 流式输出
-    mock_content = (
-        f"# 研究报告：{request.topic}\n\n"
-        f"研究深度: {request.depth} | 输出格式: {request.output_format}\n\n"
-        "## 执行摘要\n\n本报告通过深度研究，全面分析了该主题的现状、挑战和未来趋势。\n\n"
-        "**注意**: 这是 Mock 模式的演示流式报告。\n\n"
-        f"*由 UFO³ Galaxy Node_104 (AgentCPM-Report) 生成于 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*"
-    )
-    return StreamingResponse(
-        _stream_mock_content(mock_content),
-        media_type="text/event-stream"
-    )
+    raise _unconfigured()
 
 # 启动服务
 

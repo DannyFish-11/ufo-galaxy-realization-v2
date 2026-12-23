@@ -81,6 +81,84 @@ def test_a_pr_is_never_given_a_made_up_review(real_drivers, monkeypatch):
     assert posted == [], f"发出去了: {posted}"
 
 
+def test_deep_research_without_a_key_does_not_make_up_a_report(real_drivers, monkeypatch):
+    """没配时此前编一份「检索学术论文 50+ 篇」的报告当成功交回。"""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("GALAXY_API_TOKEN", "t" * 20)
+    mod = _load("Node_104_AgentCPM")
+    monkeypatch.setattr(mod, "AGENTCPM_API_KEY", "")
+    client = TestClient(mod.app, headers={"Authorization": "Bearer " + "t" * 20})
+    for path, body in (
+        ("/deep_search", {"query": "q"}),
+        ("/stream_search", {"query": "q"}),
+        ("/deep_research", {"topic": "q"}),
+        ("/stream_research", {"topic": "q"}),
+    ):
+        out = client.post(path, json=body)
+        assert out.status_code == 503 and "AGENTCPM_API_KEY" in out.text, path
+    assert client.get("/tasks").json()["total"] == 0
+
+
+@pytest.mark.parametrize("kind", ["IMAGE", "AUDIO", "VIDEO"])
+def test_media_without_a_key_is_a_failure_and_leaves_no_file(real_drivers, monkeypatch, tmp_path, kind):
+    """此前写一张占位图 / 一秒静音 / 一个写着文字的 .mp4,任务照报「已完成」。"""
+    for key in ("IMAGE_GEN_API_KEY", "AUDIO_GEN_API_KEY", "OPENAI_API_KEY", "PIXVERSE_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    mod = _load("Node_125_MediaGen")
+
+    async def go():
+        service = mod.MediaGenService(mod.MediaGenConfig(output_directory=str(tmp_path)))
+        await service.start()
+        task_id = await service.submit_task(mod.MediaType[kind], "一只猫")
+        await asyncio.gather(*list(mod._BACKGROUND_TASKS))
+        return service.get_status(task_id)
+
+    out = asyncio.run(go())
+    assert "没配" in str(out) and "已完成" not in str(out), out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_picture_comes_back_from_the_same_call(real_drivers, monkeypatch, tmp_path):
+    """此前只回一个任务号,而按任务号查结果的入口不在能调的动作里 —— 做成了也拿不到。"""
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("GALAXY_API_TOKEN", "t" * 20)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    mod = _load("Node_125_MediaGen")
+
+    async def post(key, env_name, path, body):
+        import httpx
+
+        assert (key, path, body["prompt"]) == ("k", "images/generations", "一只猫")
+        return httpx.Response(200, json={"data": [{"b64_json": "UE5H"}]})
+
+    monkeypatch.setattr(mod, "_openai_post", post)
+    with TestClient(mod.app, headers={"Authorization": "Bearer " + "t" * 20}) as client:
+        mod._service.config.output_directory = str(tmp_path)
+        out = client.post("/generate", json={"media_type": mod.MediaType.IMAGE.value, "prompt": "一只猫"}).json()
+        assert out["status"] == "已完成" and Path(out["result_path"]).read_bytes() == b"PNG"
+        assert client.get(f"/task/{out['task_id']}").json() == out
+
+
+def test_video_uses_what_pixverse_really_returns(real_drivers, monkeypatch, tmp_path):
+    """此前调的是适配器上没有的方法、读的是没有的键,配了 Key 也只会得到占位视频。"""
+    from nodes.Node_125_MediaGen import pixverse_adapter
+
+    made = tmp_path / "made.mp4"
+    made.write_bytes(b"video")
+    monkeypatch.setenv("PIXVERSE_API_KEY", "k")
+    monkeypatch.setattr(
+        pixverse_adapter.PixVerseAdapter,
+        "generate_video",
+        lambda self, prompt, duration: {"status": "COMPLETED", "local_path": str(made)},
+    )
+    mod = _load("Node_125_MediaGen")
+    handler = mod.VideoHandler(mod.MediaGenConfig(output_directory=str(tmp_path)))
+    path = Path(asyncio.run(handler.generate(mod.GenerationTask(media_type=mod.MediaType.VIDEO, prompt="猫"))))
+    assert path.read_bytes() == b"video" and path.suffix == ".mp4"
+
+
 def test_mocks_are_still_there_when_asked_for(monkeypatch):
     monkeypatch.setenv("USE_MOCK_DRIVERS", "true")
     out = asyncio.run(_load("Node_33_ADB").ADBController("adb").execute("tap", {"x": 1, "y": 1}))

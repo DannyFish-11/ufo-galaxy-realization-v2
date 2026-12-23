@@ -4,7 +4,7 @@
 Node_128_MediaGen - 媒体生成节点
 
 该节点负责根据请求生成不同类型的媒体文件，包括图片、音频和视频。
-它提供了一个异步的、基于任务的管理系统，并可以通过 HTTP API 进行交互。
+**现在不生成任何东西**:接口收不到要做什么内容,见 create_generation_task。要生成媒体用 Node_125_MediaGen。
 
 主要功能:
 - 支持图片、音频、视频三种媒体类型的生成请求。
@@ -18,22 +18,16 @@ import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
 
-import asyncio
 import logging
 import os
 import uuid
-import random
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Optional, Type
+from typing import Dict, Optional
 
 from fastapi import FastAPI, HTTPException
 import uvicorn
-
-# RUF006: retain fire-and-forget create_task results so the event loop's weak
-# reference can't let them be garbage-collected mid-execution.
-_BACKGROUND_TASKS: set = set()
 
 # --- 常量定义 ---
 DEFAULT_OUTPUT_DIR = os.getenv("MEDIA_GEN_OUTPUT_DIR", "./media_gen_output")
@@ -120,130 +114,6 @@ class MediaGenService:
             self.status = ServiceStatus.ERROR
             raise
 
-    async def submit_generation_task(self, media_type: MediaType) -> GenerationTask:
-        """提交一个新的媒体生成任务"""
-        task = GenerationTask(media_type=media_type)
-        self.tasks[task.task_id] = task
-        self.logger.info(f"接收到新的生成任务: {task.task_id} (类型: {media_type.value})")
-        # 异步执行任务
-        _bt = asyncio.create_task(self._process_task(task.task_id))
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
-        return task
-
-    async def _process_task(self, task_id: str):
-        """内部方法，处理单个生成任务"""
-        task = self.tasks.get(task_id)
-        if not task:
-            return
-
-        task.status = GenerationStatus.PROCESSING
-        task.updated_at = time.time()
-        self.logger.info(f"任务 {task_id} 开始处理...")
-
-        try:
-            generation_methods = {
-                MediaType.IMAGE: self._simulate_image_generation,
-                MediaType.AUDIO: self._simulate_audio_generation,
-                MediaType.VIDEO: self._simulate_video_generation,
-            }
-            
-            method = generation_methods[task.media_type]
-            result_path = await method(task_id)
-            
-            task.result_path = result_path
-            task.status = GenerationStatus.COMPLETED
-            self.logger.info(f"任务 {task_id} 已成功完成，结果保存在: {result_path}")
-
-        except Exception as e:
-            logger.debug("Fallback triggered: %s", e)
-            task.status = GenerationStatus.FAILED
-            task.error_message = str(e)
-            self.logger.error(f"任务 {task_id} 处理失败: {e}", exc_info=True)
-        
-        finally:
-            task.updated_at = time.time()
-
-    async def _simulate_image_generation(self, task_id: str) -> str:
-        """图片生成 — 优先调用 API，回退到占位文件"""
-        file_path = os.path.join(self.config.output_dir, f"{task_id}.png")
-
-        api_key = os.getenv("OPENAI_API_KEY", "")
-        if api_key:
-            try:
-                import httpx
-                api_base = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
-                async with httpx.AsyncClient(timeout=120) as client:
-                    resp = await client.post(
-                        f"{api_base}/images/generations",
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        json={"model": "dall-e-3", "prompt": f"Task {task_id}", "size": "1024x1024", "n": 1, "response_format": "b64_json"},
-                    )
-                    resp.raise_for_status()
-                    import base64
-                    with open(file_path, "wb") as f:
-                        f.write(base64.b64decode(resp.json()["data"][0]["b64_json"]))
-                    return file_path
-            except Exception as e:
-                self.logger.warning(f"图片 API 调用失败: {e}")
-
-        # Fallback
-        with open(file_path, "w", encoding='utf-8') as f:
-            f.write(f"Placeholder image for task {task_id}")
-        return file_path
-
-    async def _simulate_audio_generation(self, task_id: str) -> str:
-        """音频生成 — 优先调用 TTS API，回退到静音 WAV"""
-        file_path = os.path.join(self.config.output_dir, f"{task_id}.mp3")
-
-        api_key = os.getenv("OPENAI_API_KEY", "")
-        if api_key:
-            try:
-                import httpx
-                api_base = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
-                async with httpx.AsyncClient(timeout=60) as client:
-                    resp = await client.post(
-                        f"{api_base}/audio/speech",
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        json={"model": "tts-1", "input": f"Audio for task {task_id}", "voice": "alloy"},
-                    )
-                    resp.raise_for_status()
-                    with open(file_path, "wb") as f:
-                        f.write(resp.content)
-                    return file_path
-            except Exception as e:
-                self.logger.warning(f"音频 API 调用失败: {e}")
-
-        # Fallback: 静音 WAV
-        import wave, struct
-        wav_path = file_path.replace(".mp3", ".wav")
-        with wave.open(wav_path, "w") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(16000)
-            wf.writeframes(struct.pack("<h", 0) * 16000)
-        return wav_path
-
-    async def _simulate_video_generation(self, task_id: str) -> str:
-        """视频生成 — 优先调用 ffmpeg，回退到占位文件"""
-        file_path = os.path.join(self.config.output_dir, f"{task_id}.mp4")
-
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=gray:s=640x480:d=2",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", file_path,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            )
-            await asyncio.wait_for(proc.communicate(), timeout=30)
-            if proc.returncode == 0:
-                return file_path
-        except Exception as e:
-            self.logger.warning(f"ffmpeg 视频生成失败: {e}")
-
-        with open(file_path, "w", encoding='utf-8') as f:
-            f.write(f"Simulated MP4 video for task {task_id}")
-        return file_path
-
     def get_service_status(self) -> dict:
         """获取当前服务的状态"""
         return {
@@ -304,13 +174,8 @@ async def get_status():
 
 @app.post("/generate/{media_type}", tags=["Core Logic"], status_code=202)
 async def create_generation_task(media_type: MediaType):
-    """创建一个新的媒体生成任务"""
-    try:
-        task = await service.submit_generation_task(media_type)
-        return task
-    except Exception as e:
-        service.logger.error(f"提交任务失败: {e}")
-        raise HTTPException(status_code=500, detail="Failed to create generation task.")
+    """不做:接口只收「图片 / 音频 / 视频」,收不到要做什么内容。此前写一个占位文件就报「已完成」。"""
+    raise HTTPException(status_code=501, detail="这个节点收不到要生成什么内容,没有执行;用 Node_125_MediaGen(带 prompt)")
 
 @app.get("/task/{task_id}", tags=["Core Logic"])
 async def get_task(task_id: str):
