@@ -199,9 +199,21 @@ def test_electron_probes_port_before_spawning_backend():
     src = _main_js()
     assert "_portOccupied" in src, "缺少端口占用探测"
     # 用真正的 spawn 语句定位,而不是注释里对它的引用
-    spawn_at = src.index("path.join(PROJECT_ROOT, 'launch_desktop.py')")
+    spawn_at = src.index("path.join(PROJECT_ROOT, 'main.py')")
     probe_at = src.index("await _portOccupied()")
     assert probe_at < spawn_at, "端口占用探测必须排在拉起后端之前"
+
+
+def test_electron_starts_a_backend_that_exists_with_flags_it_knows():
+    """外壳拉后端时调的曾经是一个已经删掉的文件,带的参数 main.py 也不认 —— 后端没了就再也起不来。"""
+    import re
+    import subprocess
+
+    src = _main_js()
+    script = re.search(r"path\.join\(PROJECT_ROOT, '([\w.]+\.py)'\)", src).group(1)
+    flags = re.findall(r"'(--[\w-]+)'", re.search(r"BACKEND_START_ARGS = \[(.*?)\]", src).group(1))
+    shown = subprocess.run([sys.executable, script, "--help"], cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert shown.returncode == 0 and flags and all(flag in shown.stdout for flag in flags)
 
 
 def test_electron_gateway_base_pins_ipv4_loopback():

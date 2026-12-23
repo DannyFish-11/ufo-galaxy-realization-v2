@@ -18,6 +18,12 @@ set "REPO_DIR=%CD%"
 
 echo [i] Stopping Galaxy AI System...
 
+:: 先让它自己照正常停机的路收（main.py --stop：外面看着的和里面跑着的一起停，不会停了又被拉起来）。
+:: 下面按 PID 文件和命令行找的，只收这一步没覆盖到的残留。
+set "PY=python"
+if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+"%PY%" main.py --stop
+
 call :StopByPidFile ".backend.pid"  "Backend"
 call :StopByPidFile ".frontend.pid" "Electron"
 

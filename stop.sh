@@ -88,6 +88,14 @@ stop_by_pidfile() {
 
 info "Stopping Galaxy AI System..."
 
+# 先让它自己照正常停机的路收(main.py --stop:外面看着的和里面跑着的一起停,不会停了又被拉起来);
+# 下面按 PID 文件和命令行找的,只收这一步没覆盖到的残留。
+if [[ -f main.py ]]; then
+    _py=python3
+    [[ -x .venv/bin/python ]] && _py=.venv/bin/python
+    "$_py" main.py --stop || true
+fi
+
 # 后端与 Electron 都以仓库绝对路径为归属特征 —— 同一台机器上跑着别的 Galaxy
 # 克隆时，不会互相误杀。
 stop_by_pidfile .backend.pid  "Backend"  "$SCRIPT_DIR"

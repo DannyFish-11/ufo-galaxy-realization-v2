@@ -7,7 +7,6 @@ as a persistent background system:
 
 - :mod:`windows_service.galaxy_service` -- Windows Service wrapper (pywin32)
 - :mod:`windows_service.tray_icon`      -- System tray icon (pystray)
-- :mod:`windows_service.autostart`      -- Registry auto-start registration
 
 Quick Start::
 
@@ -15,8 +14,8 @@ Quick Start::
     python -m windows_service.galaxy_service install
     python -m windows_service.galaxy_service start
 
-    # Or register for auto-start (no admin required)
-    python -m windows_service.autostart
+    # Or start at logon (no admin required)
+    python main.py --autostart
 
     # Launch system tray
     python -m windows_service.tray_icon
@@ -25,5 +24,4 @@ Quick Start::
 __all__ = [
     "galaxy_service",
     "tray_icon",
-    "autostart",
 ]

@@ -129,7 +129,6 @@ Supporting directories that are not part of the active runtime code path.
 | `systemd/` | systemd unit files for Linux service management |
 | `android_client/` | Android client implementation |
 | `cli/` | Command-line interface entrypoints |
-| `daemon/` | Background daemon process assets |
 | `external/` | External integrations (AgentCPM, MemOS, channels) |
 | `fusion/` | Data fusion utilities |
 | `hardware/` | Hardware interface layer |

@@ -5,8 +5,8 @@
 一次全仓核对抓出三处"引用了不存在的文件"，全都是**用户会踩到、而所有测试
 都测不到**的那种：
 
-* ``install_windows.ps1`` / ``install_taskscheduler.ps1`` 把开机自启的快捷方式
-  指向仓库根的 ``galaxy_daemon.py`` —— 该文件在 ``daemon/`` 下。装完了守护
+* ``install_windows.ps1`` 把开机自启的快捷方式指向仓库根的 ``galaxy_daemon.py`` ——
+  那里从来没有这个文件。装完了守护
   进程起不来，报错是"找不到文件"，离真正原因很远。
 * ``package.json`` 的 ``health`` 指向 ``scripts/health_check.py`` —— 不存在
   （真正的健康检查是 ``scripts/health_check.sh`` / ``.ps1``）。``npm run health``
@@ -79,7 +79,6 @@ def test_npm_scripts_were_actually_scanned() -> None:
 #: 错了用户直接受影响，而 CI 里没有任何作业会真的执行它们。
 _ENTRY_SCRIPTS = [
     "install_windows.ps1",
-    "install_taskscheduler.ps1",
     "install.sh",
     "start.sh",
     "start.bat",

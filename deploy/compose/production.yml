@@ -161,46 +161,6 @@ services:
         max-size: "50m"
         max-file: "5"
 
-  # ── Watchdog: 24/7 Process Guardian ──
-  watchdog:
-    build:
-      context: ../..
-      dockerfile: Dockerfile
-    container_name: galaxy-watchdog
-    restart: unless-stopped
-    command: ["python", "-m", "daemon.galaxy_daemon"]
-
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-
-    env_file: ../../.env
-    environment:
-      - WATCHDOG_MODE=production
-      - HEALTH_CHECK_INTERVAL=30
-      - AUTO_RESTART=true
-      - GALAXY_HEALTH_URL=http://galaxy:9000/health/live
-
-    volumes:
-      - galaxy-logs:/app/logs
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ../../daemon/config.json:/app/daemon/config.json:ro
-
-    networks:
-      - galaxy-net
-
-    depends_on:
-      galaxy:
-        condition: service_healthy
-
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "20m"
-        max-file: "3"
-
   # ── Monitoring: Prometheus ──
   prometheus:
     image: prom/prometheus:latest

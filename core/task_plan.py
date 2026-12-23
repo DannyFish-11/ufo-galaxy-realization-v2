@@ -378,7 +378,7 @@ async def run_plan(args: Dict[str, Any], session_id: str = "") -> Dict[str, Any]
 # ── 重启后接着做 ───────────────────────────────────────────────────────────────
 
 
-def _online(device_id: str) -> bool:
+def online(device_id: str) -> bool:
     try:
         from core.unified.connection_manager import get_unified_connection_manager
 
@@ -388,10 +388,15 @@ def _online(device_id: str) -> bool:
         return False
 
 
+def unfinished_plans() -> List[Dict[str, Any]]:
+    """此刻还没做完的计划。"""
+    return list(_load_all().get("active", {}).values())
+
+
 async def _resume_one(plan: Dict[str, Any]) -> Dict[str, Any]:
     needed = {s["device_id"] for s in plan["steps"] if s["status"] == PENDING}
     deadline = time.monotonic() + RESUME_DEVICE_WAIT_S
-    while needed and time.monotonic() < deadline and not all(_online(d) for d in needed):
+    while needed and time.monotonic() < deadline and not all(online(d) for d in needed):
         await asyncio.sleep(2.0)
     report = await _execute(plan)
     await _tell_session(plan, report)
@@ -423,7 +428,7 @@ async def _tell_session(plan: Dict[str, Any], report: Dict[str, Any]) -> None:
 
 async def resume_unfinished_plans() -> Dict[str, Any]:
     """启动时调:把没做完的计划接着做(在后台,等用到的设备连回来)。"""
-    unfinished = list(_load_all().get("active", {}).values())
+    unfinished = unfinished_plans()
     resumed: List[str] = []
     for plan in unfinished:
         for s in plan.get("steps", []):

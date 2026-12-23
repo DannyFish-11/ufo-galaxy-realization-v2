@@ -253,40 +253,18 @@ def fire_due(now: Optional[float] = None) -> int:
 
 
 async def _fire(item: Dict[str, Any]) -> None:
-    from core.speaking_up import tell_person
+    from core.speaking_up import do_and_tell, tell_person
 
     late = time.time() - item["next_at"] > LATE_S
-    device_id = item.get("device_id", "")
+    device_id, when = item.get("device_id", ""), _say(item["next_at"])
     if item["kind"] == "remind":
-        text = item["what"] + (f"(本来是 {_say(item['next_at'])} 提醒你的,当时没开着)" if late else "")
+        text = item["what"] + (f"(本来是 {when} 提醒你的,当时没开着)" if late else "")
         await tell_person(text, source=SOURCE, device_id=device_id)
         get_schedule().note(item["id"], "提醒了")
         return
-    try:
-        out = await _do(item, late)
-        text, ok = str(out.get("response") or "").strip(), bool(out.get("success"))
-        why = str(out.get("error") or "")
-    except Exception as exc:  # noqa: BLE001 — 没做成要说,不能悄悄没了
-        logger.warning("定时的事没做成 %s: %s", item["id"], exc)
-        text, ok, why = "", False, str(exc)
-    if text:
-        await tell_person(text, source=SOURCE, device_id=device_id, recorded=ok)
-    elif not ok:
-        await tell_person(f"到点该做的「{item['what']}」没做成:{why or '没说原因'}", source=SOURCE, device_id=device_id)
-    get_schedule().note(item["id"], "做完了" if ok else f"没做成:{(why or text)[:120]}")
-
-
-async def _do(item: Dict[str, Any], late: bool) -> Dict[str, Any]:
-    from core.conversation_mainline import mainline_session_id
-    from core.desktop_presence_runtime import get_desktop_presence_runtime
-
-    when = _say(item["next_at"]) + (",当时没开着,现在补做" if late else "")
-    return await get_desktop_presence_runtime().handle_request(
-        message=f"[定时的事到点了:{when}] {item['what']}",
-        source=SOURCE,
-        device_id=item.get("device_id") or None,
-        session_id=mainline_session_id(create=True) or None,
-    )
+    message = f"[定时的事到点了:{when}{',当时没开着,现在补做' if late else ''}] {item['what']}"
+    ok, said = await do_and_tell(message, source=SOURCE, device_id=device_id, about=f"到点该做的:{item['what']}")
+    get_schedule().note(item["id"], "做完了" if ok else f"没做成:{said[:120]}")
 
 
 # ── 智能体的工具 ─────────────────────────────────────────────────────────────

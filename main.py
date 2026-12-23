@@ -445,7 +445,7 @@ _THIRD_PARTY_FILE_ONLY_LOGGERS = (
 
 
 # SECURITY: Only configure logging if no handlers exist yet.
-# Multiple entry points (main.py, lumiv_daemon.py, daemon/galaxy_daemon.py)
+# Multiple entry points (main.py, health_monitor.py)
 # call basicConfig; repeated calls are no-ops after the first.
 if not logging.getLogger().handlers:
     handler = RotatingFileHandler(
@@ -1579,9 +1579,9 @@ def main() -> int:
         "-v", "--verbose", action="store_true", help="详细模式：展开每个启动阶段的逐项明细（默认折叠成一行）"
     )
     parser.add_argument(
-        "--autostart", action="store_true", help="(Windows) 注册开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy + 托盘"
+        "--autostart", action="store_true", help="设好开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy"
     )
-    parser.add_argument("--autostart-remove", action="store_true", help="(Windows) 取消开机自启")
+    parser.add_argument("--autostart-remove", action="store_true", help="取消开机自启")
     # 子命令走**可选位置参数**而不是 argparse 的 subparsers。
     #
     # 理由是兼容性：现有的全部调用形态都是纯 flag（`python main.py --host ... --port ...`，
@@ -1667,6 +1667,7 @@ def main() -> int:
         help="只把桌面壳挂到【已在跑的】网关上（原 launch_desktop.py --frontend）",
     )
 
+    parser.add_argument("--stop", action="store_true", help="停掉正在跑的这一套后退出（stop.bat / stop.sh 用的就是它）")
     parser.add_argument("--status", action="store_true", help="查看系统状态后退出")
     parser.add_argument(
         "--check-only",
@@ -1709,6 +1710,12 @@ def main() -> int:
             return _record_module().EXIT_USAGE
         return _run_nodes_command(args)
 
+    if args.stop:
+        from launcher import keep_alive as _keep_alive
+
+        print_item(_keep_alive.stop() or "没有在跑的后端", "ok")
+        return 0
+
     # ── --docker-full / --status / --check-only：都是"做完就退"，不进启动序列 ──
     if args.docker_full:
         return _run_docker_full()
@@ -1733,24 +1740,24 @@ def main() -> int:
     # 开机自启一键设置：让电脑(被 WOL 盒子)开机进系统后自动拉起整套 Galaxy + 托盘，
     # 配合 entrypoint.json 写出的 Tailscale/LAN 地址，三端无需手填 IP 即可发现网关秒连。
     if args.autostart or args.autostart_remove:
-        try:
-            from windows_service import autostart as _as
+        from launcher import autostart as _autostart
 
-            if args.autostart_remove:
-                print_item(f"取消开机自启: {_as.unregister_all()}", "ok")
-            else:
-                print_item(f"已注册开机自启: {_as.register_all(tray_mode=True)}", "ok")
-                print_item("下次开机（或被 WOL 盒子唤醒）将自动启动 Galaxy", "info")
-        except Exception as _exc:  # noqa: BLE001
-            print_item(f"开机自启设置失败: {_exc}", "error")
-            return 1
-        return 0
+        ok, said = _autostart.uninstall() if args.autostart_remove else _autostart.install()
+        done = "已取消开机自启" if args.autostart_remove else "已设好开机自启，下次开机（或被 WOL 盒子唤醒）登录后自动启动"
+        print_item(f"{done}（{said}）" if ok else f"开机自启没设成: {said}", "ok" if ok else "error")
+        return 0 if ok else 1
 
     if args.setup:
         # 返回值不能丢 —— 和当初 `__main__` 里裸调用 main() 是同一类错：
         # 向导拒绝运行（无 tty）时若还 return 0，`python main.py --setup && next`
         # 会在什么都没配置的情况下继续往下跑。
         return _run_setup_wizard()
+
+    # 往下是真的要把整套系统跑起来：外面留一个进程看着，里面那个意外没了就重新拉（launcher/keep_alive.py）
+    from launcher import keep_alive as _keep_alive
+
+    if not _keep_alive.is_the_backend():
+        return _keep_alive.watch(lambda text: print_item(text, "warn"))
 
     # ── PR-01: entrypoint role contract enforcement ──────
     if not assert_single_unique_main_entrypoint():

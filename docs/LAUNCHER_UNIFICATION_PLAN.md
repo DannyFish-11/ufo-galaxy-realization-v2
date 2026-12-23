@@ -583,7 +583,7 @@ workflow 跑 `python main.py`，不会因此变红。
 3. **`core/health_check.py` 没有 `__main__`**：它是路由工厂却叫 `health_check`，
    已经骗过一次（差点把 `npm run health` 指向它，那会变成静默 no-op）。
    统一时应改名或补一个明确的 CLI 入口。
-4. **两套开机自启**（`daemon/autostart.py` 三平台 vs `windows_service/autostart.py`）
+4. **两套开机自启**（`daemon/autostart.py` 三平台 vs `windows_service/autostart.py`） —— 已收成一份 `launcher/autostart.py`，`daemon/` 由 `launcher/keep_alive.py` 接替后删除
    要定一个权威，另一个转成 shim。
 5. **`_write_entrypoint_json` 是三端发现的关键**，但它埋在 `unified_launcher` 里、
    没有独立测试。搬家时补一条：地址写出后三端能读到。

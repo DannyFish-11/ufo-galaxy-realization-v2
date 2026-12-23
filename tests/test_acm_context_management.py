@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+import inspect
 import pytest
 
 import core.context_archive as ca
@@ -234,7 +235,7 @@ class TestOnlyBigEnoughModelsGetTheTools:
     def test_both_tools_exist_and_are_dispatchable(self):
         names = [t["function"]["name"] for t in oc._CONTEXT_BUILTIN_TOOLS]
         assert names == ["context__manage", "context__query_memory"]
-        assert "context__" in oc.OpenClawd._dispatch_tool_call.__code__.co_consts[1]
+        assert "context__" in inspect.unwrap(oc.OpenClawd._dispatch_tool_call).__code__.co_consts[1]
 
     def test_they_are_never_slimmed_away(self):
         """``slim_tools`` 在工具表过大时才裁 —— 而那恰恰是最需要上下文管理的时刻。"""

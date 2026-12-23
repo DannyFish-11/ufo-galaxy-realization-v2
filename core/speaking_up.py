@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Tuple
 
 logger = logging.getLogger("Galaxy.SpeakingUp")
 
@@ -61,6 +62,35 @@ async def tell_person(text: str, *, source: str, device_id: str = "", recorded: 
     _aloud(text, source)
 
 
+async def do_and_tell(
+    message: str, *, source: str, device_id: str = "", session_id: str = "", about: str = ""
+) -> Tuple[bool, str]:
+    """替你去做一件此刻没人等着的事,做完把结果告诉你;没做成也要说,不能悄悄没了。返回(成没成,原因或回答)。
+
+    走的是和说话同一条路、同一条对话主线:能用的工具一样,危险动作照样先问。
+    """
+    from core.conversation_mainline import mainline_session_id
+    from core.desktop_presence_runtime import get_desktop_presence_runtime
+
+    try:
+        out = await get_desktop_presence_runtime().handle_request(
+            message=message,
+            source=source,
+            device_id=device_id or None,
+            session_id=session_id or mainline_session_id(create=True) or None,
+        )
+        ok, text, why = bool(out.get("success")), str(out.get("response") or "").strip(), str(out.get("error") or "")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("%s: 「%s」没做成: %s", source, about, exc)
+        ok, text, why = False, "", str(exc)
+    if ok:
+        await tell_person(text, source=source, device_id=device_id, recorded=True)
+    else:
+        why = why or text or "没说原因"
+        await tell_person(f"「{about or message}」没做成:{why}", source=source, device_id=device_id)
+    return ok, text if ok else why
+
+
 async def _on_device(device_id: str, text: str) -> bool:
     try:
         from core.interaction.agent_message import dispatch_notify_tool
@@ -85,4 +115,4 @@ def _aloud(text: str, source: str) -> None:
         logger.debug("没念出来: %s", exc)
 
 
-__all__ = ["put_in_conversation", "tell_person"]
+__all__ = ["do_and_tell", "put_in_conversation", "tell_person"]

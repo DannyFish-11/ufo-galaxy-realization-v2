@@ -13,7 +13,7 @@
 入口 ``source``            判定
 ========================== =====================================================
 ``REMOTE_SOURCES``         不进。入口本身就说明请求来自别的设备。
-``AGENT_AUTONOMOUS_SOURCES`` 不进。到点的事（提醒之外的 ``schedule``），此刻没有人在电脑前等它。
+``AGENT_AUTONOMOUS_SOURCES`` 不进。你交代过、它自己来做的事（到点的、断了接着做的），此刻没有人在电脑前等它。
 ``LOCAL_BODY_SOURCES``     进。本机麦克风、唤醒词、自发注意力、主动感知、桌面视觉。
 ``DESKTOP_CONTROL_SOURCES`` 进。操作员面板、OpenClawd 直调、E2E 编排是桌面的控制面 ——
                            它们带的 ``device_id`` 可能是**目标**设备（操作员把任务派给
@@ -44,9 +44,9 @@
 ``SILENT → LIMINAL（→ MANIFEST）``。落手的目标不是本机（手机、别的电脑）时不交还。触发点在
 :func:`core.liminal_activity.note_local_actuation`。
 
-到点的事
-========
-你以前定下、到点它自己来做的事（:mod:`core.schedule`）走同一个 ``handle_request``：不进三态、不在这里
+它自己来做的事
+==============
+你以前定下、到点它自己来做的事（:mod:`core.schedule`），和上次断在半路、回来接着做的事（:mod:`core.carry_on`），走同一个 ``handle_request``：不进三态、不在这里
 朗读（做完由它自己去告诉你）；在手机上定的，进度和要点头的事回到手机。它若真在本机落手，同样经
 :func:`attach_to_host` 交还桌面 —— 与别的设备发起的请求同一条规则。
 
@@ -104,6 +104,7 @@ REMOTE_SOURCES: FrozenSet[str] = frozenset(
 AGENT_LOOP_SOURCES: FrozenSet[str] = REMOTE_SOURCES | frozenset(
     {
         "schedule",
+        "carry_on",
         "chat",
         "voice",
         "voice_duplex",
@@ -115,9 +116,9 @@ AGENT_LOOP_SOURCES: FrozenSet[str] = REMOTE_SOURCES | frozenset(
     }
 )
 
-#: 你以前定下、到点它自己来做的事（:mod:`core.schedule`）—— 此刻没有人在电脑前等它。做完由它自己去告诉你，
+#: 你交代过、此刻它自己来做的事：到点的（:mod:`core.schedule`）、上次断在半路的（:mod:`core.carry_on`）—— 此刻没有人在电脑前等它。做完由它自己去告诉你，
 #: 所以不在这里朗读；是在别的设备上定的，进度和要点头的事就回到那台设备。
-AGENT_AUTONOMOUS_SOURCES: FrozenSet[str] = frozenset({"schedule"})
+AGENT_AUTONOMOUS_SOURCES: FrozenSet[str] = frozenset({"schedule", "carry_on"})
 
 #: 后台自发工作的来源 —— 没有人要过它们的结果。它们给「人在等」的请求让路，不是反过来。
 #: 到点的事不在里面：那是你要的，不占「主动打扰」的额度，也不让路。

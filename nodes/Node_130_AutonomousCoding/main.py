@@ -6,10 +6,11 @@ Node 130: AutonomousCoding — 自主编程引擎
 """
 
 import json
+import asyncio
 import logging
 from typing import Any, Dict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from nodes.common.cors_config import get_cors_origins
@@ -31,12 +32,12 @@ app.add_middleware(
 # 实现在 nodes.common.node_auth,判定复用 core.auth(网关与 launcher 早就在用)。
 install_node_auth(app, "Node_130_AutonomousCoding")
 
-# Lazy engine access via fusion_entry
-from nodes.Node_130_AutonomousCoding.fusion_entry import _get_engine, _run_async
+# 和智能体直接调这个节点走同一个入口
+from nodes.Node_130_AutonomousCoding import fusion_entry
 
 
 class CodingRequest(BaseModel):
-    action: str = Field(..., description="操作: generate_code/fix_bug/write_tests/optimize/refactor/analyze")
+    action: str = Field(..., description="操作: generate_code/fix_bug/write_tests/optimize/refactor/document")
     code: str = Field(default="", description="源代码（部分操作必填）")
     language: str = Field(default="python", description="编程语言")
     description: str = Field(default="", description="任务描述")
@@ -53,42 +54,17 @@ async def status():
     return {
         "node": "Node_130_AutonomousCoding",
         "status": "running",
-        "actions": ["generate_code", "fix_bug", "write_tests", "optimize", "refactor", "analyze"],
+        "actions": ["generate_code", "fix_bug", "write_tests", "optimize", "refactor", "document"],
     }
 
 
 @app.post("/execute")
 async def execute(req: CodingRequest):
     """执行编程任务"""
-    try:
-        engine = _get_engine()
-        action_map = {
-            "generate_code": lambda: _run_async(engine.generate_code(req.description, req.language, **req.params)),
-            "fix_bug": lambda: _run_async(engine.fix_bug(req.code, req.description, req.language, **req.params)),
-            "write_tests": lambda: _run_async(engine.write_tests(req.code, req.language, **req.params)),
-            "optimize": lambda: _run_async(engine.optimize_code(req.code, req.language, **req.params)),
-            "refactor": lambda: _run_async(engine.refactor_code(req.code, req.description, req.language, **req.params)),
-            "analyze": lambda: _run_async(engine.analyze_quality(req.code, req.language, **req.params)),
-        }
-
-        handler = action_map.get(req.action)
-        if not handler:
-            raise HTTPException(
-                status_code=400,
-                detail=f"未知操作: {req.action}。支持: {list(action_map.keys())}",
-            )
-
-        result = handler()
-        return {
-            "success": True,
-            "action": req.action,
-            "result": result if isinstance(result, (dict, list, str)) else str(result),
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"编程任务执行失败: {e}")
-        return {"success": False, "error": str(e)}
+    what = f"{req.description}\n\n```{req.language}\n{req.code}\n```" if req.code else req.description
+    params = {**req.params, "description": what, "language": req.language}
+    result = await asyncio.to_thread(fusion_entry.execute, req.action, params)
+    return {"action": req.action, **result}
 
 
 if __name__ == "__main__":

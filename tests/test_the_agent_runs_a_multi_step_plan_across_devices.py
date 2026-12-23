@@ -214,7 +214,7 @@ def test_after_a_restart_only_the_unfinished_steps_whose_inputs_are_ready_run(tm
     import core.session_memory_facade as smf
 
     monkeypatch.setattr(agent_tools, "_invoke", devices.invoke)
-    monkeypatch.setattr(task_plan, "_online", lambda d: True)
+    monkeypatch.setattr(task_plan, "online", lambda d: True)
     monkeypatch.setattr(smf, "record_session_turn", fake_record)
 
     async def scenario():

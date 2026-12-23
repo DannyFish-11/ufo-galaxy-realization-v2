@@ -61,21 +61,18 @@ def test_no_source_prefers_legacy_galaxy_logs():
     该目录曾是第二个日志根,是"日志散在两处"的根因。统一后:
     - core/log_paths.legacy_log_roots 读它仅为迁移;
     - scripts/cleanup_logs.py 读它仅为搬运;
-    - daemon/galaxy_daemon.py 把它降为**最后兜底**候选(统一根不可写的受限环境),
-      统一根已排在候选首位,故允许其保留。
-    除以上三处,任何模块都不应再出现该路径。
+    除以上两处,任何模块都不应再出现该路径。
     """
     repo = Path(__file__).resolve().parent.parent
     allowed = {
         repo / "core" / "log_paths.py",
         repo / "scripts" / "cleanup_logs.py",
         repo / "tests" / "test_unified_crash_logs.py",
-        repo / "daemon" / "galaxy_daemon.py",  # 仅作最后兜底,统一根优先
     }
     offenders: list[str] = []
     for path in list(repo.glob("*.py")) + [
         p
-        for sub in ("core", "windows_service", "daemon", "launcher", "nodes")
+        for sub in ("core", "windows_service", "launcher", "nodes")
         for p in (repo / sub).rglob("*.py")
         if (repo / sub).is_dir()
     ]:

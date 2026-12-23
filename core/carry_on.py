@@ -1,0 +1,267 @@
+"""做到一半断了(后端崩了、电脑断电),回来接着做。
+
+一件事开始时记一笔(原话、从哪儿发起),每调一次工具再记一笔(开始做、做成没有),做完就划掉
+(``$GALAXY_DATA_DIR/unfinished.json``)。正常结束、出错、被你叫停都会划掉 —— 所以启动时还在上面的,就是真断在
+半路的。:func:`pick_up` 把它们接着做:原话加上「已经做过哪几步」交还给智能体,让它先看实际做到哪了再往下做,
+做完在当初发起的那台设备上告诉你。
+
+不闷头做的两种:
+
+* 断了超过 :data:`STILL_FRESH_S` 的(昨晚的「把灯打开」今早不该突然执行)—— 只告诉你,你说接着做它才做;
+* 接着做的时候又断了的 —— 很可能就是它弄崩的,不再自动试。
+
+自发注意力、主动感知这类没人要的不记。写盘在单独一条线程里按顺序做,不占说话的时间。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import functools
+import json
+import logging
+import os
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
+
+logger = logging.getLogger("Galaxy.CarryOn")
+
+SOURCE = "carry_on"
+STILL_FRESH_S = 3600.0
+#: 等面板 / 发起的那台设备连回来,最多这么久 —— 接着做时可能要你点头
+WAIT_FOR_PERSON_S = 60.0
+_FILE = "unfinished.json"
+_MAX_STEPS = 40
+_ARGS_CHARS = 200
+_NOT_KEPT = frozenset({"e2e", "test"})
+
+DOING, DONE, FAILED = "不知道做没做完", "做成了", "没做成"
+
+_current: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("galaxy_unfinished", default=None)
+
+
+class Unfinished:
+    """此刻在做的事。``left``:上一个进程留下的、断在半路的那些。"""
+
+    def __init__(self) -> None:
+        from core.data_paths import data_path
+
+        self._path = data_path(_FILE)
+        self._lock = threading.Lock()
+        self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="unfinished")
+        self._now: Dict[str, Dict[str, Any]] = {}
+        try:
+            with open(self._path, "r", encoding="utf-8") as fh:
+                self.left: List[Dict[str, Any]] = [e for e in json.load(fh)["items"] if e.get("message")]
+        except FileNotFoundError:
+            self.left = []
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logger.warning("没做完的事读不出来(%s): %s", self._path, exc)
+            self.left = []
+
+    def _save(self) -> None:
+        # 断在半路的在接手之前也照留着:还没来得及接手又断了,不能把它丢了
+        text = json.dumps({"items": [*self.left, *self._now.values()]}, ensure_ascii=False)
+        self._writer.submit(self._write, text)
+
+    def _write(self, text: str) -> None:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(self._path)), exist_ok=True)
+            tmp = f"{self._path}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp, self._path)
+        except OSError as exc:
+            logger.debug("没做完的事没写进盘: %s", exc)
+
+    def add(self, entry: Dict[str, Any]) -> str:
+        with self._lock:
+            self._now[entry["id"]] = entry
+            self._save()
+        return entry["id"]
+
+    def drop(self, entry_id: str) -> None:
+        with self._lock:
+            if self._now.pop(entry_id, None) is not None:
+                self._save()
+
+    def step(self, entry_id: str, name: str, args: Any) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            entry = self._now.get(entry_id)
+            if entry is None:
+                return None
+            text = json.dumps(args, ensure_ascii=False, default=str) if args else ""
+            one = {"name": name, "args": text[:_ARGS_CHARS], "how": DOING}
+            entry["steps"] = [*entry["steps"], one][-_MAX_STEPS:]
+            self._save()
+        return one
+
+    def stepped(self, one: Dict[str, Any], ok: bool) -> None:
+        with self._lock:
+            one["how"] = DONE if ok else FAILED
+            self._save()
+
+    def take_left(self) -> List[Dict[str, Any]]:
+        """断在半路的归这一轮管;真接手的那一刻才从盘上划掉(:meth:`drop`)。"""
+        with self._lock:
+            left, self.left = self.left, []
+            self._now.update({e["id"]: e for e in left})
+        return left
+
+    def has(self, entry_id: Optional[str]) -> bool:
+        return entry_id in self._now
+
+    def saved(self) -> None:
+        """等写盘那条线程把手上的写完。"""
+        self._writer.submit(lambda: None).result()
+
+
+_unfinished: Optional[Unfinished] = None
+_creating = threading.Lock()
+_running: Set["asyncio.Task[None]"] = set()
+
+
+def get_unfinished() -> Unfinished:
+    global _unfinished
+    with _creating:
+        if _unfinished is None:
+            _unfinished = Unfinished()
+        return _unfinished
+
+
+def reset_unfinished() -> None:
+    """丢掉内存里的那份,下次用时重新从盘上读(测试用)。"""
+    global _unfinished
+    _unfinished = None
+
+
+# ── 做的时候记 ───────────────────────────────────────────────────────────────
+
+
+def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "", seen: bool = False) -> Any:
+    """一件事开始。返回交给 :func:`end` 的凭据;不用记的返回 ``None``。``seen``:这件事还带着图片 / 声音。"""
+    from core.presence_line import BACKGROUND_SOURCES
+
+    if not isinstance(message, str) or not message.strip() or get_unfinished().has(_current.get()):
+        return None  # 空的,或者是一件正在做的事里面的一步
+    if source in BACKGROUND_SOURCES or source in _NOT_KEPT:
+        return None
+    entry = {
+        "id": uuid.uuid4().hex[:12],
+        "message": message,
+        "source": source,
+        "device_id": device_id or "",
+        "session_id": session_id or "",
+        "seen": seen,
+        "at": time.time(),
+        "steps": [],
+    }
+    return _current.set(get_unfinished().add(entry))
+
+
+def end(token: Any) -> None:
+    """这件事有结果了(做成、没做成、被叫停都算)。"""
+    entry_id = _current.get()
+    if token is None or entry_id is None:
+        return
+    get_unfinished().drop(entry_id)
+    _current.reset(token)
+
+
+def keeps_steps(dispatch: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """装在调工具的那个方法上:开始记一笔,做完补上成没成。"""
+
+    @functools.wraps(dispatch)
+    async def one_step(self: Any, tool_name: str, arguments: dict) -> Any:
+        entry_id = _current.get()
+        one = get_unfinished().step(entry_id, tool_name, arguments) if entry_id else None
+        result = await dispatch(self, tool_name, arguments)
+        if one is not None:
+            get_unfinished().stepped(one, bool(isinstance(result, dict) and result.get("success")))
+        return result
+
+    return one_step
+
+
+# ── 回来以后接着做 ───────────────────────────────────────────────────────────
+
+
+def pick_up() -> int:
+    """启动时调一次:断在半路的事各起一个后台任务接着做。返回有几件。"""
+    left = get_unfinished().take_left()
+    for entry in left:
+        task = asyncio.get_running_loop().create_task(_carry_on(entry))
+        _running.add(task)
+        task.add_done_callback(_running.discard)
+    if left:
+        logger.info("上次断在半路的事 %d 件", len(left))
+    return len(left)
+
+
+def _short(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= 60 else text[:60] + "…"
+
+
+def _asked_again(entry: Dict[str, Any]) -> str:
+    """交还给智能体的那段话:原话 + 做到哪了。"""
+    lines = [
+        f"[{time.strftime('%H:%M', time.localtime(entry['at']))} 交代的这件事做到一半断了(后台重启过),现在接着做]",
+        entry["message"],
+    ]
+    steps = entry.get("steps") or []
+    if steps:
+        lines.append("断之前做过的:")
+        lines += [f"- {s['name']} {s['args']} → {s['how']}" for s in steps]
+        lines.append("先看清楚实际做到哪了,做成了的别再做一遍,尤其是「不知道做没做完」的那步。")
+    if any(s["name"] == "devices__plan" and s["how"] == DOING for s in steps):
+        ids = _plans(entry.get("session_id", ""))
+        if ids:
+            lines.append(f"那份多设备计划已经在自己接着做,别重新交;用 devices__plan 的 plan_id 看结果:{ids}")
+    if entry.get("seen"):
+        lines.append("(当时附的图片 / 声音没留下来)")
+    return "\n".join(lines)
+
+
+def _plans(session_id: str) -> str:
+    from core.task_plan import unfinished_plans
+
+    return "、".join(p["plan_id"] for p in unfinished_plans() if p.get("session_id", "") == session_id)
+
+
+async def _carry_on(entry: Dict[str, Any]) -> None:
+    from core.speaking_up import do_and_tell, tell_person
+
+    device_id = entry.get("device_id", "")
+    await _person_is_back(device_id)
+    said = _short(entry["message"].split("\n")[1] if entry["source"] == SOURCE else entry["message"])
+    when = time.strftime("%m-%d %H:%M", time.localtime(entry["at"]))
+    get_unfinished().drop(entry["id"])
+    if entry["source"] == SOURCE:
+        text = f"「{said}」接着做的时候又断了,先不自动试了。要再来一次跟我说一声。"
+    elif time.time() - entry["at"] > STILL_FRESH_S:
+        text = f"「{said}」({when} 交代的)做到一半断了,没做完。要接着做就跟我说一声。"
+    else:
+        await do_and_tell(
+            _asked_again(entry), source=SOURCE, device_id=device_id, session_id=entry.get("session_id", ""), about=said
+        )
+        return
+    await tell_person(text, source=SOURCE, device_id=device_id)
+
+
+async def _person_is_back(device_id: str) -> None:
+    from core.approval_gate import desktop_reachable
+    from core.presence_line import is_local_body
+    from core.task_plan import online
+
+    deadline = time.monotonic() + WAIT_FOR_PERSON_S
+    while time.monotonic() < deadline:
+        if desktop_reachable() if is_local_body(device_id) else online(device_id):
+            return
+        await asyncio.sleep(1.0)
+
+
+__all__ = ["begin", "end", "get_unfinished", "keeps_steps", "pick_up", "reset_unfinished"]

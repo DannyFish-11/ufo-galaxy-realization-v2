@@ -70,20 +70,11 @@ GALAXY_DESKTOP_GUI_ENABLED=false
     Write-Host "  ✓ .env 已存在，跳过" -ForegroundColor Green
 }
 
-# 4. 创建开机启动快捷方式
+# 4. 开机自启
 Write-Host ""
 Write-Host "[6/6] 配置开机自启..." -ForegroundColor Yellow
-$StartupDir = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup"
-$ShortcutPath = "$StartupDir\Galaxy.lnk"
-
-$WshShell = New-Object -ComObject WScript.Shell
-$Shortcut = $WshShell.CreateShortcut($ShortcutPath)
-$Shortcut.TargetPath = $PythonExe
-$Shortcut.Arguments = "`"$ProjectRoot\daemon\galaxy_daemon.py`""
-$Shortcut.WorkingDirectory = "$ProjectRoot"
-$Shortcut.IconLocation = "$PythonExe,0"
-$Shortcut.Description = "Galaxy AI Daemon"
-$Shortcut.Save()
+& $PythonExe "$ProjectRoot\main.py" --autostart
+if ($LASTEXITCODE -ne 0) { throw "开机自启没设成" }
 
 Write-Host "  ✓ 开机启动已配置" -ForegroundColor Green
 
@@ -94,11 +85,10 @@ Write-Host "  ✓ 安装完成" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
 Write-Host ""
 Write-Host "  启动命令:" -ForegroundColor Cyan
-Write-Host "    python daemon\galaxy_daemon.py   (前台调试)"
 Write-Host "    python main.py                 (直接启动)"
 Write-Host ""
 Write-Host "  开机自启:" -ForegroundColor Cyan
-Write-Host "    已添加到启动目录，下次开机自动运行"
+Write-Host "    下次开机登录后自动运行；取消：python main.py --autostart-remove"
 Write-Host ""
 Write-Host "  日志位置:" -ForegroundColor Cyan
 Write-Host "    $ProjectRoot\logs\" -ForegroundColor Gray

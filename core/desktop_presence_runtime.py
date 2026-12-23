@@ -101,6 +101,7 @@ import uuid
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from core import carry_on as _carry_on
 from core import presence_line as _presence_line
 from core import presence_stop as _presence_stop
 from core.desktop_presence_system import (
@@ -1087,6 +1088,14 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             kwargs.clear()
 
         lane_snapshot = None
+        # 做完之前先记着:后端崩了、断电了,回来接着做
+        _kept = _carry_on.begin(
+            message,
+            source=source,
+            device_id="" if rsession.desktop_originated else rsession.origin_device_id,
+            session_id=conversation_session_id,
+            seen=bool(multimodal_context),
+        )
         try:
             lane_manager = get_session_execution_lane_manager()
             # 准入在会话车道**外面**：先判「这次请求该不该跑」（全局上限 / 按来源配额 /
@@ -1267,6 +1276,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                 result_committed=True,
             )
             self._log_request_end(rsession)
+            _carry_on.end(_kept)
             self._active_sessions.pop(rsession.runtime_session_id, None)
             # contextvar 复位：请求结束后链路深处再调 note_liminal_activity 就是
             # 空操作，不会把内容登记到一个已经收尾的会话上。

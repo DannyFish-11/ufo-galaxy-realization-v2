@@ -1215,6 +1215,17 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
         logger.warning("周期维护未启动（降级）: %s", _exc)
 
     # ====================================================================
+    # 21c. 上次断在半路的事接着做(core/carry_on.py)—— 要等人和设备连回来,所以在后台
+    # ====================================================================
+    try:
+        from core.carry_on import pick_up
+
+        results["carry_on"] = {"status": "ok", "picked_up": pick_up()}
+    except Exception as _exc:
+        results["carry_on"] = {"status": "degraded", "error": str(_exc)}
+        logger.warning("上次断在半路的事没接上: %s", _exc)
+
+    # ====================================================================
     # 汇总
     # ====================================================================
     elapsed = time.monotonic() - t0

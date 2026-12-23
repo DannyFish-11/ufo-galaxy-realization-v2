@@ -24,10 +24,9 @@ Galaxy 健康监控系统（可选独立看门狗 / Prometheus 导出器）
     `core.health_integration.UnifiedHealthManager`(core/startup.py 步骤 15)承担。
 
 因此本文件定位为【可选的独立看门狗 / 导出器】:
-  - 由 `daemon/galaxy_daemon.py` 作为受管子进程拉起(`python -m health_monitor
-    --watchdog`),用于不跑完整主应用、只想要一个轻量节点看门狗的部署;
+  - 由 `systemd/ufo-galaxy-health.service` 拉起(`python -m health_monitor --watchdog`),用于不跑完整主应用、只想要一个轻量节点看门狗的部署;
   - 或手动 `python health_monitor.py` 单独起一个健康仪表板 / Prometheus 抓取点。
-既不是死代码(daemon 与若干结构测试都依赖它),也不该塞进主启动(会与上述两处
+既不是死代码(systemd 单元与若干结构测试都依赖它),也不该塞进主启动(会与上述两处
 重复巡检 / 重复暴露端点)。
 
 作者：Galaxy Team
@@ -419,9 +418,9 @@ if __name__ == "__main__":
     import argparse
     import uvicorn
 
-    # daemon/galaxy_daemon.py 以 `python -m health_monitor --watchdog` 拉起本进程,
+    # systemd 单元以 `python -m health_monitor --watchdog` 拉起本进程,
     # 但此前 __main__ 直接 uvicorn.run、把 --watchdog 静默丢弃(argv 根本没被解析)。
-    # 这里显式解析,让守护进程的调用意图变得诚实可读,并允许覆盖端口。
+    # 这里显式解析,让调用意图变得诚实可读,并允许覆盖端口。
     try:
         from core.port_config import get_service_port
 

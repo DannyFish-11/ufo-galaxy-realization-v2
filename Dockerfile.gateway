@@ -47,7 +47,6 @@ COPY --chown=galaxy:galaxy config/ ./config/
 COPY --chown=galaxy:galaxy nodes/ ./nodes/
 COPY --chown=galaxy:galaxy enhancements/ ./enhancements/
 COPY --chown=galaxy:galaxy galaxy_gateway/ ./galaxy_gateway/
-COPY --chown=galaxy:galaxy daemon/ ./daemon/
 COPY --chown=galaxy:galaxy requirements-core.txt .
 
 # 构建期把应用代码编译成 .pyc。
@@ -66,7 +65,7 @@ COPY --chown=galaxy:galaxy requirements-core.txt .
 # compileall 显式调用 py_compile,不受 PYTHONDONTWRITEBYTECODE 影响,
 # 所以运行期那个环境变量可以照旧保留。
 # -q 只报错误;失败不阻断构建(个别文件语法不兼容当前版本时,退化成运行期编译)。
-RUN python -m compileall -q core/ contracts/ integration/ galaxy_gateway/ nodes/ enhancements/ daemon/ || true
+RUN python -m compileall -q core/ contracts/ integration/ galaxy_gateway/ nodes/ enhancements/ || true
 
 USER galaxy
 

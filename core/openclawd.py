@@ -94,6 +94,7 @@ logger = logging.getLogger("Galaxy.OpenClawd")
 OPENCLAWD_ENTRYPOINT_ROLE: str = "internal_entry"
 """Entrypoint role contract (PR-01): subject-core internal stage entry, not startup main entry."""
 
+from core.carry_on import keeps_steps  # noqa: E402
 from core.device_onboarding.agent_tools import devices_tools_for_agent, dispatch_devices_tool  # noqa: E402
 
 # ============================================================================
@@ -7198,6 +7199,7 @@ class OpenClawd:
 
         return tools
 
+    @keeps_steps
     async def _dispatch_tool_call(self, tool_name: str, arguments: dict) -> dict:
         """根据工具名前缀分发到对应执行器
 

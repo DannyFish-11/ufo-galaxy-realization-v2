@@ -1,25 +1,22 @@
 # Galaxy Node-System Audit Report
 
-> **历史快照（2026-09-27 标注）**：本文记录的是写作当时的状态，之后没有随代码更新，里面的缺口、分数、优先级可能已经过期。
-> 当前状态以 [`SYSTEM_STATUS.md`](SYSTEM_STATUS.md) 为准。
-
-> Generated: 2026-08-03T08:09:32Z
+> Generated: 2026-12-23T09:08:09Z
 > Authority: `scripts/node_audit.py` — canonical repository governance engine (PR-2)
 
 ## Summary Counts
 
 | Metric | Count |
 |--------|-------|
-| Total nodes audited | **125** |
-| Runnable nodes (has main.py + ≥100 lines) | 124 |
-| Orchestrated nodes (in node_dependencies.json) | 124 |
+| Total nodes audited | **124** |
+| Runnable nodes (has main.py + ≥100 lines) | 123 |
+| Orchestrated nodes (in node_dependencies.json) | 123 |
 | Stub nodes (main.py < 100 lines) | 1 |
 
 ## Recommended Actions
 
 | Action | Count | Meaning |
 |--------|-------|---------|
-| **keep** | 119 | Healthy, orchestrated, no issues |
+| **keep** | 118 | Healthy, orchestrated, no issues |
 | **repair** | 1 | Valuable role; fix config/impl before use |
 | **archive** | 2 | Non-trivial but not orchestrated; preserve |
 | **delete** | 3 | Placeholder/stub/duplicate with no unique value |
@@ -59,7 +56,7 @@ _None — all nominal nodes have a main.py._
 - Reserved: Node_28_Reserved, Node_29_Reserved, Node_30_Reserved, Node_31_Reserved, Node_32_Reserved
 
 ### Numbering gaps
-Missing node numbers: [37, 38, 41, 42, 48, 129]
+Missing node numbers: [37, 38, 41, 42, 48, 77, 129]
 
 ## Port Conflicts
 _No port conflicts detected across registry entries._
@@ -93,7 +90,7 @@ _All nodes have a `requirements.txt`._
 | Policy Class | Total | Full Coverage | Missing Dockerfile | Missing requirements.txt |
 |-------------|-------|--------------|-------------------|--------------------------|
 | `active` | 90 | 90 | 0 | 0 |
-| `optional` | 29 | 29 | 0 | 0 |
+| `optional` | 28 | 28 | 0 | 0 |
 | `skip` | 6 | 6 | 0 | 0 |
 
 ## Optional-Node Governance (PR-8)
@@ -107,11 +104,11 @@ _All nodes have a `requirements.txt`._
 
 | Category | Count |
 |----------|-------|
-| Total optional nodes | **29** |
-| Baseline: **pass** (all optional-baseline checks green) | 29 |
+| Total optional nodes | **28** |
+| Baseline: **pass** (all optional-baseline checks green) | 28 |
 | Baseline: **partial** (some checks warn) | 0 |
 | Baseline: **fail** (one or more checks failing) | 0 |
-| Promotion gap: **ready** (all active-grade checks pass) | 29 |
+| Promotion gap: **ready** (all active-grade checks pass) | 28 |
 | Promotion gap: **near_ready** (≤1 gap to active) | 0 |
 | Promotion gap: **not_ready** (≥2 gaps to active) | 0 |
 
@@ -151,7 +148,6 @@ An optional node must satisfy the following to be considered well-governed:
 | `Node_71_MultiDeviceCoordination` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_75_DataPipeline` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_76_AlertManager` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_77_TaskScheduler` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_78_DataValidator` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_86_SpeechProcessor` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_87_ImageAnalysis` | **pass** | ready | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -191,7 +187,6 @@ for `optional → active` promotion after governance review:
 - `Node_71_MultiDeviceCoordination`
 - `Node_75_DataPipeline`
 - `Node_76_AlertManager`
-- `Node_77_TaskScheduler`
 - `Node_78_DataValidator`
 - `Node_86_SpeechProcessor`
 - `Node_87_ImageAnalysis`
@@ -213,131 +208,130 @@ _All optional nodes meet the optional baseline._
 
 | Node | Lines | Group | Port | Policy | Tier | Action | src | syn | pkg | reg | rt | hyg |
 |------|-------|-------|------|--------|------|--------|-----|-----|-----|-----|----|-----|
-| `Node_00_StateMachine` | 419 | core | 8000 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_01_OneAPI` | 816 | core | 7995 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_02_Tasker` | 349 | core | 8002 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_03_SecretVault` | 367 | core | 8003 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_04_Router` | 485 | core | 8004 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_05_Auth` | 399 | core | 8005 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_06_Filesystem` | 382 | core | 8006 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_07_Git` | 377 | core | 8007 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_08_Fetch` | 208 | core | 8008 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_09_Sandbox` | 522 | core | 7996 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_100_MemorySystem` | 708 | academic | 8100 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_101_CodeEngine` | 622 | academic | 8101 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_102_DebugOptimize` | 623 | academic | 8102 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_103_KnowledgeGraph` | 652 | academic | 8103 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_104_AgentCPM` | 811 | academic | 8104 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_105_UnifiedKnowledgeBase` | 616 | academic | 8105 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_106_GitHubFlow` | 495 | academic | 8106 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_107_FunctionCalling` | 508 | development | 8107 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_108_MetaCognition` | 638 | academic | 8108 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_109_ProactiveSensing` | 587 | academic | 8109 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_10_Slack` | 242 | development | 8010 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_110_SmartOrchestrator` | 724 | core | 7997 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_111_ContextManager` | 614 | core | 7998 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_112_SelfHealing` | 1160 | core | 7999 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_113_AndroidVLM` | 288 | enhancement | 8113 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_114_DocumentIntelligence` | 328 | development | 8114 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_115_PluginManager` | 348 | development | 8115 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_116_ExternalToolWrapper` | 505 | development | 8116 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_117_OpenCode` | 491 | development | 8117 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_118_NodeFactory` | 622 | development | 8118 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_119_BenchmarkEval` | 445 | development | 8119 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_11_GitHub` | 307 | development | 8011 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_120_File` | 795 | development | 8120 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_121_Web` | 562 | development | 8121 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_122_Shell` | 668 | development | 8122 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_123_Calendar` | 226 | development | 8123 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_124_LinuxDesktopAuto` | 498 | extended | 8124 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_125_MediaGen` | 440 | extended | 8125 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_126_AgentSwarm` | 773 | extended | 8126 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_127_BambuLab` | 177 | extended | 8127 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_128_MediaGen` | 327 | extended | 8128 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_12_Postgres` | 252 | development | 8012 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_130_AutonomousCoding` | 90 | development | 8130 | skip | stub | **repair** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_13_SQLite` | 230 | development | 8013 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_14_FFmpeg` | 262 | development | 8014 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_15_OCR` | 294 | development | 8015 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_16_Email` | 205 | development | 8016 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_17_EdgeTTS` | 149 | development | 8017 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_18_DeepL` | 232 | development | 8018 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_19_Crypto` | 298 | development | 8019 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_20_Qdrant` | 275 | development | 8020 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_21_Notion` | 348 | development | 8021 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_22_BraveSearch` | 170 | development | 8022 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_23_Time` | 225 | development | 9000 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_24_Weather` | 263 | development | 8024 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_25_GoogleSearch` | 335 | development | 8025 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_26_Discord` | 250 | tools | 8023 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_27_SmartHome` | 378 | tools | 8027 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_28_Reserved` | 253 | development | 8028 | skip | orchestrated | **archive** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_29_Reserved` | 262 | development | 8029 | skip | orchestrated | **archive** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_30_Reserved` | 128 | development | 8030 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_31_Reserved` | 128 | extended | 8031 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_32_Reserved` | 128 | extended | 8032 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_33_ADB` | 528 | extended | 8033 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_34_Scrcpy` | 352 | extended | 8034 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_35_AppleScript` | 137 | extended | 8035 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_36_UIAWindows` | 370 | extended | 8036 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_39_SSH` | 186 | extended | 8039 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_40_SFTP` | 200 | extended | 8040 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_43_MAVLink` | 150 | extended | 8043 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_44_NFC` | 163 | extended | 8044 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_45_DesktopAuto` | 198 | extended | 8045 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_46_Camera` | 196 | extended | 8046 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_47_Audio` | 230 | extended | 8047 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_49_OctoPrint` | 435 | extended | 8049 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_50_Transformer` | 299 | extended | 8050 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_51_QuantumDispatcher` | 644 | extended | 8051 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_52_QiskitSimulator` | 595 | extended | 8052 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_53_GraphLogic` | 348 | extended | 8053 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_54_SymbolicMath` | 764 | extended | 8054 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_55_MultiModal` | 218 | extended | 8055 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_56_Planning` | 203 | extended | 9002 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_57_QuantumCloud` | 185 | extended | 8057 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_58_ModelRouter` | 1082 | extended | 8058 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_59_CausalInference` | 149 | extended | 8059 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_60_ReinforcementLearning` | 326 | academic | 8060 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_61_GeometricReasoning` | 166 | extended | 8061 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_62_ProbabilisticProgramming` | 151 | extended | 8062 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_63_FuzzyLogicEngine` | 404 | academic | 8063 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_64_Telemetry` | 823 | extended | 8064 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_65_LoggerCentral` | 662 | extended | 8065 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_66_ConfigManager` | 394 | extended | 8066 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_00_StateMachine` | 490 | core | 8000 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_01_OneAPI` | 822 | core | 7995 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_02_Tasker` | 355 | core | 8002 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_03_SecretVault` | 423 | core | 8003 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_04_Router` | 491 | core | 8004 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_05_Auth` | 420 | core | 8005 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_06_Filesystem` | 410 | core | 8006 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_07_Git` | 383 | core | 8007 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_08_Fetch` | 214 | core | 8008 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_09_Sandbox` | 528 | core | 7996 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_100_MemorySystem` | 740 | academic | 8100 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_101_CodeEngine` | 457 | academic | 8101 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_102_DebugOptimize` | 482 | academic | 8102 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_103_KnowledgeGraph` | 600 | academic | 8103 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_104_AgentCPM` | 801 | academic | 8104 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_105_UnifiedKnowledgeBase` | 622 | academic | 8105 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_106_GitHubFlow` | 551 | academic | 8106 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_107_FunctionCalling` | 497 | development | 8107 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_108_MetaCognition` | 661 | academic | 8108 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_109_ProactiveSensing` | 620 | academic | 8109 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_10_Slack` | 248 | development | 8010 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_110_SmartOrchestrator` | 730 | core | 7997 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_111_ContextManager` | 620 | core | 7998 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_112_SelfHealing` | 1207 | core | 7999 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_113_AndroidVLM` | 333 | enhancement | 8113 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_114_DocumentIntelligence` | 300 | development | 8114 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_115_PluginManager` | 354 | development | 8115 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_116_ExternalToolWrapper` | 582 | development | 8116 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_117_OpenCode` | 506 | development | 8117 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_118_NodeFactory` | 637 | development | 8118 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_119_BenchmarkEval` | 427 | development | 8119 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_11_GitHub` | 313 | development | 8011 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_120_File` | 937 | development | 8120 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_121_Web` | 568 | development | 8121 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_122_Shell` | 866 | development | 8122 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_123_Calendar` | 252 | development | 8123 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_124_LinuxDesktopAuto` | 314 | extended | 8124 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_125_MediaGen` | 539 | extended | 8125 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_126_AgentSwarm` | 769 | extended | 8126 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_127_BambuLab` | 183 | extended | 8127 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_128_MediaGen` | 333 | extended | 8128 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_12_Postgres` | 258 | development | 8012 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_130_AutonomousCoding` | 96 | development | 8130 | skip | stub | **repair** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_13_SQLite` | 236 | development | 8013 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_14_FFmpeg` | 287 | development | 8014 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_15_OCR` | 248 | development | 8015 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_16_Email` | 211 | development | 8016 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_17_EdgeTTS` | 155 | development | 8017 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_18_DeepL` | 238 | development | 8018 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_19_Crypto` | 302 | development | 8019 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_20_Qdrant` | 281 | development | 8020 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_21_Notion` | 359 | development | 8021 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_22_BraveSearch` | 225 | development | 8022 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_23_Time` | 229 | development | 9000 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_24_Weather` | 292 | development | 8024 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_25_GoogleSearch` | 391 | development | 8025 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_26_Discord` | 256 | tools | 8023 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_27_SmartHome` | 417 | tools | 8027 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_28_Reserved` | 259 | development | 8028 | skip | orchestrated | **archive** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_29_Reserved` | 268 | development | 8029 | skip | orchestrated | **archive** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_30_Reserved` | 134 | development | 8030 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_31_Reserved` | 134 | extended | 8031 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_32_Reserved` | 134 | extended | 8032 | skip | orchestrated | **delete** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_33_ADB` | 634 | extended | 8033 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_34_Scrcpy` | 380 | extended | 8034 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_35_AppleScript` | 143 | extended | 8035 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_36_UIAWindows` | 802 | extended | 8036 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_39_SSH` | 198 | extended | 8039 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_40_SFTP` | 208 | extended | 8040 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_43_MAVLink` | 176 | extended | 8043 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_44_NFC` | 169 | extended | 8044 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_45_DesktopAuto` | 682 | extended | 8045 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_46_Camera` | 202 | extended | 8046 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_47_Audio` | 236 | extended | 8047 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_49_OctoPrint` | 445 | extended | 8049 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_50_Transformer` | 305 | extended | 8050 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_51_QuantumDispatcher` | 650 | extended | 8051 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_52_QiskitSimulator` | 642 | extended | 8052 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_53_GraphLogic` | 354 | extended | 8053 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_54_SymbolicMath` | 786 | extended | 8054 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_55_MultiModal` | 224 | extended | 8055 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_56_Planning` | 209 | extended | 9002 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_57_QuantumCloud` | 191 | extended | 8057 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_58_ModelRouter` | 1117 | extended | 8058 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_59_CausalInference` | 155 | extended | 8059 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_60_ReinforcementLearning` | 332 | academic | 8060 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_61_GeometricReasoning` | 172 | extended | 8061 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_62_ProbabilisticProgramming` | 157 | extended | 8062 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_63_FuzzyLogicEngine` | 410 | academic | 8063 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_64_Telemetry` | 830 | extended | 8064 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_65_LoggerCentral` | 669 | extended | 8065 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_66_ConfigManager` | 407 | extended | 8066 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `Node_67_HealthMonitor` | 693 | extended | 8067 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_68_Security` | 433 | extended | 8068 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_69_BackupRestore` | 829 | extended | 8069 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_70_AutonomousLearning` | 531 | academic | 8070 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_71_MultiDeviceCoordination` | 854 | extended | 8071 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_72_KnowledgeBase` | 420 | extended | 8072 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_73_Learning` | 516 | extended | 8073 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_74_DigitalTwin` | 447 | extended | 8074 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_75_DataPipeline` | 357 | extended | 8075 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_76_AlertManager` | 390 | extended | 8076 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_77_TaskScheduler` | 403 | extended | 8077 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_78_DataValidator` | 308 | extended | 8078 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_79_LocalLLM` | 824 | extended | 8079 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_80_MemorySystem` | 1007 | extended | 8080 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_81_Orchestrator` | 702 | academic | 8081 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_82_NetworkGuard` | 453 | academic | 8082 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_83_NewsAggregator` | 476 | academic | 8083 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_84_StockTracker` | 482 | academic | 8084 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_85_PromptLibrary` | 604 | academic | 8085 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_86_SpeechProcessor` | 644 | extended | 8086 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_87_ImageAnalysis` | 606 | extended | 8087 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_88_WorkflowEngine` | 608 | extended | 8088 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_89_APIGateway` | 556 | extended | 8089 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_90_MultimodalVision` | 605 | academic | 8090 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_91_MultimodalAgent` | 425 | academic | 8091 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_92_AutoControl` | 313 | academic | 8092 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_93_VideoProcessor` | 491 | extended | 8093 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_94_AudioAnalysis` | 455 | extended | 8094 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_95_WebRTC_Receiver` | 681 | academic | 8095 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_96_SmartTransportRouter` | 431 | academic | 8096 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_97_AcademicSearch` | 633 | academic | 8097 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_98_MultimodalFusion` | 345 | extended | 8098 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `Node_99_EmbeddingService` | 328 | extended | 8099 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_68_Security` | 445 | extended | 8068 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_69_BackupRestore` | 836 | extended | 8069 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_70_AutonomousLearning` | 541 | academic | 8070 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_71_MultiDeviceCoordination` | 871 | extended | 8071 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_72_KnowledgeBase` | 422 | extended | 8072 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_73_Learning` | 529 | extended | 8073 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_74_DigitalTwin` | 484 | extended | 8074 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_75_DataPipeline` | 363 | extended | 8075 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_76_AlertManager` | 396 | extended | 8076 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_78_DataValidator` | 314 | extended | 8078 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_79_LocalLLM` | 830 | extended | 8079 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_80_MemorySystem` | 1047 | extended | 8080 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_81_Orchestrator` | 708 | academic | 8081 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_82_NetworkGuard` | 459 | academic | 8082 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_83_NewsAggregator` | 482 | academic | 8083 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_84_StockTracker` | 488 | academic | 8084 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_85_PromptLibrary` | 610 | academic | 8085 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_86_SpeechProcessor` | 650 | extended | 8086 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_87_ImageAnalysis` | 565 | extended | 8087 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_88_WorkflowEngine` | 614 | extended | 8088 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_89_APIGateway` | 568 | extended | 8089 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_90_MultimodalVision` | 611 | academic | 8090 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_91_MultimodalAgent` | 431 | academic | 8091 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_92_AutoControl` | 335 | academic | 8092 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_93_VideoProcessor` | 380 | extended | 8093 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_94_AudioAnalysis` | 471 | extended | 8094 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_95_WebRTC_Receiver` | 690 | academic | 8095 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_96_SmartTransportRouter` | 443 | academic | 8096 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_97_AcademicSearch` | 592 | academic | 8097 | active | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_98_MultimodalFusion` | 332 | extended | 8098 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `Node_99_EmbeddingService` | 334 | extended | 8099 | optional | orchestrated | **keep** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 **Column key:** src=source_completeness · syn=syntax_safety · pkg=packaging · reg=registry_governance · rt=runtime_contract · hyg=hygiene
 **Icon key:** ✓=pass · ~=warn · ✗=fail · ?=unknown

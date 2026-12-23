@@ -299,7 +299,7 @@ let backendLastLogTail = '';
 const BACKEND_HEALTH_TIMEOUT_MS = 2500;
 const BACKEND_START_TIMEOUT_MS = 90000;
 const BACKEND_POLL_INTERVAL_MS = 1000;
-const BACKEND_START_ARGS = ['--backend', '--skip-check', '--skip-model-download', '--no-interactive'];
+const BACKEND_START_ARGS = ['--backend'];
 // Base64 payload cap: 15,000,000 bytes (~15 MB decimal), to avoid oversized frame pressure.
 const MAX_PERCEPTION_PAYLOAD_SIZE = 15_000_000;
 const PERCEPTION_CB_FAIL_THRESHOLD = 3;
@@ -370,8 +370,7 @@ async function ensureGatewayOnline(autoStart = true) {
 
         // ── 端口已被占用 → 绝不再拉第二套后端 ──
         // 真机实证(所有者 Windows 日志):这里原本不做任何检查,单次 /health 探测
-        // 失败就 spawn `launch_desktop.py --backend`,而它会把 **整个 main.py**
-        // 再拉起一遍去抢同一个 9000 端口,结果必然是
+        // 失败就 spawn 一套新的后端,它会去抢同一个 9000 端口,结果必然是
         // `[Errno 10048] ... 通常每个套接字地址只允许使用一次` —— 第二套系统白跑
         // 一遍再自杀,而真正健康的第一套后端始终好好地在那儿。
         // 端口上有人监听 = 已经有网关(或别的进程)拥有它,此时唯一正确的动作是等,
@@ -388,7 +387,7 @@ async function ensureGatewayOnline(autoStart = true) {
         }
 
         const py = _pythonExec();
-        const script = path.join(PROJECT_ROOT, 'launch_desktop.py');
+        const script = path.join(PROJECT_ROOT, 'main.py');
         const args = [script, ...BACKEND_START_ARGS];
         const env = { ...process.env, GALAXY_GATEWAY_PORT: String(GATEWAY_PORT), PORT: String(GATEWAY_PORT) };
         try {
