@@ -64,38 +64,6 @@ def _try_emit_event(event_type_name: str, data: dict) -> None:
         logger.warning("Exception suppressed: %s", exc)
 
 
-def _run_async_blocking(async_fn, *args, timeout: float = 60):
-    """在同步函数里安全执行协程,兼容"当前线程正跑着事件循环"的情形。
-
-    原来用 ``run_coroutine_threadsafe(coro, get_running_loop()).result()``:若本函数是
-    在该 loop 的线程上被同步调用,``.result()`` 阻塞的正是 loop 线程自身 → loop 无法
-    推进协程 → 自死锁。修复:无运行 loop 时 asyncio.run;已有运行 loop 时在独立线程
-    用新 loop 执行,绝不阻塞当前 loop 线程。
-    """
-    import asyncio
-    import threading
-
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(async_fn(*args))
-
-    box: dict = {}
-
-    def _worker() -> None:
-        try:
-            box["result"] = asyncio.run(async_fn(*args))
-        except Exception as _e:  # noqa: BLE001
-            box["error"] = _e
-
-    t = threading.Thread(target=_worker, daemon=True)
-    t.start()
-    t.join(timeout)
-    if "error" in box:
-        raise box["error"]
-    return box.get("result")
-
-
 class MCPDynamicGateway:
     """Enhanced MCP gateway with dynamic tool generation and hot-reload.
 
@@ -341,57 +309,6 @@ class MCPDynamicGateway:
 
     # ── External Tool Registration (GitHub Addons) ───────────────────────────
 
-    def register_external_tool(
-        self,
-        name: str,
-        command: list,
-        manifest: Optional[dict] = None,
-    ) -> dict:
-        """Register an externally-sourced tool (e.g. from GitHub) into MCPLoader.
-
-        Falls back gracefully if MCPLoader is unavailable.
-
-        Args:
-            name: Unique tool identifier.
-            command: Command list to start the MCP server process.
-            manifest: Optional tool manifest dict (for metadata).
-
-        Returns:
-            ``{"success": bool, "name": str, ...}``
-        """
-        try:
-            from core.mcp_loader import mcp_loader
-
-            async def _load():
-                return await mcp_loader.load(name=name, command=command)
-
-            # 用安全执行器,避免 run_coroutine_threadsafe(...).result() 在 loop 线程上
-            # 自死锁(见 _run_async_blocking 说明)。
-            result = _run_async_blocking(_load, timeout=60)
-
-            if result.get("success"):
-                self._generated_tools[name] = {
-                    "name": name,
-                    "command": command,
-                    "source": "github",
-                    "manifest": manifest or {},
-                    "registered_at": datetime.now().isoformat(),
-                }
-                _try_emit_event(
-                    "MCP_TOOL_REGISTERED",
-                    {"tool_name": name, "source": "github", "command": command},
-                )
-                logger.info("External tool '%s' registered via MCPLoader", name)
-                return {"success": True, "name": name, "via": "mcp_loader"}
-
-            return {
-                "success": False,
-                "error": result.get("error", "MCPLoader.load returned failure"),
-            }
-        except Exception as exc:
-            logger.warning("register_external_tool '%s' failed: %s", name, exc)
-            return {"success": False, "error": str(exc)}
-
     async def execute_tool(self, tool_name: str, arguments: dict, *, allow_mesh: bool = True) -> dict:
         """Execute a named tool — 先本机,本机没有再问网格。
 
@@ -573,10 +490,6 @@ class MCPDynamicGateway:
             await self._nats.publish_mcp_result(resp)
         except Exception as exc:  # pragma: no cover
             logger.error("MCPGateway: 回发 %s 的结果失败 — %s", request_id, exc)
-
-    def list_github_tools(self) -> list:
-        """Return tools registered via GitHub (source == 'github')."""
-        return [v for v in self._generated_tools.values() if v.get("source") == "github"]
 
     # ── Status ──────────────────────────────────────────────────────────────
 

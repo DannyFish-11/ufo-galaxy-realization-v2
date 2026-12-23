@@ -15,7 +15,6 @@ On 2026-12-23 everything that was superseded or never ran was deleted. What is l
 |------|--------|
 | `coding/` | used by Node_130 and `core/self_improvement.py` |
 | `reasoning/autonomous_coder.py` | used by Node_112 SelfHealing |
-| `git/`, `orchestration/` | **not wired** — kept until the owner decides |
 
 ## Active Windows direction
 

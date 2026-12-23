@@ -6,7 +6,7 @@ Routes:
   POST /api/v1/github/install     — Install MCP tool or Skill from GitHub (API auth)
   GET  /api/v1/github/install/check — Validate URL / allowlist / ref without installing
   POST /api/v1/github/uninstall   — Uninstall an addon by name (API auth)
-  GET  /api/v1/github/tools       — Tools the MCP gateway generated from GitHub installs
+  GET  /api/v1/github/tools       — MCP tools currently callable from GitHub installs
   GET  /api/v1/github/list        — List all installed GitHub addons
   GET  /api/v1/github/status      — Installer status (token, counts, dirs)
   POST /api/v1/github/ingest      — Ingest a GitHub repo into the Knowledge Core (API auth)
@@ -131,13 +131,16 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
     # ── GET /api/v1/github/list ─────────────────────────────────────────────
 
     @router.get("/api/v1/github/list")
-    async def github_list():
-        """List all GitHub addons installed in this Galaxy instance."""
+    async def github_list(check_updates: bool = Query(False, description="顺便问 GitHub 有没有新版(只问,不更新)")):
+        """List all GitHub addons installed in this Galaxy instance.
+
+        更新没有单独的接口:拿 ``update.update_with`` 里的地址再调一次 ``/install``。
+        """
         try:
             from core.github_installer import get_github_installer
 
             installer = get_github_installer()
-            return JSONResponse(installer.list_installed())
+            return JSONResponse(await installer.list_addons(check_updates=check_updates))
         except Exception as exc:
             logger.warning("github/list error: %s", exc)
             return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
@@ -146,10 +149,10 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
 
     @router.get("/api/v1/github/tools")
     async def github_tools():
-        """经 GitHub 装进 MCP 网关、已生成的工具。"""
-        from core.mcp_gateway import get_mcp_gateway
+        """从 GitHub 装进来的 MCP 服务器,现在各有哪些工具能调。"""
+        from core.github_installer import get_github_installer
 
-        return JSONResponse({"tools": get_mcp_gateway().list_github_tools()})
+        return JSONResponse({"tools": await get_github_installer().list_tools()})
 
     # ── GET /api/v1/github/status ───────────────────────────────────────────
 

@@ -139,7 +139,7 @@ _GITHUB_BUILTIN_TOOLS: List[Dict] = [
         "function": {
             "name": "github__install",
             "description": (
-                "从 GitHub 仓库安装 MCP 工具或 Skill 插件，安装后可立即在当前会话中调用。"
+                "从 GitHub 仓库安装 MCP 工具或 Skill 插件，安装后可立即在当前会话中调用。装过的再装一次就是更新。"
                 "GITHUB_TOKEN 须在环境变量或 Dashboard 中配置，勿在对话中提供 Token。"
             ),
             "parameters": {
@@ -189,10 +189,10 @@ _GITHUB_BUILTIN_TOOLS: List[Dict] = [
         "type": "function",
         "function": {
             "name": "github__list",
-            "description": "列出当前已安装的所有 GitHub 来源的 MCP 工具和 Skill 插件及其安装信息。",
+            "description": "列出从 GitHub 装的项目。有新版的用 github__install 照 update_with 再装一次才会更新，人没说要更新就别装。",
             "parameters": {
                 "type": "object",
-                "properties": {},
+                "properties": {"check_updates": {"type": "boolean", "description": "true：顺便查各有没有新版"}},
             },
         },
     },
@@ -7520,8 +7520,7 @@ class OpenClawd:
         """Dispatch GitHub system resource tool calls.
 
         GitHub is a first-class system resource with three roles:
-        1. **Addon source** — install/uninstall/list GitHub-sourced MCP tools
-           and Skills.  Handled by ``GitHubInstaller``.
+        1. **Addon source** — install/uninstall/list, by ``GitHubInstaller``.
         2. **Knowledge source** — ingest repo content into the unified
            Knowledge Core.  Handled by ``GitHubRepoIngester.ingest_repo()``.
         3. **Engineering context source** — retrieve structured repo context
@@ -7567,7 +7566,7 @@ class OpenClawd:
                 return await installer.uninstall(name)
 
             elif action == "list":
-                return installer.list_installed()
+                return await installer.list_addons(check_updates=bool(arguments.get("check_updates")))
 
             elif action == "status":
                 return installer.get_status()

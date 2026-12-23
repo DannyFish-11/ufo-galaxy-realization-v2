@@ -80,7 +80,7 @@ and must not define system structure.
 | `dashboard/` | **LEGACY_HEADLESS_BACKEND** | Frontend deleted PR-1; backend headless | `core/api_routes.py` |
 | ~~`dashboard/frontend/`~~ | ~~**LEGACY_SURFACE**~~ | **DELETED PR-1** — directory no longer exists | `windows_client/status_board_v2/` |
 | `windows_client/` | **ACTIVE** | Old client deleted 2026-12-23; the automation layer stays | — |
-| `enhancements/` | **TRANSITIONAL** | What nodes still use, plus two unwired packages | `core/` |
+| `enhancements/` | **TRANSITIONAL** | What nodes still use | `core/` |
 
 ### Deleted modules
 
@@ -118,7 +118,6 @@ Supporting directories that are not part of the active runtime code path.
 | `android_client/` | Android client implementation |
 | `cli/` | Command-line interface entrypoints |
 | `external/` | Drop-in chat channels (`external/channels/`) |
-| `hardware/` | Hardware interface layer |
 | `installer/` | Installation packaging assets |
 | `knowledge_db/` | Knowledge database assets |
 | `mcp_bridge/` | MCP (Model Context Protocol) bridge |

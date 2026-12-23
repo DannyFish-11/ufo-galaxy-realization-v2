@@ -624,7 +624,7 @@ class CanonicalDispatcher:
                 return DispatchResult(success=raw.get("success", False), result=raw)
 
             elif action == "list":
-                raw = installer.list_installed()
+                raw = await installer.list_addons(check_updates=bool(arguments.get("check_updates")))
                 return DispatchResult(success=True, result=raw)
 
             elif action == "status":

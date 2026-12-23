@@ -56,6 +56,10 @@ export interface GitHubAddonCallbacks {
   /** 只校验地址、不落盘（后端的 dry_run）。 */
   onDryRun(draft: GitHubAddonDraft): void;
   onUninstall(name: string): void;
+  /** 问 GitHub 各有没有新版（只问，不更新）。 */
+  onCheckUpdates(): void;
+  /** 更新这一个：同一个地址再装一次。 */
+  onUpdate(addon: GitHubAddon): void;
 }
 
 export interface GitHubAddonHandles {
@@ -195,7 +199,16 @@ export function createGitHubAddons(cb: GitHubAddonCallbacks): GitHubAddonHandles
   head.className = 'sf-sec-head';
   head.textContent = '接进来的 GitHub 项目';
   const n = document.createElement('b');
-  head.append(n);
+  const check = document.createElement('button');
+  check.className = 'ga-btn ga-check';
+  check.type = 'button';
+  check.textContent = '查新版';
+  check.title = '问 GitHub 这些项目各有没有新版。只查，不会自动更新';
+  check.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cb.onCheckUpdates();
+  });
+  head.append(n, check);
 
   const hint = document.createElement('p');
   hint.className = 'ga-hint';
@@ -366,9 +379,26 @@ export function createGitHubAddons(cb: GitHubAddonCallbacks): GitHubAddonHandles
     lines.push(DEPS_TEXT[a.depsScope] ?? a.depsScope);
     if (a.depsError) lines.push(`依赖：${a.depsError}`);
     lines.push(when(a.installedAt), a.installPath);
+    if (a.update?.state === 'latest') lines.push('已是最新');
+    if (a.update?.state === 'pinned') lines.push('装的时候就指定了这个提交，不会有新版');
+    if (a.update?.state === 'unknown') lines.push(`没查到有没有新版：${a.update.reason}`);
+    if (a.update?.state === 'available') lines.push(`有新版 ${a.update.latest.slice(0, 12)}`);
     el.title = lines.filter(Boolean).join('\n');
 
-    el.append(glyph, name, dot, del);
+    el.append(glyph, name, dot);
+    if (a.update?.state === 'available') {
+      // 不藏在悬停后面:人点「查新版」就是来找它的。
+      const up = document.createElement('button');
+      up.className = 'ga-btn ga-row-up';
+      up.type = 'button';
+      up.textContent = '更新';
+      up.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cb.onUpdate(a);
+      });
+      el.append(up);
+    }
+    el.append(del);
 
     // **没接上、或者依赖被拒**这两件事不许只躺在 title 里:它们要人去做点什么。
     // 其余的(坐标、路径、时间)是查的时候才要,留在 title 就够。
@@ -463,11 +493,13 @@ export function createGitHubAddons(cb: GitHubAddonCallbacks): GitHubAddonHandles
       wholeNote.hidden = false;
       wholeNote.textContent = '拉不到已接进来的项目 —— 后端没接上，不是你没接过';
       split.hidden = true;
+      check.hidden = true;
       n.textContent = '';
       return;
     }
     split.hidden = false;
     n.textContent = String(rows.length);
+    check.hidden = !rows.length;
     wholeNote.hidden = rows.length > 0;
     if (!rows.length) {
       wholeNote.textContent = '还没接过。下面填一个仓库地址就行 —— 不用改代码，也不用重启。';

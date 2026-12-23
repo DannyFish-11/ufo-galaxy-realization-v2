@@ -679,18 +679,18 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
     # 9b. MCP 工具加载（从 config/mcp_servers.json 读取并加载）
     # ====================================================================
     try:
+        from core.github_installer import github_installer
         from core.mcp_loader import mcp_loader
 
         # 经加载器自己的配置入口（同时认 Galaxy 与 Claude Desktop 两种格式、${VAR} 取环境变量）；
-        # 此前这里手写了一份只认 Galaxy 格式的解析，auto_start=false 的服务器连列表里都看不到
         mcp_config_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config", "mcp_servers.json")
         if os.path.exists(mcp_config_path):
-            _mcp_result = await mcp_loader.load_from_config(mcp_config_path)
-            for _err in _mcp_result.get("errors", []):
+            for _err in (await mcp_loader.load_from_config(mcp_config_path)).get("errors", []):
                 logger.debug(f"MCP server 跳过: {_err}")
-        _user_mcp = asyncio.create_task(mcp_loader.sync_user_config())  # 人自己加的;起进程要几秒,不挡启动
-        _BACKGROUND_TASKS.add(_user_mcp)
-        _user_mcp.add_done_callback(_BACKGROUND_TASKS.discard)
+        # 人自己加的、从 GitHub 装的:起进程要几秒,不挡启动
+        for _load in (mcp_loader.sync_user_config(), github_installer.restore_installed()):
+            _BACKGROUND_TASKS.add(_task := asyncio.create_task(_load))
+            _task.add_done_callback(_BACKGROUND_TASKS.discard)
         auto_started = sum(1 for _srv in mcp_loader.list_servers() if _srv.get("status") == "running")
 
         results["mcp_loader"] = {

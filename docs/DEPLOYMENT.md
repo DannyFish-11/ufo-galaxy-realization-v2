@@ -119,12 +119,6 @@ local gateway port is mapped behind it, so the URL handed to devices carries
 
 ---
 
-## Hardware Watchdog
-
-`hardware/hardware_monitor.py` runs a hardware watchdog that checks for system unresponsiveness. The watchdog loop uses `threading.Event.wait(timeout=1)` so it can be stopped immediately when `stop_monitoring()` is called.
-
----
-
 ## Node Call Timeouts
 
 `core/node_registry.py` enforces a **30-second timeout** on every `call_node()` invocation. If a node does not respond within 30 seconds, the call fails fast with:

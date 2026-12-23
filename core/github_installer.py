@@ -67,11 +67,11 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 # Used by _run_coro_sync to safely bridge async loader calls from sync installer helpers.
 import threading
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -105,9 +105,14 @@ _MAX_INGEST_FILE_SIZE = 8000  # bytes per file written to Knowledge Core
 _MAX_CONTEXT_README_SIZE = 4096  # bytes of README returned by get_repo_context
 _MAX_MANIFEST_SIZE = 2000  # bytes per manifest file in context result
 
-# GitHub archive download URL template (no git required)
-_ARCHIVE_URL_TMPL = "https://api.github.com/repos/{owner}/{repo}/zipball/{ref}"
-_GITHUB_API_BASE = "https://api.github.com"
+# 拿下来 / 换上去 / 看有没有新版,都在 core/github_addon_fetch.py。
+from core.github_addon_fetch import GITHUB_API_BASE as _GITHUB_API_BASE  # noqa: E402
+from core.github_addon_fetch import StagedCheckout  # noqa: E402
+from core.github_addon_fetch import build_gh_headers as _build_gh_headers  # noqa: E402
+from core.github_addon_fetch import fetch_repo as _fetch_repo  # noqa: E402
+from core.github_addon_fetch import get_token as _get_token  # noqa: E402
+from core.github_addon_fetch import http_get as _http_get  # noqa: E402
+from core.github_addon_fetch import newer_version, remove_tree  # noqa: E402
 
 # Regex for HTTPS GitHub URLs:
 #   https://github.com/owner/repo
@@ -123,11 +128,6 @@ _GH_URL_RE = re.compile(
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-
-def _get_token() -> str:
-    """Return GITHUB_TOKEN from env (or empty string)."""
-    return os.environ.get("GITHUB_TOKEN", "").strip()
 
 
 def _get_install_dir() -> Path:
@@ -170,30 +170,6 @@ def _sha256_dir(directory: Path) -> str:
             h.update(rel.encode())
             h.update(path.read_bytes())
     return h.hexdigest()
-
-
-def _http_get(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[int, bytes]:
-    """Minimal HTTP GET using urllib (no third-party deps)."""
-    import urllib.request
-
-    req = urllib.request.Request(url, headers=headers or {})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.getcode(), resp.read()
-    except Exception as exc:
-        logger.debug("HTTP GET %s failed: %s", url, exc)
-        raise
-
-
-def _build_gh_headers() -> Dict[str, str]:
-    headers: Dict[str, str] = {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
-    token = _get_token()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
 
 
 # ── URL Validation ────────────────────────────────────────────────────────────
@@ -283,136 +259,6 @@ class _ManifestStore:
         self._save(data)
 
 
-# ── Downloader ────────────────────────────────────────────────────────────────
-
-
-def _resolve_ref(owner: str, repo: str, ref: str) -> Optional[str]:
-    """Resolve a ref/branch/tag to a commit SHA via GitHub API."""
-    url = f"{_GITHUB_API_BASE}/repos/{owner}/{repo}/commits/{ref}"
-    try:
-        status, body = _http_get(url, _build_gh_headers())
-        if status == 200:
-            data = json.loads(body)
-            return data.get("sha", "")
-    except Exception as exc:
-        logger.debug("resolve_ref %s/%s@%s failed: %s", owner, repo, ref, exc)
-    return None
-
-
-def _download_and_extract(owner: str, repo: str, ref: str, dest: Path) -> Optional[str]:
-    """Download a ZIP archive of the repo and extract to *dest*.
-
-    Returns the resolved commit SHA if successful, else ``None``.
-    """
-    import io
-    import zipfile
-
-    # Resolve commit SHA first
-    commit_sha = _resolve_ref(owner, repo, ref)
-
-    archive_url = _ARCHIVE_URL_TMPL.format(owner=owner, repo=repo, ref=ref)
-    headers = _build_gh_headers()
-    headers["Accept"] = "application/vnd.github+json"
-
-    logger.info("Downloading %s/%s@%s from %s", owner, repo, ref, archive_url)
-    try:
-        status, body = _http_get(archive_url, headers)
-        if status not in (200, 302):
-            logger.error("Download failed (status=%s)", status)
-            return None
-    except Exception as exc:
-        logger.error("Download error: %s", exc)
-        return None
-
-    # Extract ZIP (GitHub sends application/zip)
-    try:
-        with zipfile.ZipFile(io.BytesIO(body)) as zf:
-            # GitHub zips have a top-level dir like "{owner}-{repo}-{sha}/"
-            members = zf.namelist()
-            top_dir = members[0].split("/")[0] if members else ""
-
-            dest.mkdir(parents=True, exist_ok=True)
-            zf.extractall(dest.parent)
-
-            # Move contents from the top-level dir to dest
-            extracted = dest.parent / top_dir
-            if extracted.exists() and extracted != dest:
-                if dest.exists():
-                    shutil.rmtree(dest)
-                extracted.rename(dest)
-    except Exception as exc:
-        logger.error("Extract error: %s", exc)
-        return None
-
-    return commit_sha
-
-
-_OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9/_.-]{0,200}$")
-
-
-def _clone_shallow(owner: str, repo: str, ref: str, dest: Path) -> Optional[str]:
-    """Shallow-clone the repo using git (if available).
-
-    Returns the HEAD commit SHA, or ``None`` on failure.
-
-    安全:owner/repo/ref 是外部输入,命令虽是 list 形式(无 shell 注入),
-    但以 ``-`` 开头的值仍可能被 git 当作【选项】(参数注入)。这里按
-    GitHub 命名规则白名单校验,不合法直接拒绝。
-    """
-    if not (_OWNER_REPO_RE.match(owner or "") and _OWNER_REPO_RE.match(repo or "")):
-        logger.warning("clone rejected: invalid owner/repo %r/%r", owner, repo)
-        return None
-    if not _REF_RE.match(ref or ""):
-        logger.warning("clone rejected: invalid ref %r", ref)
-        return None
-    if shutil.which("git") is None:
-        return None
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    token = _get_token()
-    if token:
-        clone_url = f"https://{token}@github.com/{owner}/{repo}.git"
-    else:
-        clone_url = f"https://github.com/{owner}/{repo}.git"
-
-    cmd = ["git", "clone", "--depth", "1", "--branch", ref, clone_url, str(dest)]
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-        if result.returncode != 0:
-            logger.debug("git clone failed: %s", result.stderr)
-            return None
-
-        # Get commit SHA
-        rev = subprocess.run(
-            ["git", "-C", str(dest), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-        )
-        return rev.stdout.strip() if rev.returncode == 0 else None
-    except Exception as exc:
-        logger.debug("clone error: %s", exc)
-        return None
-
-
-def _fetch_repo(owner: str, repo: str, ref: str, dest: Path) -> Optional[str]:
-    """Fetch repo using git-clone (preferred) or archive download.
-
-    Returns resolved commit SHA on success, None on failure.
-    """
-    # Try git first (works well with tags/branches)
-    sha = _clone_shallow(owner, repo, ref, dest)
-    if sha:
-        return sha
-
-    # Fall back to archive download
-    sha = _download_and_extract(owner, repo, ref, dest)
-    return sha
-
-
 # ── Dependency Installation(已拆到 core/addon_dependency_isolation.py)────────
 #
 # 拆分理由见那个模块的 docstring。这里只保留本文件用得到的几个名字。
@@ -423,38 +269,56 @@ from core.addon_dependency_isolation import (  # noqa: E402
 )
 from core.github_addon_admission import admit_addon_install, approval_mode  # noqa: E402
 
+#: 正在装东西的那条事件循环。注册在工作线程里做(见 :func:`_off_loop`),要跑的协程交回这条循环。
+_HOST_LOOP: ContextVar = ContextVar("github_installer_host_loop", default=None)
+
+
+async def _off_loop(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    """在工作线程里跑 *fn*,主循环照常应声。"""
+    import asyncio
+
+    _HOST_LOOP.set(asyncio.get_running_loop())
+    return await asyncio.to_thread(fn, *args, **kwargs)
+
 
 def _run_coro_sync(coro: Any, timeout: float) -> Any:
-    """Run async coroutine from sync context safely (supports active event loop)."""
+    """在同步函数里等一个协程的结果。
+
+    从 :func:`_off_loop` 进来的,协程回**主循环**跑:加载器顺手排的后台活(刷新能力表、广播)就活在那条
+    循环上。另起一条临时循环的话,结果一到手循环就关了,那些活跟着被丢掉。
+    没有主循环(脚本、单测)就自己开一条;本线程正跑着循环时换个线程开,绝不堵住它。
+    """
     import asyncio
 
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(coro)
+        host = _HOST_LOOP.get()
+        if host is None or not host.is_running():
+            return asyncio.run(coro)
+        future = asyncio.run_coroutine_threadsafe(coro, host)
+        try:
+            return future.result(timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
 
-    result_holder: Dict[str, Any] = {}
-    error_holder: Dict[str, Exception] = {}
+    box: Dict[str, Any] = {}
 
     def _runner() -> None:
-        loop = asyncio.new_event_loop()
         try:
-            asyncio.set_event_loop(loop)
-            result_holder["value"] = loop.run_until_complete(coro)
-        except Exception as exc:  # pragma: no cover
-            logger.debug("Async bridge coroutine execution failed: %s", exc)
-            error_holder["error"] = exc
-        finally:
-            loop.close()
+            box["value"] = asyncio.run(coro)
+        except Exception as exc:  # noqa: BLE001 — 交回调用方那条线程再抛
+            box["error"] = exc
 
     thread = threading.Thread(target=_runner, daemon=True)
     thread.start()
     thread.join(timeout=timeout)
     if thread.is_alive():
         raise TimeoutError("Timed out waiting for async operation result")
-    if "error" in error_holder:
-        raise error_holder["error"]
-    return result_holder.get("value")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
 
 
 # ── Registration Helpers ──────────────────────────────────────────────────────
@@ -489,12 +353,7 @@ def _register_mcp_tool(addon_dir: Path, tool_manifest: Dict[str, Any]) -> Dict[s
     structured error dict (``{"success": False, "error": ..., "violations": [...]}``)
     without touching MCPLoader or the capability registry.
 
-    Registration order:
-    1. ``MCPLoader.load()`` (primary path).
-    2. ``MCPDynamicGateway.register_external_tool()`` (fallback, only when
-       MCPLoader.load() explicitly signals failure).
-
-    After a successful primary-path registration the capability registry is
+    After a successful registration the capability registry is
     refreshed automatically by MCPLoader's ``_refresh_capability_registry``.
     """
     # ── Contract validation ──────────────────────────────────────────────────
@@ -556,12 +415,9 @@ def _register_mcp_tool(addon_dir: Path, tool_manifest: Dict[str, Any]) -> Dict[s
         result = _run_coro_sync(_do_load(), timeout=60)
 
         if not result.get("success", False):
-            # Try MCPDynamicGateway as fallback
-            from core.mcp_gateway import get_mcp_gateway
-
-            gw = get_mcp_gateway()
-            gw_result = gw.register_external_tool(name, command, tool_manifest)
-            return gw_result
+            if result.get("server_id"):  # 起不来的那一个别留在加载器里占着名字
+                _unregister_mcp_tool(result["server_id"])
+            return {"success": False, "name": name, "error": result.get("error") or "MCP 服务器没起来"}
 
         logger.info("MCP tool '%s' registered via MCPLoader", name)
         reg_info: Dict[str, Any] = {
@@ -824,17 +680,19 @@ def _verify_skill_md_install(registration: Dict[str, Any]) -> Dict[str, Any]:
     commands = skill.get("commands") or []
     loader_recognized = bool(skill)
     contract_valid = isinstance(skill.get("name"), str) and bool(skill.get("name")) and isinstance(commands, list)
-    command_executable = len(commands) > 0
+    # 只有说明、没有命令的 SKILL.md 是正经写法(教模型怎么做一件事),读得进来就算装好。
+    # 有没有命令照实记着,不拿它判成败。
+    has_commands = len(commands) > 0
 
     # SKILL.md command execution can trigger external side effects (network, shell).
     # Verification therefore records command readiness but skips automatic smoke execution
     # unless an explicit safe-smoke contract is added in the future.
     return {
-        "success": loader_recognized and contract_valid and command_executable,
+        "success": loader_recognized and contract_valid,
         "checks": {
             "loader_recognized": loader_recognized,
             "contract_valid": contract_valid,
-            "command_executable": command_executable,
+            "command_executable": has_commands,
             "smoke_execution": {"applicable": False, "passed": False, "reason": "shell skill smoke skipped by policy"},
         },
         "skill_id": skill_id,
@@ -871,46 +729,11 @@ def _publish_install_truth(payload: Dict[str, Any]) -> None:
         logger.warning("Exception suppressed: %s", exc)
 
 
-def _run_async_blocking(async_fn, *args, timeout: float = 30):
-    """在同步函数里安全执行一个协程,兼容"当前线程正跑着事件循环"的情形。
-
-    原来用 ``run_coroutine_threadsafe(coro, get_running_loop()).result()``:当本函数
-    正是在该 loop 的线程上被(同步)调用时,``.result()`` 阻塞的正是 loop 线程自身 →
-    loop 无法推进这个协程 → 自死锁(直到 30s 超时)。run_coroutine_threadsafe 只适用于
-    把协程投递到【另一个线程】里运行的 loop。
-
-    修复:无运行 loop 时直接 asyncio.run;已有运行 loop 时,在【独立线程】用新 loop
-    执行,绝不阻塞当前 loop 线程。
-    """
-    import asyncio
-    import threading
-
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(async_fn(*args))
-
-    box: dict = {}
-
-    def _worker() -> None:
-        try:
-            box["result"] = asyncio.run(async_fn(*args))
-        except Exception as _e:  # noqa: BLE001
-            box["error"] = _e
-
-    t = threading.Thread(target=_worker, daemon=True)
-    t.start()
-    t.join(timeout)
-    if "error" in box:
-        raise box["error"]
-    return box.get("result")
-
-
 def _unregister_mcp_tool(name: str) -> bool:
     try:
         from core.mcp_loader import mcp_loader
 
-        _run_async_blocking(mcp_loader.unload, name)
+        _run_coro_sync(mcp_loader.unload(name), timeout=30)
         return True
     except Exception as exc:
         logger.debug("MCP unregister '%s': %s", name, exc)
@@ -921,11 +744,48 @@ def _unregister_skill(name: str) -> bool:
     try:
         from core.skill_loader import skill_loader
 
-        _run_async_blocking(skill_loader.unload, name)
+        _run_coro_sync(skill_loader.unload(name), timeout=30)
         return True
     except Exception as exc:
         logger.debug("Skill unregister '%s': %s", name, exc)
         return False
+
+
+def _unregister_skill_md(name: str) -> bool:
+    from core.skill_md_loader import skill_md_loader
+
+    async def _unload() -> Dict[str, Any]:  # unload 顺手排刷新,要有循环在跑
+        return skill_md_loader.unload(name)
+
+    return bool(_run_coro_sync(_unload(), timeout=30).get("success"))
+
+
+def _unregister_addon(record: Dict[str, Any]) -> None:
+    """从加载器里拿掉。加载器认的是注册时给的编号,不是显示用的名字(两者可以不同:大小写、空格)。"""
+    registration = record.get("registration") or {}
+    name = record.get("name", "")
+    if record.get("type") == "mcp":
+        _unregister_mcp_tool(registration.get("server_id") or name)
+    elif record.get("type") == "skill":
+        _unregister_skill(registration.get("skill_id") or name)
+    elif record.get("type") == "skill_md":
+        _unregister_skill_md(registration.get("skill_id") or name)
+
+
+def _register_addon(addon_type: str, dest: Path, manifest: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """按类型注册并自证,返回 ``(registration, verification)``。装、换新失败后放回旧的、重启后重新接上,都走这里。"""
+    if addon_type == "mcp":
+        registration = _register_mcp_tool(dest, manifest)
+        return registration, _verify_mcp_install(registration)
+    if addon_type == "skill":
+        registration = _register_skill(dest, manifest)
+        return registration, _verify_callable_skill_install(registration, manifest)
+    if addon_type == "skill_md":
+        registration = _register_skill_md(dest)
+        return registration, _verify_skill_md_install(registration)
+    # 以项目完整形式接进来:没有契约,也就没有"注册"这一步。
+    # 两份结果都不带 error —— 理由见 github_addon_integration。
+    return cloned_only_results()
 
 
 # ── Main Installer Class ───────────────────────────────────────────────────────
@@ -1011,24 +871,51 @@ class GitHubInstaller:
         dest, refusal = safe_install_dest(self._install_dir, owner, repo, effective_ref)
         if dest is None:
             return {"success": False, "error": refusal, "install_state": "refused"}
-        dest.mkdir(parents=True, exist_ok=True)
 
-        # 3. Fetch repo
-        commit_sha = _fetch_repo(owner, repo, effective_ref, dest)
-        if not commit_sha:
-            # Non-fatal: download may succeed without a resolvable SHA
-            commit_sha = "unknown"
-            logger.warning(
-                "Could not resolve commit SHA for %s/%s@%s",
-                owner,
-                repo,
-                effective_ref,
+        # 同一个地址再装一次 = 更新。新的先放旁边,真能用了旧的才丢。
+        previous = next((a for a in self._manifest.get_all().values() if a.get("install_path") == str(dest)), None)
+        checkout = StagedCheckout(dest)
+        try:
+            return await self._install_from(
+                checkout, previous, owner=owner, repo=repo, effective_ref=effective_ref, addon_type=addon_type
             )
+        finally:
+            checkout.finish()
+
+    async def _install_from(
+        self,
+        checkout: StagedCheckout,
+        previous: Optional[Dict[str, Any]],
+        *,
+        owner: str,
+        repo: str,
+        effective_ref: str,
+        addon_type: Optional[str],
+    ) -> Dict[str, Any]:
+        """人点过头之后的那一段:拿下来 → 查清单 → 换上去 → 装依赖 → 注册并自证 → 记账。"""
+        from core import mcp_tool_pins
+        from core.mcp_loader import mcp_loader
+
+        dest = checkout.dest
+        kept = "原来装的那份没动,还在用。" if previous else ""
+
+        # 3. 拿下来。最长两分钟,放到线程里 —— 在事件循环里等的话,这两分钟整个后端都不应声。
+        commit_sha = await _off_loop(_fetch_repo, owner, repo, effective_ref, checkout.new)
+        if not commit_sha:
+            return {
+                "success": False,
+                "error": f"没能从 GitHub 拿到 {owner}/{repo}(ref={effective_ref}):连不上 GitHub、仓库或分支不存在,"
+                f"或者它是私有的而没配 GITHUB_TOKEN。{kept or '什么都没装。'}",
+                "install_state": "fetch_failed",
+                "owner": owner,
+                "repo": repo,
+                "ref": effective_ref,
+            }
 
         # 4. Detect addon type
-        mcp_manifest_path = dest / _MCP_TOOL_MANIFEST
-        skill_manifest_path = dest / _SKILL_MANIFEST
-        detected_type = detect_addon_type(dest, addon_type, root=self._install_dir)
+        mcp_manifest_path = checkout.new / _MCP_TOOL_MANIFEST
+        skill_manifest_path = checkout.new / _SKILL_MANIFEST
+        detected_type = detect_addon_type(checkout.new, addon_type, root=self._install_dir)
 
         # 5. Read manifest
         tool_manifest: Dict[str, Any] = {}
@@ -1038,7 +925,7 @@ class GitHubInstaller:
             tool_manifest = json.loads(skill_manifest_path.read_text(encoding="utf-8"))
 
         # 5a. Early contract validation for MCP addons — reject before installing deps
-        if detected_type == "mcp" and tool_manifest:
+        if detected_type == "mcp" and mcp_manifest_path.exists():
             try:
                 from core.mcp_addon_contract import validate_mcp_addon_contract
 
@@ -1101,28 +988,29 @@ class GitHubInstaller:
 
         addon_name = tool_manifest.get("name") or repo
 
+        # 5c. 查过了,换上去。旧的先从加载器里拿掉(MCP 服务器是个在跑的进程,占着旧目录)。
+        if previous:
+            await _off_loop(_unregister_addon, previous)
+        try:
+            checkout.swap()
+        except OSError as exc:
+            await _off_loop(self._put_back, previous)
+            return {"success": False, "error": f"换不上去:{exc}。{kept}", "install_state": "swap_failed"}
+
         # 6. Install dependencies
         deps = tool_manifest.get("dependencies", [])
         deps_result: Dict[str, Any] = {"attempted": False, "success": True, "scope": "none"}
         if detected_type in {"mcp", "skill", "skill_md"} and (deps or (dest / "requirements.txt").exists()):
             # 把**本 installer 实际用的根**传下去。隔离层默认读环境变量,而这个字段
             # 是可注入的(测试里直接赋值);不传的话,注入方的每个合法目录都会被判越界。
-            deps_result = install_addon_deps(dest, deps, root=self._install_dir)
+            deps_result = await _off_loop(install_addon_deps, dest, deps, root=self._install_dir)
 
-        # 7. Register
+        # 7. Register。人批的是换成新代码,工具清单跟着变是应该的:给它重新钉一次,改了什么写进结果。
+        server_id, old_pin = "", {}
         if detected_type == "mcp":
-            reg_result = _register_mcp_tool(dest, tool_manifest)
-            verify_result = _verify_mcp_install(reg_result)
-        elif detected_type == "skill":
-            reg_result = _register_skill(dest, tool_manifest)
-            verify_result = _verify_callable_skill_install(reg_result, tool_manifest)
-        elif detected_type == "skill_md":
-            reg_result = _register_skill_md(dest)
-            verify_result = _verify_skill_md_install(reg_result)
-        else:
-            # 以项目完整形式接进来:没有契约,也就没有"注册"这一步。
-            # 两份结果都不带 error —— 理由见 github_addon_integration。
-            reg_result, verify_result = cloned_only_results()
+            server_id = mcp_loader._id_for(addon_name)
+            old_pin = mcp_tool_pins.release(server_id)
+        reg_result, verify_result = await _off_loop(_register_addon, detected_type, dest, tool_manifest)
 
         addon_name = reg_result.get("name") or addon_name
 
@@ -1135,6 +1023,22 @@ class GitHubInstaller:
         integration, install_success, install_state = build_integration(
             detected_type, reg_result, verify_result, present_contracts(dest, root=self._install_dir)
         )
+
+        # 8b. 新版起不来而旧版本来是好的:放回旧的,别让一次更新把能用的弄没了。
+        if not install_success and previous and (previous.get("integration") or {}).get("ok"):
+            await _off_loop(_unregister_addon, {"type": detected_type, "name": addon_name, "registration": reg_result})
+            checkout.rollback()
+            mcp_tool_pins.put_back(server_id, old_pin)
+            await _off_loop(self._put_back, previous)
+            return {
+                "success": False,
+                "error": f"新版装上后起不来({integration['detail']}),已经换回原来那份。",
+                "install_state": "rolled_back",
+                "name": previous.get("name"),
+                "commit": previous.get("commit"),
+                "registration": reg_result,
+                "verification": verify_result,
+            }
 
         # 9. Record in manifest
         record: Dict[str, Any] = {
@@ -1156,6 +1060,8 @@ class GitHubInstaller:
             "integration": integration,
             "install_state": install_state,
         }
+        if previous and previous.get("name") != addon_name:
+            self._manifest.remove(previous["name"])  # 新版改了名字:同一个目录不留两条
         self._manifest.put(addon_name, record)
 
         logger.info(
@@ -1179,6 +1085,8 @@ class GitHubInstaller:
             "checksum": checksum,
             "dependency_install": deps_result,
             "clone": {"success": True, "path": str(dest), "commit": commit_sha},
+            "updated_from": (previous or {}).get("commit", ""),
+            "tool_changes": mcp_tool_pins.changes_since(old_pin, server_id),
             "classification": {
                 "detected_type": detected_type,
                 # success=True 说"你要的事办成了",integrable=False 说"别指望能调用它"。
@@ -1210,16 +1118,13 @@ class GitHubInstaller:
         addon_type = record.get("type", "unknown")
 
         # Unregister
-        if addon_type == "mcp":
-            _unregister_mcp_tool(name)
-        elif addon_type == "skill":
-            _unregister_skill(name)
+        await _off_loop(_unregister_addon, record)
 
         # Remove files
         install_path = record.get("install_path", "")
         if install_path and Path(install_path).exists():
             try:
-                shutil.rmtree(install_path)
+                remove_tree(Path(install_path))
             except Exception as exc:
                 logger.warning("Could not remove %s: %s", install_path, exc)
 
@@ -1228,6 +1133,70 @@ class GitHubInstaller:
 
         logger.info("uninstall done | name=%s type=%s", name, addon_type)
         return {"success": True, "name": name, "type": addon_type}
+
+    @staticmethod
+    def _put_back(previous: Optional[Dict[str, Any]]) -> None:
+        """把已经装好的那份重新接回加载器(它的代码在原处,记录也没变)。"""
+        if previous:
+            _register_addon(
+                previous.get("type", ""), Path(previous["install_path"]), previous.get("tool_manifest") or {}
+            )
+
+    async def restore_installed(self) -> Dict[str, Any]:
+        """后端启动时把装过的重新接上。加载器只在内存里,不接的话重启之后清单上写着"接上了",模型却一个都调不到。
+
+        接不上的照实改掉记录,面板上看得见。项目形态没有可接的东西,跳过。
+        """
+        restored, failed = [], []
+        for name, record in self._manifest.get_all().items():
+            if (record.get("integration") or {}).get("form") == "project" or not record.get("install_path"):
+                continue
+            path, manifest = Path(record["install_path"]), record.get("tool_manifest") or {}
+            registration, verification = await _off_loop(_register_addon, record["type"], path, manifest)
+            integration, ok, state = build_integration(
+                record["type"], registration, verification, present_contracts(path, root=self._install_dir)
+            )
+            (restored if ok else failed).append(name)
+            fresh = {"registration": registration, "verification": verification}
+            self._manifest.put(name, {**record, **fresh, "integration": integration, "install_state": state})
+        if restored or failed:
+            logger.info("GitHub 装的项目重新接上 %d 个,没接上 %d 个 %s", len(restored), len(failed), failed)
+        return {"success": not failed, "restored": restored, "failed": failed}
+
+    async def list_addons(self, check_updates: bool = False) -> Dict[str, Any]:
+        """装了哪些;``check_updates`` 时顺便问 GitHub 有没有新版(只问,不更新)。
+
+        更新没有另一个入口:拿 ``update_with`` 里的地址再 :meth:`install` 一次,走同一道"先问人"。
+        """
+        import asyncio
+
+        listing = self.list_installed()
+        if not check_updates:
+            return listing
+        answers = await asyncio.gather(*(asyncio.to_thread(newer_version, a) for a in listing["addons"]))
+        listing["addons"] = [
+            {
+                **a,
+                "update": {
+                    **u,
+                    "update_with": {"url": f"https://github.com/{a['owner']}/{a['repo']}", "ref": a["ref"]},
+                },
+            }
+            for a, u in zip(listing["addons"], answers, strict=True)
+        ]
+        listing["updates_available"] = [a["name"] for a in listing["addons"] if a["update"]["state"] == "available"]
+        return listing
+
+    async def list_tools(self) -> List[Dict[str, Any]]:
+        """从 GitHub 装进来的 MCP 服务器,现在各有哪些工具能调。"""
+        from core.mcp_loader import mcp_loader
+
+        found: List[Dict[str, Any]] = []
+        for record in self._manifest.get_all().values():
+            server_id = (record.get("registration") or {}).get("server_id")
+            if record.get("type") == "mcp" and server_id:
+                found += [{**t, "addon": record["name"]} for t in await mcp_loader.list_tools(server_id)]
+        return found
 
     def list_installed(self) -> Dict[str, Any]:
         """Return all installed addons from the manifest.

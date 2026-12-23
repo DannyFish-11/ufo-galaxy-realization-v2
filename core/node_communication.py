@@ -267,34 +267,6 @@ class LoadBalancer:
         self.node_loads: Dict[str, float] = {}  # node_id -> load_score
         self._lock = asyncio.Lock()
 
-    async def select_node(self, candidates: List[str]) -> Optional[str]:
-        """使用加权随机选择节点"""
-        async with self._lock:
-            if not candidates:
-                return None
-
-            # 获取候选节点的负载
-            loads = {node: self.node_loads.get(node, 0.5) for node in candidates}
-
-            # 计算权重 (负载越低，权重越高)
-            weights = {node: 1.0 - load for node, load in loads.items()}
-            total_weight = sum(weights.values())
-
-            if total_weight <= 0:
-                return candidates[0]  # 如果所有权重为0，返回第一个
-
-            # 加权随机选择
-            import random
-
-            r = random.uniform(0, total_weight)
-            cumulative = 0
-            for node, weight in weights.items():
-                cumulative += weight
-                if r <= cumulative:
-                    return node
-
-            return candidates[-1]
-
     async def get_least_loaded(self, candidates: List[str]) -> Optional[str]:
         """获取负载最低的节点"""
         async with self._lock:

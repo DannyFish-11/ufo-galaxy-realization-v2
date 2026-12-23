@@ -1831,6 +1831,26 @@ export interface GitHubAddon {
   readonly depsScope: string;
   /** 依赖没装成时的原因(含 requirements.txt 被整份拒绝的那几行)。 */
   readonly depsError: string;
+  /** 有没有新版。null = **还没查过**(列表平时不去问 GitHub,点了「查新版」才问)。 */
+  readonly update: GitHubAddonUpdate | null;
+}
+
+/** available=有新版 · latest=已是最新 · pinned=装时指定了某个提交,不会有新版 · unknown=没查到 */
+export interface GitHubAddonUpdate {
+  readonly state: string;
+  readonly latest: string;
+  readonly reason: string;
+  /** 更新就是拿这个地址再装一次。 */
+  readonly url: string;
+  readonly ref: string;
+}
+
+function readGitHubAddonUpdate(v: unknown): GitHubAddonUpdate | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const w = (o['update_with'] && typeof o['update_with'] === 'object' ? o['update_with'] : {}) as Record<string, unknown>;
+  const s = (x: unknown): string => (typeof x === 'string' ? x : '');
+  return { state: s(o['state']), latest: s(o['latest']), reason: s(o['reason']), url: s(w['url']), ref: s(w['ref']) };
 }
 
 /**
@@ -1919,6 +1939,7 @@ function readGitHubAddon(v: unknown): GitHubAddon | null {
     contracts,
     depsScope: typeof deps['scope'] === 'string' ? (deps['scope'] as string) : 'none',
     depsError: typeof deps['error'] === 'string' ? (deps['error'] as string) : '',
+    update: readGitHubAddonUpdate(o['update']),
   };
 }
 
@@ -1937,11 +1958,19 @@ export interface GitHubAddonPage {
   readonly status: GitHubAddonStatus | null;
 }
 
-/** 拉已装插件 + 安装策略。拉不到返回 null —— 与「一个都没装」是两件事。 */
-export async function fetchGitHubAddons(base: string): Promise<GitHubAddonPage | null> {
+/**
+ * 拉已装插件 + 安装策略。拉不到返回 null —— 与「一个都没装」是两件事。
+ * ``checkUpdates``:让后端顺便去问 GitHub 各有没有新版(只问,不更新;网慢时要等一会儿)。
+ */
+export async function fetchGitHubAddons(base: string, checkUpdates = false): Promise<GitHubAddonPage | null> {
   try {
+    const query = checkUpdates ? '?check_updates=true' : '';
     const [listResp, statusResp] = await Promise.all([
-      fetchT(base + '/api/v1/github/list', { headers: { Accept: 'application/json' } }, READ_MS),
+      fetchT(
+        base + '/api/v1/github/list' + query,
+        { headers: { Accept: 'application/json' } },
+        checkUpdates ? WRITE_MS : READ_MS,
+      ),
       fetchT(base + '/api/v1/github/status', { headers: { Accept: 'application/json' } }, READ_MS),
     ]);
     if (!listResp.ok) {

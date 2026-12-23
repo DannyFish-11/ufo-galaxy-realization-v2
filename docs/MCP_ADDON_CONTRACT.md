@@ -118,10 +118,9 @@ GitHubInstaller.install(url)
   ├─ 6. Install Python dependencies (pip)
   ├─ 7. _register_mcp_tool(addon_dir, manifest)
   │       ├─ validate_mcp_addon_contract(manifest)   ← second gate in register path
-  │       ├─ MCPLoader.load(name, command, env)       ← primary registration
-  │       │       └─ on load success: _refresh_capability_registry()
-  │       │               └─ CapabilityRegistry.refresh(force=True)
-  │       └─ MCPDynamicGateway.register_external_tool()  ← fallback only
+  │       └─ MCPLoader.load(name, command, env)
+  │               └─ on load success: _refresh_capability_registry()
+  │                       └─ CapabilityRegistry.refresh(force=True)
   ├─ 8. Record install metadata in manifest.json
   └─ 9. Return {"success": True, "name": …, "type": "mcp", "loader": "MCPLoader", …}
 ```

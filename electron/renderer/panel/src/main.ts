@@ -68,7 +68,7 @@ import { createUserProviders } from './ui/user_providers';
 import type { UserProviderDraft } from './ui/user_providers';
 import { createGitHubAddons } from './ui/github_addons';
 import type { GitHubAddonDraft } from './ui/github_addons';
-import type { ApprovalScope, Vendor } from './transport';
+import type { ApprovalScope, GitHubAddon, GitHubAddonPage, Vendor } from './transport';
 import type { Bundle, DeviceRow, PerceptionView, RenderPosture, Revision, Turn } from './types';
 
 /**
@@ -194,6 +194,8 @@ function mount(host: HTMLElement): void {
     onInstall: (draft) => void installAddon(draft),
     onDryRun: (draft) => void dryRunAddon(draft),
     onUninstall: (name) => void uninstallAddon(name),
+    onCheckUpdates: () => void checkAddonUpdates(),
+    onUpdate: (addon) => void updateAddon(addon),
   });
 
   const isolatedResults = createIsolatedResults({
@@ -607,14 +609,15 @@ function mount(host: HTMLElement): void {
    * 拉一次已接进来的项目 + 安装策略。拉不到就**留 null**,让界面说
    * 「后端没接上」而不是「你没接过」。
    */
-  async function loadAddons(): Promise<void> {
-    const page = await fetchGitHubAddons(BASE);
+  async function loadAddons(checkUpdates = false): Promise<GitHubAddonPage | null> {
+    const page = await fetchGitHubAddons(BASE, checkUpdates);
     store.patch({
       githubAddons: page ? page.addons : null,
       // 策略拉不到时**不动**已有的那份:一次网络抖动不该让"会不会先问你"
       // 这句话消失 —— 它消失的时候界面只能说"不知道",而人会当成"不会问"。
       ...(page && page.status ? { githubAddonStatus: page.status } : {}),
     });
+    return page;
   }
   // 开机就拉一次 —— 同端点那条理由:设置页没打开过,不代表这些项目不存在。
   void loadAddons();
@@ -666,6 +669,29 @@ function mount(host: HTMLElement): void {
       githubAddonsBusy: false,
       githubAddonNotice: res.name ? `接上了：${res.name}` : '',
     });
+  }
+
+  /** 问一遍 GitHub 各有没有新版。**只问** —— 更新要人对着那一条再点一下。 */
+  async function checkAddonUpdates(): Promise<void> {
+    store.patch({ githubAddonsBusy: true, githubAddonNotice: '正在问 GitHub…' });
+    const page = await loadAddons(true);
+    const count = (state: string): number => page?.addons.filter((a) => a.update?.state === state).length ?? 0;
+    const [fresh, unsure] = [count('available'), count('unknown')];
+    const said = fresh ? `${fresh} 个有新版，点它那一行的「更新」才会换` : unsure ? '' : '都是最新的';
+    const missed = unsure ? `${unsure} 个没查到（停在那一行上看原因）` : '';
+    store.patch({
+      githubAddonsBusy: false,
+      githubAddonNotice: page ? [said, missed].filter(Boolean).join('；') : '查不了 —— 后端没接上',
+    });
+  }
+
+  /** 更新一个 = 同一个地址再装一次,走的是同一道准入闸。装不上时后端会留着(或换回)原来那份。 */
+  async function updateAddon(a: GitHubAddon): Promise<void> {
+    if (!a.update) return;
+    store.patch({ githubAddonsBusy: true, githubAddonNotice: `正在更新 ${a.name}…` });
+    const res = await installGitHubAddon(BASE, { url: a.update.url, ref: a.update.ref });
+    await loadAddons(true);
+    store.patch({ githubAddonsBusy: false, githubAddonNotice: res.ok ? `更新好了：${res.name}` : res.reason });
   }
 
   async function uninstallAddon(name: string): Promise<void> {

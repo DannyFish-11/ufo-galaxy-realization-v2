@@ -136,7 +136,8 @@ The entrypoint module must expose `async def execute(**kwargs) -> dict`.
 ### Shell Skill — `SKILL.md`
 
 If the repository has only `SKILL.md`, the installer will register it through
-`SkillMDLoader` and report explicit verification details.
+`SkillMDLoader` and report explicit verification details. A `SKILL.md` that holds
+only instructions (no command block) is a complete skill.
 
 ---
 
@@ -174,9 +175,37 @@ Arguments:
 { "name": "my-tool" }
 ```
 
-### `github__list` / `github__status`
+### `github__list`
+
+`check_updates` (optional): also ask GitHub whether each addon has a newer version. See
+[Updating](#updating).
+
+### `github__status`
 
 No arguments required.
+
+---
+
+## Updating
+
+Nothing updates by itself. To see what has a newer version, press **查新版** in the panel, ask
+the agent, or call `GET /api/v1/github/list?check_updates=true`. Each addon then carries
+`update.state`:
+
+| State | Meaning |
+|-------|---------|
+| `available` | GitHub has a newer commit on that branch |
+| `latest` | Same commit as installed |
+| `pinned` | Installed at a fixed commit; it never has a newer version |
+| `unknown` | Could not tell (`reason` says why) — this is not "up to date" |
+
+Updating is installing the same address again (`update.update_with`), through the same
+approval. The new copy is fetched beside the old one and swapped in only after its manifest
+checks out; if the download fails, or the new version does not start, the old one stays (or is
+put back) and keeps working. `tool_changes` in the result lists what changed in an MCP server's
+tools.
+
+Installed addons are registered again each time the backend starts.
 
 ---
 
@@ -231,7 +260,7 @@ Install an addon from GitHub.
 
 ### `GET /api/v1/github/list`
 
-Returns all installed addons.
+Returns all installed addons. `?check_updates=true` also reports newer versions (it does not install them).
 
 ### `GET /api/v1/github/status`
 

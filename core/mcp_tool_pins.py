@@ -200,6 +200,36 @@ def approve(server: str, tools: Iterable[Any], *, tofu: bool = False) -> bool:
     return _save(pins)
 
 
+def release(server: str) -> Dict[str, Any]:
+    """换代码之前拔掉这台服务器的钉子,把原来那条交还给调用方。
+
+    只给**过了准入闸的安装 / 更新**用(core/github_installer.py):那次点头批的就是"换成新代码",
+    新版多一个工具、改一句描述是它的内容,不是背着人改的。新清单仍按"第一次见到"记(``tofu``)——
+    人批的是装这个仓库,没有逐条看过描述。没装成、换回旧版时用 :func:`put_back` 原样放回。
+    """
+    pins = _load()
+    record = pins.pop(server, {})
+    if record:
+        _save(pins)
+    return record
+
+
+def put_back(server: str, record: Dict[str, Any]) -> None:
+    """把 :func:`release` 交还的那条放回去。"""
+    if record:
+        _save({**_load(), server: record})
+
+
+def changes_since(record: Dict[str, Any], server: str) -> List[str]:
+    """和 :func:`release` 拔下来的那条比,现在钉着的清单改了什么(给人看)。"""
+    now = _load().get(server, {}).get("tools") or {}
+    if not record or not now:
+        return []
+    old = {k: (v[0], v[1]) for k, v in (record.get("tools") or {}).items()}
+    tools = [{"name": k, "description": v[0], "inputSchema": json.loads(v[1])} for k, v in now.items()]
+    return list(_describe_changes(old, tools))
+
+
 # ══════════════════════════════════════════════════════════════════════════
 # 判据
 # ══════════════════════════════════════════════════════════════════════════

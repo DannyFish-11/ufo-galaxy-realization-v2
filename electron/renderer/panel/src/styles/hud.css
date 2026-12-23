@@ -1793,6 +1793,9 @@ html[data-shell='desktop'] {
 .ga-row-del { flex: none; opacity: 0; padding: 2px 7px; transition: opacity 0.18s var(--ease); }
 .ga-row-item:hover .ga-row-del,
 .ga-row-del:focus-visible { opacity: 1; }
+.ga-row-up { flex: none; padding: 2px 7px; color: var(--ink); }
+.ga-check { margin-left: auto; }
+.ga-check[hidden] { display: none; }
 .ga-why { padding: 0 6px 4px 26px; font-size: var(--t-micro); line-height: 1.5; color: var(--warn); }
 
 /* ── 状态用**光和深度**说,不用颜色 ──────────────────────────────────

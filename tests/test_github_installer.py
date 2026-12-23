@@ -612,13 +612,13 @@ class TestOpenClawdGitHubDispatch:
     @patch("core.github_installer.get_github_installer")
     def test_dispatch_list(self, mock_get_inst):
         mock_inst = MagicMock()
-        mock_inst.list_installed.return_value = {"success": True, "count": 0, "addons": []}
+        mock_inst.list_addons = AsyncMock(return_value={"success": True, "count": 0, "addons": []})
         mock_get_inst.return_value = mock_inst
 
         clawd = self._make_clawd()
         result = _run(clawd._dispatch_github_tool("list", {}))
         assert result["success"] is True
-        mock_inst.list_installed.assert_called_once()
+        mock_inst.list_addons.assert_awaited_once_with(check_updates=False)
 
     @patch("core.github_installer.get_github_installer")
     def test_dispatch_status(self, mock_get_inst):
@@ -761,7 +761,7 @@ class TestGitHubRoutes:
             pytest.skip("fastapi[testclient] not installed")
 
         mock_inst = MagicMock()
-        mock_inst.list_installed.return_value = {"success": True, "count": 0, "addons": []}
+        mock_inst.list_addons = AsyncMock(return_value={"success": True, "count": 0, "addons": []})
         mock_get_inst.return_value = mock_inst
 
         resp = client.get("/api/v1/github/list")
