@@ -30,6 +30,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.lan_address import is_this_computer
 from core.lan_computers import COMPUTER_SERVICE_TYPES, is_computer_service, machine_key, summarize
 
 logger = logging.getLogger("Galaxy.LanDiscovery")
@@ -195,6 +196,8 @@ class LanDiscovery:
         """
         if not name:
             return False
+        if (service_type.startswith("_galaxy") or is_computer_service(service_type)) and is_this_computer(address):
+            return False  # 听到的是自己的广播,不是一台新设备
         is_matter = service_type.startswith("_matter")
         props = dict(properties or {})
         computer = self._note_computer(service_type, name, address, props)

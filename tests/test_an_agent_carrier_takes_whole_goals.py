@@ -18,6 +18,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 pytest.importorskip("uvicorn")
 pytest.importorskip("websockets")
 

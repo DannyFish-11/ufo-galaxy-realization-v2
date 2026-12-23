@@ -34,6 +34,8 @@ from fastapi.testclient import TestClient
 from core import headscale_join as hj
 from core import tailnet_self_join as sj
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 URL = "https://hs.example.internal"
 
@@ -182,7 +184,6 @@ def _claim(client, device_type="wearos", tailnet="embedded"):
             "device_id": f"dev-{uuid.uuid4().hex[:6]}",
             "device_type": device_type,
             "tailnet": tailnet,
-            "trust": "friend",
         },
     ).json()
 

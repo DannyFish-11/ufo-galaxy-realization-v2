@@ -30,6 +30,8 @@ from fastapi.testclient import TestClient
 
 from core import headscale_join as hj
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 
 @pytest.fixture
 def configured(monkeypatch):
@@ -176,13 +178,12 @@ def client():
     return TestClient(app)
 
 
-def _claim(client, device_type, trust="friend", tailnet=""):
+def _claim(client, device_type, tailnet="", device_id=""):
     card = client.get("/api/v1/pair/card").json()
     body = {
         "code": card["code"],
-        "device_id": f"dev-{uuid.uuid4().hex[:6]}",
+        "device_id": device_id or f"dev-{uuid.uuid4().hex[:6]}",
         "device_type": device_type,
-        "trust": trust,
     }
     if tailnet:
         body["tailnet"] = tailnet
@@ -224,7 +225,9 @@ def test_any_type_that_says_so_gets_one(client, fake_issue):
 
 
 def test_a_blocked_device_does_not_get_one(client, fake_issue):
-    r = _claim(client, "wearos", trust="blocked", tailnet="embedded")
+    client.post("/api/v1/pair/trust", json={"device_id": "lost-watch", "trust": "blocked"})
+    r = _claim(client, "wearos", tailnet="embedded", device_id="lost-watch")
+    assert r["success"] is False
     assert "tailnet_join" not in r
     assert fake_issue == []
 

@@ -1630,6 +1630,8 @@ export interface PendingApproval {
   readonly requestedAt: number;
   /** 还剩几秒就不等了(只有 waiting 的才有) */
   readonly waitS: number | null;
+  /** 只能批这一次、下回还得问(新设备接入) —— 那就只给「批准」和「不要」 */
+  readonly onceOnly: boolean;
 }
 
 export type ApprovalScope = 'session' | 'once' | 'always';
@@ -1651,6 +1653,7 @@ function readApproval(raw: unknown): PendingApproval | null {
     waiting: ctx['waited'] === true,
     requestedAt: Number.isFinite(at) ? at : 0,
     waitS: typeof ctx['wait_s'] === 'number' ? ctx['wait_s'] : null,
+    onceOnly: Array.isArray(ctx['grant_choices']) && !ctx['grant_choices'].includes('session'),
   };
 }
 

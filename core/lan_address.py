@@ -127,6 +127,19 @@ def detect_lan_ip() -> Optional[str]:
     return None
 
 
+def is_this_computer(address: str) -> bool:
+    """这个地址是不是本机的:只有自己网卡上的地址才绑得上。"""
+    if not address:
+        return False
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.bind((address, 0))
+        return True
+    except OSError:
+        return False
+
+
 def detect_lan_ip_or_empty() -> str:
     """:func:`detect_lan_ip` 的空串形态。
 

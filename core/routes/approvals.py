@@ -70,7 +70,8 @@ def _record_grant(req, body: ApprovalActionRequest) -> None:
         from core.autonomy_policy import get_grant_store
 
         ctx = req.context if isinstance(req.context, dict) else {}
-        scope = body.grant if body.grant in GRANT_CHOICES else DEFAULT_SCOPE
+        choices = ctx.get("grant_choices") or GRANT_CHOICES
+        scope = body.grant if body.grant in choices else (DEFAULT_SCOPE if DEFAULT_SCOPE in choices else choices[0])
         ctx["granted_scope"] = scope
         key = ctx.get("approval_key")
         if not key and ctx.get("node_id") and ctx.get("node_action"):

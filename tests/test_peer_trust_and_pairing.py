@@ -22,6 +22,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from route_introspection import iter_flat_routes  # noqa: E402
 
@@ -384,16 +386,13 @@ class TestPairingFlow:
                 "device_id": "phone-1",
                 "name": "小米17",
                 "device_type": "android_phone",
-                "trust": "friend",
-                "auto_accept": ["messaging.*"],
             },
         ).json()
         assert r["success"] is True
-        assert r["peer"]["trust"] == "friend"
+        assert r["peer"]["trust"] == "trusted"
         # capability_token 在本次改动前全仓无生产调用方 —— 这条锁定它已被接活
         assert r["token_issued"] is True
         assert verify_token(r["capability_token"], required_scope="device:tap").valid is True
-        assert verify_token(r["capability_token"], required_scope="admin:wipe").valid is False
 
     def _claim(self, client, device_id="wear-1"):
         card = client.get("/api/v1/pair/card").json()
@@ -404,7 +403,6 @@ class TestPairingFlow:
                 "device_id": device_id,
                 "name": "手表",
                 "device_type": "wearos",
-                "trust": "friend",
             },
         ).json()
         assert r["success"] is True
@@ -446,9 +444,7 @@ class TestPairingFlow:
         from core.capability_token import verify_token
 
         card = client.get("/api/v1/pair/card").json()
-        r = client.post(
-            "/api/v1/pair/claim", json={"link": card["link"], "device_id": "phone-2", "trust": "trusted"}
-        ).json()
+        r = client.post("/api/v1/pair/claim", json={"link": card["link"], "device_id": "phone-2"}).json()
         assert r["token_scopes"] == ["*"]
         assert verify_token(r["capability_token"], required_scope="admin:wipe").valid is True
 
@@ -475,10 +471,9 @@ class TestPairingFlow:
                 "device_id": "phone-1",
                 "name": "小米17",
                 "device_type": "android_phone",
-                "trust": "friend",
-                "auto_accept": ["messaging.*"],
             },
         ).json()["peer"]["device_id"]
+        client.post("/api/v1/pair/trust", json={"device_id": did, "trust": "friend", "auto_accept": ["messaging.*"]})
 
         assert (
             client.post("/api/v1/pair/check", json={"device_id": did, "intent": "messaging.send"}).json()["result"]

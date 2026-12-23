@@ -191,7 +191,9 @@ def test_non_computer_services_keep_their_old_per_name_behaviour(plane):
 # ── 真 zeroconf:默认真的会去听电脑那几类 ────────────────────────────────────────
 
 
-def test_a_real_ssh_broadcast_is_actually_browsed(plane):
+def test_a_real_ssh_broadcast_is_actually_browsed(plane, monkeypatch):
+    # 广播是测试自己在这台机器上发的,替的是局域网里另一台 —— 真听到自己的广播会被略过
+    monkeypatch.setattr("core.lan_discovery.is_this_computer", lambda _a: False)
     zeroconf = pytest.importorskip("zeroconf")
     from core.lan_discovery import LanDiscovery, _service_types
 

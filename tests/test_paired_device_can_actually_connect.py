@@ -33,6 +33,8 @@ from galaxy_gateway.android.handlers.registration import (
     _verify_pairing_capability_token,
 )
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 
 def _msg(device_id: str, token: str | None = None) -> dict:
     m = {"type": "device_register", "device_id": device_id}

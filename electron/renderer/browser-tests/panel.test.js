@@ -242,3 +242,46 @@ test('打开时：后台自发的委托没做完，提示一次并说「不会�
     await ctx.close();
   }
 });
+
+test('新设备来配对：面板上只有「批准」和「不要」，点了批准后端收到「只这一次」；平常的操作还是四个按钮', async (t) => {
+  if (skipped) return;
+  const row = (id, what, choices) => ({
+    request_id: id,
+    ack_token: `tok-${id}`,
+    action: what,
+    risk_level: 'high',
+    requested_at: '2026-01-01T00:00:00Z',
+    context: { what, target: 'phone-1', waited: true, wait_s: 300, grant_choices: choices },
+  });
+  let rows = [
+    row('pair-1', '让「小米17」接入', ['once']),
+    row('act-1', '打开 客厅灯', ['session', 'once', 'always']),
+  ];
+  const sent = [];
+  const { ctx, page } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: '' } }),
+    'GET /api/v1/approvals': () => ({ json: { ok: true, approvals: rows } }),
+    'POST /api/v1/approvals/pair-1': ({ body }) => {
+      sent.push(body);
+      rows = rows.slice(1);
+      return { json: { ok: true } };
+    },
+  });
+  try {
+    await until(page, () => document.querySelectorAll('.approvals .up-list > *').length === 2);
+    const buttons = () =>
+      page.$$eval('.approvals .up-list > *', (cards) =>
+        cards.map((c) => [...c.querySelectorAll('button')].map((b) => b.textContent)),
+      );
+    assert.deepEqual(await buttons(), [
+      ['批准', '不要'],
+      ['批准', '只这一次', '一直允许', '不要'],
+    ]);
+    await page.click('.approvals .up-list > :first-child button');
+    await until(page, () => document.querySelectorAll('.approvals .up-list > *').length === 1);
+    assert.equal(sent[0].action, 'approve');
+    assert.equal(sent[0].grant, 'once');
+  } finally {
+    await ctx.close();
+  }
+});

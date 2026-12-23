@@ -26,6 +26,8 @@ import importlib
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 
 @pytest.fixture(autouse=True)
 def _fresh_throttle():

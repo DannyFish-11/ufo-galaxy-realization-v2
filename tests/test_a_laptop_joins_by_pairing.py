@@ -24,6 +24,8 @@ import time
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 pytest.importorskip("fastapi")
 pytest.importorskip("uvicorn")
 pytest.importorskip("websockets")

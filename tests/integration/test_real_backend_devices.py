@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -189,11 +190,27 @@ def _post(url: str, path: str, body: dict, **kw) -> httpx.Response:
     return httpx.post(url + path, json=body, timeout=20, trust_env=False, **kw)
 
 
+def _claim(url: str, claim: dict) -> dict:
+    """像 App 那样领令牌;它等着的时候,替主人在电脑的批准清单里点一下。"""
+    with ThreadPoolExecutor(1) as phone:
+        waiting = phone.submit(_post, url, "/api/v1/pair/claim", claim)
+        cards = []
+        while not cards and not waiting.done():
+            rows = httpx.get(f"{url}/api/v1/approvals", headers=_owner(), timeout=20, trust_env=False).json()[
+                "approvals"
+            ]
+            cards = [a for a in rows if a["context"]["approval_key"] == f"pair:{claim['device_id']}"]
+        assert cards, f"没问人就给了结果: {waiting.result().text}"
+        yes = {"action": "approve", "token": cards[0]["ack_token"], "grant": "once"}
+        assert _post(url, f"/api/v1/approvals/{cards[0]['request_id']}", yes, headers=_owner()).json()["ok"]
+        return waiting.result().json()
+
+
 def _pair(url: str, kind: str = "android_phone") -> tuple:
     """凭面板名片上的短码配一次对,换回签给这台设备的令牌。"""
     device_id = f"{kind}-{uuid.uuid4().hex[:8]}"
     card = httpx.get(f"{url}/api/v1/pair/card", headers=_owner(), timeout=20, trust_env=False).json()
-    got = _post(url, "/api/v1/pair/claim", {"code": card["code"], "device_id": device_id, "device_type": kind}).json()
+    got = _claim(url, {"code": card["code"], "device_id": device_id, "device_type": kind})
     assert got.get("capability_token"), got
     return device_id, got["capability_token"]
 
@@ -642,7 +659,7 @@ def test_an_expired_token_cannot_be_renewed_only_paired_again(backend):
     device_id = f"watch-{uuid.uuid4().hex[:8]}"
     card = httpx.get(f"{backend}/api/v1/pair/card", headers=_owner(), timeout=20, trust_env=False).json()
     claim = {"code": card["code"], "device_id": device_id, "device_type": "wear_os", "token_ttl_s": 1}
-    token = _post(backend, "/api/v1/pair/claim", claim).json()["capability_token"]
+    token = _claim(backend, claim)["capability_token"]
     time.sleep(1.2)
     assert _post(backend, "/api/v1/pair/renew", {"device_id": device_id, "token": token}).status_code == 401
     assert _auth(backend, device_id, token) == "auth_failed"

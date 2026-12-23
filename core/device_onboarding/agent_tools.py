@@ -435,7 +435,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "code": code,
             "link": link,
             "expires_at": expires_at,
-            "tell_user": f"在那台设备的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效)",
+            "tell_user": f"在那台设备的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效),然后在这台电脑上点一下「批准」",
         }
         if args.get("network"):
             try:
@@ -463,7 +463,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "commands": [short, full],
             "tell_user": (
                 f"在那台电脑上(Windows、Mac、Linux 都一样,需要有本仓库和 Python)进到仓库目录,执行:{short} 。"
-                f"如果它说在局域网里找不到主脑,改用:{full} 。配对码 {code} 10 分钟内有效、只能用一次;"
+                f"如果它说在局域网里找不到主脑,改用:{full} 。配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」;"
                 "之后它开机会自己连上,连上时我会在这里告诉你。"
             ),
         }
@@ -488,7 +488,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "commands": [native, container],
             "tell_user": (
                 f"在那台机器上的本仓库目录里执行:{native} 。想让它跑在容器里,改用:{container} 。"
-                f"配对码 {code} 10 分钟内有效、只能用一次。装了 Docker 的,代码会在不联网的沙箱里跑;"
+                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」。装了 Docker 的,代码会在不联网的沙箱里跑;"
                 "开机自启见 deploy/carrier/galaxy-carrier.service。连上时我会在这里告诉你。"
             ),
         }

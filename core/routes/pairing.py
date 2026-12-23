@@ -3,7 +3,7 @@
 端点
 ----
   GET    /api/v1/pair/card              本机名片(链接 + 短码,可扫码或口述)
-  POST   /api/v1/pair/claim             凭链接或短码接纳一台对端,并签发能力令牌
+  POST   /api/v1/pair/claim             凭链接或短码请求接入;人在电脑上点了批准才签发能力令牌(core/pairing_consent.py)
   POST   /api/v1/pair/renew             凭还有效的配对令牌换一枚新的(常驻设备用)
   POST   /api/v1/pair/leave             设备凭自己的配对令牌退出:令牌作废、移出名册与 tailnet
   GET    /api/v1/pair/peers             已登记对端列表
@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -166,9 +166,6 @@ class ClaimRequest(BaseModel):
     #: 它会怎么进 tailnet:``embedded`` / ``system``;不进(或自己装 Tailscale App 登录)就不填。见 ``_TAILNET_MODES``。
     tailnet: str = ""
     capabilities: Optional[List[str]] = None
-    #: 接纳时赋予的信任级别,默认 ask(保守:先接进来,动作仍要人确认)
-    trust: str = "ask"
-    auto_accept: Optional[List[str]] = None
     note: str = ""
     #: 能力令牌有效期(秒);最长 7 天,要得更长也只给 7 天
     token_ttl_s: float = PAIRED_TOKEN_TTL_S
@@ -206,6 +203,68 @@ class JoinKeyRequest(BaseModel):
 class CheckRequest(BaseModel):
     device_id: str
     intent: str = ""
+
+
+async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
+    """人点过头了:登记成可信,签令牌。以前就登记过的,保留原来的自动放行和备注。"""
+    from core.peer_trust import TrustLevel, get_peer_trust_book
+
+    rec = get_peer_trust_book().upsert(
+        subject,
+        name=req.name or subject,
+        trust=TrustLevel.TRUSTED,
+        capabilities=req.capabilities or [],
+        note=req.note or None,
+    )
+
+    # 能力令牌:作用域由信任级别推导,与信任同源,不另立一套权限。
+    token: Optional[str] = None
+    scopes = _scopes_for_trust(rec.trust)
+    if scopes:
+        try:
+            from core.capability_token import issue_token
+
+            token = issue_token(subject, scopes, ttl_s=paired_token_ttl(req.token_ttl_s))
+        except Exception as exc:  # noqa: BLE001
+            # 令牌签发失败不该让配对整体回滚(对端已登记、信任已生效),
+            # 但必须让调用方知道它没拿到令牌,否则会以为拿到了。
+            logger.warning("配对成功但能力令牌签发失败:device_id=%s: %s", subject, exc)
+
+    # 声明了自己进 tailnet 的设备,出门直连要靠这把钥匙。被拒(blocked,无作用域)的设备不给。
+    tailnet_fields = await _tailnet_join_for(req.tailnet, subject) if scopes else {}
+
+    try:
+        from core.device_onboarding.conversation import note_paired
+
+        await note_paired(subject, req.name or subject, str(req.device_type).lower())
+    except Exception as exc:  # noqa: BLE001 — 播报失败不影响配对
+        logger.debug("配对播报失败: %s", exc)
+
+    logger.info(
+        "配对成功:device_id=%s type=%s trust=%s scopes=%s(邀请来自 %s)",
+        subject,
+        req.device_type,
+        rec.trust,
+        scopes,
+        card.device_id,
+    )
+    return JSONResponse(
+        {
+            "success": True,
+            "peer": rec.to_dict(),
+            "capability_token": token,
+            "token_scopes": scopes,
+            "token_issued": token is not None,
+            # 兼容字段,永远是局域网地址。
+            "endpoints": card.endpoints,
+            # **设备接下来要连哪里**,按可达性排序。
+            # 少了这一条,C 做的多路可达在交接处原地丢掉:设备配上了,
+            # 手里却只有那个出了网段就是死地址的内网 IP。
+            "candidates": card.candidates,
+            "gateway_device_id": card.device_id,
+            **tailnet_fields,
+        }
+    )
 
 
 def _watch_tailnet_status() -> Dict[str, object]:
@@ -262,108 +321,65 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """
         try:
             from core.agent_card import from_link, get_pairing_attempt_throttle, get_pairing_code_registry
-            from core.peer_trust import TrustLevel, coerce_trust, get_peer_trust_book
+            from core.pairing_consent import HOLD_S, get_pairing_consent
+            from core.peer_trust import TrustLevel, get_peer_trust_book
 
             throttle = get_pairing_attempt_throttle()
+            consent = get_pairing_consent()
             source = (request.client.host if request.client else "") or "unknown"
 
-            link = (req.link or "").strip()
-            if not link:
-                code = (req.code or "").strip()
-                if not code:
-                    return JSONResponse({"success": False, "error": "需要提供 link 或 code"}, status_code=400)
-                if throttle.is_blocked(source):
-                    logger.warning("配对被拒:短码猜测次数超限 —— source=%s", source)
-                    return JSONResponse(
-                        {"success": False, "error": "配对码错误次数过多,请稍后再试"},
-                        status_code=429,
-                    )
-                link = get_pairing_code_registry().resolve(code) or ""
-                if not link:
-                    fails = throttle.record_failure(source)
-                    logger.warning("配对码无效:source=%s 窗口内累计 %d 次", source, fails)
-                    return JSONResponse(
-                        {"success": False, "error": "配对码无效或已过期/已被使用"},
-                        status_code=400,
-                    )
-
-            verdict = from_link(link)
-            if not verdict.valid or verdict.card is None:
-                # 名片伪造也计入节流:它和猜短码是同一件事的两种入口,
-                # 只拦一边等于没拦。
-                throttle.record_failure(source)
-                logger.warning("配对被拒:名片校验失败 —— %s", verdict.reason)
-                return JSONResponse({"success": False, "error": verdict.reason}, status_code=400)
-
-            card = verdict.card
+            def refuse(error: str, status: int) -> JSONResponse:
+                return JSONResponse({"success": False, "error": error}, status_code=status)
 
             # 校验通过的名片证明的是"这个人手里有一张本机签发、还没过期的邀请",
             # **不是**"这个人就是名片上那台机器"。所以登记与签发都以领取方
             # (req.device_id)为准,名片只用来判"该不该放它进来"。
             subject = req.device_id.strip()
-            if not subject:
-                throttle.record_failure(source)
-                return JSONResponse({"success": False, "error": "需要提供 device_id"}, status_code=400)
+            link, code = (req.link or "").strip(), (req.code or "").strip().upper()
+            if not subject or not (link or code):
+                return refuse("需要提供 device_id,以及 link 或 code", 400)
 
-            trust = coerce_trust(req.trust, TrustLevel.ASK)
-            book = get_peer_trust_book()
-            rec = book.upsert(
-                subject,
-                name=req.name or subject,
-                trust=trust,
-                auto_accept=req.auto_accept if req.auto_accept is not None else [],
-                capabilities=req.capabilities if req.capabilities is not None else [],
-                note=req.note,
-            )
+            ask = consent.find(link or code, subject)
+            if ask is None:
+                if throttle.is_blocked(source):
+                    logger.warning("配对被拒:猜测次数超限 —— source=%s", source)
+                    return refuse("配对码错误次数过多,请稍后再试", 429)
+                proof = link or code
+                link = link or get_pairing_code_registry().resolve(code) or ""
+                verdict = from_link(link) if link else None
+                if verdict is None or not verdict.valid or verdict.card is None:
+                    # 名片伪造也计入节流:它和猜短码是同一件事的两种入口,只拦一边等于没拦。
+                    fails = throttle.record_failure(source)
+                    why = verdict.reason if verdict else "配对码无效或已过期/已被使用"
+                    logger.warning("配对被拒:%s —— source=%s 窗口内累计 %d 次", why, source, fails)
+                    return refuse(why, 400)
+                if get_peer_trust_book().trust_of(subject) is TrustLevel.BLOCKED:
+                    return refuse("这台设备已被拉黑", 403)
+                if not consent.take_invitation(verdict.card):
+                    return refuse("这张邀请已经用过了,请在电脑上重新出一个配对码", 400)
+                ask = consent.start(
+                    proof,
+                    subject,
+                    verdict.card,
+                    name=req.name or subject,
+                    device_type=req.device_type,
+                    source=source,
+                )
 
-            # 能力令牌:作用域由信任级别推导,与信任同源,不另立一套权限。
-            token: Optional[str] = None
-            scopes = _scopes_for_trust(rec.trust)
-            if scopes:
-                try:
-                    from core.capability_token import issue_token
-
-                    token = issue_token(subject, scopes, ttl_s=paired_token_ttl(req.token_ttl_s))
-                except Exception as exc:  # noqa: BLE001
-                    # 令牌签发失败不该让配对整体回滚(对端已登记、信任已生效),
-                    # 但必须让调用方知道它没拿到令牌,否则会以为拿到了。
-                    logger.warning("配对成功但能力令牌签发失败:device_id=%s: %s", subject, exc)
-
-            # 声明了自己进 tailnet 的设备,出门直连要靠这把钥匙。被拒(blocked,无作用域)的设备不给。
-            tailnet_fields = await _tailnet_join_for(req.tailnet, subject) if scopes else {}
-
-            try:
-                from core.device_onboarding.conversation import note_paired
-
-                await note_paired(subject, req.name or subject, str(req.device_type).lower())
-            except Exception as exc:  # noqa: BLE001 — 播报失败不影响配对
-                logger.debug("配对播报失败: %s", exc)
-
-            logger.info(
-                "配对成功:device_id=%s type=%s trust=%s scopes=%s(邀请来自 %s)",
-                subject,
-                req.device_type,
-                rec.trust,
-                scopes,
-                card.device_id,
-            )
-            return JSONResponse(
-                {
-                    "success": True,
-                    "peer": rec.to_dict(),
-                    "capability_token": token,
-                    "token_scopes": scopes,
-                    "token_issued": token is not None,
-                    # 兼容字段,永远是局域网地址。
-                    "endpoints": card.endpoints,
-                    # **设备接下来要连哪里**,按可达性排序。
-                    # 少了这一条,C 做的多路可达在交接处原地丢掉:设备配上了,
-                    # 手里却只有那个出了网段就是死地址的内网 IP。
-                    "candidates": card.candidates,
-                    "gateway_device_id": card.device_id,
-                    **tailnet_fields,
-                }
-            )
+            said = await ask.answer(HOLD_S)
+            if said is None:
+                return JSONResponse(
+                    {
+                        "success": False,
+                        "pending": True,
+                        "error": "等你在电脑上点「批准」。点完这边会自己接上;没接上就用同一个码再试一次",
+                    },
+                    status_code=202,
+                )
+            if not said[0]:
+                logger.info("配对没被批准:device_id=%s —— %s", subject, said[1])
+                return refuse(f"电脑上没有批准:{said[1]}", 403)
+            return await ask.reply(lambda: _admit(req, subject, ask.card))
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_claim", exc)
 

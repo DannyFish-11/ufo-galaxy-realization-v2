@@ -32,6 +32,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 
 @pytest.fixture(autouse=True)
 def _fresh():

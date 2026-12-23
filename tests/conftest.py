@@ -545,3 +545,17 @@ def disable_ha_router():
         oc._ha_router = SimpleNamespace(route_hint_sync=lambda **_kw: None)
 
     return _disable
+
+
+@pytest.fixture
+def someone_clicks_yes(monkeypatch):
+    """电脑前有人,新设备来配对时点了「批准」。没点、点了「不要」的情形见 test_a_new_device_needs_a_click.py。"""
+    from core import pairing_consent
+
+    async def yes(*_):
+        return True, ""
+
+    monkeypatch.setattr(pairing_consent, "ask_person", yes)
+    pairing_consent.reset_pairing_consent()
+    yield
+    pairing_consent.reset_pairing_consent()

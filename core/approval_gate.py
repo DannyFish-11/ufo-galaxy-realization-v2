@@ -444,6 +444,11 @@ def _risk_level(risk: str) -> Any:
     return RiskLevel.HIGH
 
 
+async def ask_on_desktop(what: str, *, key: str, target: str, wait_s: float) -> ApprovalOutcome:
+    """只能在这台电脑上点、每次都要重新点的那种（新设备接入）。面板这会儿没开也照样登记，打开就看得到。"""
+    return await _ask_desktop(key, target, what, "high", "", None, wait_s, choices=("once",))
+
+
 async def _ask_desktop(
     key: str,
     target: str,
@@ -452,6 +457,7 @@ async def _ask_desktop(
     sid: str,
     params: Optional[Dict[str, Any]],
     wait_s: float,
+    choices: Tuple[str, ...] = GRANT_CHOICES,
 ) -> ApprovalOutcome:
     """在电脑面板上问：登记 → 推摘要 + 岛卡 → 等人点。超时 / 被取消都判不批准，并把这一条收掉。"""
     from core.control_plane._globals import get_approval_registry
@@ -472,7 +478,7 @@ async def _ask_desktop(
             "waited": True,
             "wait_s": wait_s,
             "params_preview": {k: str(v)[:120] for k, v in (params or {}).items()},
-            "grant_choices": list(GRANT_CHOICES),
+            "grant_choices": list(choices),
         },
     )
     event = registry._register(req)  # noqa: SLF001 — 与 SecurityInterceptor 同一入册路径

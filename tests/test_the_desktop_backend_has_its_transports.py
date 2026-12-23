@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -238,7 +240,6 @@ def test_with_a_working_transport_a_vision_request_gets_one_answer_not_two(ports
                 "device_id": dev,
                 "name": dev,
                 "device_type": "android_phone",
-                "trust": "friend",
             },
         ).json()["capability_token"]
 
@@ -306,7 +307,6 @@ def test_a_device_that_joins_or_reconnects_is_never_told_the_desktops_tri_state(
                 "device_id": dev,
                 "name": dev,
                 "device_type": "android_phone",
-                "trust": "friend",
             },
         ).json()["capability_token"]
 

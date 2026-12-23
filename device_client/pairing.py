@@ -36,6 +36,9 @@ logger = logging.getLogger("galaxy-device-client.pairing")
 
 #: 离过期还剩这么久就换新令牌:7 天的令牌大约每天换一次,关机好几天回来手里的还能用。
 RENEW_AHEAD_S = 6 * 24 * 3600.0
+#: 等人在主脑那台电脑上点「批准」最多这么久(主脑自己等 5 分钟,多留一点收结果)
+WAIT_FOR_CLICK_S = 330.0
+
 #: 向主脑申请的令牌有效期(与 /api/v1/pair/claim 的默认一致)。
 TOKEN_TTL_S = 7 * 24 * 3600.0
 
@@ -191,6 +194,12 @@ def pair(
         "token_ttl_s": TOKEN_TTL_S,
     }
     resp = post(f"{base}/api/v1/pair/claim", body)
+    give_up = time.monotonic() + WAIT_FOR_CLICK_S
+    if resp.get("pending"):
+        print("在主脑那台电脑上点一下「批准」,这边等着……", flush=True)
+    while resp.get("pending") and time.monotonic() < give_up:
+        time.sleep(1.0)
+        resp = post(f"{base}/api/v1/pair/claim", body)
     if not resp.get("success"):
         raise PairingError(
             f"配对失败:{resp.get('error') or resp}",

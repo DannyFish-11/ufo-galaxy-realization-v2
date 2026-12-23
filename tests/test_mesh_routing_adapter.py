@@ -272,6 +272,8 @@ def test_neighbor_refresh_syncs_with_real_discovery(tmp_path, monkeypatch) -> No
     (它把连接信息报进 UCM 的 lan 通道),防止再犯。
     """
     monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    # 广播是测试自己在这台机器上发的,替的是局域网里另一台 —— 真听到自己的广播会被略过
+    monkeypatch.setattr("core.lan_discovery.is_this_computer", lambda _a: False)
     from core.lan_discovery import LanDiscovery
 
     lan = LanDiscovery()

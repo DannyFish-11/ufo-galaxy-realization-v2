@@ -72,7 +72,7 @@ class GalaxyPeerPath(JoinPath):
         who = cand.name or "那台设备"
         return JoinOutcome.ask(
             HumanStep.CONFIRM_ON_DEVICE,
-            f"在「{who}」的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效,只能用一次)",
+            f"在「{who}」的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效,只能用一次),然后在这台电脑上点一下「批准」",
             code=code,
             link=link,
             expires_at=expires_at,
@@ -351,8 +351,14 @@ class RemoteInstallPath(JoinPath):
 
         from core.agent_card import build_local_card, get_pairing_code_registry, to_link
         from core.device_onboarding.gateway_address import gateway_http_base
+        from core.pairing_consent import ask_person, get_pairing_consent
 
         card = build_local_card()
+        # 动手之前先在电脑上问:等它装完再问,那台电脑会一直挂在配对那一步
+        agreed, why = await ask_person(cand.name or host, "computer", host, "")
+        if not agreed:
+            return JoinOutcome.fail(f"没有批准让「{cand.name or host}」接入:{why}")
+        get_pairing_consent().agreed(card)
         code, _expires = get_pairing_code_registry().issue(to_link(card))
         gateway = gateway_http_base(card)
         try:

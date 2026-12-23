@@ -19,6 +19,8 @@ import os
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("someone_clicks_yes")
+
 asyncssh = pytest.importorskip("asyncssh")
 
 from core.device_onboarding import remote_install as ri  # noqa: E402
