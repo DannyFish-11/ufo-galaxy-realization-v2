@@ -105,8 +105,12 @@ class TestTheOrchestrationFollowsTheMainAxis:
         body = js[js.index("_advance(") :]
         body = body[: body.index("\n  _loop(")]
         assert "OPEN_BY_LIFECYCLE" in body, "算落点的地方不读那张表了 —— 表还在，但没人用，画面照样会按深度走"
-        assert "lifecycle" in body, "落点不再按主轴取"
-        assert not re.search(r"\bdepth_factor\b", body), "落点又照 depth_factor 算了"
+        # 主轴由 _life() 一处取(正在动手时按第三态收空间),算落点的地方经它拿
+        assert "this._life()" in body, "落点不再按主轴取"
+        axis = js[js.index("\n  _life() {") :]
+        axis = axis[: axis.index("\n  }")]
+        assert "r.lifecycle" in axis, "_life() 不读主轴了"
+        assert not re.search(r"\bdepth_factor\b", body + axis), "落点又照 depth_factor 算了"
 
     def test_the_light_stays_out_while_manifesting(self) -> None:
         """表达期屏幕是干净的 —— 边光**不能**跟着空间一起回来。
