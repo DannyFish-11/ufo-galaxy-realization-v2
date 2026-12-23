@@ -149,9 +149,6 @@ Devices / Clients
        │
        ▼
   Core / UDM / Router  (port 9000)
-
-Legacy compatibility (disabled by default):
-  enhancements/multidevice          ← AIP v2 adapter only
 ```
 
 ---

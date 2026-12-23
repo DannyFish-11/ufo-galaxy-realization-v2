@@ -115,9 +115,8 @@ async with websockets.connect(url, **ws_auth_kwargs_for(url)) as ws:
 | `nodes/Node_*/main.py`（125 个） | `install_node_auth`（HTTP + WS） |
 | `templates/node_template/main.py`、`scripts/generate_tool_nodes.py` | `install_node_auth` —— 模板少一行等于每个新节点默认裸奔 |
 | `core/device_status_api.py` | `install_node_auth` |
-| `enhancements/learning/learning_node.py`、`enhancements/multidevice/{device_coordinator,device_manager}.py` | `install_node_auth` |
 | `core/device_agent_manager.py`（工厂，当前无调用方） | `install_node_auth` |
-| `galaxy_gateway/{app,gateway_service,unified_node_gateway,smart_transport_router}.py` | `BearerAuthMiddleware`（网关层自己那一份） |
+| `galaxy_gateway/{app,gateway_service,unified_node_gateway}.py` | `BearerAuthMiddleware`（网关层自己那一份） |
 | `launcher/services.py` | 逐条 `Depends(require_auth)` |
 
 **逐条 `Depends` 的风险是漏一条。** `launcher/services.py` 里 `/api/status` 挂了，

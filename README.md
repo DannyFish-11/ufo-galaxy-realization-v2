@@ -24,7 +24,7 @@
                     ▼
 ┌──────────────────────────── Galaxy 后端 · python main.py · 端口 9000 ─────────────────────────────┐
 │ 入口与编排   main.py → launcher/（环境检查 · 依赖 · 桌面壳 · 服务编排 · 节点生命周期）               │
-│ HTTP / WS   core/api_routes.py 挂 core/routes/*，并合并网关表层 → 约 420 个 HTTP 端点、7 个 WS 端点 │
+│ HTTP / WS   core/api_routes.py 挂 core/routes/*，并合并网关表层 → 约 400 个 HTTP 端点、7 个 WS 端点 │
 │                                                                                                   │
 │ 主体        core/desktop_presence_runtime.py  桌面三态运行时（唯一主体核心）                        │
 │ 入口分流    core/presence_line.py  只有电脑发起的请求进三态；别的设备、智能体自主工作直接交给智能体  │
@@ -49,18 +49,17 @@
 - 元层设计与落地状态：[`docs/META_LAYER_RSI_ARCHITECTURE_CN_2026.md`](docs/META_LAYER_RSI_ARCHITECTURE_CN_2026.md)
 - 前端必须遵守的渲染契约：[`docs/RENDER_CONTRACT_DIRECTION.md`](docs/RENDER_CONTRACT_DIRECTION.md)
 
-### 规模（2026-09-27 实测）
+### 规模（2026-12-23 实测）
 
 | 部分 | Python 文件 | 行数 | 说明 |
 |---|---:|---:|---|
-| `core/` | 1,008 | ~55 万 | 主体 |
-| `nodes/` | 476 | ~9.5 万 | 124 个节点 |
-| `galaxy_gateway/` | 107 | ~4.2 万 | 设备网关 |
-| `contracts/` · `launcher/` | 48 | ~3.8 万 | 跨运行时契约 · 启动编排 |
-| `tests/` | 1,300+ | ~64 万 | 全量约 4.5 万个测试 |
-| `external/` | 807 | ~20 万 | 外部代码原样入库，不算本仓自写 |
+| `core/` | 978 | ~46 万 | 主体 |
+| `nodes/` | 410 | ~7.4 万 | 124 个节点（118 个能调，另 6 个是占位或旧编排节点） |
+| `galaxy_gateway/` | 95 | ~3.5 万 | 设备网关 |
+| `contracts/` · `launcher/` | 55 | ~3.8 万 | 跨运行时契约 · 启动编排 |
+| `tests/` | 1,350+ | ~58 万 | 全量约 4 万个测试 |
 
-本仓自写 Python（不含测试与 `external/`）约 79 万行；另有 Electron 外壳与面板约 1.2 万行 TS/JS。
+本仓自写 Python（不含测试）约 65 万行；另有 Electron 外壳与面板约 1.2 万行 TS/JS。
 
 ---
 
@@ -126,6 +125,11 @@ ollama → anthropic → openai → meta → deepseek → …，偏好表 `TASK_
 
 - 安卓：规范入口 `galaxy_gateway/routes/websocket.py` 的 `/ws/device/{device_id}`（AIP v3）。
 - 非安卓设备：`POST /api/v1/participants/register` → `/tasks` → `/heartbeat` → `/disconnect`，全程不经安卓命名模块。
+- **第一次配对要在电脑上点「批准」**（`core/pairing_consent.py`）：设备填了配对码或点了链接，电脑面板和岛弹出「让「某某」接入」，
+  点了才算数；5 分钟没人点就不接。以前批过的设备重新连不再问。
+- 互传文件（`core/file_passing.py`）：跟智能体说「把某某文件发到手机」「把手机上那张图发过来」；手机上「分享 → Galaxy」也行。
+  断了接着传，收完核对内容；发到电脑的放在「下载/Galaxy」。
+- 读手机屏幕：智能体要看时才读一次当前界面上的控件（`read_screen`），不持续上传。
 - 设备接入平面（`core/device_onboarding/`）：发现候选 → 需要人做什么就说清楚 → 成为成员；同型号设备复用驱动。
 
 ### 5. 远程 Linux 服务器（`/api/v1/agents/linux/*`）
@@ -172,6 +176,13 @@ Sandbox、SmartOrchestrator、ContextManager、SelfHealing），102 个首次用
 2 个设备接入时起（on_demand），2 个共享，6 个不启动。分组：extended 55 · development 31 · academic 23 · core 13 · tools 2 · enhancement 1。
 完整清单见 `nodes/`，`python main.py nodes status` 查看运行情况。
 
+### 9. 自己运行
+
+- **到点提醒、到点做事**（`core/schedule.py`）：说一句「明早八点帮我看看新闻」就定下，存盘，重启不丢；提醒不经模型，断网也响。
+- **崩了自己起来**（`launcher/keep_alive.py`）：后端意外退出会自动重新拉起，连着崩几次就停手；自己关的不会又起来。
+- **做到一半接着做**（`core/carry_on.py`，手机上是 `loop/CarryOn.kt`）：被中断的事起来后带着「已经做过哪几步」接着做；
+  隔太久或接着做又断了的，只告诉你，不重做。
+
 ---
 
 ## 启动方式
@@ -190,6 +201,8 @@ python main.py --check-only     # 依赖 / 配置 / 核心模块 / 节点导入�
 python main.py --backend        # 只启动后端，不拉桌面壳
 python main.py --desktop-only   # 只把桌面壳挂到已在跑的后端上
 python main.py --status         # 查看系统状态
+python main.py --stop           # 停掉正在跑的这一套（stop.bat / stop.sh 就是它）
+python main.py --autostart      # 开机自启；--autostart-remove 取消
 python main.py doctor           # 给启动器自身做一次体检
 python main.py nodes start -g core   # 节点生命周期
 ```
@@ -298,7 +311,7 @@ python main.py
 
 ## API
 
-后端在 `http://localhost:9000`，约 420 个 HTTP 端点，完整列表看 `http://localhost:9000/docs`（OpenAPI）。
+后端在 `http://localhost:9000`，约 400 个 HTTP 端点，完整列表看 `http://localhost:9000/docs`（OpenAPI）。
 主要分组（按端点数）：
 
 | 前缀 | 用途 |
@@ -340,7 +353,7 @@ WebSocket：`/ws/desktop-presence`（桌面外壳）、`/ws/device/{id}`（所�
 ## 测试与质量门
 
 ```bash
-python -m pytest tests/                                  # 全量（约 4.5 万个，30 分钟左右）
+python -m pytest tests/                                  # 全量（约 4 万个，30 分钟左右）
 python scripts/select_affected_tests.py <改过的文件…>     # 只跑受影响的
 for s in scripts/check_*.py; do python "$s"; done        # 仓库守卫
 ```

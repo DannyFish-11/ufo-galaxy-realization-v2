@@ -448,8 +448,7 @@ fresh UUID is generated so every blocked event is individually traceable.
 
 `DeviceRouter` (`galaxy_gateway/device_router.py`) is the **canonical,
 single dispatcher**.  All cross-device sub-paths — including
-`CrossDeviceCoordinator` and the `CrossDeviceScheduler` in
-`enhancements/multidevice/` — are reached only through `DeviceRouter`.
+`CrossDeviceCoordinator` — are reached only through `DeviceRouter`.
 
 The switch check lives in **one module** (`galaxy_gateway/cross_device_switch.py`)
 and is imported by every entry-point that can initiate cross-device work:

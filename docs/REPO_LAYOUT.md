@@ -79,27 +79,15 @@ and must not define system structure.
 |-----------|------|--------|-----------------------|
 | `dashboard/` | **LEGACY_HEADLESS_BACKEND** | Frontend deleted PR-1; backend headless | `core/api_routes.py` |
 | ~~`dashboard/frontend/`~~ | ~~**LEGACY_SURFACE**~~ | **DELETED PR-1** — directory no longer exists | `windows_client/status_board_v2/` |
-| `windows_client/` (root modules) | **LEGACY_SHELL** | Hard-disabled stubs (PR-3) | `windows_client/status_board_v2/` |
-| `enhancements/` | **TRANSITIONAL** | Overlays; `clients/` hard-disabled (PR-3) | `core/` |
+| `windows_client/` | **ACTIVE** | Old client deleted 2026-12-23; the automation layer stays | — |
+| `enhancements/` | **TRANSITIONAL** | What nodes still use, plus two unwired packages | `core/` |
 
-### Hard-disabled modules (raise `RuntimeError` on import)
+### Deleted modules
 
-The following modules in `windows_client/` are hard-disabled stubs:
-
-- `windows_client/client.py` — legacy bespoke Gateway/AIP client
-- `windows_client/ui_sidebar.py` — legacy Tk chat sidebar
-- `windows_client/desktop_automation.py` — legacy pyautogui automation path
-- `windows_client/windows_mcp_server.py` — legacy MCP stdio execution path
-- `windows_client/main.py` — legacy F12-hotkey chat/sidebar client
-- `windows_client/windows_client_integrated.py` — legacy PyQt6 integrated client
-- `windows_client/key_listener.py` — legacy F12 hotkey listener
-
-Launchers and legacy UI assets have been moved to `windows_client/_legacy/`.
-
-The following enhancement launcher is hard-disabled:
-
-- `enhancements/clients/windows_client/run_ui.py` — targeted the retired legacy
-  chat/sidebar client; emits `DeprecationWarning` on import.
+The hard-disabled stubs that used to sit in `windows_client/` (`client.py`, `ui_sidebar.py`,
+`desktop_automation.py`, `windows_mcp_server.py`, `main.py`, `windows_client_integrated.py`,
+`key_listener.py`, `_legacy/`) and `enhancements/clients/` were deleted. What is left in
+`windows_client/` is in use. `scripts/check_legacy_regression.py` fails CI if one comes back.
 
 ### Authority references
 
@@ -129,8 +117,7 @@ Supporting directories that are not part of the active runtime code path.
 | `systemd/` | systemd unit files for Linux service management |
 | `android_client/` | Android client implementation |
 | `cli/` | Command-line interface entrypoints |
-| `external/` | External integrations (AgentCPM, MemOS, channels) |
-| `fusion/` | Data fusion utilities |
+| `external/` | Drop-in chat channels (`external/channels/`) |
 | `hardware/` | Hardware interface layer |
 | `installer/` | Installation packaging assets |
 | `knowledge_db/` | Knowledge database assets |

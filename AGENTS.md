@@ -24,7 +24,7 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
                               │
 ┌─────────────────────────────────────────────────────────────┐
 │                      系统集成层                              │
-│  unified_config.py │ system_integration.py                  │
+│  unified_config.py                                         │
 └─────────────────────────────────────────────────────────────┘
                               │
 ┌─────────────────────────────────────────────────────────────┐
@@ -104,7 +104,6 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
 
 ### Agent 系统
 - `core/agent_factory.py` - Agent 工厂
-- `core/system_integration.py` - 系统集成层
 - `core/agent/execution_planner.py` - 执行规划器（策略选择的唯一决策点；默认一个智能体一条循环，明说要团队才组队）
 - `core/agent/turn.py` - 每一轮发给模型的消息只在这里拼；会变的一律放在最后一条的末尾（前缀不变，云端缓存才命中）
 - `core/agent/toolbox.py` - 模型手里的工具：常用的一直在，少用的 `tools__find` 按需取，只追加不拿走
@@ -133,6 +132,7 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
 - `core/routing_tail.py` - 偏好表没列、但已配好可用的厂商（用户自加端点、OneAPI、只配了 Groq 的人做推理任务）排在失败转移链的最后几档；有意不自动参与的（智谱编码套餐）不进这一档
 
 ### 要人点头的操作（批准）
+- `core/pairing_consent.py` - **新设备第一次配对要人在电脑上点「批准」**，信任级别只由这一下决定；设备自己说的 `trust` / `auto_accept` 不算数。手机、手表都靠配对码换令牌，没有账号登录
 - `core/approval_gate.py` - 「问人批准」的**唯一入口** `request_approval()`：查授权 → 判在哪问 → 问 → 等 → 落授权。工具门（`openclawd` 内联 / `CanonicalDispatcher`）、
   节点拨盘门（`GALAXY_AUTONOMY`，`core/node_invocation.py` → `gate_node_call`）、智能家居、GitHub 插件准入都调它，**别再各写一份「问完再试」**。
   从哪发起就在哪批：电脑发起的在面板上批（WS `type="approvals"` 只带摘要，令牌走带鉴权的 `GET /api/v1/approvals`；岛上一张「等你批准」卡），
@@ -251,6 +251,8 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
   边生成边念；真在本机落手时才交还桌面（回答仍归发起方）。这是架构，**没有开关**。`GET /api/v1/agent/activity` 列出全部请求（含不进三态的）
 - `core/schedule.py` - **到点提醒、到点做事**（`schedule__set/list/cancel`）：存盘，由 `core/periodic_maintenance.py` 那个循环看有没有到点的；
   提醒不经模型，做事走 `handle_request(source="schedule")`。计时器、日历提醒都往这里放，**别再另起定时循环**
+- `launcher/keep_alive.py` - **后端意外退出就自己拉起来**，`python main.py` 本身就带着；停用 `main.py --stop`（`stop.bat` / `stop.sh` 走它）。开机自启只有 `launcher/autostart.py` 一份。**别再另写看护进程**
+- `core/carry_on.py` - **做到一半被中断的事接着做**：正在做的事随时记一笔，起来后带着「做过哪几步」交回 `handle_request`；隔太久、接着做又断的只告诉人。手机那边是 `loop/CarryOn.kt`
 - `core/speaking_up.py` - 没人等着的话（自发开口、提醒、到点做完的事）怎么到人那里：面板 + 对话主线 + 出声或回到托付的那台设备
 - `core/ambient_governance.py` - **常驻注意力循环的治理**（借自 Comma 对后台循环的约束）：自发开口 / 委托每小时额度（`GALAXY_AMBIENT_SPEAK_PER_HOUR` / `GALAXY_AMBIENT_DELEGATE_PER_HOUR`）、决策 / 转写 / 委托各有期限、失败留痕（≤32 条）。超额与超时**一律说得出原因**，不静默、不自动重试；只有 SPEAK 出声、进对话。`GET /api/v1/presence/ambient-status`，面板打开时提示「后台任务没做完」。并发上限 / 按来源配额不在这里，那是 `core/request_admission.py`
 - **所有窗口共用一条对话主线**（电脑面板 / 语音 / 自发开口 / 手机 / 手表 / 通话）：`core/conversation_mainline.py` —— `mainline_session_id()` 是哪条，`window_conversation_id()` 给设备上说的话定归属，`session_is_a_conversation()` 判哪些会话算对话（`SIDE_SESSION_PREFIXES` 是旁支），`conversation_owner()` 定属主（不再按设备分）。A2A 链路号 `bridge:<设备号>` 只标识链路，不是对话。同一条对话按先来后到一轮一轮做（`core/session_execution_lane.py`）。共用的只有上下文：相位、朗读、推演仍按发起方分（`core/presence_line.py`），回答只回说话的那扇窗口
@@ -317,8 +319,8 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
 - **面板是一整张画布**：桌面外壳里按 `electron/renderer/panel_stage.js` 的 1200×700 排一次版，窗口只决定整张放多大（`panel/src/stage.ts`）；面板窗口 `thickFrame: false`（带粗边框时 Windows 沿窗口矩形描一圈方白边），拉伸由四边四角的手柄发起、主进程锁宽高比改大小。**别再写按视口重新排版的样式**（`tests/test_the_panel_scales_as_one_piece.py`）
 - 任务栏 / 窗口 / 快捷方式的应用图标由桌宠现画：改了桌宠的样子或颜色，跑 `python scripts/render_app_icons.py`
 - 面板窗口只能有它自己的圆角：桌面外壳里 `html[data-shell='desktop']` 的画布底是透明的（`index.html` 同步脚本设置），否则 `body` 的渐变会铺满窗口矩形、圆角外多出四个方角。`dist/` 是提交进仓库的产物，改样式后要 `npm run build`
-- `enhancements/clients/windows_client/run_ui.py` 是**硬禁用的桩**，只会发一条弃用警告；原先写在这里的
-  `scroll_paper_geek_ui.py` 不存在
+- 旧 Windows 客户端（`windows_client/client.py`、`main.py`、`enhancements/clients/` 等）已于 2026-12-23 删除；
+  `scripts/check_legacy_regression.py` 守着已删的旧代码不被加回来（名单在 `core/orchestration_authority/legacy_paths.py`）
 
 ## 消息协议
 

@@ -870,7 +870,7 @@ asyncio.run(test())
 
 | 改动 | 文件 |
 |------|------|
-| 新增统一启动器 | `launch_desktop.py` |
+| 新增统一启动器（现已并入 `main.py`） | ~~`launch_desktop.py`~~ |
 | 新增 Linux Agent 路由 | `galaxy_gateway/routes/linux_agent.py` |
 | 新增沙箱路由 | `galaxy_gateway/routes/sandbox.py` |
 | 新增上下文压缩（已由 `core/memory/` 取代，模块已删除） | ~~`core/context_compressor.py`~~ |

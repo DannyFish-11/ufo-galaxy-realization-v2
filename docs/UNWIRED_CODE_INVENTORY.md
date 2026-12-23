@@ -10,6 +10,9 @@
 > - `python scripts/check_wiring.py --all` —— 原始名单（判据写在该脚本的模块说明里）
 > - `python scripts/check_reachability.py --list` —— 从真实入口不可达的模块
 
+> **2026-12-23 更新**：整块的旧代码已经删掉，现在剩 323 个函数 + 2 个不可达模块。第 1–7 节的数字是 2026-09-28 清点时的，
+> 最新名单看文末的生成段。
+
 ## 1. 这 755 条是什么
 
 **判据**（`scripts/check_wiring.py`）：`core/`、`galaxy_gateway/`、`nodes/`、`launcher/` 下名字不以 `_` 开头的
