@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Removed (2026-12-23)
+
+- Microsoft UFO: the vendored source (`external/microsoft_ufo`, incomplete, never loadable), its desktop backend,
+  the old facade `core/microsoft_ufo_integration.py`, `nodes/Node_36_UIAWindows/ufo_deep_integration.py`,
+  `enhancements/bridges/` and the `fusion/` client that extended it. The startup service key is now
+  `desktop_automation`. Windows control-level automation is this repository's own UIA backend.
+
 ### Removed (2026-11-02)
 
 - Legacy device WebSocket entrypoints `/ws/android/{device_id}`, `/ws/android` and `/ws/ufo3/{device_id}`

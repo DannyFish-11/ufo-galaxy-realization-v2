@@ -162,6 +162,8 @@ def test_how_work_reaches_the_agent(monkeypatch):
 
 
 def test_a_caller_is_described_by_the_name_it_registered_not_by_what_kind_of_device_it_is(monkeypatch):
+    # 只看「怎么称呼来电设备」：主线里此前聊过什么会原样进说明，别的测试留在主线里的话不算
+    monkeypatch.setattr(vca, "_said_before_text", lambda: "")
     records = {
         "w-1": SimpleNamespace(device_name="OPPO Watch 3", form_factor="watch", aip_device_type="android_wear"),
         "p-1": SimpleNamespace(device_name="Pixel 9", form_factor="phone", aip_device_type="android_phone"),

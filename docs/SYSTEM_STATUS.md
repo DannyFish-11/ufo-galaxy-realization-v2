@@ -58,7 +58,7 @@
 |---|---:|---:|---|
 | `core/` | 1,008 | 548,148 | 主体。中位文件 387 行；133 个文件超过 1000 行，8 个超过 3000 行（最大 `openclawd.py` 10,330） |
 | `tests/` | 1,322 | ~639,000 | 测试行数多于 core 本身 |
-| `external/` | 807 | 204,021 | 外部代码原样入库（microsoft_ufo、agentcpm、channels、memos），不算本仓自写 |
+| `external/` | 714 | 175,529 | 外部代码原样入库（agentcpm、channels、memos），不算本仓自写 |
 | `nodes/` | 476 | 94,865 | 125 个 `Node_*` 目录 |
 | `galaxy_gateway/` | 107 | 41,645 | 设备网关（规范的设备 WebSocket 入口） |
 | `contracts/` | 28 | 27,182 | 跨运行时契约 |
@@ -1737,6 +1737,48 @@ CI 4 个分片里 2 个全绿、另 2 个各红 1 条（就是上面最后一条
   `core/distributed_execution` 等），见 `UNWIRED_CODE_INVENTORY.md`。
 
 删掉的模块（102 个）：`contracts/contract_compatibility.py` · `contracts/participant_lifecycle_cross_repo_contract.py` · `core/agent_governance/__init__.py` · `core/agent_governance/agent_role.py` · `core/agent_governance/dispatch_summary.py` · `core/agent_governance/handoff_policy.py` · `core/agent_governance/ownership_summary.py` · `core/agent_governance/responsibility_graph.py` · `core/android_evidence_integration_pipeline.py` · `core/android_participant_evidence_ingress.py` · `core/architecture_stabilization_baseline.py` · `core/audit_layer/__init__.py` · `core/audit_layer/dual_repo_system_reality_audit.py` · `core/audit_layer/fresh_dual_repo_code_audit.py` · `core/authority_boundary_classification.py` · `core/bounded_subject_platform_boundary.py` · `core/canonical_cross_repo_evidence_pipeline.py` · `core/canonical_roundtrip.py` · `core/closed_loop_governance_consolidation.py` · `core/closure_phase_execution_plan.py` · `core/compat_fallback_authority_guard.py` · `core/compat_freeze_enforcement.py` · `core/compat_legacy_path_blocking_canonicalization.py` · `core/compat_surface_retirement.py` · `core/complete_joint_system_review.py` · `core/concurrent_mutation_conflict_contract.py` · `core/control_plane_authority_input.py` · `core/cross_repo_acceptance_chain.py` · `core/cross_repo_consistency_gates.py` · `core/cross_repo_protocol_consistency.py` · `core/current_state_backbone_audit.py` · `core/delegated_flow_acceptance_gate.py` · `core/delegated_flow_decision_history.py` · `core/delegated_flow_post_graduation_governance.py` · `core/delegated_flow_readiness_gate.py` · `core/device_autonomy_evidence.py` · `core/distributed_release_gate_skeleton.py` · `core/dual_repo_completeness_baseline.py` · `core/dual_repo_progress_report.py` · `core/dual_repo_system_completeness_review.py` · `core/dual_repo_system_map.py` · `core/dual_repo_system_reality_audit.py` · `core/executable_lifecycle_hardening.py` · `core/execution_governance_audit_authority.py` · `core/final_acceptance_surface_boundary.py` · `core/final_cleanup_invariant_tightening.py` · `core/fresh_dual_repo_code_audit.py` · `core/full_system_baseline_v3.py` · `core/governance_validation_gate.py` · `core/human_intervention_taxonomy.py` · `core/identity_authorship_actor_binding_contract.py` · `core/inflight_task_continuity_taxonomy.py` · `core/legacy_purge_registry.py` · `core/long_tail_compat_surface.py` · `core/mesh/mesh_runtime_center_state.py` · `core/multi_device_canonical_governance.py` · `core/multi_device_projection_canonicalization.py` · `core/multi_device_truth_convergence.py` · `core/node_boundary_runtime.py` · `core/node_final_boundary_enforcement.py` · `core/offline_operational_contract.py` · `core/operational_enablement_audit.py` · `core/operational_readiness_surface.py` · `core/operational_registration_path.py` · `core/outward_runtime_truth.py` · `core/outward_truth_source_registry.py` · `core/platform_closure_audit.py` · `core/posture_contract_canonicalization.py` · `core/pr3_session_continuity_authority.py` · `core/projection/projection_helpers.py` · `core/projection/runtime_truth_compiler.py` · `core/recovery_durability_closure_validator.py` · `core/recovery_truth_surface.py` · `core/release_blocking_gate.py` · `core/release_governance_taxonomy.py` · `core/repo_layout_registry.py` · `core/resource_pressure_capacity_contract.py` · `core/routes/operational_readiness.py` · `core/runtime_closure_audit.py` · `core/runtime_invariant_enforcement.py` · `core/runtime_truth_output_chain.py` · `core/startup_tier_model.py` · `core/system_completion_status.py` · `core/system_final_acceptance_verdict.py` · `core/system_reality_checkpoint.py` · `core/telemetry_freshness_contract.py` · `core/temporal_semantics_contract.py` · `core/truth_conflict_enforcement.py` · `core/truth_integration_layer.py` · `core/ugcp_conformance_surfaces.py` · `core/ugcp_control_transfer_profile.py` · `core/ugcp_coordination_profile.py` · `core/ui_surface_authority.py` · `core/unified_governance_semantics.py` · `core/unified_panel_aggregation.py` · `core/unified_system_state_narrative.py` · `core/v2_android_recovery_continuity_hardening.py` · `core/v2_final_consolidation_coherence.py` · `core/v2_readiness_governance_evidence_surface.py` · `core/v2_unified_state_contract.py` · `core/verification_evidence_closure_contract.py` · `scripts/generate_mainline_reality_report.py`
+
+### 6.47 2026-12-23：删掉微软 UFO；三仓整仓实跑，算清哪些没接上
+
+**删掉微软 UFO**：`external/microsoft_ufo`（113 个文件，不完整、从没载起来过）、桌面自动化里的 `microsoft_ufo` 后端、
+`core/microsoft_ufo_integration.py`、`nodes/Node_36_UIAWindows/ufo_deep_integration.py`、`enhancements/bridges/`、`fusion/` 里扩展它的客户端，
+连同只测它们的测试。启动那一步的键名改为 `desktop_automation`。Windows 控件级只剩本仓自己的 UIA（comtypes）。
+
+**怎么跑的**：断网副本里真起 `main.py --backend`，打了 420 个 HTTP 接口，记录执行过的函数（4,020 个）；1,815 个模块逐个真导入；
+125 个节点逐个真起应用、打无参 GET。另从真实入口做静态可达，与执行记录对照：执行过的函数里只有 1 个被静态判成到不了
+（`upper_layer_ports.json` 按名字取的那一处），补进入口后重算。手机、手表用 R8 只从 manifest 出发裁剪，逐类对照编译产物。
+
+**结果**
+
+| 仓库 | 总量 | 整块到不了 |
+|---|---|---|
+| 中心 | 1,816 个模块 | 120 个文件、约 3.6 万行；另有 1,584 个函数 / 类（约 3.6 万行）长在活文件里但没人调 |
+| 手机 | 355 个文件、10.8 万行 | 33 个文件、9,210 行（其中 4 个只剩常量被内联引用） |
+| 手表 | 64 个文件、1.15 万行 | 0 |
+
+跑出来的问题：`GET /api/v1/agents/{agent_id}/children` 必定 500（取的是不存在的 `factory._agents`，真名是 `agents`）；
+`enhancements/agent_factory` 的包初始化导入不存在的 `dynamic_factory`，孪生模型因此从来载不起来。
+`external/agentcpm` 里没有 `Dockerfile.agentcpm` 要启动的 `serve` 模块，那个容器起不来；`external/memos` 没有任何代码导入，compose 用的是官方镜像。
+
+**没接上的，各自现在由谁在干**
+
+| 块 | 量 | 现在谁在干 | 建议 |
+|---|---|---|---|
+| 中心：旧的多设备 / 网格编排（`enhancements/multidevice`、`core/distributed_execution`、`galaxy_gateway/task_router` 等） | 44 个文件、1.66 万行 | `devices__*` 工具与 `core/task_plan.py` | 删 |
+| 中心：旧的语言理解、任务拆解、L4 自主循环（`core/task_semantics`、`enhanced_nlu_v2` 等） | 28 个、6,600 行 | `core/openclawd.py` 直接由模型理解与规划 | 删 |
+| 中心：文件传输与 P2P 直连 | 5 个、2,800 行 | 直连由 tailnet 代替；**手机与电脑互传文件没有代替** | 删，另做一条短的 |
+| 中心：旧 Windows 客户端 | 12 个、3,000 行 | `device_client/`、`windows_aip_client.py`、Electron 面板 | 删 |
+| 中心：节点里的第二份实现（`main_enhanced.py` 等） | 24 个、5,000 行 | 各节点的 `main.py` | 删 |
+| 中心：`integrations/` 智能家居旧网关 | 4 个、1,000 行 | `core/ha_bridge.py`、Node_27 | 删 |
+| 中心：`external/memos`、`external/agentcpm` | 17.5 万行 | 官方镜像；外部接口地址 | 删 |
+| 中心：`core/meta`、`core/eval`、`core/model_probe` 等 | 22 个、4,600 行 | 手工脚本与 CI 在用，主程序不用 | 留 |
+| 手机：界面结构上行（`UiSnapshotUplink`） | 1 个、97 行 | 没有；中心的接收端已接好 | 接 |
+| 手机：做到一半进程被杀后接着做 | 5 个、1,547 行 | 没有；现在只会告诉中心“我重启过” | 需求要做，换成短的实现 |
+| 手机：其余（契约、旧 WebRTC 信令、OAuth 登录、旧模型安装流程等） | 其余 27 个 | 配对令牌、`PhoneCallController`、`ModelFetch` | 删；隐私同意页发布前再定 |
+
+**没接上的代码这一轮一行没动**，删还是接等所有者定。
+
+全量测试：40,719 通过、137 跳过、1 失败（两个测试共用对话主线互相串话，已隔离，那一段重跑 959 项通过）。
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 
