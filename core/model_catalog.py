@@ -1084,6 +1084,27 @@ def _read_state() -> Dict[str, str]:
     return {"tier": tier, "main_brain": brain, "perception_brain": ""}
 
 
+def chosen_on_purpose() -> bool:
+    """这份记录是不是人在面板里选出来的(不是开机时按硬件自动定的)。判据的用处见 core/local_brain_policy.py。"""
+    import json
+
+    try:
+        return bool(json.loads(_STATE_FILE.read_text(encoding="utf-8")).get("on_purpose"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def mark_chosen_on_purpose() -> None:
+    """面板「模型」页选了本地档位 / 型号之后调:从此开机照样把它拉起来,配了云端 API 也一样。"""
+    import json
+
+    try:
+        rec = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+        atomic_write_json(_STATE_FILE, {**rec, "on_purpose": True}, indent=None, ensure_ascii=False)
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning("记不下「这是人选的本地模型」(下次开机可能不自动拉起它): %s", exc)
+
+
 def _write_state(tier: str, main_brain: str, perception_brain: Optional[str] = None) -> None:
     """写【一条】统一记录,并派生导出运行时 env —— 经 derived_env:「保存设置」不钉进 .env(钉了就成强制档位,换档一重启就被打回)。
 
@@ -1096,6 +1117,8 @@ def _write_state(tier: str, main_brain: str, perception_brain: Optional[str] = N
         "main_brain": (main_brain or "").strip(),
         "perception_brain": (keep or "").strip(),
     }
+    if chosen_on_purpose():
+        rec["on_purpose"] = True
     try:
         _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_json(_STATE_FILE, rec, indent=None, ensure_ascii=False)

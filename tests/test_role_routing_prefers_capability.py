@@ -52,6 +52,8 @@ def _isolated_tier_state(tmp_path, monkeypatch):
     一起变红，看起来像路由改动的回归，其实一行代码都没关系。
     """
     monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    # 这里问的是「要本地模型的机器上,谁做谁审」;要不要本地由 core/local_brain_policy.py 定,另有测试
+    monkeypatch.setenv("GALAXY_LOCAL_BRAIN", "1")
     monkeypatch.setattr(mc, "_STATE_FILE", tmp_path / "model_state.json", raising=False)
     yield
 

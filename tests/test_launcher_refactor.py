@@ -69,7 +69,6 @@ class TestBootstrapModule:
         assert cfg.host == "0.0.0.0"
         assert cfg.web_ui_port > 0
         assert cfg.device_api_port > 0
-        assert cfg.enable_l4 is True
         assert cfg.enable_nodes is True
         assert cfg.enable_web_ui is True
 
@@ -407,14 +406,6 @@ class TestUnifiedLauncherFacade:
         mgr = ServiceManager(cfg)
         nsl = NodeSystemLauncher(mgr, cfg)
         assert nsl is not None
-
-    def test_l4_launcher_importable(self):
-        from launcher.services import L4EnhancementLauncher, ServiceManager, SystemConfig
-
-        cfg = SystemConfig()
-        mgr = ServiceManager(cfg)
-        l4 = L4EnhancementLauncher(mgr, cfg)
-        assert l4 is not None
 
     def test_unified_web_ui_importable(self):
         from launcher.services import ServiceManager, SystemConfig, UnifiedWebUI

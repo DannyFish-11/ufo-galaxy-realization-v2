@@ -95,9 +95,10 @@ class CoreServiceLauncher:
         r = results if isinstance(results, dict) else {}
         items = [
             ("Device Agent 管理器", r.get("device_agent_manager", "failed")),
-            ("设备状态 API :8766", r.get("device_status_api", "failed")),
             ("桌面自动化", r.get("desktop_automation", "failed")),
         ]
+        if "device_status_api" in r:  # 默认不起(launcher/bootstrap.py),没起就不列
+            items.insert(1, ("设备状态 API :8766", r["device_status_api"]))
         word = {
             "running": ("就绪", "ok"),
             "failed": ("未起来", "warn"),

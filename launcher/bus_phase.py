@@ -16,11 +16,27 @@
 from __future__ import annotations
 
 import asyncio
-
+import logging
 from typing import Any, List, Optional, Tuple
+
+logger = logging.getLogger("Galaxy")
 
 #: 横幅明细的一行:(名称, 内容, 状态)
 Detail = Tuple[str, str, str]
+
+
+#: 横幅为局域网广播等多久。
+LAN_DISCOVERY_WAIT_S = 0.3
+
+
+def _log_lan_discovery(task: "asyncio.Task[Detail]") -> None:
+    if task.cancelled():
+        return
+    if task.exception() is not None:
+        logger.warning("局域网发现没起来: %s", task.exception())
+        return
+    name, text, status = task.result()
+    (logger.warning if status in ("warn", "fail") else logger.info)("%s: %s", name, text)
 
 
 def _nats_rows(res: dict, cross_device: bool) -> Tuple[str, str, List[Detail], Optional[str]]:
@@ -103,7 +119,14 @@ async def _network_rows(svc: Any, cross_device: bool) -> List[Detail]:
         ]
     # zeroconf 建在事件循环线程上会把注册排到同一个循环里、自己再同步等它 —— 卡住循环 10 秒后报 EventLoopBlocked、
     # 广播也没发出去(第 8 轮真跑)。放到工作线程里起:那里没有运行中的循环,zeroconf 用它自己的循环线程。
-    bus_details.append(await asyncio.to_thread(svc.tailnet.start_lan_discovery))
+    # 广播要先在网上探名字冲突,约 1.6 秒 —— 桌面窗口排在它后面,不为它等:短等一下,没好就让它在后台做完。
+    task = asyncio.create_task(asyncio.to_thread(svc.tailnet.start_lan_discovery))
+    svc._lan_discovery_task = task  # 留住引用,别被回收
+    try:
+        bus_details.append(await asyncio.wait_for(asyncio.shield(task), LAN_DISCOVERY_WAIT_S))
+    except asyncio.TimeoutError:
+        task.add_done_callback(_log_lan_discovery)
+        bus_details.append(("局域网发现", "正在后台开始广播", "info"))
     return bus_details
 
 

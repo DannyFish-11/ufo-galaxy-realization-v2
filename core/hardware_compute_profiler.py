@@ -248,12 +248,9 @@ class HardwareComputeProfiler:
 
     @staticmethod
     def _cuda_available() -> bool:
-        try:
-            import torch
+        from core.gpu_probe import cuda_ready
 
-            return torch.cuda.is_available()
-        except ImportError:
-            return False
+        return cuda_ready()
 
     # ── GPU 画像（NVIDIA 优先，借鉴 vLLM） ──
 
@@ -261,33 +258,22 @@ class HardwareComputeProfiler:
         """检测所有可用 GPU"""
         gpus: List[GPUProfile] = []
 
-        # NVIDIA via PyTorch
-        try:
-            import torch
+        # NVIDIA:问驱动自带的 nvidia-smi(core/gpu_probe.py),不为这一句载 torch
+        from core.gpu_probe import nvidia_gpus
 
-            if torch.cuda.is_available():
-                for i in range(torch.cuda.device_count()):
-                    props = torch.cuda.get_device_properties(i)
-                    total = props.total_memory // (1024 * 1024)  # MB
-                    allocated = torch.cuda.memory_allocated(i) // (1024 * 1024)
-                    reserved = torch.cuda.memory_reserved(i) // (1024 * 1024)
-                    used = max(allocated, reserved)
-
-                    gpus.append(
-                        GPUProfile(
-                            index=i,
-                            vendor=GPUVendor.NVIDIA,
-                            name=torch.cuda.get_device_name(i),
-                            total_vram_mb=total,
-                            free_vram_mb=total - used,
-                            used_vram_mb=used,
-                            utilization_percent=0.0,  # 需要 nvidia-ml-py
-                            temperature_c=0.0,
-                            compute_capability=f"{props.major}.{props.minor}",
-                        )
-                    )
-        except ImportError:
-            pass
+        for row in nvidia_gpus():
+            gpus.append(
+                GPUProfile(
+                    index=row["index"],
+                    vendor=GPUVendor.NVIDIA,
+                    name=row["name"],
+                    total_vram_mb=row["total_mb"],
+                    free_vram_mb=row["free_mb"],
+                    used_vram_mb=row["used_mb"],
+                    utilization_percent=row["utilization"],
+                    temperature_c=row["temperature"],
+                )
+            )
 
         # NVIDIA via nvidia-ml-py (更详细的监控)
         if not gpus:

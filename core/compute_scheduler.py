@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -952,6 +953,8 @@ class ComputeScheduler:
     @staticmethod
     def _clear_gpu_cache() -> None:
         """Attempt to clear GPU memory cache via PyTorch."""
+        if "torch" not in sys.modules:  # 没载过 torch 就没有它的显存缓存可清
+            return
         try:
             import torch
 

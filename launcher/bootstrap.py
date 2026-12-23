@@ -224,10 +224,11 @@ class SystemConfig:
             pass
 
     # Startup flags
-    enable_l4: bool = True
     enable_nodes: bool = True
     enable_web_ui: bool = True
-    enable_device_api: bool = True
+    #: 单独的「设备状态 API」进程(:8766)。三端与面板都不连它,设备状态走主后端,所以不随开机起;
+    #: 仓外真有东西要连,单独起:``python -m uvicorn core.device_status_api:app --port 8766``。
+    enable_device_api: bool = False
     minimal_mode: bool = False
 
     @classmethod
@@ -335,7 +336,6 @@ class SystemConfig:
             "services": {
                 "web_ui": self.enable_web_ui,
                 "device_api": self.enable_device_api,
-                "l4_enabled": self.enable_l4,
             },
             "network": {
                 "tailscale_ip": self._get_tailscale_ip(),

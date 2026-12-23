@@ -208,14 +208,21 @@ def test_the_nats_container_follows_the_one_bus_rule(monkeypatch, env, wants_nat
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    services = ch.infra_services()
-    assert ("nats" in services) is wants_nats
-    assert services[-4:] == list(ch.LOCAL_STORES)
+    monkeypatch.delenv("KB_VECTOR_BACKEND", raising=False)
+    assert ch.infra_services() == (["nats"] if wants_nats else []), "四个库主线一个都不连,默认不起"
+    assert ch.infra_services(everything=True)[-4:] == list(ch.LOCAL_STORES)
+
+
+def test_only_the_store_the_config_names_is_started(monkeypatch):
+    for key in ("GALAXY_CROSS_DEVICE_ENABLED", "GALAXY_SYSTEM_MODE", "GALAXY_NATS_ENABLED", "GALAXY_NATS_URL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("KB_VECTOR_BACKEND", "qdrant")
+    assert ch.infra_services() == ["qdrant"]
 
 
 def test_the_launcher_brings_up_what_infra_services_says():
     src = (REPO_ROOT / "launcher" / "services.py").read_text(encoding="utf-8")
-    assert "services = infra_services()" in src
+    assert "services = infra_services(everything=" in src
     assert '["nats", "redis"' not in src, "又把 nats 写死进了每次都起的那张单子"
 
 

@@ -972,6 +972,14 @@ class NodeSystemLauncher:
             minimal: When True, limit the startup batch to the first 10 nodes
                      from the resolved list (by priority then name).
         """
+        from core.node_activation_policy import core_nodes_start_at_boot
+        from launcher.node_heartbeat import start as keep_alive  # 拉起的节点一直报活,否则一分钟后治理门判它 unhealthy
+
+        if not core_nodes_start_at_boot():  # 默认:一个都不随开机起,用到哪个起哪个(core/node_activation_policy.py)
+            keep_alive(self)
+            await self.initialize_discovery_after_startup()
+            return {}
+
         nodes = self.get_core_nodes()
 
         if not nodes:
@@ -1012,8 +1020,6 @@ class NodeSystemLauncher:
         slow = report_node_failures(results, self._node_failure_reasons, self._node_failure_details, print_status)
         if slow:  # 进程还活着、只是慢:后台继续等,起来了自动登记
             self._slow_watchers.append(asyncio.create_task(adopt_slow_nodes(self, slow)))
-        from launcher.node_heartbeat import start as keep_alive  # 拉起的节点一直报活,否则一分钟后治理门判它 unhealthy
-
         keep_alive(self)
 
         # PR-12: Bulk-seed all healthy fabric-registry nodes into NodeDiscoveryService now that the startup

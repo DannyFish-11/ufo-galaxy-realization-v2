@@ -380,20 +380,7 @@ def _get_lan_ip() -> str:
 # 端口预检与「端口被占就不往下起」在 launcher/port_guard.py(原地 re-export:doctor 与测试按 launcher.services 取)
 from launcher.port_guard import _PORT_PROBE_HOST, GatewayPortTaken, _probe_port_bindable  # noqa: E402,F401
 
-_CLOUD_LLM_KEY_ENV_VARS = (
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "GROQ_API_KEY",
-    "OPENROUTER_API_KEY",
-    "ZHIPU_API_KEY",
-    "QWEN_API_KEY",
-    "MOONSHOT_API_KEY",
-    "MINIMAX_API_KEY",
-    "XAI_API_KEY",
-)
+from core.local_brain_policy import CLOUD_KEY_ENV_VARS as _CLOUD_LLM_KEY_ENV_VARS  # noqa: E402
 
 
 def _model_tag_root(tag: str) -> str:
@@ -489,89 +476,6 @@ from launcher.node_startup import NodeSystemLauncher
 from launcher.service_manager import ServiceInfo, ServiceManager
 from launcher.shutdown import async_shutdown
 from launcher.tailnet_startup import TailnetStartup
-
-# ============================================================================
-# L4 增强模块启动器
-# ============================================================================
-
-
-class L4EnhancementLauncher:
-    """L4 增强模块启动器"""
-
-    def __init__(self, service_manager: ServiceManager, config: SystemConfig):
-        self.service_manager = service_manager
-        self.config = config
-        self.l4_modules = {}
-
-    async def start_all(self) -> Dict[str, bool]:
-        """启动所有 L4 增强模块。全是同步的 import 与构造(第一次 import 要读一串模块,真跑里在循环上卡过 0.8 秒),
-        整段放到工作线程里做,不占事件循环。"""
-        return await asyncio.to_thread(self._start_all_sync)
-
-    def _start_all_sync(self) -> Dict[str, bool]:
-        results = {}
-
-        # 感知模块
-        logger.debug("初始化感知模块...")
-        try:
-            from enhancements.perception.environment_scanner import EnvironmentScanner
-
-            self.l4_modules["environment_scanner"] = EnvironmentScanner()
-            results["perception"] = True
-        except Exception as e:
-            logger.error(f"感知模块初始化失败: {e}")
-            results["perception"] = False
-
-        # 推理模块
-        logger.debug("初始化推理模块...")
-        try:
-            from enhancements.reasoning.autonomous_planner import AutonomousPlanner
-            from enhancements.reasoning.goal_decomposer import GoalDecomposer
-            from enhancements.reasoning.world_model import WorldModel
-
-            self.l4_modules["goal_decomposer"] = GoalDecomposer()
-            self.l4_modules["autonomous_planner"] = AutonomousPlanner()
-            self.l4_modules["world_model"] = WorldModel()
-            results["reasoning"] = True
-        except Exception as e:
-            logger.error(f"推理模块初始化失败: {e}")
-            results["reasoning"] = False
-
-        # 学习模块
-        logger.debug("初始化学习模块...")
-        try:
-            from enhancements.learning.autonomous_learning_engine import AutonomousLearningEngine
-
-            self.l4_modules["learning_engine"] = AutonomousLearningEngine()
-            results["learning"] = True
-        except Exception as e:
-            logger.error(f"学习模块初始化失败: {e}")
-            results["learning"] = False
-
-        # 执行模块
-        logger.debug("初始化执行模块...")
-        try:
-            from enhancements.execution.action_executor import ActionExecutor
-
-            self.l4_modules["action_executor"] = ActionExecutor()
-            results["execution"] = True
-        except Exception as e:
-            logger.error(f"执行模块初始化失败: {e}")
-            results["execution"] = False
-
-        # 安全模块
-        logger.debug("初始化安全模块...")
-        try:
-            from enhancements.safety.safety_manager import SafetyManager
-
-            self.l4_modules["safety_manager"] = SafetyManager()
-            results["safety"] = True
-        except Exception as e:
-            logger.error(f"安全模块初始化失败: {e}")
-            results["safety"] = False
-
-        return results
-
 
 # ============================================================================
 # Web UI 服务器
@@ -927,6 +831,10 @@ def _crash_hint() -> str:
         return str(_log_root_hint() / "crashes" / "latest.log")
 
 
+class _CloudOnly(Exception):
+    """这台机器只用云端 API:「AI 大脑」那一段没有本地模型可报。"""
+
+
 class GalaxyUnified:
     """Galaxy 统一系统"""
 
@@ -935,9 +843,9 @@ class GalaxyUnified:
         self.service_manager = ServiceManager(self.config)
         self.core_launcher = CoreServiceLauncher(self.service_manager, self.config)
         self.node_launcher = NodeSystemLauncher(self.service_manager, self.config)
-        self.l4_launcher = L4EnhancementLauncher(self.service_manager, self.config)
         self.web_ui = UnifiedWebUI(self.service_manager, self.config)
         self.running = False
+        self._brain_reason = ""
         self.tailnet = TailnetStartup(self.config.web_ui_port)
         # 这两个以前**只在启动路径上才存在**。start_tauri() 在 already_running()
         # 时直接 return True 而不设 _desktop_shell,于是调用方读它就是 AttributeError
@@ -1076,7 +984,8 @@ class GalaxyUnified:
         """后台静默拉起 Docker 基础设施(NATS/Redis/Qdrant/Neo4j/Mongo)，让依赖它们的节点可用。
 
         尽力而为、不阻塞事件循环、不因失败中断启动：
-        - ``GALAXY_AUTO_DOCKER=0/false/off`` → 跳过（默认 ``auto`` = Docker 存在即拉起）。
+        - ``GALAXY_AUTO_DOCKER``：``auto``（默认）= 配置真的用到哪个容器才起哪个，都用不到就不碰 Docker；
+          ``1`` = 四个库全起；``0`` = 从不。
         - Docker CLI 不存在 → 返回安装指引并跳过（安装 Docker 需管理员/重启，
           无法可靠静默完成，不在此尝试）。
         - Docker 已装但守护未运行 → 尝试启动 Docker Desktop/daemon 并轮询等待。
@@ -1098,6 +1007,18 @@ class GalaxyUnified:
         if flag in ("0", "false", "no", "off"):
             return ("warn", "已禁用 (GALAXY_AUTO_DOCKER=0)", "")
 
+        # 仅基础设施后端；排除 galaxy/galaxy-gateway(应用本身) 与 ollama(避免与本地 Ollama 冲突)。
+        # 先问「要不要」再碰容器:一个都用不到时连 Docker Desktop 都不拉起。
+        from launcher.compose_health import infra_services
+
+        services = infra_services(everything=flag in ("1", "true", "yes", "on"))
+        if not services:
+            return (
+                "info",
+                "用不到，没启动",
+                "对话、记忆、设备都不依赖它；要用 Neo4j / Mongo / Redis 的节点时设 GALAXY_AUTO_DOCKER=1",
+            )
+
         # 选择容器运行时:Docker 或 Podman(两者都装时首启会让你选,单一已装直接用,
         # 都没装则跳过)。选择结果持久化到 .galaxy_runtime,并驱动后台【静默拉取】。
         from core import container_runtime as cr
@@ -1116,11 +1037,6 @@ class GalaxyUnified:
         compose_file = PROJECT_ROOT / "docker-compose.yml"
         if not compose_file.exists():
             return ("warn", f"docker-compose.yml 缺失 — 跳过 {rt_name} 基础设施", "")
-
-        # 仅基础设施后端；排除 galaxy/galaxy-gateway(应用本身) 与 ollama(避免与本地 Ollama 冲突)；NATS 只在要总线时起。
-        from launcher.compose_health import infra_services
-
-        services = infra_services()
 
         def _daemon_up() -> bool:
             return cr.daemon_up(runtime)
@@ -1934,6 +1850,12 @@ class GalaxyUnified:
         """
         import asyncio as _asyncio
 
+        from core.local_brain_policy import local_brain_wanted
+
+        wanted, self._brain_reason = await _asyncio.to_thread(local_brain_wanted)
+        if not wanted:  # 只用云端:不选、不拉起、不下载、不占内存
+            self._brain = None
+            return
         chosen = ""
         # 选择主脑：交互 input 放线程，避免阻塞事件循环。env(OLLAMA_MODEL)/已保存优先，
         # 否则按硬件推荐 + 让用户手动选（见 core.model_selection）。
@@ -2148,6 +2070,8 @@ class GalaxyUnified:
         try:
             await self.select_and_start_brain()
             brain = getattr(self, "_brain", None)
+            if brain is None:
+                raise _CloudOnly
             # 全部为真实运行时数据（非硬编码）：
             healthy = bool(brain and getattr(brain, "_healthy", False))
             bm = getattr(brain, "brain_model", None) or os.environ.get("OLLAMA_MODEL", "") or "未选择"
@@ -2184,6 +2108,14 @@ class GalaxyUnified:
                     ("已安装模型", shown, "ok" if avail else "warn"),
                     ("硬件", hw, "ok"),
                 ],
+            )
+        except _CloudOnly:
+            ai_brain_phase_idx = len(phases_state)
+            _emit(
+                "AI 大脑",
+                "云端 API",
+                "ok",
+                details=[("本地模型", f"没启动({self._brain_reason});要用设 GALAXY_LOCAL_BRAIN=1", "info")],
             )
         except Exception as exc:
             ai_brain_phase_idx = len(phases_state)
@@ -2231,6 +2163,7 @@ class GalaxyUnified:
 
             nl = NodeSystemLauncher(self.service_manager, self.config)
             result = await nl.start_all()
+            waiting = 0 if result else len(nl.get_active_nodes())  # 没有一个随开机起 = 全部按需
             # 真实计数：start_all 返回 {node_name: ok}。就绪数/尝试总数，不再写死 /13 /117。
             total = len(result) if isinstance(result, dict) else 0
             ready = sum(1 for v in result.values() if v) if isinstance(result, dict) else 0
@@ -2246,54 +2179,17 @@ class GalaxyUnified:
             )
             _emit(
                 "节点系统",
-                f"{ready}/{total} 就绪" + (f" · {slow_n} 个还在起来(起来后自动接上)" if st == "info" else ""),
+                (
+                    f"{waiting} 个可用 · 用到哪个起哪个"
+                    if waiting
+                    else f"{ready}/{total} 就绪" + (f" · {slow_n} 个还在起来(起来后自动接上)" if st == "info" else "")
+                ),
                 st,
                 details=details,
             )
         except Exception as exc:
             _emit("节点系统", "启动失败", "fail")
             logger.error(f"Node system: {exc}")
-
-        # ── L4 增强模块（后台增强层、可选）──
-        try:
-            l4 = L4EnhancementLauncher(self.service_manager, self.config)
-            result = await l4.start_all()
-            _mods = result.get("modules", {}) if isinstance(result, dict) else {}
-            modules = _mods if isinstance(_mods, dict) else {}
-            if modules:
-                up = sum(1 for ok in modules.values() if ok)
-                st = "ok" if up == len(modules) else "warn"
-                _emit(
-                    "L4 增强模块",
-                    f"{up}/{len(modules)} 就绪",
-                    st,
-                    details=[(n, "就绪" if ok else "未就绪", "ok" if ok else "warn") for n, ok in modules.items()],
-                )
-            else:
-                # 无逐模块明细时不假装全绿；按整体结果如实显示。
-                # 诚实性:bool(result) 只说明"7 个对象构造成功",与"自主循环
-                # 在不在跑"毫无关系 —— L4EnhancementLauncher 把它们放进
-                # self.l4_modules 之后,全仓**没有任何地方再读这个字典**。
-                # 真正驱动 L4 循环的 GalaxyMainLoopL4 只有 integration/
-                # websocket_server.py 一个入口,而那是个独立脚本,主启动链
-                # 不拉它。所以此处绝不能打"已就绪"让人以为它在工作。
-                #
-                # 系统真正的自主性由「常驻注意力循环 → OpenClawd ReAct」承担
-                # (见 core/ambient_attention_loop.py,已默认开启),与本层无关。
-                loaded = len(getattr(l4, "l4_modules", {}) or {})
-                _emit(
-                    "L4 增强模块",
-                    (
-                        f"已加载 {loaded} 个组件 · 未接入主循环（自主性由常驻注意力循环承担）"
-                        if result
-                        else "未启用（可选）"
-                    ),
-                    # 按设计如此,不是毛病:不画 ⚠、不算进「降级」(所有者真机日志里它每次开机都被当成降级报一遍)。
-                    "info",
-                )
-        except Exception as exc:
-            _emit("L4 增强模块", "启动失败", "fail")
-            logger.error(f"L4 modules: {exc}")
 
         # (API 网关已在第一阶段绑定 —— 见 start() 开头「先开门,再热身」。)
 

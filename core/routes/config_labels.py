@@ -258,7 +258,8 @@ LABELS: Dict[str, str] = {
     "GALAXY_WHISPER_MODEL": "语音循环的识别规格",
     # ── advanced ──
     "GALAXY_DESKTOP_SHELL": "桌面外壳",
-    "GALAXY_AUTO_DOCKER": "自动拉起容器运行时",
+    "GALAXY_AUTO_DOCKER": "自动拉起容器",
+    "GALAXY_LOCAL_BRAIN": "开机拉起本地模型",
     "GALAXY_CONTAINER_RUNTIME": "指定容器运行时",
     "GALAXY_AUTO_DOCKER_DAEMON_WAIT": "等容器守护进程起来的超时",
     "GALAXY_AUTO_DOCKER_WAIT": "等容器内服务就绪的超时",
@@ -433,7 +434,8 @@ OPTION_LABELS: Dict[str, Dict[str, str]] = {
     "GALAXY_EXECUTION_ISOLATION": {"auto": "自动", "container": "必须用容器", "builtin": "只用内置沙箱"},
     "GALAXY_MCP_PIN_MODE": {"enforce": "变了就拒用", "warn": "只记不拦", "off": "不生效"},
     "GALAXY_EGRESS_MODE": {"audit": "只记账不拦", "enforce": "白名单外一律拒", "off": "不生效"},
-    "GALAXY_AUTO_DOCKER": {"auto": "自动", "1": "强制", "0": "关闭"},
+    "GALAXY_AUTO_DOCKER": {"auto": "用到才起", "1": "全起", "0": "关闭"},
+    "GALAXY_LOCAL_BRAIN": {"auto": "自动", "1": "总是", "0": "从不"},
     "GALAXY_TOOLS_SLIM": {"auto": "自动", "1": "总是裁", "0": "从不裁"},
     "GALAXY_TOOLS_JIT": {"off": "全部预载", "on": "用到才载"},
     "GALAXY_OPENSOURCE_FIRST": {"true": "开源 / 本地优先", "false": "只看能力与花费"},
@@ -505,7 +507,8 @@ HINTS: Dict[str, str] = {
         "对外连接怎么管。只记账不拦（默认）；白名单外一律拒；不生效。"
         "只记账不提供保护，只提供可见性 —— 别把它当成已防护。"
     ),
-    "GALAXY_AUTO_DOCKER": "自动＝装了就用；强制；关闭。默认自动。",
+    "GALAXY_AUTO_DOCKER": "用到才起＝只起配置点了名的容器，都用不到就不碰 Docker；全起；关闭。默认用到才起。",
+    "GALAXY_LOCAL_BRAIN": "自动＝配了云端 API、又没有够用的独立显卡时不拉起（省内存，回答走云端）；总是；从不。",
     "GALAXY_TOOLS_SLIM": "自动＝按上下文压力自动裁；总是裁；从不裁。默认自动。",
     "GALAXY_TOOLS_JIT": "全部预载＝一次发全；用到才载＝省上下文，但多一次往返。默认全部预载。",
     "GALAXY_OPENSOURCE_FIRST": "同等能力下先用本地 / 开源模型（省钱、数据不出本机）；换成只看能力与花费，则不论开源与否。默认开源 / 本地优先。",

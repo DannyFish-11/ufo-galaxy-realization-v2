@@ -110,8 +110,17 @@ def test_skip_beats_the_default_and_really_means_never():
     assert nevers == declared, f"永不启动的集合与声明不符:多 {nevers - declared};少 {declared - nevers}"
 
 
-def test_core_group_is_always_on():
-    """系统地基常驻 —— 这一档要小而明确。"""
+def test_core_group_waits_until_used_by_default(monkeypatch):
+    """核心组也用到才起:模型用节点走进程内执行器,不连它们各自的 HTTP 服务。"""
+    monkeypatch.delenv("GALAXY_BOOT_NODES", raising=False)
+    policy, source = resolve_activation_policy("Node_00_StateMachine")
+
+    assert policy is ActivationPolicy.LAZY
+    assert source == SOURCE_CORE_GROUP
+
+
+def test_core_group_is_always_on_when_asked(monkeypatch):
+    monkeypatch.setenv("GALAXY_BOOT_NODES", "core")
     policy, source = resolve_activation_policy("Node_00_StateMachine")
 
     assert policy is ActivationPolicy.ALWAYS_ON
@@ -133,12 +142,13 @@ def test_the_default_is_lazy_not_always_on():
     assert source == SOURCE_DEFAULT_LAZY
 
 
-def test_always_on_stays_a_small_minority():
+def test_always_on_stays_a_small_minority(monkeypatch):
     """常驻档不许膨胀。
 
     不写死具体数字（核心组会随架构调整），但"绝大多数节点不常驻"这条语义必须成立：
     一旦超过四分之一，说明有人在往核心组里塞东西，按需加载就名存实亡了。
     """
+    monkeypatch.setenv("GALAXY_BOOT_NODES", "core")
     cov = activation_policy_coverage()
     always_on = [n for n, v in cov.items() if v["policy"] == ActivationPolicy.ALWAYS_ON.value]
 
@@ -178,7 +188,7 @@ def test_resolution_is_stable_across_calls(node_name: str):
 # ── 5. 接线:这套档位真的被消费了 ────────────────────────────────────────────
 
 
-def test_engine_get_core_nodes_is_no_longer_empty():
+def test_engine_get_core_nodes_is_no_longer_empty(monkeypatch):
     """``ActivationPolicyEngine.get_core_nodes()`` 必须真的返回东西。
 
     它原来只扫 ``registry/device_node_map.yaml`` 找 ``startup: always_on`` ——
@@ -189,6 +199,7 @@ def test_engine_get_core_nodes_is_no_longer_empty():
     接到本模块的推导之后它返回真实的地基节点集。这条同时也是本模块"有真实消费方"
     的证据 —— 一个算得出档位却没人用的表，和没有是一样的。
     """
+    monkeypatch.setenv("GALAXY_BOOT_NODES", "core")
     from core.activation_policy import get_engine
 
     core = get_engine().get_core_nodes()

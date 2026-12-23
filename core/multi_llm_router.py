@@ -2291,6 +2291,9 @@ class MultiLLMRouter:
         if only_providers is not None:
             allow = set(only_providers)
             candidates = [n for n in candidates if n in allow]
+        # 不要本地模型的机器(core/local_brain_policy.py):有云端可用就不把 CPU 上的本地型号当候选
+        if not self._local_first():
+            candidates = [n for n in candidates if not is_local_provider(n, self.providers[n])] or candidates
         # ── 模态硬过滤:按**这一轮会选中的那个型号**判,不按厂商判 ──
         #
         # 以前这里读的是 provider 级的 multimodal 旗标。"这家有能看图的型号"
@@ -2307,6 +2310,13 @@ class MultiLLMRouter:
                     "图会在发出前被压成文字。判据见 core.modality.input_modalities。"
                 )
         return candidates
+
+    def _local_first(self) -> bool:
+        """本地厂商排在云端前面吗。判据只在 core/local_brain_policy.py。"""
+        from core.local_brain_policy import local_brain_wanted
+
+        has_cloud = any(not is_local_provider(n, c) for n, c in self.providers.items())
+        return local_brain_wanted(has_cloud=has_cloud)[0]
 
     def cloud_provider_names(self) -> List[str]:
         """当前可用的云端厂商（非本地、已填 key、健康、有 adapter）。"""
@@ -2374,6 +2384,9 @@ class MultiLLMRouter:
             avail = [n for n in order if n in self.providers and self.providers[n].is_available()]
             local = [n for n in avail if is_local_provider(n, self.providers[n])]
             cloud = [n for n in avail if n not in local]
+            if local and cloud and not self._local_first():
+                rest = [n for n in order if n not in local and n not in cloud]
+                return self._order_cloud_by_fit(cloud, task_type, complexity_score, purpose) + local + rest
             if len(cloud) < 2:
                 return order
             score = self._fit_scorer(

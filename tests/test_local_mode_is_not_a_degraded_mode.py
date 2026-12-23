@@ -77,15 +77,6 @@ def test_a_working_bus_is_green_in_either_mode(monkeypatch):
     assert (value, status, hint) == ("nats://localhost:4222", "ok", None)
 
 
-def test_the_l4_line_is_said_but_not_counted_as_degraded():
-    from pathlib import Path
-
-    src = (Path(__file__).resolve().parents[1] / "launcher" / "services.py").read_text(encoding="utf-8")
-    block = src.split("# ── L4 增强模块")[1].split("# (API 网关已在第一阶段绑定")[0]
-    tail = block[block.index("未接入主循环") :]
-    assert '"info",' in tail[:600] and '"warn",' not in tail[:600]
-
-
 def test_mdns_says_why_it_could_not_start(monkeypatch, caplog):
     import galaxy_gateway.mdns_announcer as m
 

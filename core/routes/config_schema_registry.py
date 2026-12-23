@@ -1616,7 +1616,13 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "auto",
         "type": "string",
         "category": "advanced",
-        "description": "自动拉起容器运行时（auto=装了就用 / 1=强制 / 0=关闭 · 默认 auto）",
+        "description": "自动拉起容器（auto=配置用到哪个起哪个 / 1=四个库全起 / 0=从不 · 默认 auto）",
+    },
+    "GALAXY_LOCAL_BRAIN": {
+        "default": "auto",
+        "type": "string",
+        "category": "advanced",
+        "description": "开机拉起本地模型（auto=配了云端 API 且没有够用的独立显卡就不拉起 / 1=总是 / 0=从不）",
     },
     "GALAXY_CONTAINER_RUNTIME": {
         "default": "",

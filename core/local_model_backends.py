@@ -704,12 +704,9 @@ class TransformersBackend(LocalModelBackend):
 
     @staticmethod
     def _has_cuda() -> bool:
-        try:
-            import torch
+        from core.gpu_probe import cuda_ready
 
-            return torch.cuda.is_available()
-        except ImportError:
-            return False
+        return cuda_ready()
 
     async def generate(
         self,
@@ -1354,6 +1351,8 @@ def list_available_backends() -> List[str]:
     于是那条路明明可用却从不出现在可用列表里 —— 而 ``runtime_readiness`` 正是
     拿这个列表去判"这一档跑不跑得起来"的。
     """
+    from importlib.util import find_spec
+
     available = []
     for name, cls in BACKEND_REGISTRY.items():
         try:
@@ -1367,7 +1366,9 @@ def list_available_backends() -> List[str]:
                 if not llama_server_binary():
                     continue
             elif name == "transformers":
-                from transformers import AutoModelForCausalLM  # noqa: F401
+                # 只问装没装(连同它跑模型要的 torch),不真载:真载一次近 500 MB,而这里只是列名单
+                if not (find_spec("transformers") and find_spec("torch")):
+                    continue
             elif name == "vllm":
                 import vllm  # noqa: F401
             elif name == "hf_hub":
@@ -1396,12 +1397,9 @@ def detect_best_backend(has_gpu: Optional[bool] = None) -> str:
     available = list_available_backends()
 
     if has_gpu is None:
-        try:
-            import torch
+        from core.gpu_probe import cuda_ready
 
-            has_gpu = torch.cuda.is_available()
-        except ImportError:
-            has_gpu = False
+        has_gpu = cuda_ready()
 
     if has_gpu and "llama_cpp" in available:
         return "llama_cpp"

@@ -30,7 +30,7 @@
    那是人写的、有匹配条件的真实规则。
 2. ``node_dependencies.json`` 的 ``startup_policy == "skip"`` —— 永不启动
    (5 个 ``Node_XX_Reserved`` 占位符 + ``Node_130_AutonomousCoding``)。
-3. ``group == "core"`` 且 ``startup_policy == "active"`` —— ``always_on``,系统地基。
+3. ``group == "core"`` 且 ``startup_policy == "active"`` —— 默认 ``lazy``;``GALAXY_BOOT_NODES=core`` 时 ``always_on``。
 4. 其余一律 ``lazy`` —— 首次用到才起,起来后保活。
 
 第 4 条是刻意的默认:**不知道什么时候需要它 ≠ 应该一直开着**。130 个节点全部常驻
@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import pathlib
 from typing import Any, Callable, Dict, Optional, Tuple
 
@@ -120,6 +121,18 @@ def _rank(startup: str) -> int:
     return _RANK.get(startup, -1)
 
 
+#: 核心组那十几个节点要不要随开机各起一个进程。默认不起(空 / 0);``core`` / ``1`` = 照旧全部常驻。
+#:
+#: 模型用节点走 ``nodes__invoke`` → 统一执行器,在主进程里直接调节点代码,不经过节点自己的 HTTP 服务 —— 那些
+#: 进程起着也没有人连。十三个 Python 进程各占 55–100 MB,笔记本上白付近 1 GB。真有调用方要连它的端口时,
+#: 与其他节点一样走 ``lazy``:第一次用到才起,之后一直留着。
+BOOT_NODES_ENV = "GALAXY_BOOT_NODES"
+
+
+def core_nodes_start_at_boot() -> bool:
+    return os.environ.get(BOOT_NODES_ENV, "").strip().lower() in ("core", "1", "true", "yes", "on")
+
+
 def resolve_activation_policy(node_name: str) -> Tuple[Optional[ActivationPolicy], str]:
     """``node_name`` 该在什么时候起,以及**依据是什么**。
 
@@ -143,7 +156,7 @@ def resolve_activation_policy(node_name: str) -> Tuple[Optional[ActivationPolicy
         return None, SOURCE_SKIP
 
     if cfg.get("group") == "core" and cfg.get("startup_policy", "active") == "active":
-        return ActivationPolicy.ALWAYS_ON, SOURCE_CORE_GROUP
+        return (ActivationPolicy.ALWAYS_ON if core_nodes_start_at_boot() else ActivationPolicy.LAZY), SOURCE_CORE_GROUP
 
     # 不知道什么时候需要它 ≠ 应该一直开着。
     return ActivationPolicy.LAZY, SOURCE_DEFAULT_LAZY

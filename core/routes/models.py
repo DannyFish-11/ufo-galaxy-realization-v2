@@ -676,13 +676,14 @@ class TierSelectRequest(BaseModel):
 @router.post("/tier")
 async def select_tier(req: TierSelectRequest) -> Dict[str, Any]:
     """选定档位：持久化 + 写 OLLAMA_MODEL + 对未安装的本地模型后台拉取。"""
-    from core.model_catalog import get_tier, save_tier, tier_models
+    from core.model_catalog import get_tier, mark_chosen_on_purpose, save_tier, tier_models
 
     tier = get_tier(req.tier)
     if tier is None:
         return {"success": False, "error": f"未知档位: {req.tier}"}
 
     chosen = save_tier(req.tier, main_brain=req.main_brain)
+    mark_chosen_on_purpose()
 
     # 资源对齐:算目标档资源 → 驱逐不属于该档的 → 按分配加载。收口在调度器
     # (唯一资源真相源),而不是在路由层各自为政。best-effort:失败不拦截换档。
@@ -743,6 +744,7 @@ async def select_slot(req: SlotSelectRequest) -> Dict[str, Any]:
         SLOT_PERCEPTION,
         active_tags,
         load_tier,
+        mark_chosen_on_purpose,
         save_perception_brain,
         slot_for_role,
         tier_effective_io,
@@ -765,6 +767,7 @@ async def select_slot(req: SlotSelectRequest) -> Dict[str, Any]:
         }
 
     chosen = save_perception_brain(req.model, tier_key=tier_key)
+    mark_chosen_on_purpose()
 
     try:
         from core.compute_scheduler import get_compute_scheduler

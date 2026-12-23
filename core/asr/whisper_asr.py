@@ -155,12 +155,9 @@ class WhisperASR:
         compute_type = self._compute_type_override
 
         if device is None:
-            try:
-                import torch
+            from core.gpu_probe import cuda_ready
 
-                device = "cuda" if torch.cuda.is_available() else "cpu"
-            except ImportError:
-                device = "cpu"
+            device = "cuda" if cuda_ready() else "cpu"
 
         if compute_type is None:
             compute_type = "float16" if device == "cuda" else "int8"
@@ -196,9 +193,11 @@ class WhisperASR:
             最适合当前硬件的模型大小字符串。
         """
         try:
-            import torch
+            from core.gpu_probe import cuda_ready
 
-            if torch.cuda.is_available():
+            if cuda_ready():
+                import torch
+
                 vram_mb = torch.cuda.get_device_properties(0).total_memory // (1024 * 1024)
                 logger.debug("Detected VRAM: %d MB", vram_mb)
                 if vram_mb > 10000:
@@ -313,9 +312,11 @@ class WhisperASR:
         self.model = None
         gc.collect()  # M9 fixed: force Python GC
         try:
-            import torch  # M9 fixed
+            from core.gpu_probe import cuda_ready
 
-            if torch.cuda.is_available():
+            if cuda_ready():
+                import torch  # M9 fixed
+
                 torch.cuda.empty_cache()  # M9 fixed: clear GPU memory cache
                 logger.info("GPU cache cleared after model unload")
         except ImportError:

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -25,15 +26,21 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 LOCAL_STORES = ("redis", "qdrant", "neo4j", "mongodb")
 
 
-def infra_services() -> List[str]:
+def infra_services(*, everything: bool = False) -> List[str]:
     """``compose up -d`` 起哪几个基础设施容器。
 
     NATS 只在要总线时起 —— 与真正连总线的那一处同一判据（``core.system_mode.nats_wanted``）。全面排查第 7 轮：
     本地模式（这台电脑不加入设备网络）下照样起了一个 nats 容器，4222 对整个局域网开着、不带认证。
+
+    四个库同理：主线（对话、记忆、设备、任务）一个都不连，只有少数节点用。以前装了 Docker 就全起 —— 笔记本上
+    等于每次开机都带起 Docker Desktop 和一个 Neo4j。现在只起配置点了名的（向量库选了 qdrant 才起 qdrant）；
+    ``everything``（``GALAXY_AUTO_DOCKER=1``）照旧全起。
     """
     from core.system_mode import nats_wanted
 
-    return (["nats"] if nats_wanted() else []) + list(LOCAL_STORES)
+    vector = os.environ.get("KB_VECTOR_BACKEND", "").strip().lower() == "qdrant"
+    stores = LOCAL_STORES if everything else (("qdrant",) if vector else ())
+    return (["nats"] if nats_wanted() else []) + list(stores)
 
 
 GOOD = "good"

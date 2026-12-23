@@ -46,4 +46,10 @@ def value_to_save(key: str, current: str) -> str:
         return current
 
 
-__all__ = ["export", "value_to_save"]
+def is_exported(key: str) -> bool:
+    """环境里这个键的现值是不是进程自己写的(不是人配的)。"""
+    with _lock:
+        return key in _EXPORTED and os.environ.get(key) == _EXPORTED[key]
+
+
+__all__ = ["export", "is_exported", "value_to_save"]

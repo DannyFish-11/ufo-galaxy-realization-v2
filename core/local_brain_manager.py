@@ -301,13 +301,9 @@ class LocalBrainManager:
         logger.debug("可用的推理后端: %s", available)
 
         # Detect GPU
-        has_gpu = False
-        try:
-            import torch
+        from core.gpu_probe import cuda_ready
 
-            has_gpu = torch.cuda.is_available()
-        except ImportError:
-            pass
+        has_gpu = await asyncio.to_thread(cuda_ready)
 
         # Priority 1: llama_cpp with GPU (fastest direct inference)
         if has_gpu and "llama_cpp" in available:

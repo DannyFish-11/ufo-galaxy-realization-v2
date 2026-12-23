@@ -1104,6 +1104,7 @@ def _apply_model_cli_args(args) -> None:
             from core.derived_env import export as _export  # 只管这一次:「保存设置」不把它钉进 .env
 
             _export("OLLAMA_MODEL", args.model)
+            _export("GALAXY_LOCAL_BRAIN", "1")  # 点名要这个本地型号 = 要本地
         if getattr(args, "select_model", False):
             from core.model_catalog import _STATE_FILE as _saved  # 档位 + 主脑的统一记录(连旧 .galaxy_model 一并清)
 
