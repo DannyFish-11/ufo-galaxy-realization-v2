@@ -189,9 +189,8 @@ def test_selector_semantics_are_not_reimplemented_here():
 def test_the_split_did_not_carry_process_spawning_along():
     """只读模块的**代码**里不许出现任何启动/结束进程的能力。
 
-    launch_app / close_app 能执行任意二进制(subprocess.Popen 那一类),上一轮暴露成
-    HTTP 接口时 CodeQL 当场判 critical。它们留在 UFODeepIntegration 里、继续被
-    check_wiring 豁免盖住。这一条钉的是:**它们没有跟着搬过来**。
+    launch_app / close_app 能执行任意二进制(subprocess.Popen 那一类),曾暴露成 HTTP 接口时
+    CodeQL 当场判 critical。启动程序只走系统接口那一级;这一条钉的是:**它们没有搬进来**。
 
     查的是 AST 不是原文。第一版用字符串扫,结果抓住了本模块 docstring 里解释
     这条边界本身的那几个词 —— 而那段解释正是要留下的。改成 AST 之后这道闸更严

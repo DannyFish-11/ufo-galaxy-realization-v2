@@ -293,7 +293,7 @@ show_status() {
     
     log_section "核心模块"
     
-    for module in "core/node_registry.py" "core/node_protocol.py" "core/device_agent_manager.py" "core/microsoft_ufo_integration.py"; do
+    for module in "core/node_registry.py" "core/node_protocol.py" "core/device_agent_manager.py"; do
         if [ -f "$module" ]; then
             log_success "$(basename $module)" "✓"
         else

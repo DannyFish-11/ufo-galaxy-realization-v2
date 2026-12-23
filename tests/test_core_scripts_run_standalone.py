@@ -14,7 +14,7 @@
 怎么测:只跑模块体,不跑 ``__main__``
 ------------------------------------
 第一版是直接 ``subprocess`` 跑 ``python core/x.py``。它抓住了目标缺陷,但也**真的
-执行了每个模块的 __main__**,于是在 CI 上炸了另一处:``core/microsoft_ufo_integration``
+执行了每个模块的 __main__**,于是在 CI 上炸了另一处:一个已删模块
 的 ``__main__`` 会去初始化 UI 自动化,在无头 runner 上 ``KeyError: 'DISPLAY'``。
 本机没炸只是因为本机没装 pyautogui —— 纯属侥幸。
 
@@ -24,8 +24,7 @@
     sys.path[0] = <仓库>/core        # 复刻 `python core/x.py` 的 sys.path 布局
     runpy.run_path(模块, run_name="…")  # 跑模块体,run_name 不是 __main__ → 跳过守卫
 
-验证过这个探针两头都成立:撤掉引导它报 ``ModuleNotFoundError``,装上引导它退出 0,
-而 ``microsoft_ufo_integration`` 在它下面安静通过(不再触发 UI 初始化)。
+验证过这个探针两头都成立:撤掉引导它报 ``ModuleNotFoundError``,装上引导它退出 0。
 
 CI 里现在没有哪一步直接 ``python core/x.py``(那道闸已删),所以没有「完整执行」这一档。
 """

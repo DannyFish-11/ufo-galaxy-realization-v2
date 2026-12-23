@@ -121,7 +121,7 @@ class TestCoreServicesDoNotQueueUp:
         svc = CoreServiceLauncher.__new__(CoreServiceLauncher)
         svc.config = _Config()
         svc.service_manager = self._fake_manager()
-        for key in ("device_agent_manager", "device_status_api", "microsoft_ufo_integration"):
+        for key in ("device_agent_manager", "device_status_api", "desktop_automation"):
             svc.service_manager.register_service(key, None)
 
         async def _slow():
@@ -134,14 +134,14 @@ class TestCoreServicesDoNotQueueUp:
 
         monkeypatch.setattr(svc, "start_device_agent_manager", _quick)
         monkeypatch.setattr(svc, "start_device_status_api", _quick)
-        monkeypatch.setattr(svc, "start_microsoft_ufo_integration", _slow)
+        monkeypatch.setattr(svc, "start_desktop_automation", _slow)
         monkeypatch.setattr("launcher.core_services.print_status", lambda *a, **k: None)
 
         t0 = time.monotonic()
         results = await svc.start_all()
         elapsed = time.monotonic() - t0
 
-        assert set(results) == {"device_agent_manager", "device_status_api", "microsoft_ufo_integration"}
+        assert set(results) == {"device_agent_manager", "device_status_api", "desktop_automation"}
         # 串行是 0.9s,并发是 0.3s。0.6 这个界把两者分得很开,不靠机器快慢。
         assert elapsed < 0.60, f"看起来还是一个等一个:{elapsed:.2f}s"
 
@@ -156,7 +156,7 @@ class TestCoreServicesDoNotQueueUp:
         svc = CoreServiceLauncher.__new__(CoreServiceLauncher)
         svc.config = _Config()
         svc.service_manager = self._fake_manager()
-        for key in ("device_agent_manager", "device_status_api", "microsoft_ufo_integration"):
+        for key in ("device_agent_manager", "device_status_api", "desktop_automation"):
             svc.service_manager.register_service(key, None)
 
         async def _ok():
@@ -167,7 +167,7 @@ class TestCoreServicesDoNotQueueUp:
 
         svc.start_device_agent_manager = _ok
         svc.start_device_status_api = _ok
-        svc.start_microsoft_ufo_integration = _boom
+        svc.start_desktop_automation = _boom
         import launcher.core_services as cs
 
         _saved = cs.print_status
@@ -177,6 +177,6 @@ class TestCoreServicesDoNotQueueUp:
         finally:
             cs.print_status = _saved
 
-        assert results["microsoft_ufo_integration"] == "failed"
+        assert results["desktop_automation"] == "failed"
         assert results["device_agent_manager"] == "running"
         assert results["device_status_api"] == "running"

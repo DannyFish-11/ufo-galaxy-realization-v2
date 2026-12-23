@@ -9,7 +9,7 @@
 - 调度真相 harness 永远答「能力策略不可用」、永远判不收敛;
 - 叙事层每次往 trace 里记一条假的 ``android_recovery_failed``。
 
-只核对**仓库自己的**模块(顶层目录在仓库里);外部包(例如 Node_36 加载的微软 UFO ``agents.*``)与
+只核对**仓库自己的**模块(顶层目录在仓库里);外部包与
 ``external/`` 下原样放进来的第三方代码不管。
 目标模块用 ``__getattr__`` 做惰性导出、或 ``import *`` 的,静态看不出来,跳过。
 """
@@ -23,7 +23,7 @@ from typing import Iterator, List, Optional, Set, Tuple
 
 REPO = Path(__file__).resolve().parent.parent
 SCANNED = ("core", "contracts", "galaxy_gateway", "launcher", "nodes", "windows_service", "enhancements")
-#: 顶层目录在仓库里、但不是本仓自己的代码:external/ 是原样放进来的第三方(微软 UFO,自己 import ufo.*)
+#: 顶层目录在仓库里、但不是本仓自己的代码:external/ 是原样放进来的第三方
 VENDORED = frozenset({"external"})
 
 

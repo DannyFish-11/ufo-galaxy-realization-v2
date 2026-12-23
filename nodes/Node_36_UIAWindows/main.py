@@ -396,7 +396,7 @@ class UIATools:
         `__package__` 是 "Node_36_UIAWindows",但那个包并不在 sys.modules 里 ——
         `from .desktop_uia import` 会抛 `No module named 'Node_36_UIAWindows'`。
 
-        本节点里 ui_tree.py / ufo_deep_integration.py 早就是这个写法(try 相对、
+        本节点里 ui_tree.py 早就是这个写法(try 相对、
         except 退绝对)。这里照做,并且只写一处,别让三个方法各自 try 一遍。
         """
         try:

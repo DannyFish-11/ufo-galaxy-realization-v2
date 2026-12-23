@@ -10,7 +10,7 @@ strict four-level fallback chain:
 
   Level 2 – UIAutomation (UIA)
       Element-level control: :mod:`windows_client.autonomy.autonomy_manager`
-      (comtypes) and Microsoft UFO's ``ControlReceiver`` (when installed).
+      (comtypes).
       Best for element-level interactions (click by name, type into field).
 
   Level 3 – GUI automation
@@ -244,9 +244,9 @@ def _make_default_system_api_executor() -> Optional[SystemAPIExecutor]:
 
 
 def _make_default_uia_executor() -> Optional[UIAExecutor]:
-    """第 2 级(控件)的执行器:本仓 Windows UIA 与微软 UFO,按现场排序(:mod:`core.desktop_automation`)。
+    """第 2 级(控件)的执行器:本仓 Windows UIA(:mod:`core.desktop_automation`)。
 
-    两个都建不出来(不是 Windows、comtypes / UFO 都不在)时返回 ``None`` —— ``uia_available`` 据此照实回答。
+    建不出来(不是 Windows、没有 comtypes)时返回 ``None`` —— ``uia_available`` 据此照实回答。
     """
     from core.desktop_automation import LEVEL_UIA, level_executor
 
@@ -462,7 +462,7 @@ class WindowsExecutionArbiter:
             When ``None`` no enforcement is applied (backward compatible).
         structural_only:
             只走结构化的三级(系统接口 / 控件 / 坐标),不进视觉级。给「做一个确定的动作」的旧入口用
-            (``microsoft_ufo_integration`` / ``DeviceAgentManager``):一次点击没点成,不该就此起一整个
+            (``DeviceAgentManager``):一次点击没点成,不该就此起一整个
             Computer Use 闭环 —— 那是模型要做的决定,不是这一下点击的降级。
 
         Returns

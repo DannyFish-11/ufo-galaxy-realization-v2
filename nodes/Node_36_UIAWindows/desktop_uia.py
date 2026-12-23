@@ -1,27 +1,8 @@
 """nodes/Node_36_UIAWindows/desktop_uia.py — 桌面 UIA 采集(只读,可接线)
 =========================================================================
 
-为什么要有这个文件
-------------------
-桌面唯一一条真正读取 Windows UIA 控件树的代码,此前长在
-:class:`nodes.Node_36_UIAWindows.ufo_deep_integration.UFODeepIntegration` 上。
-那个类被 ``scripts/check_wiring.py`` **整体豁免为"故意不接线"**,理由写在
-``_EXEMPT_NAMES['close_app']`` 里:它的 ``launch_app`` / ``close_app`` 能执行任意
-二进制(``subprocess.Popen([app_path])``),上一轮暴露成 HTTP 接口时 CodeQL 当场判
-critical,已撤回。
-
-那条豁免是对的。但它的副作用是:**采集也一起被关在门外**。于是整个系统里"结构优先"
-的桌面那条腿——``core/routes/ui_act.py`` 明确写着三个图源之一是桌面 UIA——实际上
-没有任何活的生产者。``build_ui_graph`` 的非测试调用点只有那一处,而那一处够不着。
-
-拆开之后边界就清楚了:
-
-  · 本模块:**只读**。读控件树、按选择器查找。全文件没有 ``subprocess``、没有
-    ``os.system``、不启动也不结束任何进程——这是可以接线的部分。
-  · ``UFODeepIntegration``:继续被豁免,继续盖住 ``launch_app`` / ``close_app``。
-    要接那两个得先定产品策略(允许启动哪些程序、谁有权调),那是产品决定。
-
-换句话说,这次拆分没有放宽任何一条安全边界:危险的还在门外,只读的进来了。
+本模块**只读**:读控件树、按选择器查找。全文件没有 ``subprocess``、没有 ``os.system``,不启动也不结束
+任何进程。「启动 / 关闭程序」走第 1 级系统接口(:mod:`core.desktop_automation`),不在这里。
 
 为什么不做成类
 --------------

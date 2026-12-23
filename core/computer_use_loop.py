@@ -5,7 +5,7 @@
   - 感知(看屏幕):DesktopPerceptionStore 的屏幕帧已注入每次请求 ✅
   - 执行(动手):Node_36/45 的 pyautogui/UIA 动作节点真实可用 ✅
   - 【循环】(截屏 → 决策 → 动作 → 再截屏 → 直到完成):不存在——
-    grounded_planner 只规划一步,microsoft_ufo_integration.execute_task 原先是桩(现在转交本闭环),
+    grounded_planner 只规划一步,
     多步执行全靠前端反复调 /api/v1/ui/act。本模块补上这个内部自主循环。
 
 循环形状(每步):
@@ -14,7 +14,7 @@
      multi_llm_router,本地 Ollama VLM / 云端多模态均可),要求返回单步动作 JSON;
   3. 安全门:动作必须在白名单内;连续 3 次重复同一动作视为死循环,中止;
   4. 执行:交给桌面自动化整体(core.desktop_automation,经 Windows 执行仲裁器)——按现场挑方式:
-     系统接口 → 控件(本仓 UIA、微软 UFO)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36);
+     系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36);
      别的节点(如安卓)经 invoke_node 直接派,动作别名复用 core.routes.ui_act 的 _ACTION_ALIAS;
   5. 静置:等 GALAXY_CU_SETTLE_S(默认 1s)让界面反应,回到 1。
 终止:模型宣布 done/fail、步数达 GALAXY_CU_MAX_STEPS(默认 15)、循环检测命中、
@@ -337,7 +337,7 @@ async def _default_perceive() -> Optional[str]:
 async def _act_on_this_desktop(action: str, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """这一步交给桌面自动化整体(:mod:`core.desktop_automation`,经 Windows 执行仲裁器)做。
 
-    整体按现场挑方式:系统接口 → 控件(本仓 UIA、微软 UFO)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36),顺序随这一步
+    整体按现场挑方式:系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36),顺序随这一步
     带的信息与前台程序上的战绩调整。Node_36 已经是坐标级里的一个后端 —— 整体都没做成就是没做成,这里**不再**
     另派一次节点(原先仲裁器失败后会再单独调一次 Node_36,同一步可能被做两遍)。
 
@@ -968,7 +968,7 @@ async def run_computer_use_task(
     node_id: str = _DEFAULT_NODE,
     verify: bool = True,
 ) -> Dict[str, Any]:
-    """模块级便捷入口(REST 路由、openclawd 工具、仲裁器视觉级、旧 UFO 入口都调这里)。
+    """模块级便捷入口(REST 路由、openclawd 工具、仲裁器视觉级都调这里)。
 
     模型说「做完了」只是自报:跑完之后交给 :mod:`core.computer_use_verdict` 独立核对、定四值裁决,没收口的
     后台再做一次、仍不行进隔离队列。``verify=False`` 只给那次后台重做自己用(它自己会再核对一次)。

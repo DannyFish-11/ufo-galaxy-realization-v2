@@ -7,7 +7,7 @@ Galaxy - 统一设备 Agent 管理器
 1. 统一管理所有设备 Agent（Android、Windows、macOS、IoT 等）
 2. 提供设备注册、发现、状态监控
 3. 支持动态添加新的 Device Agent
-4. 与微软 UFO 深度集成
+4. Windows 设备动手经桌面自动化整体
 
 作者：Manus AI
 日期：2026-02-06
@@ -289,7 +289,7 @@ class AndroidDeviceAgent(BaseDeviceAgent):
 
 
 # ============================================================================
-# Windows 设备 Agent(动手经桌面自动化整体,含微软 UFO)
+# Windows 设备 Agent(动手经桌面自动化整体)
 # ============================================================================
 
 #: 视为「就是这台电脑」的主机写法。
@@ -299,22 +299,11 @@ _LOCAL_HOSTS = frozenset({"", "localhost", "127.0.0.1", "::1"})
 class WindowsDeviceAgent(BaseDeviceAgent):
     """Windows 设备 Agent —— 动手交给桌面自动化整体(:mod:`core.desktop_automation`,经 Windows 执行仲裁器)。
 
-    原先这里自己 ``import external.microsoft_ufo.automator.puppeteer.Puppeteer``(那个类不存在,从没导进来过),
-    导不进来就自己用 pyautogui 点 —— 与坐标级重复的第二份,而且**不管设备在哪儿都点在这台电脑上**。
-
-    现在:只对**这台电脑**动手(设备号是本机,或 ``metadata`` 里 ``host`` 写的是本机);别的 Windows 由对端用它
+    只对**这台电脑**动手(设备号是本机,或 ``metadata`` 里 ``host`` 写的是本机);别的 Windows 由对端用它
     自己的这条链执行(``agent_deploy`` + ``agent_execute``),这里不隔着网络替它点,照实回原因。
     """
 
-    def __init__(self, device_info: DeviceInfo, ufo_path: str = None):
-        super().__init__(device_info)
-        self.ufo_path = ufo_path  # 旧参数,不再用:微软 UFO 认的是装好的 ufo 包(见 core.desktop_automation)
-        self.ufo_available = False
-
     async def connect(self) -> bool:
-        from core.desktop_automation import ufo_installed
-
-        self.ufo_available = not ufo_installed()
         self.is_connected = True
         self.device_info.apply_status(DeviceStatus.ONLINE)
         logger.info(f"Windows device {self.device_id} connected")
@@ -359,20 +348,16 @@ class WindowsDeviceAgent(BaseDeviceAgent):
             "device_type": "windows",
             "status": self.device_info.status.value,
             "is_connected": self.is_connected,
-            "ufo_available": self.ufo_available,
             "capabilities": [c.value for c in await self.get_capabilities()],
         }
 
     async def get_capabilities(self) -> List[DeviceCapability]:
-        caps = [
+        return [
             DeviceCapability.SCREEN_CAPTURE,
             DeviceCapability.UI_AUTOMATION,
             DeviceCapability.FILE_SYSTEM,
             DeviceCapability.NETWORK,
         ]
-        if self.ufo_available:
-            caps.append(DeviceCapability.APP_CONTROL)
-        return caps
 
 
 # ============================================================================

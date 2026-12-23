@@ -1,16 +1,16 @@
 """core/desktop_automation.py — 这台电脑的桌面自动化:**一个整体**,按现场挑方式
 ==========================================================================
 
-所有者定:系统里不管是 System API、UIA、GUI 坐标,还是微软 UFO 的桌面自动化,都是「桌面自动化」,
+所有者定:系统里不管是 System API、UIA 还是 GUI 坐标,都是「桌面自动化」,
 整合成一个整体,交给 Computer Use;而且**按实际的现场情况,哪一个更合适用哪一个**。本模块就是这个整体:
 有哪几级、每一级有哪几个后端、这一步该按什么顺序试、在这台机器上谁能用、用不了是为什么。
 
-四级、六个后端
+四级、五个后端
 --------------
 1. **系统接口**(``system_api``):``win32`` —— 启动 / 聚焦 / 关窗口、剪贴板、文件、进程。「打开记事本」一个调用就够,
    不该被规划成点坐标。
 2. **控件**(``uia``):按控件身份操作(名字 / automation_id),不经过鼠标,窗口挪了也点得准。
-   ``windows_uia``(本仓,comtypes)与 ``microsoft_ufo``(微软 UFO 的 ``ControlReceiver``,经 pywinauto)。
+   ``windows_uia``(本仓,comtypes)。
 3. **坐标**(``gui``):按屏幕坐标模拟键鼠。``pyautogui``(本进程 ``core.device_control_service``)与
    ``desktop_node``(桌面操作节点 ``Node_36_UIAWindows``)。
 4. **视觉**(``vlm``):截屏 → 视觉模型 → 一步一步做,即 Computer Use 闭环本身(``core.computer_use_loop``)。
@@ -19,7 +19,7 @@
 --------
 顺序不是写死的,由三样**确定的事实**决定(不从文字里猜):
 
-* **这一步带了什么信息**(:func:`backend_can`):系统接口只接它认得的动作;微软 UFO 只接带控件身份的点击与输入;
+* **这一步带了什么信息**(:func:`backend_can`):系统接口只接它认得的动作;
   ``find_and_click`` 没给名字 / automation_id 就不派给控件级 …… 明知做不成的后端不去空试,跳过的原因写进结果。
 * **前台程序上的战绩**(:class:`TrackRecord`):按「程序 × 后端」记成功次数、失败次数、平均耗时,落在数据目录
   ``desktop_backend_record.json``。同一个程序上一直失败的后端(至少试过 3 次、成功率不到三分之一)往后排 ——
@@ -33,18 +33,8 @@
 ----------------
 ``core.windows_execution_arbiter.get_windows_arbiter().execute(...)`` —— 仲裁器按级降级,每一级的执行器由本模块组装
 (:func:`level_executor`),跨级的顺序由 :func:`arrange_levels` 定。用它的:Computer Use 闭环的每一步、
-``/api/v1/ui/act``、混合执行器、``DeviceAgentManager`` 的 Windows 设备、``core.microsoft_ufo_integration`` 的旧接口。
+``/api/v1/ui/act``、混合执行器、``DeviceAgentManager`` 的 Windows 设备。
 Computer Use 是这一整体的「脑子」:它看屏幕、决定下一步;每一步落到键鼠都经这条链。
-
-刻意不在其中的
---------------
-* 微软 UFO 的 ``AppAgent`` / ``HostAgent``:那是 UFO 自己的一套「脑子」(自己的提示词与模型调用)。这里只取 UFO 的
-  **手**(控件操作),决定下一步的只有 Computer Use 一个 —— 两个脑子抢同一套键鼠,现场分不清是谁点的。
-* ``nodes/Node_36_UIAWindows/ufo_deep_integration.py`` 的 ``launch_app`` / ``close_app``:能执行任意程序,按
-  ``scripts/check_wiring.py`` 的豁免理由保持不可达(启动程序走第 1 级)。
-* ``external/microsoft_ufo/`` 那份源码**不完整**:``automator/`` 自己 ``import ufo.*`` 与 UFO 的 ``config.config_loader``,
-  这两样都不在仓库里,它本身跑不起来。UFO 后端认的是**装好的**微软 UFO(能 ``import ufo``,即把 microsoft/UFO 的
-  代码放进 PYTHONPATH)。没装就照实说没装。
 
 远端的 Windows 不归这里:隔着网络替对方决定点哪儿,手里那张界面图已经过时了。远端走 ``agent_deploy`` +
 ``agent_execute``,由对端用它自己的这条链执行(见 ``core.routes.ui_act.targets_this_machine``)。
@@ -53,7 +43,6 @@ Computer Use 是这一整体的「脑子」:它看屏幕、决定下一步;每�
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import json
 import logging
 import sys
@@ -133,8 +122,6 @@ def _win32_actions() -> frozenset:
 
 
 _UIA_ACTIONS = frozenset({"click", "type", "press_key", "press_keys", "find_and_click", "find_and_type", "scroll"})
-_UFO_CLICKS = frozenset({"click", "find_and_click", "double_click"})
-_UFO_TYPES = frozenset({"type", "find_and_type"})
 _GUI_ACTIONS = frozenset(
     {
         "click",
@@ -166,12 +153,6 @@ def backend_can(name: str, action: str, params: Dict[str, Any]) -> Optional[str]
             return "没给控件名字或 automation_id"
         if act == "click" and not _has_point(params):
             return "没给坐标"
-        return None
-    if name == "microsoft_ufo":
-        if act not in _UFO_CLICKS | _UFO_TYPES:
-            return "微软 UFO 只接点击与输入"
-        if not _has_identity(params):
-            return "微软 UFO 要按控件身份(名字 / automation_id)操作"
         return None
     if name == "pyautogui":
         if act not in _GUI_ACTIONS:
@@ -409,78 +390,6 @@ def _make_windows_uia() -> Tuple[Optional[Runner], str]:
     return run, ""
 
 
-def ufo_installed() -> str:
-    """微软 UFO 装没装、能不能用;能用返回空串,不能用返回原因。只查找、不导入(导入要读它的配置,很重)。"""
-    for module, why in (
-        ("ufo", "没装微软 UFO:把 microsoft/UFO 的代码放进 PYTHONPATH(能 import ufo)即启用"),
-        ("pywinauto", "没装 pywinauto(微软 UFO 靠它操作控件,只有 Windows 上有)"),
-    ):
-        try:
-            if importlib.util.find_spec(module) is None:
-                return why
-        except (ImportError, ValueError):
-            return why
-    return ""
-
-
-def _ufo_selector(params: Dict[str, Any]) -> Dict[str, str]:
-    crit: Dict[str, str] = {}
-    if params.get("name"):
-        crit["title"] = str(params["name"])
-    if params.get("automation_id"):
-        crit["auto_id"] = str(params["automation_id"])
-    if params.get("control_type"):
-        crit["control_type"] = str(params["control_type"])
-    return crit
-
-
-def ufo_do(action: str, params: Dict[str, Any], *, receiver_cls: Any = None, desktop: Any = None) -> Dict[str, Any]:
-    """用微软 UFO 的 ``ControlReceiver`` 按控件身份做一个动作(同步;调用方放到线程里跑)。
-
-    ``receiver_cls`` / ``desktop`` 可注入(测试不需要 Windows 也不需要 UFO)。
-    """
-    why = backend_can("microsoft_ufo", action, params)
-    if why:
-        return {"success": False, "unsupported": True, "error": why}
-    act = action.strip().lower()
-    try:
-        if receiver_cls is None:
-            from ufo.automator.ui_control.controller import ControlReceiver as receiver_cls  # noqa: N813
-        if desktop is None:
-            from pywinauto import Desktop
-
-            desktop = Desktop(backend="uia")
-    except Exception as exc:  # noqa: BLE001 — 装了但载不起来(缺 UFO 的配置等)要说出来
-        return {"success": False, "error": f"微软 UFO 载不起来: {type(exc).__name__}: {exc}"}
-    try:
-        title = params.get("window") or params.get("window_title")
-        window = desktop.window(title=str(title)) if title else desktop.window(active_only=True)
-        control = window.child_window(**_ufo_selector(params)).wrapper_object()
-        receiver = receiver_cls(control, window.wrapper_object())
-        if act in _UFO_CLICKS:
-            out = receiver.click_input({"button": params.get("button", "left"), "double": act == "double_click"})
-        else:
-            out = receiver.set_edit_text({"text": str(params.get("text", "")), "clear_current_text": True})
-    except Exception as exc:  # noqa: BLE001
-        return {"success": False, "error": f"微软 UFO 没做成: {type(exc).__name__}: {exc}"}
-    # set_edit_text 出错时不抛,回一句「An error occurred: …」—— 照它的约定认出来
-    if isinstance(out, str) and out.startswith("An error occurred"):
-        return {"success": False, "error": out}
-    return {"success": True, "detail": str(out)[:200]}
-
-
-def _make_microsoft_ufo() -> Tuple[Optional[Runner], str]:
-    why = ufo_installed()
-    if why:
-        return None, why
-
-    async def run(action: str, params: Dict[str, Any], device_id: str) -> Dict[str, Any]:
-        # pywinauto 找控件是同步的、可能几百毫秒:不放在事件循环里
-        return await asyncio.to_thread(ufo_do, action, params)
-
-    return run, ""
-
-
 def _make_pyautogui() -> Tuple[Optional[Runner], str]:
     try:
         from core.device_control_service import device_control
@@ -525,7 +434,6 @@ def _make_desktop_node() -> Tuple[Optional[Runner], str]:
 BACKENDS: Tuple[Backend, ...] = (
     Backend("win32", LEVEL_SYSTEM_API, "Win32 系统接口", _make_win32),
     Backend("windows_uia", LEVEL_UIA, "Windows UIA(本仓)", _make_windows_uia),
-    Backend("microsoft_ufo", LEVEL_UIA, "微软 UFO", _make_microsoft_ufo),
     Backend("pyautogui", LEVEL_GUI, "自动控制节点 Node_92(pyautogui)", _make_pyautogui),
     Backend("desktop_node", LEVEL_GUI, f"桌面操作节点 {DESKTOP_NODE}", _make_desktop_node),
 )
@@ -784,6 +692,4 @@ __all__ = [
     "reset_track_record",
     "summary_line",
     "track_record",
-    "ufo_do",
-    "ufo_installed",
 ]

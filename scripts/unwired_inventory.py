@@ -276,7 +276,6 @@ THEMES = [
             r"^core/vision_pipeline",
             r"^core/generative_ui",
             r"^core/digital_twin",
-            r"^core/microsoft_ufo",
             r"^core/galaxy_main_loop",
             r"^core/safe_executor",
             r"^core/e2e_orchestrator",

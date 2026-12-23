@@ -74,48 +74,6 @@ class TestSQLInjectionPrevention(unittest.TestCase):
 class TestCommandInjectionPrevention(unittest.TestCase):
     """测试命令注入防护"""
 
-    def test_uia_launch_app_rejects_shell_metacharacters(self):
-        """launch_app 应拒绝含 shell 元字符的路径"""
-        import asyncio
-
-        from nodes.Node_36_UIAWindows.ufo_deep_integration import UFODeepIntegration
-
-        integration = UFODeepIntegration.__new__(UFODeepIntegration)
-        loop = asyncio.new_event_loop()
-
-        result = loop.run_until_complete(integration.launch_app("notepad.exe & del /s /q C:\\"))
-        self.assertFalse(result["success"])
-        self.assertIn("Invalid characters", result["error"])
-
-        result = loop.run_until_complete(integration.launch_app("calc.exe | evil"))
-        self.assertFalse(result["success"])
-
-        loop.close()
-
-    def test_uia_close_app_rejects_injection(self):
-        """close_app 应拒绝含特殊字符的进程名"""
-        import asyncio
-
-        from nodes.Node_36_UIAWindows.ufo_deep_integration import UFODeepIntegration
-
-        integration = UFODeepIntegration.__new__(UFODeepIntegration)
-        loop = asyncio.new_event_loop()
-
-        result = loop.run_until_complete(integration.close_app("notepad.exe & format C:"))
-        self.assertFalse(result["success"])
-        self.assertIn("Invalid process name", result["error"])
-
-        # Valid process name should pass validation (subprocess may fail but that's OK)
-        result = loop.run_until_complete(integration.close_app("notepad.exe"))
-        # On non-Windows, taskkill will fail but the validation passes
-        self.assertTrue(
-            result.get("success")
-            or "taskkill" in str(result.get("error", "")).lower()
-            or "No such file" in str(result.get("error", ""))
-        )
-
-        loop.close()
-
     def test_android_list_packages_no_pipe_injection(self):
         """android_granular_adapter 不应使用 shell 管道"""
         import inspect

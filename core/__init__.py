@@ -12,7 +12,6 @@ Galaxy Core 模块
 - node_communication: 节点间通信
 - device_agent_manager: 设备 Agent 管理
 - device_status_api: 设备状态 API
-- microsoft_ufo_integration: 微软 UFO 集成
 - system_load_monitor: 系统负载监控
 - cache: 统一缓存层 (Redis / 内存降级)
 - monitoring: 监控告警 (熔断器 / 健康聚合 / 告警 / 指标)
@@ -69,12 +68,6 @@ def get_device_status_api():
     from .device_status_api import app as device_status_app
 
     return device_status_app
-
-
-def get_microsoft_ufo_integration():
-    from .microsoft_ufo_integration import GalaxyIntegrationService
-
-    return GalaxyIntegrationService()
 
 
 def get_system_load_monitor():
@@ -263,7 +256,6 @@ __all__ = [
     # 基础设施工厂
     "get_device_agent_manager",
     "get_device_status_api",
-    "get_microsoft_ufo_integration",
     "get_system_load_monitor",
     "get_vision_pipeline",
     # 核心子系统工厂

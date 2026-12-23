@@ -9,7 +9,7 @@
   },
   "_rule_of_thumb": "写 reason 时回答一句『为什么它不该被改』,而不是『它不重要』。答不上来的,就应该去改代码而不是记在这里。",
   "_measured_at": "PR #1641 run a96371f:本 PR 新引入的告警只剩这 1 条。此前 a4f8679 上 7 条,其中 6 条 py/path-injection 在 core/github_addon_integration.py —— 那是拆分时把落点校验落在了下游造成的真洞,已改掉并核实消失。更早 01e0bfd 上 10 条,9 条 py/path-injection 同样已改掉。同轮台账维护:py/full-ssrf 的 8 条行号照 SARIF 更新;py/clear-text-logging-sensitive-data 的 10 条已不在结果里,按规矩删除 —— 没有定位到是哪次上游改动让它们消失的,只核实了它们确实不在当轮结果里。",
-  "total_recorded": 21,
+  "total_recorded": 20,
   "findings": [
     {
       "rule": "py/full-ssrf",
@@ -76,15 +76,6 @@
         "tests/test_webrtc_gateway.py:353"
       ],
       "reason": "这一处不是在净化 URL,是在对**渲染出来的文本**做包含断言（WebRTC 端点字符串里有没有网关域名）。规则匹配的是「URL 上的子串检查」这个形状,而被检查的对象根本不是一个待净化的 URL。改成精确比较会把断言变脆（渲染文本本来就带边框和其它内容）,没有安全收益。\n\n原本还登记了 tests/test_pr4_topology_semantics.py:249 与 :293 两处,已删除 —— **那个文件本身已不在仓库里**（核实过：路径不存在），finding 自然随之消失。留着会让台账慢慢变成一份没人信的清单。"
-    },
-    {
-      "rule": "py/incomplete-url-substring-sanitization",
-      "count": 1,
-      "status": "vendored",
-      "locations": [
-        "external/microsoft_ufo/llm/openai.py:571"
-      ],
-      "reason": "external/ 下是 vendored 的第三方代码(microsoft UFO),不由本仓维护 —— 本仓的其它守卫(check_wiring 的引用扫描等)也一律跳过这个目录。真要处理应当走上游,而不是在 vendor 副本里改出一份和上游不同的代码。"
     },
     {
       "rule": "py/command-line-injection",

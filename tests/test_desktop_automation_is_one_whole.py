@@ -1,6 +1,6 @@
 """桌面自动化是**一个整体**,并且按现场挑方式(所有者定)。
 
-System API、UIA、GUI 坐标、微软 UFO 都是桌面自动化:一张登记表(``core.desktop_automation``)、一个执行入口
+System API、UIA、GUI 坐标都是桌面自动化:一张登记表(``core.desktop_automation``)、一个执行入口
 (Windows 执行仲裁器)、交给 Computer Use。顺序由三样确定的事实定:这一步带了什么信息、前台程序上各后端的战绩、
 现场前台是谁。只换顺序,不去兜底;每一步的结果里写明为什么这么试、谁做成的、之前谁没成。
 """
@@ -48,8 +48,7 @@ def _no_foreground(monkeypatch):
 def test_what_the_step_carries_decides_who_is_even_asked():
     assert da.backend_can("win32", "launch_app", {}) is None
     assert da.backend_can("win32", "click", {"x": 1, "y": 2})
-    assert da.backend_can("microsoft_ufo", "click", {"x": 1, "y": 2}), "UFO 只接按控件身份的"
-    assert da.backend_can("microsoft_ufo", "find_and_click", {"name": "确定"}) is None
+    assert da.backend_can("windows_uia", "find_and_click", {"name": "确定"}) is None
     assert da.backend_can("windows_uia", "find_and_click", {}), "没给名字 / automation_id 就不派给控件级"
     assert da.backend_can("pyautogui", "click", {}), "没给坐标别点 (0,0)"
     assert da.backend_can("desktop_node", "cursor_position", {}) is None
@@ -81,16 +80,16 @@ def test_a_level_nobody_can_take_is_skipped_with_the_reason(record):
 def test_a_backend_that_keeps_failing_on_this_app_moves_back(record):
     for _ in range(3):
         record.record("notepad.exe", "windows_uia", False, 40)
-    record.record("notepad.exe", "microsoft_ufo", True, 30)
+    record.record("notepad.exe", "other_uia", True, 30)
     calls: List[str] = []
     level = da.LevelRunner(
         da.LEVEL_UIA,
-        [("windows_uia", _runner("windows_uia", calls)), ("microsoft_ufo", _runner("microsoft_ufo", calls))],
+        [("windows_uia", _runner("windows_uia", calls)), ("other_uia", _runner("other_uia", calls))],
         record,
     )
     out = asyncio.run(level("find_and_click", {"name": "确定"}, "local"))
-    assert calls == ["microsoft_ufo"], "在这个程序上一直失败的本仓 UIA 应排到 UFO 后面"
-    assert out["backend"] == "microsoft_ufo" and out["selection"]["order"] == ["microsoft_ufo", "windows_uia"]
+    assert calls == ["other_uia"], "在这个程序上一直失败的本仓 UIA 应排到另一个后面"
+    assert out["backend"] == "other_uia" and out["selection"]["order"] == ["other_uia", "windows_uia"]
     assert out["selection"]["app"] == "notepad.exe"
 
 
@@ -126,103 +125,11 @@ def test_saying_it_does_not_take_the_step_is_not_counted_as_failing(record):
 def test_the_record_lives_in_the_data_dir_and_comes_back(tmp_path, monkeypatch):
     monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
     rec = da.TrackRecord()
-    rec.record("excel.exe", "microsoft_ufo", True, 120)
+    rec.record("excel.exe", "other_uia", True, 120)
     saved = json.loads((tmp_path / "desktop_backend_record.json").read_text(encoding="utf-8"))
-    assert saved["excel.exe"]["backends"]["microsoft_ufo"]["ok"] == 1
+    assert saved["excel.exe"]["backends"]["other_uia"]["ok"] == 1
     again = da.TrackRecord()
-    assert again.stats("excel.exe", "microsoft_ufo")[0] == 1
-
-
-# ── 3. 微软 UFO:只取它的「手」,装没装照实说 ──────────────────────────
-
-
-class _Ctl:
-    def wrapper_object(self):
-        return self
-
-
-class _Win:
-    def __init__(self, seen):
-        self.seen = seen
-
-    def child_window(self, **crit):
-        self.seen["crit"] = crit
-        return _Ctl()
-
-    def wrapper_object(self):
-        return self
-
-
-class _Desk:
-    def __init__(self, seen):
-        self.seen = seen
-
-    def window(self, **kw):
-        self.seen["window"] = kw
-        return _Win(self.seen)
-
-
-def test_ufo_clicks_and_types_by_control_identity():
-    seen: Dict[str, Any] = {}
-
-    class _Recv:
-        def __init__(self, control, app):
-            seen["recv"] = True
-
-        def click_input(self, params):
-            seen["click"] = params
-            return "Click action has been executed"
-
-        def set_edit_text(self, params):
-            seen["text"] = params
-            return "ok"
-
-    out = da.ufo_do("find_and_click", {"name": "确定"}, receiver_cls=_Recv, desktop=_Desk(seen))
-    assert out["success"] and seen["crit"] == {"title": "确定"} and seen["window"] == {"active_only": True}
-    assert seen["click"] == {"button": "left", "double": False}
-
-    out = da.ufo_do(
-        "find_and_type",
-        {"automation_id": "q", "text": "你好", "window": "记事本"},
-        receiver_cls=_Recv,
-        desktop=_Desk(seen),
-    )
-    assert out["success"] and seen["text"]["text"] == "你好" and seen["window"] == {"title": "记事本"}
-
-
-def test_ufo_error_strings_are_failures_not_success():
-    class _Recv:
-        def __init__(self, *a):
-            pass
-
-        def set_edit_text(self, params):
-            return "An error occurred: control not editable"
-
-    out = da.ufo_do("find_and_type", {"name": "x", "text": "y"}, receiver_cls=_Recv, desktop=_Desk({}))
-    assert out["success"] is False and "An error occurred" in out["error"]
-
-
-def test_ufo_says_plainly_when_it_is_not_installed(monkeypatch):
-    import importlib.util
-
-    real = importlib.util.find_spec
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "ufo" else real(name, *a))
-    why = da.ufo_installed()
-    assert "PYTHONPATH" in why and "微软 UFO" in why
-
-
-def test_the_incomplete_vendored_copy_is_not_put_on_sys_path():
-    """``external/microsoft_ufo`` 自己 import ufo.* 与 UFO 的 config,不完整;往 sys.path 里塞它只会让同名顶层包
-    (``transport`` / ``protocol`` / ``agents`` ……)被它抢走。core 里不许再这么做。"""
-    import re
-
-    literal = re.compile(r"[\"']microsoft_ufo[\"']")
-    offenders = []
-    for path in (REPO / "core").rglob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        if literal.search(text) and "sys.path.insert" in text:
-            offenders.append(str(path.relative_to(REPO)))
-    assert offenders == [], offenders
+    assert again.stats("excel.exe", "other_uia")[0] == 1
 
 
 # ── 4. 一个入口:仲裁器、旧入口都经它 ─────────────────────────────────
@@ -285,22 +192,6 @@ def test_the_windows_agent_only_acts_on_this_machine(monkeypatch):
     assert out == {"success": True, "method": "gui/pyautogui"} and hits == ["click"]
 
 
-def test_a_natural_language_task_from_the_old_entrance_goes_to_computer_use(monkeypatch):
-    from core import computer_use_loop
-    from core.microsoft_ufo_integration import GalaxyIntegrationService
-
-    seen: List[str] = []
-
-    async def _run(instruction, **kw):
-        seen.append(instruction)
-        return {"success": True, "stop_reason": "done", "steps": []}
-
-    monkeypatch.setattr(computer_use_loop, "run_computer_use_task", _run)
-    monkeypatch.setattr(computer_use_loop, "computer_use_enabled", lambda: True)
-    out = asyncio.run(GalaxyIntegrationService().execute_task("把标题改成周报", app_name="WINWORD.EXE"))
-    assert seen == ["在 WINWORD.EXE 里:把标题改成周报"] and out["success"] is True
-
-
 def test_the_status_says_what_each_level_has_here(auth_headers):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -312,8 +203,8 @@ def test_the_status_says_what_each_level_has_here(auth_headers):
     body = TestClient(app).get("/api/v1/computer-use/status", headers=auth_headers).json()
     levels = {lv["level"]: lv for lv in body["desktop"]["levels"]}
     assert list(levels) == ["system_api", "uia", "gui", "vlm"]
-    ufo = [b for b in levels["uia"]["backends"] if b["name"] == "microsoft_ufo"][0]
-    assert ufo["available"] or ufo["reason"], "用不了要说为什么"
+    (uia,) = levels["uia"]["backends"]
+    assert uia["name"] == "windows_uia" and (uia["available"] or uia["reason"]), "用不了要说为什么"
     assert [b["name"] for b in levels["gui"]["backends"]] == ["pyautogui", "desktop_node"]
 
 
@@ -359,12 +250,12 @@ def test_the_core_services_banner_does_not_count_not_applicable_as_degraded():
     from launcher.core_services import CoreServiceLauncher
 
     summary, status, details = CoreServiceLauncher.banner(
-        {"device_agent_manager": "running", "device_status_api": "running", "microsoft_ufo_integration": "info"}
+        {"device_agent_manager": "running", "device_status_api": "running", "desktop_automation": "info"}
     )
     assert (summary, status) == ("2/2 就绪", "ok")
     assert details[-1] == ("桌面自动化", "不适用(这台没有 Windows 桌面)", "info")
     summary, status, _ = CoreServiceLauncher.banner(
-        {"device_agent_manager": "running", "device_status_api": "running", "microsoft_ufo_integration": "partial"}
+        {"device_agent_manager": "running", "device_status_api": "running", "desktop_automation": "partial"}
     )
     assert (summary, status) == ("2/3 就绪 · 1 个部分可用", "warn")
 

@@ -3,7 +3,7 @@ launcher/core_services.py — Core service startup.
 
 Responsibilities:
 - CoreServiceLauncher: start Device Agent Manager, Device Status API,
-  and desktop automation (System API / UIA incl. Microsoft UFO / GUI).
+  and desktop automation (System API / UIA / GUI).
 """
 
 import asyncio
@@ -64,18 +64,13 @@ class CoreServiceLauncher:
             ],
         )
 
-    async def start_microsoft_ufo_integration(self) -> bool:
-        """启动桌面自动化(含微软 UFO):说清这台机器上系统接口 / 控件 / 坐标各能用什么(core.desktop_automation)。
-
-        服务键名沿用旧的 ``microsoft_ufo_integration``(别处按它取状态);显示名见 ``SERVICE_LABELS``。
-        """
-        self.service_manager.register_service("microsoft_ufo_integration", ServiceType.CORE)
+    async def start_desktop_automation(self) -> bool:
+        """启动桌面自动化:说清这台机器上系统接口 / 控件 / 坐标各能用什么(core.desktop_automation)。"""
+        self.service_manager.register_service("desktop_automation", ServiceType.CORE)
 
         try:
             from core.desktop_automation import summary_line
-            from core.microsoft_ufo_integration import GalaxyIntegrationService
 
-            await GalaxyIntegrationService().initialize()
             # 探测要载 comtypes / 建 UIA 管理器:放到旁边线程,不占事件循环
             state, line = await asyncio.to_thread(summary_line)
             if state == "partial":
@@ -83,7 +78,7 @@ class CoreServiceLauncher:
             else:
                 logger.info("桌面自动化:%s", line)
             # running = 能动手;partial = Windows 上却一条路都没有;info = 这台没有 Windows 桌面(不算降级)
-            self.service_manager.services["microsoft_ufo_integration"].status = state
+            self.service_manager.services["desktop_automation"].status = state
             self.desktop_automation_line = line
             return True
         except Exception as e:
@@ -101,7 +96,7 @@ class CoreServiceLauncher:
         items = [
             ("Device Agent 管理器", r.get("device_agent_manager", "failed")),
             ("设备状态 API :8766", r.get("device_status_api", "failed")),
-            ("桌面自动化", r.get("microsoft_ufo_integration", "failed")),
+            ("桌面自动化", r.get("desktop_automation", "failed")),
         ]
         word = {
             "running": ("就绪", "ok"),
@@ -119,15 +114,15 @@ class CoreServiceLauncher:
     SERVICE_LABELS = {
         "device_agent_manager": "Device Agent 管理器",
         "device_status_api": "设备状态 API",
-        "microsoft_ufo_integration": "桌面自动化",
+        "desktop_automation": "桌面自动化",
     }
 
     def _recorded_status(self, key: str, started: bool) -> str:
         """这个服务**实际**是什么状态。
 
-        不能只看 ``start_*`` 的返回值:``start_microsoft_ufo_integration`` 在
+        不能只看 ``start_*`` 的返回值:``start_desktop_automation`` 在
         "部分可用"时也返回 ``True``(它确实不算失败),于是调用方数出来是
-        「3/3 就绪」—— 而日志里同时写着「微软 UFO 集成部分可用」。同一件事两处
+        「3/3 就绪」—— 而日志里同时写着「部分可用」。同一件事两处
         各说各的,屏幕上那句还是更好听的那个。
 
         真状态在 ``service_manager`` 里记着(``running`` / ``partial``),这里取它。
@@ -151,7 +146,7 @@ class CoreServiceLauncher:
         ------------------------------------------------
         上一版这段的注释写着"这三个都是秒级的"。实测把这句话推翻了 ——
         ``logs/lumiv.log`` 里 ``[PHASE-TIMING] 核心服务`` 冷启是 **10.22s**、
-        热启是 **0.09s**,而那 10 秒里有 9 秒卡在 ``microsoft_ufo_integration``
+        热启是 **0.09s**,而那 10 秒里有 9 秒卡在 ``desktop_automation``
         那一条:它降级时要 ``import pyautogui``,首次触碰这条依赖链(Pillow /
         Xlib / pyscreeze)是冷盘 I/O,Windows 上还要过一遍杀软。
 
@@ -167,7 +162,7 @@ class CoreServiceLauncher:
         starters = [("device_agent_manager", self.start_device_agent_manager())]
         if self.config.enable_device_api:
             starters.append(("device_status_api", self.start_device_status_api()))
-        starters.append(("microsoft_ufo_integration", self.start_microsoft_ufo_integration()))
+        starters.append(("desktop_automation", self.start_desktop_automation()))
 
         outcomes = await asyncio.gather(*(coro for _key, coro in starters), return_exceptions=True)
         for (key, _coro), outcome in zip(starters, outcomes):

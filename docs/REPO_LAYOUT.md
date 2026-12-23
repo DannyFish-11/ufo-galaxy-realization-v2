@@ -130,7 +130,7 @@ Supporting directories that are not part of the active runtime code path.
 | `android_client/` | Android client implementation |
 | `cli/` | Command-line interface entrypoints |
 | `daemon/` | Background daemon process assets |
-| `external/` | External integrations (AgentCPM, Microsoft UFO, channels) |
+| `external/` | External integrations (AgentCPM, MemOS, channels) |
 | `fusion/` | Data fusion utilities |
 | `hardware/` | Hardware interface layer |
 | `installer/` | Installation packaging assets |

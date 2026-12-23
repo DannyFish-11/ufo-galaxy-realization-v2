@@ -72,8 +72,7 @@ _HAVE_TRAY = False
 #:    X11,抛的是 ``Xlib.error.DisplayNameError``,**不是** ImportError
 #:
 #: 第 2 种会直接穿透出去,把 import 本模块的调用方一起带倒;而更早的文案还会
-#: 把它说成"未安装"—— 装着呢。和 pyautogui 那处是同一个形状的坑(见
-#: ``core/microsoft_ufo_integration._initialize_fallback`` 的注释)。
+#: 把它说成"未安装"—— 装着呢。pyautogui 也是这个脾气。
 TRAY_UNAVAILABLE_REASON = ""
 
 try:
