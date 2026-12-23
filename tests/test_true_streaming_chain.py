@@ -24,7 +24,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -285,7 +285,8 @@ class TestOllamaStreaming:
             "",  # 空行容忍
             json.dumps({"message": {"content": ""}, "done": True, "prompt_eval_count": 7, "eval_count": 2}),
         ]
-        ad._client = _FakeClient(lines)
+        client = _FakeClient(lines)
+        ad._get_client = AsyncMock(return_value=client)
         got = []
         sink = _mk_sink(got)
         resp = await ad.chat([{"role": "user", "content": "hi"}], "m", stream=sink)
@@ -352,7 +353,8 @@ class TestOpenAIStreaming:
             "data: " + json.dumps({"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 2}}),
             "data: [DONE]",
         ]
-        ad._client = _FakeClient(lines)
+        client = _FakeClient(lines)
+        ad._get_client = AsyncMock(return_value=client)
         got = []
         sink = _mk_sink(got)
         resp = await ad.chat([{"role": "user", "content": "hi"}], "m", stream=sink)

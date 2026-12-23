@@ -19,7 +19,6 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -43,14 +42,12 @@ logger = logging.getLogger(__name__)
 NODE_ID = "98"
 NODE_NAME = "MultimodalFusion"
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 NODE_90_VISION_URL = os.getenv("NODE_90_VISION_URL", "http://localhost:8090")
 NODE_94_AUDIO_URL = os.getenv("NODE_94_AUDIO_URL", "http://localhost:8094")
 
 _start_time = datetime.now()
 
+from nodes.common.main_model import complete, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title=f"Node {NODE_ID} - {NODE_NAME}", version="1.0.0")
@@ -91,23 +88,8 @@ class CrossModalSearchRequest(BaseModel):
 # OpenAI helper
 # ---------------------------------------------------------------------------
 
-async def _openai_chat(messages: List[Dict[str, Any]], *, max_tokens: int = 1024) -> str:
-    """Send messages to OpenAI and return the assistant text."""
-    if not OPENAI_API_KEY:
-        return "[OpenAI not configured — set OPENAI_API_KEY]"
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": OPENAI_MODEL,
-        "messages": messages,
-        "max_tokens": max_tokens,
-    }
-    async with httpx.AsyncClient(base_url=OPENAI_BASE_URL, timeout=60.0) as client:
-        resp = await client.post("/chat/completions", headers=headers, json=payload)
-        resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+async def _chat(messages: List[Dict[str, Any]], *, max_tokens: int = 1024) -> str:
+    return (await complete(messages, max_tokens=max_tokens)).content
 
 
 def _image_content_part(image: str) -> Dict[str, Any]:
@@ -172,7 +154,7 @@ async def health():
         "status": "healthy",
         "node": "Node_98_MultimodalFusion",
         "version": "1.0.0",
-        "openai_configured": bool(OPENAI_API_KEY),
+        "model_configured": configured(),
     }
 
 
@@ -184,8 +166,7 @@ async def status():
         "node_name": NODE_NAME,
         "status": "running",
         "uptime_seconds": round(uptime, 1),
-        "openai_configured": bool(OPENAI_API_KEY),
-        "openai_model": OPENAI_MODEL,
+        "model_configured": configured(),
         "connected_nodes": {
             "Node_90_Vision": NODE_90_VISION_URL,
             "Node_94_Audio": NODE_94_AUDIO_URL,
@@ -212,7 +193,7 @@ async def fuse(req: FuseRequest):
         raise HTTPException(status_code=400, detail=f"Unknown task '{req.task}'. Choose from {valid_tasks}.")
 
     messages = _build_fusion_prompt(texts, images, audio_transcripts, req.task, req.question)
-    result_text = await _openai_chat(messages, max_tokens=1024)
+    result_text = await _chat(messages, max_tokens=1024)
 
     return {
         "success": True,
@@ -264,7 +245,7 @@ async def embed_multimodal(req: EmbedMultimodalRequest):
         {"role": "system", "content": system_msg},
         {"role": "user", "content": user_content},
     ]
-    description = await _openai_chat(messages, max_tokens=512)
+    description = await _chat(messages, max_tokens=512)
 
     return {
         "success": True,
@@ -304,7 +285,7 @@ async def cross_modal_search(req: CrossModalSearchRequest):
         {"role": "system", "content": system_msg},
         {"role": "user", "content": user_msg},
     ]
-    raw = await _openai_chat(messages, max_tokens=512)
+    raw = await _chat(messages, max_tokens=512)
 
     # Attempt JSON parse; fall back to raw string
     import json

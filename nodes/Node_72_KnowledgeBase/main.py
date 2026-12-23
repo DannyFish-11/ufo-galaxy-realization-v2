@@ -23,9 +23,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 import uvicorn
 from core.atomic_json import atomic_write_json
+from core.context_trim import terms_of
 
 # ---------------------------------------------------------------------------
 # Port / CORS config (optional dependencies)
@@ -88,7 +89,6 @@ class KnowledgeBaseConfig:
     node_id: str = "Node_72_KnowledgeBase"
     log_level: str = "INFO"
     kb_file_path: str = DEFAULT_KB_PATH
-    embedding_model: str = "mock_embedding_v1"
     max_results: int = 10
 
 
@@ -101,7 +101,6 @@ class KnowledgeEntry:
     category: str
     source: str
     status: KnowledgeStatus = KnowledgeStatus.ACTIVE
-    embedding: Optional[List[float]] = None
     created_at: str = dataclasses.field(default_factory=lambda: datetime.utcnow().isoformat())
     updated_at: str = dataclasses.field(default_factory=lambda: datetime.utcnow().isoformat())
 
@@ -148,12 +147,6 @@ class KnowledgeBaseService:
         except Exception as e:
             logger.error(f"保存知识库失败: {e}")
 
-    def _generate_embedding(self, text: str) -> List[float]:
-        """模拟生成文本向量（实际场景替换为真实 embedding 调用）"""
-        words = text.split()
-        vec = [hash(w) / 1e10 for w in words]
-        return (vec + [0.0] * 128)[:128]
-
     # -- CRUD ----------------------------------------------------------------
 
     def add_entry(self, title: str, content: str, tags: List[str], category: str, source: str) -> str:
@@ -165,7 +158,6 @@ class KnowledgeBaseService:
             tags=tags,
             category=category,
             source=source,
-            embedding=self._generate_embedding(content),
         )
         self._kb[eid] = entry
         self._save_to_disk()
@@ -182,8 +174,6 @@ class KnowledgeBaseService:
             if hasattr(entry, k):
                 setattr(entry, k, v)
         entry.updated_at = datetime.utcnow().isoformat()
-        if "content" in kwargs:
-            entry.embedding = self._generate_embedding(kwargs["content"])
         self._save_to_disk()
         return True
 
@@ -203,13 +193,13 @@ class KnowledgeBaseService:
         return items
 
     def search(self, query: str, top_k: int = 5) -> List[Tuple[KnowledgeEntry, float]]:
-        """关键字相似度搜索（可替换为向量检索）"""
-        query_words = set(query.lower().split())
+        """按词匹配。中文没有空格,按相邻两个字切(整句当一个词的话,中文永远搜不到)。"""
+        query_words = terms_of(query)
         scored = []
         for entry in self._kb.values():
             if entry.status != KnowledgeStatus.ACTIVE:
                 continue
-            content_words = set((entry.title + " " + entry.content).lower().split())
+            content_words = terms_of(f"{entry.title} {entry.content} {' '.join(entry.tags)}")
             score = float(len(query_words & content_words))
             if score > 0:
                 scored.append((entry, score))
@@ -248,7 +238,6 @@ class KnowledgeBaseService:
     def entry_to_dict(self, entry: KnowledgeEntry) -> Dict[str, Any]:
         d = dataclasses.asdict(entry)
         d["status"] = d["status"].value
-        d.pop("embedding", None)  # omit embedding from API responses
         return d
 
 

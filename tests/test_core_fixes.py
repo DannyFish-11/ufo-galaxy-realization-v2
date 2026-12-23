@@ -384,45 +384,25 @@ class TestMemoryDatabase:
 
 
 class TestAutonomousCodingEngine:
-    """测试自主编程引擎的安全性修复"""
+    """写代码的引擎只碰工作目录里的文件。"""
 
     def _make_engine(self, tmp_dir):
-        from enhancements.coding.autonomous_coding_engine import AutonomousCodingEngine
+        from enhancements.coding.autonomous_coding_engine_v2 import AutonomousCodingEngineV2
 
-        return AutonomousCodingEngine(workspace_root=tmp_dir)
+        return AutonomousCodingEngineV2(workspace_root=tmp_dir)
 
-    def test_workspace_path_auto_detection(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            engine = self._make_engine(tmp)
-            assert engine.workspace_root == tmp
+    def test_a_file_inside_the_workspace_is_written(self, tmp_path):
+        self._make_engine(str(tmp_path))._save_code("pkg/test_a.py", "x = 1\n")
+        assert (tmp_path / "pkg" / "test_a.py").read_text() == "x = 1\n"
 
-    def test_path_traversal_blocked(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            engine = self._make_engine(tmp)
-            # 尝试路径遍历
-            code_changes = {"../../etc/passwd": "malicious content"}
-            modified, created = engine._apply_code_changes(code_changes)
-            assert len(modified) == 0
-            assert len(created) == 0
-            # 确保文件没有被创建在系统路径
-            assert not os.path.exists("/etc/passwd.tmp")
-
-    def test_backup_on_modify(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            engine = self._make_engine(tmp)
-            # 创建原始文件
-            test_file = os.path.join(tmp, "test.py")
-            with open(test_file, "w") as f:
-                f.write("original content")
-
-            # 修改文件
-            code_changes = {"test.py": "modified content"}
-            modified, created = engine._apply_code_changes(code_changes)
-            assert "test.py" in modified
-
-            # 验证备份存在
-            backup_dir = os.path.join(tmp, ".code_backups")
-            assert os.path.exists(backup_dir)
+    @pytest.mark.parametrize("path", ["../out.py", "a/../../out.py", "/etc/galaxy_out.py"])
+    def test_paths_leading_out_of_the_workspace_are_refused(self, tmp_path, path):
+        engine = self._make_engine(str(tmp_path / "ws"))
+        with pytest.raises(ValueError, match="工作目录"):
+            engine._save_code(path, "x")
+        with pytest.raises(ValueError, match="工作目录"):
+            engine._read_existing_code([path])
+        assert not (tmp_path / "out.py").exists()
 
 
 # =============================================================================

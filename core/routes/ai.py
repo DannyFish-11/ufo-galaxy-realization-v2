@@ -317,10 +317,8 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         )
         rounds: int = Field(default=3, ge=1, le=10, description="辩论轮次")
 
-    # 辩论跑在 Node_126_AgentSwarm 上，它每一步推理再去调 Node_58_ModelRouter 的 /chat。两个都是 lazy 档：
-    # 第一次用到才拉起来（core.node_activation_policy）。
+    # 辩论跑在 Node_126_AgentSwarm 上（lazy 档，第一次用到才拉起来），每一步问的是配好的主模型。
     _DEBATE_NODE = "Node_126_AgentSwarm"
-    _DEBATE_NEEDS = ("Node_58_ModelRouter", _DEBATE_NODE)
     #: 这里收的缩写 → 节点认的策略名（Node_126 的 ReasoningStrategy）
     _DEBATE_STRATEGIES = {
         "COT": "chain_of_thought",
@@ -330,14 +328,12 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         "RETRIEVAL": "knowledge_retrieval",
     }
 
-    async def _start_debate_nodes() -> bool:
+    async def _start_debate_node() -> bool:
         from core.activation_policy import ActivationPolicyEngine
         from core.node_activation_policy import ensure_node_started
 
-        started = [
-            await ensure_node_started(n, ActivationPolicyEngine.TRIGGER_CAPABILITY_REQUEST) for n in _DEBATE_NEEDS
-        ]
-        return started[-1] is not None
+        trigger = ActivationPolicyEngine.TRIGGER_CAPABILITY_REQUEST
+        return await ensure_node_started(_DEBATE_NODE, trigger) is not None
 
     @router.post("/api/v1/agents/debate")
     async def run_agent_debate(req: DebateRequest):
@@ -370,7 +366,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                     )
                 break
             except httpx.ConnectError:
-                if attempt == 2 or not await _start_debate_nodes():
+                if attempt == 2 or not await _start_debate_node():
                     raise HTTPException(status_code=503, detail=f"{_DEBATE_NODE} 没起来，辩论这次用不了")
             except httpx.HTTPError as e:
                 raise HTTPException(status_code=504, detail=f"{_DEBATE_NODE} 没在时限内答完: {e!r}")

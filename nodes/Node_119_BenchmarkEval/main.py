@@ -46,15 +46,13 @@ logger = logging.getLogger(__name__)
 NODE_ID = "119"
 NODE_NAME = "BenchmarkEval"
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 EVAL_STORAGE_PATH = os.getenv("EVAL_STORAGE_PATH", "./eval_results")
 
 _start_time = datetime.now()
 
 Path(EVAL_STORAGE_PATH).mkdir(parents=True, exist_ok=True)
 
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title=f"Node {NODE_ID} - {NODE_NAME}", version="1.0.0")
@@ -247,31 +245,11 @@ def _now_iso() -> str:
 
 
 # ---------------------------------------------------------------------------
-# OpenAI helper
+# 问主模型
 # ---------------------------------------------------------------------------
 
-async def _openai_chat(system: str, user: str) -> str:
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="OPENAI_API_KEY is not configured. Set the environment variable to use AI evaluation.",
-        )
-    payload = {
-        "model": OPENAI_MODEL,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        "temperature": 0.1,
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(f"{OPENAI_BASE_URL}/chat/completions", json=payload, headers=headers)
-        resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"].strip()
+async def _chat(system: str, user: str) -> str:
+    return await ask(user, system=system, temperature=0.1)
 
 
 # ---------------------------------------------------------------------------
@@ -284,7 +262,7 @@ async def health():
         "status": "healthy",
         "node": "Node_119_BenchmarkEval",
         "version": "1.0.0",
-        "openai_configured": bool(OPENAI_API_KEY),
+        "model_configured": configured(),
     }
 
 
@@ -298,9 +276,7 @@ async def status():
         "status": "running",
         "uptime_seconds": uptime,
         "config": {
-            "model": OPENAI_MODEL,
-            "openai_base_url": OPENAI_BASE_URL,
-            "openai_configured": bool(OPENAI_API_KEY),
+            "model_configured": configured(),
             "eval_storage_path": EVAL_STORAGE_PATH,
         },
         "stored_results": stored,
@@ -352,7 +328,7 @@ async def llm_eval(req: LLMEvalRequest):
         f"Reference answer:\n{req.reference}\n\n"
         f"Model output:\n{req.model_output}"
     )
-    raw = await _openai_chat(system, user)
+    raw = await _chat(system, user)
     try:
         json_match = re.search(r"\{.*\}", raw, re.DOTALL)
         data = json.loads(json_match.group(0)) if json_match else {}

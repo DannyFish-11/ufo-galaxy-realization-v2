@@ -4,8 +4,7 @@
 
 - 端口按「服务」查 ``agent_swarm``，而端口表里只有节点 ``Node_126_AgentSwarm``：一查就抛；
 - 就算连上：发 ``question`` / ``rounds``，节点认 ``problem`` / ``max_rounds``；策略发缩写 ``COT``，节点认 ``chain_of_thought``；
-- 不带身份（节点的 HTTP 面有鉴权）；节点是 lazy 档，没人把它拉起来；
-- 节点那头每一步推理再去调 Node_58 的 ``/chat``，也不带身份（见 ``tests/test_all_node_http_surfaces_require_auth.py``）。
+- 不带身份（节点的 HTTP 面有鉴权）；节点是 lazy 档，没人把它拉起来。
 """
 
 from __future__ import annotations
@@ -99,8 +98,7 @@ def test_a_node_that_is_not_up_yet_is_started_on_first_use(api, auth_headers, no
     node.update(up=False, can_start=True)
     r = api.post("/api/v1/agents/debate", json={"question": "q"}, headers=auth_headers)
     assert r.status_code == 200, r.text
-    # 辩手每一步都要调 Node_58 的 /chat：两个一起拉起来，先拉被依赖的那个
-    assert node["started"] == ["Node_58_ModelRouter", NODE]
+    assert node["started"] == [NODE]
 
 
 def test_a_node_that_cannot_be_started_is_a_503_that_says_so(api, auth_headers, node):

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -61,9 +62,10 @@ async def test_the_local_model_stops_generating_when_asked():
     ad = OllamaAdapter(
         ProviderConfig(name="ollama", api_key="", base_url="http://localhost:11434", models=["m"], default_model="m")
     )
-    ad._client = _Client(
+    client = _Client(
         [json.dumps({"message": {"content": c}, "done": False}) for c in ("灯已经打开了。", "还要", "调亮度吗")]
     )
+    ad._get_client = AsyncMock(return_value=client)
     got = []
     sink = TokenStream(on_delta=got.append)
 
@@ -273,7 +275,8 @@ def _openai_adapter(pieces):
     lines = [
         "data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": c}}]}, ensure_ascii=False) for c in pieces
     ]
-    ad._client = _Client(lines + ["data: [DONE]"])
+    client = _Client(lines + ["data: [DONE]"])
+    ad._get_client = AsyncMock(return_value=client)
     return ad
 
 

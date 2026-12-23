@@ -7,19 +7,13 @@ import base64
 import io
 import os
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
 from nodes.common.url_guard import guarded_async_client
-
-try:
-    import httpx
-    HTTPX_AVAILABLE = True
-except ImportError:
-    HTTPX_AVAILABLE = False
 
 try:
     from PIL import Image
@@ -36,15 +30,13 @@ except ImportError:
 
 # ── 配置 ──────────────────────────────────────────────────────────────────────
 PORT = 8015
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_API_URL = os.getenv("DEEPSEEK_API_URL", "https://api.deepseek.com/v1")
-DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-vl2")
 TESSERACT_CMD = os.getenv("TESSERACT_CMD", "")
 
 if TESSERACT_CMD and TESSERACT_AVAILABLE:
     pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
 
 # ── 应用初始化 ────────────────────────────────────────────────────────────────
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node 15 - OCR", version="2.0.0")
@@ -82,11 +74,6 @@ def _decode_image(image_base64: str) -> "Image.Image":
 
 
 async def _fetch_image_base64(url: str) -> str:
-    if not HTTPX_AVAILABLE:
-        raise HTTPException(
-            status_code=503,
-            detail={"error": "httpx not installed", "success": False},
-        )
     async with guarded_async_client(timeout=30.0) as client:
         resp = await client.get(url)
     if resp.status_code >= 400:
@@ -97,44 +84,8 @@ async def _fetch_image_base64(url: str) -> str:
     return base64.b64encode(resp.content).decode()
 
 
-async def _ocr_deepseek(image_base64: str, prompt: str) -> Dict[str, Any]:
-    if not DEEPSEEK_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail={"error": "DEEPSEEK_API_KEY not configured", "success": False},
-        )
-    if not HTTPX_AVAILABLE:
-        raise HTTPException(
-            status_code=503,
-            detail={"error": "httpx not installed", "success": False},
-        )
-    payload = {
-        "model": DEEPSEEK_MODEL,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}},
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ],
-        "max_tokens": 4096,
-    }
-    headers = {
-        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(f"{DEEPSEEK_API_URL}/chat/completions", json=payload, headers=headers)
-    if resp.status_code >= 400:
-        raise HTTPException(
-            status_code=resp.status_code,
-            detail={"error": f"DeepSeek API error: {resp.text}", "success": False},
-        )
-    result = resp.json()
-    text = result["choices"][0]["message"]["content"]
-    return {"text": text, "engine_used": "deepseek", "model": DEEPSEEK_MODEL}
+async def _ocr_model(image_base64: str, prompt: str) -> Dict[str, Any]:
+    return {"text": await ask(prompt, images=[image_base64], max_tokens=4096), "engine_used": "model"}
 
 
 def _ocr_tesseract(image: "Image.Image") -> Dict[str, Any]:
@@ -182,9 +133,8 @@ async def health():
         "node_id": "15",
         "name": "OCR",
         "port": PORT,
-        "deepseek_configured": bool(DEEPSEEK_API_KEY),
+        "model_configured": configured(),
         "tesseract_available": TESSERACT_AVAILABLE,
-        "httpx_available": HTTPX_AVAILABLE,
         "pil_available": PIL_AVAILABLE,
         "timestamp": datetime.now().isoformat(),
     }
@@ -193,15 +143,13 @@ async def health():
 @app.get("/status")
 async def status():
     engines = []
-    if DEEPSEEK_API_KEY and HTTPX_AVAILABLE:
-        engines.append("deepseek")
+    if configured():
+        engines.append("model")
     if TESSERACT_AVAILABLE:
         engines.append("tesseract")
     return {
         "success": True,
         "config": {
-            "deepseek_api_url": DEEPSEEK_API_URL,
-            "deepseek_model": DEEPSEEK_MODEL,
             "tesseract_cmd": TESSERACT_CMD or "system default",
         },
         "engines_available": engines,
@@ -215,14 +163,14 @@ async def ocr(request: OcrRequest):
     _stats["total_requests"] += 1
     engine = request.engine.lower()
 
-    if engine == "deepseek":
-        result = await _ocr_deepseek(request.image_base64, request.prompt)
+    if engine in ("model", "deepseek"):
+        result = await _ocr_model(request.image_base64, request.prompt)
     elif engine == "tesseract":
         image = _decode_image(request.image_base64)
         result = _ocr_tesseract(image)
     elif engine == "auto":
-        if DEEPSEEK_API_KEY and HTTPX_AVAILABLE:
-            result = await _ocr_deepseek(request.image_base64, request.prompt)
+        if configured():
+            result = await _ocr_model(request.image_base64, request.prompt)
         elif TESSERACT_AVAILABLE:
             image = _decode_image(request.image_base64)
             result = _ocr_tesseract(image)
@@ -230,14 +178,14 @@ async def ocr(request: OcrRequest):
             raise HTTPException(
                 status_code=503,
                 detail={
-                    "error": "No OCR engine available. Configure DEEPSEEK_API_KEY or install pytesseract.",
+                    "error": "No OCR engine available. Configure a model in the panel or install pytesseract.",
                     "success": False,
                 },
             )
     else:
         raise HTTPException(
             status_code=400,
-            detail={"error": f"Unknown engine '{engine}'. Use 'auto', 'deepseek', or 'tesseract'.", "success": False},
+            detail={"error": f"Unknown engine '{engine}'. Use 'auto', 'model', or 'tesseract'.", "success": False},
         )
 
     _stats["success_count"] += 1
@@ -264,9 +212,9 @@ async def detect_language(request: DetectLanguageRequest):
         "If multiple languages, return the primary one."
     )
 
-    if DEEPSEEK_API_KEY and HTTPX_AVAILABLE:
+    if configured():
         import json as _json
-        result = await _ocr_deepseek(request.image_base64, prompt)
+        result = await _ocr_model(request.image_base64, prompt)
         _stats["success_count"] += 1
         raw = result["text"].strip()
         try:

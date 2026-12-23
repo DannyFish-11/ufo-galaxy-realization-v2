@@ -329,7 +329,7 @@ def prune_stale_tool_results(
 # ---------------------------------------------------------------------------
 
 
-def _terms_of(text: str) -> set:
+def terms_of(text: str) -> set:
     """查询/工具描述 → 词项集合:ASCII 词 + CJK 双字滑窗(零依赖轻量分词)。"""
     text = (text or "").lower()
     terms = set(re.findall(r"[a-z0-9_]{2,}", text))
@@ -393,14 +393,14 @@ def slim_tools(
         # 保持目录原序(与 core/rest 拼接后的顺序已是原序稳定的)
         return picked_sticky
 
-    q_terms = _terms_of(query)
+    q_terms = terms_of(query)
 
     def _score(t: Dict[str, Any]) -> float:
         fn = t.get("function") or {}
         name = str(fn.get("name", ""))
         if any(marker in name for marker in _CORE_TOOL_MARKERS):
             return float("inf")  # 核心元能力永不裁
-        blob = _terms_of(f"{name} {fn.get('description', '')}")
+        blob = terms_of(f"{name} {fn.get('description', '')}")
         if not q_terms or not blob:
             return 0.0
         return len(q_terms & blob) / (len(q_terms) ** 0.5)
@@ -476,7 +476,7 @@ def select_tools_jit(
         unlocked[:] = [nm for nm in unlocked if not (nm in _seen or _seen.add(nm))]
 
     unlocked_budget = max(0, limit - len(core_names))
-    q_terms = _terms_of(query)
+    q_terms = terms_of(query)
     if q_terms and len(unlocked) < unlocked_budget:
         already = set(unlocked)
         candidates = []
@@ -484,7 +484,7 @@ def select_tools_jit(
             if nm in core_set or nm in already:
                 continue
             fn = t.get("function") or {}
-            blob = _terms_of(f"{nm} {fn.get('description', '')}")
+            blob = terms_of(f"{nm} {fn.get('description', '')}")
             score = len(q_terms & blob)
             if score > 0:
                 candidates.append((score, order[nm], nm))

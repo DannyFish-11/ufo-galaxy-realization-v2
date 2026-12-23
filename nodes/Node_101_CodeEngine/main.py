@@ -33,6 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
 
+from nodes.common.main_model import ask, code_block, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node_101_CodeEngine", version="1.0.0")
@@ -47,13 +48,6 @@ app.add_middleware(
 # HTTP 面的身份认证。此前这个节点的 HTTP 面没有任何认证,且绑 0.0.0.0。
 # 实现在 nodes.common.node_auth,判定复用 core.auth(网关与 launcher 早就在用)。
 install_node_auth(app, "Node_101_CodeEngine")
-
-# ============================================================================
-# 配置
-# ============================================================================
-
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_API_BASE = os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com")
 
 # ============================================================================
 # 数据模型
@@ -169,7 +163,7 @@ python_parser = PythonCodeParser()
 class CodeUnderstanding:
     """代码理解器"""
     
-    def understand(self, code: str, language: str, question: Optional[str] = None) -> Dict[str, Any]:
+    async def understand(self, code: str, language: str, question: Optional[str] = None) -> Dict[str, Any]:
         """理解代码"""
         # 解析代码
         if language == "python":
@@ -190,8 +184,12 @@ class CodeUnderstanding:
         
         # 如果有问题，使用 LLM 回答
         answer = None
-        if question and DEEPSEEK_API_KEY:
-            answer = self._answer_question(code, question)
+        if question:
+            answer = await ask(
+                f"代码:\n```\n{code}\n```\n\n问题: {question}",
+                system="你是一个代码分析专家，帮助用户理解代码。",
+                temperature=0.3,
+            )
         
         return {
             "analysis": asdict(analysis),
@@ -206,60 +204,23 @@ class CodeUnderstanding:
         if analysis.functions:
             summary += f"\n包含 {len(analysis.functions)} 个函数: {', '.join(analysis.functions[:5])}"
             if len(analysis.functions) > 5:
-                summary += f" 等"
+                summary += " 等"
         
         if analysis.classes:
             summary += f"\n包含 {len(analysis.classes)} 个类: {', '.join(analysis.classes[:5])}"
             if len(analysis.classes) > 5:
-                summary += f" 等"
+                summary += " 等"
         
         if analysis.imports:
             summary += f"\n导入了 {len(analysis.imports)} 个模块: {', '.join(analysis.imports[:5])}"
             if len(analysis.imports) > 5:
-                summary += f" 等"
+                summary += " 等"
         
         if analysis.issues:
             summary += f"\n发现 {len(analysis.issues)} 个问题: {', '.join(analysis.issues)}"
         
         return summary
     
-    def _answer_question(self, code: str, question: str) -> str:
-        """使用 LLM 回答问题"""
-        try:
-            import httpx
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个代码分析专家，帮助用户理解代码。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"代码:\n```\n{code}\n```\n\n问题: {question}"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                return result["choices"][0]["message"]["content"]
-            else:
-                return f"API 调用失败: {response.status_code}"
-        
-        except Exception as e:
-            return f"错误: {str(e)}"
-
 # 初始化理解器
 code_understanding = CodeUnderstanding()
 
@@ -270,65 +231,14 @@ code_understanding = CodeUnderstanding()
 class CodeGenerator:
     """代码生成器"""
     
-    def generate(self, requirement: str, language: str, context: Optional[str] = None) -> str:
+    async def generate(self, requirement: str, language: str, context: Optional[str] = None) -> str:
         """生成代码"""
-        if not DEEPSEEK_API_KEY:
-            return "# 错误: 未配置 DEEPSEEK_API_KEY"
-        
-        try:
-            import httpx
-            
-            # 构建提示
-            prompt = f"请用 {language} 编写代码，实现以下需求:\n{requirement}"
-            if context:
-                prompt += f"\n\n上下文:\n{context}"
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个专业的程序员，擅长编写高质量的代码。"
-                        },
-                        {
-                            "role": "user",
-                            "content": prompt
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=60.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                code = result["choices"][0]["message"]["content"]
-                
-                # 提取代码块
-                if "```" in code:
-                    # 提取第一个代码块
-                    parts = code.split("```")
-                    if len(parts) >= 3:
-                        code_block = parts[1]
-                        # 移除语言标记
-                        if code_block.startswith(language):
-                            code_block = code_block[len(language):].strip()
-                        elif code_block.startswith("python"):
-                            code_block = code_block[6:].strip()
-                        return code_block
-                
-                return code
-            else:
-                return f"# API 调用失败: {response.status_code}"
-        
-        except Exception as e:
-            return f"# 错误: {str(e)}"
+        prompt = f"请用 {language} 编写代码，实现以下需求:\n{requirement}"
+        if context:
+            prompt += f"\n\n上下文:\n{context}"
+        return code_block(
+            await ask(prompt, system="你是一个专业的程序员，擅长编写高质量的代码。", temperature=0.3)
+        )
 
 # 初始化生成器
 code_generator = CodeGenerator()
@@ -340,69 +250,22 @@ code_generator = CodeGenerator()
 class CodeRefactor:
     """代码重构器"""
     
-    def refactor(self, code: str, language: str, goal: str) -> str:
+    async def refactor(self, code: str, language: str, goal: str) -> str:
         """重构代码"""
-        if not DEEPSEEK_API_KEY:
-            return code
-        
-        try:
-            import httpx
-            
-            # 构建提示
-            goal_descriptions = {
-                "improve_readability": "提高可读性",
-                "optimize_performance": "优化性能",
-                "reduce_complexity": "降低复杂度",
-                "add_comments": "添加注释",
-                "follow_best_practices": "遵循最佳实践"
-            }
-            
-            goal_desc = goal_descriptions.get(goal, goal)
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个代码重构专家，帮助用户改进代码质量。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"请重构以下 {language} 代码，目标是{goal_desc}:\n```\n{code}\n```"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=60.0
+        goal_desc = {
+            "improve_readability": "提高可读性",
+            "optimize_performance": "优化性能",
+            "reduce_complexity": "降低复杂度",
+            "add_comments": "添加注释",
+            "follow_best_practices": "遵循最佳实践",
+        }.get(goal, goal)
+        return code_block(
+            await ask(
+                f"请重构以下 {language} 代码，目标是{goal_desc}:\n```\n{code}\n```",
+                system="你是一个代码重构专家，帮助用户改进代码质量。",
+                temperature=0.3,
             )
-            
-            if response.status_code == 200:
-                result = response.json()
-                refactored_code = result["choices"][0]["message"]["content"]
-                
-                # 提取代码块
-                if "```" in refactored_code:
-                    parts = refactored_code.split("```")
-                    if len(parts) >= 3:
-                        code_block = parts[1]
-                        if code_block.startswith(language):
-                            code_block = code_block[len(language):].strip()
-                        elif code_block.startswith("python"):
-                            code_block = code_block[6:].strip()
-                        return code_block
-                
-                return refactored_code
-            else:
-                return code
-        
-        except Exception as e:
-            return code
+        )
 
 # 初始化重构器
 code_refactor = CodeRefactor()
@@ -414,7 +277,7 @@ code_refactor = CodeRefactor()
 class CodeReviewer:
     """代码审查器"""
     
-    def review(self, code: str, language: str) -> Dict[str, Any]:
+    async def review(self, code: str, language: str) -> Dict[str, Any]:
         """审查代码"""
         issues = []
         suggestions = []
@@ -443,7 +306,8 @@ class CodeReviewer:
                     temp_file = f.name
 
                 # 运行 pylint
-                result = subprocess.run(
+                result = await asyncio.to_thread(
+                    subprocess.run,
                     ['pylint', temp_file, '--output-format=json'],
                     capture_output=True,
                     text=True, encoding="utf-8", errors="replace",
@@ -470,55 +334,24 @@ class CodeReviewer:
                     except OSError:
                         pass
         
-        # 3. 使用 LLM 审查（如果可用）
-        if DEEPSEEK_API_KEY:
-            llm_review = self._llm_review(code, language)
-            if llm_review:
-                suggestions.append(llm_review)
-        
+        # 3. 主模型审查(没配模型就只给静态检查的结果,并照实说)
+        if configured():
+            suggestions.append(
+                await ask(
+                    f"请审查以下 {language} 代码，指出问题和改进建议:\n```\n{code}\n```",
+                    system="你是一个代码审查专家，帮助用户发现代码中的问题和改进建议。",
+                    temperature=0.3,
+                )
+            )
+        else:
+            suggestions.append("没有配模型,只做了静态检查")
+
         return {
             "issues": issues,
             "suggestions": suggestions,
             "summary": f"发现 {len(issues)} 个问题，{len(suggestions)} 条建议"
         }
     
-    def _llm_review(self, code: str, language: str) -> Optional[str]:
-        """使用 LLM 审查代码"""
-        try:
-            import httpx
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个代码审查专家，帮助用户发现代码中的问题和改进建议。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"请审查以下 {language} 代码，指出问题和改进建议:\n```\n{code}\n```"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                return result["choices"][0]["message"]["content"]
-            else:
-                return None
-        
-        except Exception as e:
-            return None
-
 # 初始化审查器
 code_reviewer = CodeReviewer()
 
@@ -533,7 +366,7 @@ async def health():
         "status": "healthy",
         "version": "1.0.0",
         "name": "Node_101_CodeEngine",
-        "deepseek_configured": bool(DEEPSEEK_API_KEY),
+        "model_configured": configured(),
         "timestamp": "2026-01-22"
     }
 
@@ -555,11 +388,7 @@ async def parse_code(request: ParseCodeRequest) -> Dict[str, Any]:
 @app.post("/understand_code")
 async def understand_code(request: UnderstandCodeRequest) -> Dict[str, Any]:
     """理解代码"""
-    # understand() 内部 _answer_question 走同步 httpx.post(长超时),直接在事件循环里
-    # 跑会冻结整个节点。卸载到线程。
-    result = await asyncio.to_thread(
-        code_understanding.understand, request.code, request.language, request.question
-    )
+    result = await code_understanding.understand(request.code, request.language, request.question)
     return {
         "success": True,
         **result
@@ -568,7 +397,7 @@ async def understand_code(request: UnderstandCodeRequest) -> Dict[str, Any]:
 @app.post("/generate_code")
 async def generate_code(request: GenerateCodeRequest) -> Dict[str, Any]:
     """生成代码"""
-    code = code_generator.generate(request.requirement, request.language, request.context)
+    code = await code_generator.generate(request.requirement, request.language, request.context)
     return {
         "success": True,
         "code": code,
@@ -578,7 +407,7 @@ async def generate_code(request: GenerateCodeRequest) -> Dict[str, Any]:
 @app.post("/refactor_code")
 async def refactor_code(request: RefactorCodeRequest) -> Dict[str, Any]:
     """重构代码"""
-    refactored_code = code_refactor.refactor(request.code, request.language, request.goal)
+    refactored_code = await code_refactor.refactor(request.code, request.language, request.goal)
     return {
         "success": True,
         "original_code": request.code,
@@ -589,7 +418,7 @@ async def refactor_code(request: RefactorCodeRequest) -> Dict[str, Any]:
 @app.post("/review_code")
 async def review_code(request: ReviewCodeRequest) -> Dict[str, Any]:
     """审查代码"""
-    review_result = code_reviewer.review(request.code, request.language)
+    review_result = await code_reviewer.review(request.code, request.language)
     return {
         "success": True,
         **review_result

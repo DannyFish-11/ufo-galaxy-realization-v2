@@ -15,7 +15,6 @@ Node 97: Academic Search
 """
 
 import os
-import json
 import logging
 import asyncio
 from datetime import datetime
@@ -48,6 +47,16 @@ IEEE_XPLORE_API_KEY = os.getenv("IEEE_XPLORE_API_KEY", "")
 MEMOS_URL = os.getenv("MEMOS_URL", "http://localhost:5230")
 MEMOS_TOKEN = os.getenv("MEMOS_TOKEN", "")
 NODE_104_URL = os.getenv("NODE_104_AGENTCPM_URL", "http://localhost:8104")
+
+class SourceUnavailable(RuntimeError):
+    """某个论文来源这次没查成(没配密钥、连不上、限流)。"""
+
+
+def _unavailable(source: str, exc: Exception) -> SourceUnavailable:
+    """失败要说出来:回空列表的话,「没查成」和「没有这方面的论文」就分不开了。"""
+    logger.error("%s 搜索失败: %s", source, exc)
+    return SourceUnavailable(f"{source} 没查成:{type(exc).__name__}: {exc}")
+
 
 # 请求模型
 class SearchRequest(BaseModel):
@@ -114,8 +123,7 @@ async def search_semantic_scholar(query: str, max_results: int = 10) -> List[Dic
         return papers
     
     except Exception as e:
-        logger.error(f"Semantic Scholar 搜索失败: {e}")
-        return []
+        raise _unavailable("Semantic Scholar", e) from e
 
 # PubMed 搜索
 async def search_pubmed(query: str, max_results: int = 10) -> List[Dict]:
@@ -176,8 +184,7 @@ async def search_pubmed(query: str, max_results: int = 10) -> List[Dict]:
         return papers
     
     except Exception as e:
-        logger.error(f"PubMed 搜索失败: {e}")
-        return []
+        raise _unavailable("PubMed", e) from e
 
 # 保存到 Memos
 async def save_to_memos(paper: Dict) -> bool:
@@ -238,26 +245,11 @@ async def save_to_memos(paper: Dict) -> bool:
 async def search_ieee_xplore(query: str, max_results: int = 10) -> List[Dict]:
     """搜索 IEEE Xplore 论文
 
-    如果未配置 IEEE_XPLORE_API_KEY，则返回 Mock 数据用于演示。
+    没配 IEEE_XPLORE_API_KEY 时抛错,不编造论文。
     """
+    if not IEEE_XPLORE_API_KEY:
+        raise SourceUnavailable("IEEE Xplore 没配 IEEE_XPLORE_API_KEY")
     try:
-        if not IEEE_XPLORE_API_KEY:
-            logger.warning("未配置 IEEE_XPLORE_API_KEY，返回 Mock 数据")
-            # 返回 Mock 数据（便于演示与测试）
-            return [
-                {
-                    "paper_id": f"IEEE_MOCK_{i}",
-                    "title": f"[IEEE Mock] {query} - Paper {i + 1}",
-                    "authors": ["Author A", "Author B"],
-                    "abstract": f"Mock IEEE Xplore paper about {query}. Configure IEEE_XPLORE_API_KEY for real data.",
-                    "published_date": "2025",
-                    "url": f"https://ieeexplore.ieee.org/document/mock{i}",
-                    "source": "IEEE Xplore",
-                    "tags": ["IEEE Xplore", "Engineering"]
-                }
-                for i in range(min(3, max_results))
-            ]
-
         params = {
             "apikey": IEEE_XPLORE_API_KEY,
             "querytext": query,
@@ -296,8 +288,7 @@ async def search_ieee_xplore(query: str, max_results: int = 10) -> List[Dict]:
         return papers
 
     except Exception as e:
-        logger.error(f"IEEE Xplore 搜索失败: {e}")
-        return []
+        raise _unavailable("IEEE Xplore", e) from e
 
 
 # 引用网络（基于 Semantic Scholar）
@@ -364,8 +355,7 @@ async def get_citation_network(paper_id: str, depth: int = 1) -> Dict:
         logger.error(f"获取引用网络失败: {e}")
         return {
             "paper_id": paper_id,
-            "citations": [],
-            "references": [],
+            "success": False,
             "error": str(e)
         }
 
@@ -446,25 +436,23 @@ async def health_check():
 async def search_papers(request: SearchRequest):
     """搜索学术论文（支持 IEEE Xplore）"""
     try:
-        all_papers = []
-        
-        # 根据来源搜索
-        if request.source in ["all", "arxiv"]:
-            arxiv_papers = await search_arxiv(request.query, request.max_results)
-            all_papers.extend(arxiv_papers)
-        
-        if request.source in ["all", "semantic_scholar"]:
-            semantic_papers = await search_semantic_scholar(request.query, request.max_results)
-            all_papers.extend(semantic_papers)
-        
-        if request.source in ["all", "pubmed"]:
-            pubmed_papers = await search_pubmed(request.query, request.max_results)
-            all_papers.extend(pubmed_papers)
+        searchers = {
+            "arxiv": search_arxiv,
+            "semantic_scholar": search_semantic_scholar,
+            "pubmed": search_pubmed,
+            "ieee": search_ieee_xplore,
+        }
+        wanted = list(searchers) if request.source == "all" else [{"scholar": "semantic_scholar"}.get(request.source, request.source)]
+        if wanted[0] not in searchers:
+            raise HTTPException(status_code=422, detail=f"没有叫 {request.source} 的来源,可选 all / {' / '.join(searchers)}")
+        found = await asyncio.gather(
+            *(searchers[name](request.query, request.max_results) for name in wanted), return_exceptions=True
+        )
+        all_papers = [paper for part in found if isinstance(part, list) for paper in part]
+        failed = {name: str(part) for name, part in zip(wanted, found) if isinstance(part, BaseException)}
+        if len(failed) == len(wanted):
+            raise HTTPException(status_code=502, detail="；".join(failed.values()))
 
-        if request.source in ["all", "ieee"]:
-            ieee_papers = await search_ieee_xplore(request.query, request.max_results)
-            all_papers.extend(ieee_papers)
-        
         # 保存到 Memos
         if request.save_to_memos:
             for paper in all_papers:
@@ -489,9 +477,12 @@ async def search_papers(request: SearchRequest):
             "source": request.source,
             "total_results": len(all_papers),
             "papers": all_papers,
+            "failed_sources": failed,
             "ingested_count": ingested_count,
         }
     
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"搜索失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))

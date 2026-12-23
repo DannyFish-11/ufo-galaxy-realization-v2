@@ -42,7 +42,11 @@ class _TimesOut:
 
 def _run(adapter):
     client = _TimesOut()
-    adapter._client = client
+
+    async def ours():
+        return client
+
+    adapter._get_client = ours
 
     async def go():
         with pytest.raises(httpx.TimeoutException):

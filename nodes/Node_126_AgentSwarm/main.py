@@ -6,10 +6,8 @@ Population-based debate with tournament-style reasoning.
 """
 
 import os
-import json
 import asyncio
 import logging
-import hashlib
 import random
 from typing import Dict, Optional, List, Any, Tuple
 from datetime import datetime
@@ -18,23 +16,22 @@ from enum import Enum
 from dataclasses import dataclass, field
 from abc import ABC, abstractmethod
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import uvicorn
-import httpx
 from nodes.common.cors_config import get_cors_origins
 
 # =============================================================================
 # Configuration
 # =============================================================================
 
-from core.port_config import get_service_port, get_node_port
+from core.port_config import get_service_port
+from nodes.common.main_model import ask
 
 NODE_ID = os.getenv("NODE_ID", "126")
 NODE_NAME = os.getenv("NODE_NAME", "AgentSwarm")
 STATE_MACHINE_URL = os.getenv("STATE_MACHINE_URL", f"http://localhost:{get_service_port('state_machine')}")
-MODEL_ROUTER_URL = os.getenv("MODEL_ROUTER_URL", f"http://localhost:{get_node_port('Node_58_ModelRouter')}")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 # Debate configuration
@@ -147,23 +144,8 @@ class ReasoningAgent(ABC):
 
 
 async def _llm_complete(prompt: str, max_tokens: int = 700) -> str:
-    """Real LLM call via Node_58_ModelRouter's /chat, used by every reasoning agent."""
-    from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-    # Node_58 的 HTTP 面有鉴权：不带身份，每一位辩手的每一步都是 401（全面排查第 7 轮）
-    async with httpx.AsyncClient(timeout=DEBATE_TIMEOUT) as client:
-        resp = await client.post(
-            f"{MODEL_ROUTER_URL}/chat",
-            headers=internal_headers_for(MODEL_ROUTER_URL),
-            json={"prompt": prompt, "max_tokens": max_tokens, "temperature": 0.7},
-        )
-        if resp.status_code >= 400:  # 原样把原因交回去(比如一个模型都没配 → 503),不让它在辩论里变成一句 500
-            try:
-                detail = resp.json().get("detail") or resp.text
-            except ValueError:
-                detail = resp.text
-            raise HTTPException(status_code=503 if resp.status_code == 503 else 502, detail=f"Node_58: {detail}")
-        return resp.json()["response"]
+    """每位辩手的每一步都问你配的主模型。没有可用的模型时 503,原因原样交回去。"""
+    return await asyncio.wait_for(ask(prompt, max_tokens=max_tokens, temperature=0.7), DEBATE_TIMEOUT)
 
 
 def _parse_steps_and_solution(text: str) -> Tuple[List[str], str]:
@@ -248,7 +230,7 @@ _RESPONSE_FORMAT = (
 
 class LLMReasoningAgent(ReasoningAgent):
     """Reasoning agent whose propose/critique/defend are real LLM calls
-    (via Node_58_ModelRouter), differentiated per strategy by
+    (the main model), differentiated per strategy by
     _STRATEGY_INSTRUCTIONS. Concrete strategy subclasses below just fix
     the strategy passed to __init__.
     """
@@ -471,8 +453,7 @@ class DebateOrchestrator:
     ) -> DebateRound:
         """Run proposal round.
 
-        每个 agent 的 propose() 是一次独立的 LLM 调用(真实 httpx 请求打到
-        Node_58),彼此互不依赖——之前用 for + await 顺序跑,N 个 agent 就是
+        每个 agent 的 propose() 是一次独立的模型调用,彼此互不依赖——之前用 for + await 顺序跑,N 个 agent 就是
         N 倍单次调用延迟,不是最慢那个 agent 的延迟。改用 asyncio.gather 真正
         并发,这才是这层"多智能体"名副其实的地方:agent 数量增加不再线性
         拉长这一轮耗时。

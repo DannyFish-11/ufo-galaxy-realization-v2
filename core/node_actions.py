@@ -267,6 +267,7 @@ def list_actions(dir_name: str) -> Tuple[List[NodeAction], str]:
         hit = _CACHE.get(dir_name)
     if hit is not None:
         return hit
+    from core.node_action_permissions import evaluate_action_permission
     from core.node_route_bridge import node_app
 
     info = _load(dir_name)
@@ -285,6 +286,8 @@ def list_actions(dir_name: str) -> Tuple[List[NodeAction], str]:
         actions = _entry_actions(dir_name, info)
         source = "节点入口声明的动作" if actions else "这个节点的入口没有声明它认哪些动作"
     _settle_dispatch_all(actions)
+    # 权限白名单不放行的不列:列出来模型就会去调,调了必被拒(各节点的 call / execute 这类「什么都能转」的入口)
+    actions = [a for a in actions if evaluate_action_permission(dir_name, a.name).allowed]
     with _CACHE_LOCK:
         _CACHE[dir_name] = (actions, source)
     return actions, source

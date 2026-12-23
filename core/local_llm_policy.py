@@ -38,9 +38,6 @@ class LocalModelTimeouts:
 
     RETRY_ON_TIMEOUT = False
     config: Any
-    _client: Any
 
-    async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=local_timeout(self.config.timeout))
-        return self._client
+    def _timeout(self) -> httpx.Timeout:
+        return local_timeout(self.config.timeout)

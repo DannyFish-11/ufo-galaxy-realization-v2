@@ -17,26 +17,22 @@ Version: 5.0.0
 import errno
 import os
 import stat
-import sys
-import json
-import asyncio
 import logging
 import shutil
 import hashlib
 import mimetypes
-import fnmatch
 import tarfile
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Union
+from typing import Annotated, Dict, List, Optional, Any
 from datetime import datetime
 from dataclasses import dataclass, asdict
 from enum import Enum
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel
 import uvicorn
 from nodes.common.cors_config import get_cors_origins
 
@@ -53,7 +49,9 @@ NODE_NAME = os.getenv("NODE_NAME", "FileOperations")
 NODE_PORT = int(os.getenv("NODE_PORT", str(get_node_port("Node_120_File"))))
 STATE_MACHINE_URL = os.getenv("STATE_MACHINE_URL", f"http://localhost:{get_service_port('state_machine')}")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
-WORKSPACE_ROOT = os.getenv("WORKSPACE_ROOT", os.path.join(os.path.expanduser("~"), "workspace"))
+# 默认就是你的主目录:原先是 ~/workspace,桌面、文档、下载里的文件它一个也碰不到。
+# 隐藏目录(密钥之类)和覆盖已有文件由 core/node_action_risk.py 判为「危险」,先问人。
+WORKSPACE_ROOT = os.getenv("WORKSPACE_ROOT") or os.path.expanduser("~")
 MAX_FILE_SIZE = int(os.getenv("MAX_FILE_SIZE", str(100 * 1024 * 1024)))  # 100MB
 
 logging.basicConfig(
@@ -86,8 +84,12 @@ class FileOperation(str, Enum):
     HASH = "hash"
 
 
+#: 路径里的 ~ 就是你的主目录
+UserPath = Annotated[str, AfterValidator(os.path.expanduser)]
+
+
 class ReadRequest(BaseModel):
-    path: str
+    path: UserPath
     encoding: str = "utf-8"
     binary: bool = False
     start_line: Optional[int] = None
@@ -95,40 +97,40 @@ class ReadRequest(BaseModel):
 
 
 class WriteRequest(BaseModel):
-    path: str
+    path: UserPath
     content: str
     encoding: str = "utf-8"
     create_dirs: bool = True
-    overwrite: bool = True
+    overwrite: bool = False  # 覆盖已有文件要明说
 
 
 class AppendRequest(BaseModel):
-    path: str
+    path: UserPath
     content: str
     encoding: str = "utf-8"
     create_if_missing: bool = True
 
 
 class CopyMoveRequest(BaseModel):
-    source: str
-    destination: str
+    source: UserPath
+    destination: UserPath
     overwrite: bool = False
 
 
 class DeleteRequest(BaseModel):
-    path: str
+    path: UserPath
     recursive: bool = False
 
 
 class ListRequest(BaseModel):
-    path: str
+    path: UserPath
     pattern: Optional[str] = None
     recursive: bool = False
     include_hidden: bool = False
 
 
 class SearchRequest(BaseModel):
-    root_path: str
+    root_path: UserPath
     pattern: str
     content_pattern: Optional[str] = None
     max_results: int = 100
@@ -136,24 +138,24 @@ class SearchRequest(BaseModel):
 
 
 class ArchiveRequest(BaseModel):
-    source_paths: List[str]
-    output_path: str
+    source_paths: List[UserPath]
+    output_path: UserPath
     format: str = "zip"  # zip, tar, tar.gz
 
 
 class ExtractRequest(BaseModel):
-    archive_path: str
-    output_dir: str
+    archive_path: UserPath
+    output_dir: UserPath
 
 
 class HashRequest(BaseModel):
-    path: str
+    path: UserPath
     algorithm: str = "sha256"  # md5, sha1, sha256, sha512
 
 
 @dataclass
 class FileInfo:
-    path: str
+    path: UserPath
     name: str
     size: int
     is_file: bool
@@ -531,7 +533,7 @@ class FileService:
             # include_dirs=True 保持与原 rglob/glob 等价：本节点的搜索结果里
             # 目录也是合法条目（get_file_info 会报 is_dir）。
             iterator = iter_tree_files(
-                root, request.pattern, recursive=request.recursive, include_dirs=True
+                root, request.pattern, recursive=request.recursive, include_dirs=True, skip_hidden=True
             )
             
             for item in iterator:

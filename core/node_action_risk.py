@@ -29,7 +29,8 @@
    ``delete`` / ``send`` / ``push`` / ``upload`` / ``reset`` … → ``dangerous``;
 3. 节点的类别(只对会改东西的动作):跑代码的节点 → ``critical``;操控设备、往外发、管密钥与账号、改系统配置的节点 → ``dangerous``;
 4. 逐个点名的(:data:`_NAMED`):读出密钥原文、读环境变量、GET 也会开 PR 的、摄像头取帧 ……
-5. 看参数的(:data:`_METHOD_PARAM_NODES`):通用 HTTP 请求节点,``method`` 不是 GET / HEAD 就是往别人那边写 → ``dangerous``。
+5. 看参数的(:data:`_METHOD_PARAM_NODES`):通用 HTTP 请求节点,``method`` 不是 GET / HEAD 就是往别人那边写 → ``dangerous``;
+   文件节点(:data:`_FILE_NODES`)碰隐藏目录、覆盖已有文件 → ``dangerous``。
 
 纯函数,不做 I/O;给一个动作打档不需要把节点载进来。
 """
@@ -196,6 +197,29 @@ _SAFE_HTTP = frozenset({"GET", "HEAD", "OPTIONS"})
 _METHOD_PARAM_NODES: FrozenSet[int] = frozenset({8, 121})
 _HTTP_WRITE = (DANGEROUS, "向外部服务发会改东西的 HTTP 请求(method 不是 GET/HEAD)")
 
+#: 文件节点(06 / 120):默认能碰整个主目录,所以看这次碰的是什么
+_FILE_NODES: FrozenSet[int] = frozenset({6, 120})
+_PRIVATE_PATH = (DANGEROUS, "碰的是隐藏目录或程序自己的数据(密钥、登录信息、启动脚本多半在这里)")
+_OVERWRITE = (DANGEROUS, "会覆盖已有的文件")
+#: 不带点、但和隐藏目录是一回事的
+_PRIVATE_DIRS = frozenset({"appdata", "library", "ntuser.dat"})
+#: 这些键里是文件内容或要搜的字,不是路径
+_NOT_PATHS = frozenset({"content", "content_pattern", "pattern", "encoding", "format", "algorithm"})
+
+
+def _private_path(params: Optional[Mapping[str, Any]]) -> bool:
+    for key, value in (params or {}).items():
+        if key in _NOT_PATHS:
+            continue
+        for text in value if isinstance(value, (list, tuple)) else (value,):
+            if not isinstance(text, str):
+                continue
+            for part in re.split(r"[\\/]+", text.strip()):
+                if (part.startswith(".") and part.strip(".")) or part.lower() in _PRIVATE_DIRS:
+                    return True
+    return False
+
+
 _NODE_NUM = re.compile(r"^(?:Node_)?(\d+)(?:_|$)")
 
 
@@ -272,6 +296,11 @@ def grade(
             out = out.at_least(Grade(*named))
     if num in _METHOD_PARAM_NODES and any(m.strip().upper() not in _SAFE_HTTP for m in _http_methods(params)):
         out = out.at_least(Grade(*_HTTP_WRITE))
+    if num in _FILE_NODES:
+        if _private_path(params) or (params or {}).get("include_hidden"):
+            out = out.at_least(Grade(*_PRIVATE_PATH))
+        if (params or {}).get("overwrite"):
+            out = out.at_least(Grade(*_OVERWRITE))
     for hit in hits:
         out = out.at_least(hit)
     return out

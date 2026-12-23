@@ -16,6 +16,7 @@ import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
 
+import asyncio
 import os
 import base64
 import logging
@@ -42,8 +43,6 @@ NODE_ID = "93"
 NODE_NAME = "VideoProcessor"
 
 # Environment variables
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 NODE_90_VISION_URL = os.getenv("NODE_90_VISION_URL", "http://localhost:8090")
 
 logging.basicConfig(
@@ -52,6 +51,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Video Processor Node", version="1.0.0")
@@ -71,24 +71,24 @@ install_node_auth(app, "Node_93_VideoProcessor")
 # Pydantic models
 # ---------------------------------------------------------------------------
 
+MAX_VIDEO_BYTES = 500 * 1024 * 1024
+
+
 class AnalyzeFrameRequest(BaseModel):
     image_base64: str
     prompt: str = "Describe what is happening in this video frame in detail."
-    model: str = "gpt-4o"
-    detail: str = "auto"  # low | high | auto
 
 
 class ExtractFramesRequest(BaseModel):
     video_url: str
     max_frames: int = 8
-    strategy: str = "uniform"  # uniform | scene_change | first_last
+    strategy: str = "uniform"  # uniform | first_last
 
 
 class SummarizeVideoRequest(BaseModel):
     frames: List[str]  # list of base64-encoded frame images
     title: Optional[str] = None
     context: Optional[str] = None
-    model: str = "gpt-4o"
 
 
 class McpCallRequest(BaseModel):
@@ -113,150 +113,79 @@ SUPPORTED_IMAGE_FORMATS = ["jpg", "jpeg", "png", "webp", "gif", "bmp"]
 # Business logic helpers
 # ---------------------------------------------------------------------------
 
-async def _openai_vision_call(
-    image_base64: str,
-    prompt: str,
-    model: str = "gpt-4o",
-    detail: str = "auto",
-) -> str:
-    """Call OpenAI vision API with a base64 image and return the text response."""
-    if not OPENAI_API_KEY:
-        raise ValueError("OPENAI_API_KEY is not configured")
-
-    # Detect MIME type from base64 header if present, default to jpeg
-    mime_type = "image/jpeg"
-    raw_b64 = image_base64
-    if image_base64.startswith("data:"):
-        header, raw_b64 = image_base64.split(",", 1)
-        mime_type = header.split(";")[0].replace("data:", "")
-
-    payload = {
-        "model": model,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{raw_b64}",
-                            "detail": detail,
-                        },
-                    },
-                    {"type": "text", "text": prompt},
-                ],
-            }
-        ],
-        "max_tokens": 1024,
-    }
-
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    url = f"{OPENAI_BASE_URL.rstrip('/')}/chat/completions"
-
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.post(url, json=payload, headers=headers)
-        response.raise_for_status()
-
-    data = response.json()
-    return data["choices"][0]["message"]["content"]
-
-
-async def _analyze_single_frame(
-    image_base64: str,
-    prompt: str,
-    model: str,
-    detail: str,
-) -> Dict:
+async def _analyze_single_frame(image_base64: str, prompt: str) -> Dict:
     """Analyze a single frame and return a structured result."""
-    description = await _openai_vision_call(image_base64, prompt, model, detail)
     return {
-        "description": description,
-        "model": model,
+        "description": await ask(prompt, images=[image_base64], max_tokens=1024),
         "prompt": prompt,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
-async def _extract_frames_metadata(
-    video_url: str,
-    max_frames: int,
-    strategy: str,
-) -> Dict:
-    """
-    Extract frame metadata from a video URL.
+def _grab_frames(source: str, max_frames: int, strategy: str) -> Dict:
+    """从视频文件里真取出几帧(jpeg base64)。取不出来就抛错。"""
+    import cv2
 
-    This implementation uses httpx to fetch HTTP headers and compute
-    representative timestamps without requiring a local ffmpeg binary.
-    For production deployments with ffmpeg available, this can be extended
-    to perform real frame extraction.
-    """
-    metadata: Dict[str, Any] = {
-        "video_url": video_url,
-        "strategy": strategy,
-        "max_frames": max_frames,
-        "frames": [],
-    }
-
-    # Fetch HTTP headers to gather duration/size hints
+    capture = cv2.VideoCapture(source)
     try:
-        async with guarded_async_client(timeout=15.0) as client:
-            head_resp = await client.head(video_url, follow_redirects=True)
-        content_length = int(head_resp.headers.get("content-length", 0))
-        content_type = head_resp.headers.get("content-type", "")
-        metadata["content_type"] = content_type
-        metadata["content_length_bytes"] = content_length
-    except Exception as exc:
-        logger.warning("Could not fetch video HEAD for %s: %s", video_url, exc)
-        metadata["content_type"] = "unknown"
-        metadata["content_length_bytes"] = 0
+        total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = capture.get(cv2.CAP_PROP_FPS) or 0.0
+        if not capture.isOpened() or total <= 0 or fps <= 0:
+            raise ValueError("这个文件打不开,或者不是视频")
+        want = max(1, min(max_frames, total, 32))
+        if strategy == "first_last":
+            want = min(2, total)
+        picks = [round(i * (total - 1) / max(want - 1, 1)) for i in range(want)]
+        frames = []
+        for index in picks:
+            capture.set(cv2.CAP_PROP_POS_FRAMES, index)
+            ok, picture = capture.read()
+            if not ok:
+                continue
+            ok, jpeg = cv2.imencode(".jpg", picture)
+            if ok:
+                frames.append(
+                    {
+                        "index": index,
+                        "timestamp_s": round(index / fps, 2),
+                        "image_base64": base64.b64encode(jpeg.tobytes()).decode(),
+                    }
+                )
+        if not frames:
+            raise ValueError("视频能打开,但一帧都读不出来")
+        return {"duration_s": round(total / fps, 2), "frame_count": len(frames), "frames": frames}
+    finally:
+        capture.release()
 
-    # Generate representative timestamps based on strategy
-    # Without ffmpeg we approximate using equal intervals over an assumed duration
-    assumed_duration_s = 60  # default assumption when duration is unknown
-    if strategy == "first_last":
-        timestamps = [0.0, float(assumed_duration_s)]
-    elif strategy == "scene_change":
-        # Approximate scene boundaries at regular intervals
-        step = assumed_duration_s / max(max_frames, 1)
-        timestamps = [round(i * step, 2) for i in range(max_frames)]
-    else:  # uniform
-        if max_frames == 1:
-            timestamps = [assumed_duration_s / 2]
-        else:
-            step = assumed_duration_s / (max_frames - 1)
-            timestamps = [round(i * step, 2) for i in range(max_frames)]
 
-    metadata["assumed_duration_s"] = assumed_duration_s
-    metadata["frames"] = [
-        {
-            "index": idx,
-            "timestamp_s": ts,
-            "extraction_note": (
-                "Timestamp computed analytically; "
-                "real frame extraction requires ffmpeg."
-            ),
-        }
-        for idx, ts in enumerate(timestamps)
-    ]
-    metadata["frame_count"] = len(metadata["frames"])
-    return metadata
+async def _extract_frames(video_url: str, max_frames: int, strategy: str) -> Dict:
+    """取关键帧。``video_url`` 是 http(s) 地址(先下载到临时文件)或本机文件路径。"""
+    import tempfile
+
+    if not video_url.startswith(("http://", "https://")):
+        path = os.path.expanduser(video_url)
+        if not os.path.isfile(path):
+            raise ValueError(f"没有这个文件:{video_url}")
+        return await asyncio.to_thread(_grab_frames, path, max_frames, strategy)
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "video")
+        async with guarded_async_client(timeout=60.0) as client:
+            async with client.stream("GET", video_url, follow_redirects=True) as resp:
+                resp.raise_for_status()
+                with open(path, "wb") as f:
+                    async for chunk in resp.aiter_bytes():
+                        f.write(chunk)
+                        if f.tell() > MAX_VIDEO_BYTES:
+                            raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024 // 1024} MB,没有处理")
+        return await asyncio.to_thread(_grab_frames, path, max_frames, strategy)
 
 
 async def _summarize_video_from_frames(
     frames: List[str],
     title: Optional[str],
     context: Optional[str],
-    model: str,
 ) -> Dict:
-    """Generate a video summary by asking the LLM to analyze multiple frames."""
-    if not OPENAI_API_KEY:
-        raise ValueError("OPENAI_API_KEY is not configured")
-
-    # Build a multi-image message
-    content: List[Dict] = []
+    """Generate a video summary by asking the main model to look at the frames in order."""
 
     system_context = "You are an expert video analyst."
     if context:
@@ -272,52 +201,11 @@ async def _summarize_video_from_frames(
         "4. Any notable objects, people, or text visible."
     )
 
-    for idx, frame_b64 in enumerate(frames):
-        mime_type = "image/jpeg"
-        raw_b64 = frame_b64
-        if frame_b64.startswith("data:"):
-            header, raw_b64 = frame_b64.split(",", 1)
-            mime_type = header.split(";")[0].replace("data:", "")
-
-        content.append(
-            {
-                "type": "image_url",
-                "image_url": {
-                    "url": f"data:{mime_type};base64,{raw_b64}",
-                    "detail": "low",
-                },
-            }
-        )
-        content.append({"type": "text", "text": f"[Frame {idx + 1}]"})
-
-    content.append({"type": "text", "text": user_text})
-
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_context},
-            {"role": "user", "content": content},
-        ],
-        "max_tokens": 2048,
-    }
-
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    url = f"{OPENAI_BASE_URL.rstrip('/')}/chat/completions"
-
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        response = await client.post(url, json=payload, headers=headers)
-        response.raise_for_status()
-
-    data = response.json()
-    summary_text = data["choices"][0]["message"]["content"]
+    summary_text = await ask(user_text, system=system_context, images=frames, max_tokens=2048)
 
     return {
         "summary": summary_text,
         "frames_analyzed": len(frames),
-        "model": model,
         "title": title,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -345,8 +233,7 @@ async def health_check():
         "status": "healthy",
         "node": "Node_93_VideoProcessor",
         "version": "1.0.0",
-        "openai_configured": bool(OPENAI_API_KEY),
-        "openai_base_url": OPENAI_BASE_URL,
+        "model_configured": configured(),
         "node_90_vision_url": NODE_90_VISION_URL,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -359,8 +246,7 @@ async def node_status():
         "node_name": NODE_NAME,
         "port": port,
         "status": "running",
-        "openai_configured": bool(OPENAI_API_KEY),
-        "openai_base_url": OPENAI_BASE_URL,
+        "model_configured": configured(),
         "node_90_vision_url": NODE_90_VISION_URL,
         "supported_video_formats": SUPPORTED_VIDEO_FORMATS,
         "supported_image_formats": SUPPORTED_IMAGE_FORMATS,
@@ -375,15 +261,13 @@ async def analyze_frame(request: AnalyzeFrameRequest):
         result = await _analyze_single_frame(
             request.image_base64,
             request.prompt,
-            request.model,
-            request.detail,
         )
         return {"success": True, **result}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except httpx.HTTPStatusError as exc:
-        logger.error("OpenAI API error: %s", exc)
-        raise HTTPException(status_code=502, detail=f"OpenAI API error: {exc.response.status_code}")
+        logger.error("视频地址回了错误: %s", exc)
+        raise HTTPException(status_code=502, detail=f"视频地址回了错误: {exc.response.status_code}")
     except Exception as exc:
         logger.error("analyze_frame error: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -391,9 +275,9 @@ async def analyze_frame(request: AnalyzeFrameRequest):
 
 @app.post("/extract_frames")
 async def extract_frames(request: ExtractFramesRequest):
-    """Extract keyframe metadata from a video URL."""
+    """从视频里取出几帧图片(网址或本机文件)。"""
     try:
-        result = await _extract_frames_metadata(
+        result = await _extract_frames(
             request.video_url,
             request.max_frames,
             request.strategy,
@@ -414,14 +298,13 @@ async def summarize_video(request: SummarizeVideoRequest):
             request.frames,
             request.title,
             request.context,
-            request.model,
         )
         return {"success": True, **result}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except httpx.HTTPStatusError as exc:
-        logger.error("OpenAI API error: %s", exc)
-        raise HTTPException(status_code=502, detail=f"OpenAI API error: {exc.response.status_code}")
+        logger.error("视频地址回了错误: %s", exc)
+        raise HTTPException(status_code=502, detail=f"视频地址回了错误: {exc.response.status_code}")
     except Exception as exc:
         logger.error("summarize_video error: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -447,13 +330,13 @@ async def mcp_call(request: McpCallRequest):
         if tool == "analyze_frame":
             req = AnalyzeFrameRequest(**params)
             result = await _analyze_single_frame(
-                req.image_base64, req.prompt, req.model, req.detail
+                req.image_base64, req.prompt
             )
             return {"success": True, "tool": tool, "data": result}
 
         elif tool == "extract_frames":
             req = ExtractFramesRequest(**params)
-            result = await _extract_frames_metadata(
+            result = await _extract_frames(
                 req.video_url, req.max_frames, req.strategy
             )
             return {"success": True, "tool": tool, "data": result}
@@ -463,7 +346,7 @@ async def mcp_call(request: McpCallRequest):
             if not req.frames:
                 return {"success": False, "error": "frames list is empty"}
             result = await _summarize_video_from_frames(
-                req.frames, req.title, req.context, req.model
+                req.frames, req.title, req.context
             )
             return {"success": True, "tool": tool, "data": result}
 

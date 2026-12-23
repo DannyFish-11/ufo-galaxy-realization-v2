@@ -9,19 +9,19 @@ logger = logging.getLogger(__name__)
 
 import os
 import io
-import json
 import shutil
 import zipfile
 import tarfile
 import hashlib
 import mimetypes
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import List, Optional
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from core.fs_walk import iter_tree_files
 from nodes.common.cors_config import get_cors_origins
 
 from nodes.common.node_auth import install_node_auth
@@ -34,7 +34,7 @@ app.add_middleware(CORSMiddleware, allow_origins=get_cors_origins(), allow_crede
 install_node_auth(app, "Node_06_Filesystem")
 
 # 基础目录（从环境变量读取）
-BASE_DIR = os.getenv("FILESYSTEM_BASE_DIR", "/tmp/filesystem")
+BASE_DIR = os.getenv("FILESYSTEM_BASE_DIR") or os.path.expanduser("~")
 os.makedirs(BASE_DIR, exist_ok=True)
 
 class FileInfo(BaseModel):
@@ -55,9 +55,12 @@ class FilesystemManager:
 
     def _resolve_path(self, path: str) -> Path:
         """解析并验证路径"""
-        # 移除开头的斜杠
-        path = path.lstrip("/")
-        full_path = (self.base_dir / path).resolve()
+        # 本来就在根目录里的绝对路径照原样用;别的开头的「/」按根目录算
+        given = Path(os.path.expanduser(path))
+        if given.is_absolute() and given.resolve().is_relative_to(self.base_dir):
+            full_path = given.resolve()
+        else:
+            full_path = (self.base_dir / path.lstrip("/")).resolve()
 
         # 安全检查:必须落在 base_dir 内。原来用无分隔符的 str.startswith 前缀判断,
         # base=/data/fs 时 /data/fs_evil/... 会被误判为"在内部" → 沙箱逃逸(可读写/
@@ -126,9 +129,15 @@ class FilesystemManager:
         with open(full_path, 'rb') as f:
             return f.read()
 
-    def write_file(self, path: str, content: bytes, append: bool = False) -> FileInfo:
+    @staticmethod
+    def _keep_existing(full_path: Path, overwrite: bool) -> None:
+        if full_path.exists() and not overwrite:
+            raise HTTPException(status_code=409, detail=f"{full_path} 已经有了,没有动它;确定要覆盖就传 overwrite=true")
+
+    def write_file(self, path: str, content: bytes, append: bool = False, overwrite: bool = False) -> FileInfo:
         """写入文件"""
         full_path = self._resolve_path(path)
+        self._keep_existing(full_path, append or overwrite)
 
         # 检查文件大小限制
         if len(content) > self.max_file_size:
@@ -163,26 +172,28 @@ class FilesystemManager:
         full_path.mkdir(parents=True, exist_ok=True)
         return self._get_file_info(full_path)
 
-    def move_file(self, source: str, destination: str) -> FileInfo:
+    def move_file(self, source: str, destination: str, overwrite: bool = False) -> FileInfo:
         """移动/重命名文件"""
         src_path = self._resolve_path(source)
         dst_path = self._resolve_path(destination)
 
         if not src_path.exists():
             raise self._not_found("Source", src_path)
+        self._keep_existing(dst_path, overwrite)
 
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src_path), str(dst_path))
 
         return self._get_file_info(dst_path)
 
-    def copy_file(self, source: str, destination: str) -> FileInfo:
+    def copy_file(self, source: str, destination: str, overwrite: bool = False) -> FileInfo:
         """复制文件"""
         src_path = self._resolve_path(source)
         dst_path = self._resolve_path(destination)
 
         if not src_path.exists():
             raise self._not_found("Source", src_path)
+        self._keep_existing(dst_path, overwrite)
 
         dst_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -198,7 +209,7 @@ class FilesystemManager:
         full_path = self._resolve_path(path)
         results = []
 
-        for item in full_path.rglob(f"*{pattern}*"):
+        for item in iter_tree_files(full_path, f"*{pattern}*", include_dirs=True, skip_hidden=True):
             try:
                 results.append(self._get_file_info(item))
             except Exception as exc:
@@ -330,11 +341,12 @@ class WriteFileRequest(BaseModel):
     path: str
     content: str
     append: bool = False
+    overwrite: bool = False
 
 @app.post("/write")
 async def write_file(request: WriteFileRequest):
     """写入文件"""
-    return fs_manager.write_file(request.path, request.content.encode(), request.append)
+    return fs_manager.write_file(request.path, request.content.encode(), request.append, request.overwrite)
 
 @app.post("/upload")
 async def upload_file(path: str = "", file: UploadFile = File(...)):
@@ -356,16 +368,17 @@ async def create_directory(path: str):
 class MoveRequest(BaseModel):
     source: str
     destination: str
+    overwrite: bool = False
 
 @app.post("/move")
 async def move_file(request: MoveRequest):
     """移动/重命名文件"""
-    return fs_manager.move_file(request.source, request.destination)
+    return fs_manager.move_file(request.source, request.destination, request.overwrite)
 
 @app.post("/copy")
 async def copy_file(request: MoveRequest):
     """复制文件"""
-    return fs_manager.copy_file(request.source, request.destination)
+    return fs_manager.copy_file(request.source, request.destination, request.overwrite)
 
 @app.get("/search")
 async def search_files(pattern: str, path: str = ""):

@@ -32,7 +32,6 @@ _ACTION_MAP: Dict[str, Dict[str, str]] = {
         "execute": "execute",
         "get_node_instance": "get_node_instance",
         "initialize": "initialize",
-        "quick_ocr": "quick_ocr",
         "shutdown": "shutdown",
     },
     "Node_17_EdgeTTS": {"execute": "execute", "get_node_instance": "get_node_instance"},

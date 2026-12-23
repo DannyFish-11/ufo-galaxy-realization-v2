@@ -18,7 +18,6 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -42,13 +41,11 @@ logger = logging.getLogger(__name__)
 NODE_ID = "114"
 NODE_NAME = "DocumentIntelligence"
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 MAX_DOCUMENT_SIZE_MB = int(os.getenv("MAX_DOCUMENT_SIZE_MB", "10"))
 
 _start_time = datetime.now()
 
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title=f"Node {NODE_ID} - {NODE_NAME}", version="1.0.0")
@@ -104,14 +101,6 @@ class MCPCallRequest(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _require_openai():
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="OPENAI_API_KEY is not configured. Set the environment variable to use AI features.",
-        )
-
-
 def _clean_text(raw: str, fmt: str) -> str:
     if fmt == "html":
         raw = re.sub(r"<[^>]+>", " ", raw)
@@ -124,29 +113,8 @@ def _clean_text(raw: str, fmt: str) -> str:
     return raw
 
 
-async def _openai_chat(system_prompt: str, user_content: str) -> str:
-    _require_openai()
-    payload = {
-        "model": OPENAI_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-        "temperature": 0.2,
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            f"{OPENAI_BASE_URL}/chat/completions",
-            json=payload,
-            headers=headers,
-        )
-        resp.raise_for_status()
-    data = resp.json()
-    return data["choices"][0]["message"]["content"].strip()
+async def _chat(system_prompt: str, user_content: str) -> str:
+    return await ask(user_content, system=system_prompt, temperature=0.2)
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +127,7 @@ async def health():
         "status": "healthy",
         "node": "Node_114_DocumentIntelligence",
         "version": "1.0.0",
-        "openai_configured": bool(OPENAI_API_KEY),
+        "model_configured": configured(),
     }
 
 
@@ -172,9 +140,7 @@ async def status():
         "status": "running",
         "uptime_seconds": uptime,
         "config": {
-            "model": OPENAI_MODEL,
-            "openai_base_url": OPENAI_BASE_URL,
-            "openai_configured": bool(OPENAI_API_KEY),
+            "model_configured": configured(),
             "max_document_size_mb": MAX_DOCUMENT_SIZE_MB,
         },
     }
@@ -251,7 +217,7 @@ async def _summarize(text: str, max_length: int, style: str) -> Dict[str, Any]:
     }
     instruction = style_instructions.get(style, style_instructions["brief"])
     system = f"You are a document summarization assistant. {instruction} Return only the summary."
-    summary = await _openai_chat(system, text[:8000])
+    summary = await _chat(system, text[:8000])
     return {
         "summary": summary,
         "original_length": len(text),
@@ -274,7 +240,7 @@ async def _extract_info(text: str, fields: List[str]) -> Dict[str, Any]:
         "Return a valid JSON object where each key is one of the requested fields. "
         "If a field is not found, use null. For list fields (entities, keywords, tables), return arrays."
     )
-    raw = await _openai_chat(system, text[:8000])
+    raw = await _chat(system, text[:8000])
     try:
         json_match = re.search(r"\{.*\}", raw, re.DOTALL)
         result = json.loads(json_match.group(0)) if json_match else {}
@@ -295,7 +261,7 @@ async def _qa(document: str, question: str) -> Dict[str, Any]:
         "from the provided document. If the answer is not in the document, say so clearly."
     )
     user_content = f"Document:\n{document[:6000]}\n\nQuestion: {question}"
-    answer = await _openai_chat(system, user_content)
+    answer = await _chat(system, user_content)
     return {"question": question, "answer": answer}
 
 
@@ -313,7 +279,7 @@ async def _classify(text: str, categories: List[str]) -> Dict[str, Any]:
         "Return a JSON object with keys: 'category' (the chosen category string) and 'confidence' (0.0-1.0) "
         "and 'reasoning' (brief explanation)."
     )
-    raw = await _openai_chat(system, text[:4000])
+    raw = await _chat(system, text[:4000])
     try:
         json_match = re.search(r"\{.*\}", raw, re.DOTALL)
         result = json.loads(json_match.group(0)) if json_match else {"category": raw, "confidence": 1.0}

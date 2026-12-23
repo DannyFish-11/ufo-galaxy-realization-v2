@@ -10,22 +10,6 @@ import asyncio
 
 logger = logging.getLogger("Node_130_AutonomousCoding")
 
-_engine = None
-
-
-def _get_engine():
-    """Lazy-init the coding engine."""
-    global _engine
-    if _engine is None:
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        if project_root not in sys.path:
-            sys.path.insert(0, project_root)
-        from enhancements.coding.autonomous_coding_engine_v2 import AutonomousCodingEngineV2
-        _engine = AutonomousCodingEngineV2(workspace_root=project_root)
-        logger.info("AutonomousCodingEngineV2 initialized")
-    return _engine
-
-
 def _run_async(coro):
     """Run async coroutine from sync context."""
     try:
@@ -44,12 +28,12 @@ def _run_async(coro):
 
 
 def actions() -> dict:
-    """``execute`` 认的编码任务(模型的节点目录 nodes__list 照这个列)。会改 workspace_root 下的文件。"""
+    """``execute`` 认的编码任务(模型的节点目录 nodes__list 照这个列)。回新代码,不替你改原文件;写测试时测试文件存进 workspace_root 并跑一遍。"""
     params = [
         {"name": "description", "type": "str", "required": True, "note": "要做什么"},
         {"name": "target_files", "type": "List[str]", "required": False},
         {"name": "language", "type": "str", "required": False, "note": "默认 python"},
-        {"name": "workspace_root", "type": "str", "required": False},
+        {"name": "workspace_root", "type": "str", "required": False, "note": "项目目录,默认你的主目录"},
     ]
     words = {
         "generate_code": "按描述写新功能的代码",
@@ -100,13 +84,16 @@ def execute(action: str, params: dict = None) -> dict:
         if task_type is None:
             return {"success": False, "error": f"Unknown action: {action}. Use one of: {list(task_type_map.keys())}"}
 
-        engine = _get_engine()
+        from enhancements.coding.autonomous_coding_engine_v2 import AutonomousCodingEngineV2
+
+        workspace = os.path.expanduser(params.get("workspace_root") or "~")
+        engine = AutonomousCodingEngineV2(workspace_root=workspace)
         ctx = CodingContext(
             task_type=task_type,
             description=params.get("description", ""),
             target_files=params.get("target_files", []),
             language=params.get("language", "python"),
-            workspace_root=params.get("workspace_root", engine.workspace_root),
+            workspace_root=workspace,
         )
 
         result = _run_async(engine.execute_task(ctx))
@@ -115,6 +102,7 @@ def execute(action: str, params: dict = None) -> dict:
             "code_changes": result.code_changes,
             "explanation": result.explanation,
             "quality_score": result.quality_score,
+            "error": "；".join(result.errors),
             "errors": result.errors,
             "warnings": result.warnings,
         }

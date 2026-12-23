@@ -104,6 +104,7 @@ def iter_tree_files(
     recursive: bool = True,
     skip_dirs: Sequence[str] | frozenset = (),
     include_dirs: bool = False,
+    skip_hidden: bool = False,
     unreadable: Optional[List[str]] = None,
 ) -> Iterator[Path]:
     """遍历 ``root`` 下匹配 ``pattern`` 的条目,**目录在脚下消失不会打断整轮**。
@@ -123,6 +124,7 @@ def iter_tree_files(
             所以替换那种调用、而下游又确实用得到目录时(如 Node_120 的文件搜索会把目录
             也报进结果),必须开这个开关才等价。默认关是因为绝大多数调用方紧接着就
             ``read_text``,拿到目录只会走进异常分支。
+        skip_hidden: 不看以 ``.`` 开头的文件和目录(``.ssh``、``.git`` 这类)。
         unreadable: 可选列表;遍历途中消失或读不到的目录路径会被追加进来。
             传 ``None`` 即不关心 —— 但**降级本身仍然发生**,只是没人接收。
 
@@ -149,6 +151,9 @@ def iter_tree_files(
         if skip:
             # 原地改 dirnames 才能真正阻止 os.walk 下降(topdown 的契约)。
             dirnames[:] = [d for d in dirnames if d not in skip]
+        if skip_hidden:
+            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            filenames = [f for f in filenames if not f.startswith(".")]
 
         # 先把"要产出的目录"抄下来,再决定"要不要下降" —— 两件事必须分开。
         # 合在一起写过一版:``recursive=False`` 时先把 dirnames 清空再取名字,于是

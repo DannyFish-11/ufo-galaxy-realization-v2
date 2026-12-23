@@ -43,7 +43,7 @@ class FusionNode:
         except Exception as e:
             logger.error(f"❌ {self.node_id} failed to load logic: {e}")
 
-    async def execute(self, command, **params):
+    async def execute(self, command, /, **params):
         if not self.instance:
             return {"success": False, "error": "Logic not loaded"}
         try:

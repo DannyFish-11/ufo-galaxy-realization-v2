@@ -30,13 +30,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FLAGGED_FILES = {
     "nodes/Node_08_Fetch/main.py": 0,
     "nodes/Node_105_UnifiedKnowledgeBase/main.py": 1,
-    "nodes/Node_119_BenchmarkEval/main.py": 1,
+    "nodes/Node_119_BenchmarkEval/main.py": 0,
     "nodes/Node_121_Web/main.py": 0,
-    "nodes/Node_15_OCR/main.py": 1,
+    "nodes/Node_15_OCR/main.py": 0,
     "nodes/Node_26_Discord/main.py": 1,
     "nodes/Node_76_AlertManager/main.py": 1,
     "nodes/Node_86_SpeechProcessor/main.py": 9,
-    "nodes/Node_93_VideoProcessor/main.py": 2,
+    "nodes/Node_93_VideoProcessor/main.py": 0,
 }
 
 

@@ -19,7 +19,7 @@ import asyncio
 import logging
 import subprocess
 import tempfile
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Any, Tuple
 from dataclasses import dataclass, field
 from enum import Enum
 from datetime import datetime
@@ -30,8 +30,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from enhancements.coding.llm_code_generator import (
     LLMCodeGenerator,
-    LLMConfig,
-    LLMProvider,
     CodeGenerationRequest,
     CodeGenerationResult
 )
@@ -294,12 +292,11 @@ class AutonomousCodingEngineV2:
     def __init__(
         self,
         workspace_root: str = "",
-        llm_config: Optional[LLMConfig] = None
     ):
         self.workspace_root = workspace_root or os.getcwd()
         
         # 初始化 LLM 代码生成器
-        self.llm_generator = LLMCodeGenerator(llm_config)
+        self.llm_generator = LLMCodeGenerator()
         
         # 初始化分析器和测试运行器
         self.analyzer = CodeAnalyzer()
@@ -308,7 +305,7 @@ class AutonomousCodingEngineV2:
         # 编程历史
         self.history: List[Dict[str, Any]] = []
     
-    async def execute_task(self, context: CodingContext) -> CodingResult:
+    async def execute_task(self, context: CodingContext, *, may_fix: bool = True) -> CodingResult:
         """执行编程任务"""
         logger.info(f"Executing coding task: {context.task_type.value}")
         
@@ -331,6 +328,8 @@ class AutonomousCodingEngineV2:
             
             # 3. 分析生成的代码
             for file_path, code in result.code_changes.items():
+                if not file_path.endswith(".py"):
+                    continue  # 下面查的是 Python 语法
                 syntax_ok, syntax_errors = self.analyzer.analyze_syntax(code, file_path)
                 
                 if not syntax_ok:
@@ -349,7 +348,7 @@ class AutonomousCodingEngineV2:
                 result.quality_score = max(result.quality_score, quality)
             
             # 4. 如果有语法错误，尝试修复
-            if result.errors:
+            if result.errors and may_fix:
                 logger.info("Attempting to fix syntax errors...")
                 fixed_result = await self._fix_errors(context, result)
                 if fixed_result.success:
@@ -428,25 +427,34 @@ class AutonomousCodingEngineV2:
             language=context.language,
             constraints=context.constraints
         )
-        return await self.llm_generator.client.generate_code(request)
+        return await self.llm_generator.generate_code(request)
     
     async def _fix_errors(self, context: CodingContext, result: CodingResult) -> CodingResult:
         """尝试修复错误"""
         fix_context = CodingContext(
             task_type=CodingTaskType.BUG_FIX,
-            description=f"Fix the following errors:\n" + "\n".join(result.errors),
+            description="Fix the following errors:\n" + "\n".join(result.errors),
             target_files=list(result.code_changes.keys()),
             existing_code=result.code_changes,
             language=context.language
         )
         
-        return await self.execute_task(fix_context)
+        # 只补修一次:模型一直给出有语法错的代码时,这里原先会没完没了地调自己
+        return await self.execute_task(fix_context, may_fix=False)
     
+    def _inside(self, file_path: str) -> str:
+        """文件在工作目录里的真实路径;跑到外面去的(``../``、软链、别处的绝对路径)不认。"""
+        root = os.path.realpath(self.workspace_root)
+        full = os.path.realpath(os.path.join(root, file_path))
+        if os.path.commonpath([root, full]) != root:
+            raise ValueError(f"{file_path} 在工作目录 {root} 之外")
+        return full
+
     def _read_existing_code(self, target_files: List[str]) -> Dict[str, str]:
         """读取现有代码"""
         code = {}
         for file_path in target_files:
-            full_path = os.path.join(self.workspace_root, file_path)
+            full_path = self._inside(file_path)
             if os.path.exists(full_path):
                 try:
                     with open(full_path, 'r') as f:
@@ -457,7 +465,7 @@ class AutonomousCodingEngineV2:
     
     def _save_code(self, file_path: str, code: str):
         """保存代码到文件"""
-        full_path = os.path.join(self.workspace_root, file_path)
+        full_path = self._inside(file_path)
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
         with open(full_path, 'w') as f:
             f.write(code)

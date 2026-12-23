@@ -9,13 +9,13 @@ It cannot communicate with other L3 nodes or the internet.
 import asyncio
 import logging
 import os
-import subprocess
+import shlex
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Dict, List, Optional
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -316,7 +316,6 @@ class ADBController:
     
     async def _screenshot(self, device: str, params: Dict) -> Dict:
         """Take screenshot."""
-        import base64
         import tempfile
 
         # Create temp file
@@ -330,39 +329,30 @@ class ADBController:
             # Pull to local
             await self._run_adb(["pull", "/sdcard/screenshot.png", temp_path], device)
             
-            # Read and encode
-            with open(temp_path, "rb") as f:
-                screenshot_data = base64.b64encode(f.read()).decode()
-            
             # Clean up device
             await self._run_adb(["shell", "rm", "/sdcard/screenshot.png"], device)
             
             return {
                 "action": "screenshot",
                 "format": "png",
-                "encoding": "base64",
-                "data": screenshot_data[:100] + "...",  # Truncate for response
-                "size_bytes": len(screenshot_data),
+                "path": temp_path,
+                "size_bytes": os.path.getsize(temp_path),
                 "device": device,
                 "success": True
             }
             
         except Exception as e:
-            # Return mock screenshot
-            return await self._mock_execute("screenshot", params)
-        finally:
-            # Clean up temp file
-            try:
-                os.unlink(temp_path)
-            except OSError:
-                pass
+            os.unlink(temp_path)
+            if isinstance(e, ADBNotAvailableError):
+                return await self._mock_execute("screenshot", params)
+            raise
     
     async def _input_text(self, device: str, params: Dict) -> Dict:
         """Input text."""
         text = params.get("text", "")
 
-        # Escape special characters
-        escaped = text.replace(" ", "%s").replace("'", "\\'")
+        # adb 把这段交给手机上的 shell:整段引起来,免得文字里的 ; & $ 被当成命令跑
+        escaped = shlex.quote(text.replace(" ", "%s"))
 
         try:
             await self._run_adb(["shell", "input", "text", escaped], device)
@@ -544,6 +534,70 @@ async def execute_action(request: ADBRequest):
             error=str(e),
             execution_time_ms=execution_time
         )
+
+# 每个动作各有一条路由:目录(nodes__list)照路由列动作和参数,只有一条 /execute 的话,模型看不出它会点、会滑。
+
+class _OnDevice(BaseModel):
+    device: Optional[str] = Field(default=None, description="设备序列号,不给就用当前那台")
+
+class TapRequest(_OnDevice):
+    x: int
+    y: int
+
+class SwipeRequest(_OnDevice):
+    x1: int
+    y1: int
+    x2: int
+    y2: int
+    duration: int = Field(default=300, description="毫秒")
+
+class InputRequest(_OnDevice):
+    text: str
+
+class KeyeventRequest(_OnDevice):
+    keycode: str = Field(..., description="如 KEYCODE_BACK 或 4")
+
+class ShellRequest(_OnDevice):
+    command: str
+
+async def _act(action: str, body: BaseModel) -> Dict:
+    return await adb_controller.execute(action, body.model_dump(exclude_none=True))
+
+@app.post("/tap")
+async def tap(body: TapRequest):
+    """点一下屏幕"""
+    _require("tap")
+    return await _act("tap", body)
+
+@app.post("/swipe")
+async def swipe(body: SwipeRequest):
+    """从一点滑到另一点"""
+    _require("swipe")
+    return await _act("swipe", body)
+
+@app.post("/input")
+async def input_text(body: InputRequest):
+    """往当前输入框里打字"""
+    _require("input")
+    return await _act("input", body)
+
+@app.post("/keyevent")
+async def keyevent(body: KeyeventRequest):
+    """按一个系统键"""
+    _require("keyevent")
+    return await _act("keyevent", body)
+
+@app.post("/shell")
+async def shell(body: ShellRequest):
+    """在手机上跑一条 shell 命令"""
+    _require("shell")
+    return await _act("shell", body)
+
+@app.post("/screenshot")
+async def screenshot(body: _OnDevice):
+    """截屏,存成本机的一个 png 文件"""
+    _require("screenshot")
+    return await _act("screenshot", body)
 
 @app.get("/devices")
 async def get_devices():

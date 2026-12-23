@@ -17,7 +17,6 @@ Node_103_KnowledgeGraph - 知识图谱和推理引擎
 日期：2026-01-22
 作者：Manus AI
 """
-import asyncio
 
 
 import os
@@ -25,15 +24,16 @@ import json
 import sqlite3
 import hashlib
 from datetime import datetime
-from typing import List, Dict, Any, Optional, Set, Tuple
+from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass, asdict
-from collections import defaultdict, deque
+from collections import deque
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
 
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node_103_KnowledgeGraph", version="1.0.0")
@@ -54,8 +54,6 @@ install_node_auth(app, "Node_103_KnowledgeGraph")
 # ============================================================================
 
 DB_PATH = os.getenv("KNOWLEDGE_DB_PATH", "/tmp/galaxy_knowledge.db")
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_API_BASE = os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com")
 
 # ============================================================================
 # 数据模型
@@ -370,75 +368,21 @@ class ReasoningEngine:
         
         return paths
     
-    def reason(self, facts: List[str], question: str) -> ReasoningResult:
-        """推理"""
-        # 简单的基于规则的推理
-        reasoning_path = []
-        conclusion = "无法推理出结论"
-        confidence = 0.0
-        
-        # 使用 LLM 进行推理
-        if DEEPSEEK_API_KEY:
-            llm_result = self._llm_reason(facts, question)
-            if llm_result:
-                conclusion = llm_result.get("conclusion", conclusion)
-                confidence = llm_result.get("confidence", 0.5)
-                reasoning_path = llm_result.get("reasoning_path", [])
-        
-        explanation = f"基于 {len(facts)} 个事实进行推理"
-        
+    async def reason(self, facts: List[str], question: str) -> ReasoningResult:
+        """让主模型根据给定的事实作答"""
+        facts_str = "\n".join(f"{i}. {fact}" for i, fact in enumerate(facts, 1))
+        conclusion = await ask(
+            f"已知事实:\n{facts_str}\n\n问题: {question}\n\n请进行推理并给出结论。",
+            system="你是一个逻辑推理专家，帮助用户基于已知事实进行推理。",
+            temperature=0.3,
+        )
         return ReasoningResult(
             conclusion=conclusion,
-            confidence=confidence,
-            reasoning_path=reasoning_path,
-            explanation=explanation
+            confidence=0.8,
+            reasoning_path=facts,
+            explanation=f"基于 {len(facts)} 个事实进行推理",
         )
-    
-    def _llm_reason(self, facts: List[str], question: str) -> Optional[Dict[str, Any]]:
-        """使用 LLM 进行推理"""
-        try:
-            import httpx
-            
-            facts_str = "\n".join([f"{i+1}. {fact}" for i, fact in enumerate(facts)])
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-chat",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个逻辑推理专家，帮助用户基于已知事实进行推理。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"已知事实:\n{facts_str}\n\n问题: {question}\n\n请进行推理并给出结论。"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                conclusion = result["choices"][0]["message"]["content"]
-                
-                return {
-                    "conclusion": conclusion,
-                    "confidence": 0.8,
-                    "reasoning_path": facts
-                }
-            else:
-                return None
-        
-        except Exception as e:
-            return None
-    
+
     def find_related(self, entity_id: str, max_hops: int = 2) -> List[Tuple[str, int]]:
         """查找相关实体"""
         related = {}
@@ -484,7 +428,7 @@ async def health():
         "version": "1.0.0",
         "name": "Node_103_KnowledgeGraph",
         "database": os.path.exists(DB_PATH),
-        "deepseek_configured": bool(DEEPSEEK_API_KEY),
+        "model_configured": configured(),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -583,9 +527,7 @@ async def find_path(request: FindPathRequest) -> Dict[str, Any]:
 @app.post("/reason")
 async def reason(request: ReasonRequest) -> Dict[str, Any]:
     """推理"""
-    # reason() 内部 _llm_reason 走同步 httpx.post(超时最长 30s),直接在事件循环里跑
-    # 会冻结整个节点。卸载到线程。
-    result = await asyncio.to_thread(reasoning_engine.reason, request.facts, request.question)
+    result = await reasoning_engine.reason(request.facts, request.question)
     
     return {
         "success": True,

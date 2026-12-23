@@ -157,11 +157,6 @@ class DeepSeekOCRAdapter:
         image_b64 = self._encode_image(image_source)
         return await self._call_api("<image>\nFree OCR. ", image_b64)
 
-    async def extract_text_from_bytes(self, image_bytes: bytes) -> Dict[str, Any]:
-        """从图像字节提取文本"""
-        image_b64 = self._encode_image_bytes(image_bytes)
-        return await self._call_api("<image>\nFree OCR. ", image_b64)
-
     async def document_to_markdown(self, image_source: str) -> Dict[str, Any]:
         """
         将文档图像转换为 Markdown 格式
@@ -229,22 +224,6 @@ class DeepSeekOCRAdapter:
             "<image>\nRecognize all handwritten text in this image. ",
             image_b64,
         )
-
-    async def custom_query(
-        self, image_source: str, prompt: str
-    ) -> Dict[str, Any]:
-        """
-        自定义查询
-
-        参数:
-            image_source: 图像文件路径或 base64 字符串
-            prompt: 自定义 prompt
-
-        返回:
-            {"success": True, "text": "response", ...}
-        """
-        image_b64 = self._encode_image(image_source)
-        return await self._call_api(prompt, image_b64)
 
     async def close(self):
         """关闭适配器"""

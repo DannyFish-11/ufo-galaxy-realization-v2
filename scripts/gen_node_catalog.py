@@ -288,6 +288,12 @@ _ACTION_PERMISSIONS: dict = {
         "reset",
         "simulate",
         "update_twin",
+        # 上面是路由里查的名字,下面是目录里列给模型的名字(路由最后一段);两边都得在
+        "devices",
+        "history",
+        "register",
+        "twin",
+        "update",
     ],
     92: ["click", "input", "press_key", "hotkey", "scroll"],  # AutoControl
     # ShellExecutor —— 动作名核实自它的真实路由。此前这一条只写在生成产物
@@ -303,6 +309,10 @@ _ACTION_PERMISSIONS: dict = {
         "which",
         "cwd",
         "run",
+        "execute_background",
+        "execute_script",
+        "get_env",
+        "kill_process",
     ],
     124: [
         "click",
@@ -322,6 +332,13 @@ _ACTION_PERMISSIONS: dict = {
         "set",
         "type_text",
         "window_action",
+        "active_window",
+        "key",
+        "mouse_position",
+        "screen_size",
+        "tools",
+        "type",
+        "window",
     ],  # LinuxDesktopAuto
 }
 

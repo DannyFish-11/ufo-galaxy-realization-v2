@@ -15,24 +15,18 @@ Version: 5.0.0
 """
 
 import asyncio
-import json
 import logging
 import os
 import re
 import shlex
-import signal
-import subprocess
-import sys
-from dataclasses import asdict, dataclass
 from datetime import datetime
-from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 
 import uvicorn
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from core.port_config import get_node_port, get_service_port
 from nodes.common.cors_config import get_cors_origins
@@ -396,7 +390,10 @@ class ShellService:
                 self._process_info.pop(_pid, None)
 
     def _is_command_safe(self, command: str, shell_mode: bool = True) -> bool:
-        """Check if command is safe to execute.
+        return not self._why_blocked(command, shell_mode)
+
+    def _why_blocked(self, command: str, shell_mode: bool = True) -> str:
+        """这条命令为什么不让跑;能跑就是空串。
 
         三道检查，全部通过才放行：
 
@@ -414,7 +411,7 @@ class ShellService:
             exe = _executable_name(command)
             if not exe:
                 logger.warning("Blocked empty command")
-                return False
+                return "命令是空的"
 
             # 1a) PowerShell 走**更细一层**的授权。
             #
@@ -426,14 +423,14 @@ class ShellService:
             # 所以 PowerShell 不按程序名授权,按它后面跟的那个 cmdlet 授权。
             # 判定在 core.windows_powershell_policy(纯函数,23 条用例)。
             if _is_powershell_invocation(exe):
-                return _powershell_allowed(command)
+                return "" if _powershell_allowed(command) else "这条 PowerShell 不在允许的 cmdlet 里"
 
             if exe not in _allowed_commands():
                 logger.warning(
                     "Blocked non-allowlisted executable %r (设 GALAXY_SHELL_ALLOWED_COMMANDS 可授权)",
                     exe,
                 )
-                return False
+                return f"程序 {exe} 不在允许名单里(GALAXY_SHELL_ALLOWED_COMMANDS 可以加)"
 
         # 2) 黑名单。
         #    归一化空白后再匹配 —— 原实现是对原串做子串匹配，"rm  -rf /"（双空格）
@@ -443,16 +440,19 @@ class ShellService:
             blocked_norm = " ".join(blocked.lower().split())
             if blocked_norm in normalized:
                 logger.warning("Blocked dangerous command pattern %r", blocked)
-                return False
+                return f"命令里有不允许的写法:{blocked}"
 
         # In shell mode, reject commands containing injection metacharacters
         if shell_mode:
             for pattern in _DANGEROUS_SHELL_PATTERNS:
                 if pattern in command:
                     logger.warning(f"Blocked shell metacharacter '{pattern}' in command: " f"{command[:80]}...")
-                    return False
+                    return (
+                        f"不允许在一条命令里用 {pattern!r} 串接。拆成几次调用;"
+                        "只是参数里带这些字符的话传 shell=false"
+                    )
 
-        return True
+        return ""
 
     def _resolve_cwd(self, cwd: Optional[str]) -> str:
         """Resolve working directory."""
@@ -487,8 +487,9 @@ class ShellService:
     async def execute(self, request: ExecuteRequest) -> Dict[str, Any]:
         """Execute shell command."""
         # Security check
-        if not self._is_command_safe(request.command, shell_mode=request.shell):
-            return {"success": False, "error": "Command blocked for security reasons", "command": request.command}
+        blocked = self._why_blocked(request.command, shell_mode=request.shell)
+        if blocked:
+            return {"success": False, "error": f"没有执行:{blocked}", "command": request.command}
 
         # 通用解释器(目前是 PowerShell)必须人确认 —— 白名单能判"这个 cmdlet 允许吗",
         # 判不了"这一次这么用对不对"。
@@ -667,8 +668,9 @@ class ShellService:
 
     async def execute_background(self, request: ExecuteRequest) -> Dict[str, Any]:
         """Execute command in background."""
-        if not self._is_command_safe(request.command):
-            return {"success": False, "error": "Command blocked for security reasons"}
+        blocked = self._why_blocked(request.command)
+        if blocked:
+            return {"success": False, "error": f"没有执行:{blocked}"}
 
         # 通用解释器(目前是 PowerShell)必须人确认 —— 白名单能判"这个 cmdlet 允许吗",
         # 判不了"这一次这么用对不对"。

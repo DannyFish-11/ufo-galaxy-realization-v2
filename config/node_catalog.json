@@ -756,16 +756,21 @@
       "permissions": {
         "actions": [
           "cycle",
+          "devices",
           "get_history",
           "get_status",
           "get_twin",
           "health",
           "help",
+          "history",
           "list_devices",
+          "register",
           "register_device",
           "reset",
           "simulate",
           "status",
+          "twin",
+          "update",
           "update_twin"
         ]
       }
@@ -1271,9 +1276,13 @@
           "cwd",
           "env",
           "execute",
+          "execute_background",
+          "execute_script",
+          "get_env",
           "health",
           "help",
           "kill",
+          "kill_process",
           "list_processes",
           "run",
           "script",
@@ -1303,6 +1312,7 @@
       "purpose": "Linux 桌面自动化",
       "permissions": {
         "actions": [
+          "active_window",
           "click",
           "clipboard",
           "drag",
@@ -1312,16 +1322,22 @@
           "get_screen_size",
           "health",
           "help",
+          "key",
           "list",
+          "mouse_position",
           "move",
           "move_mouse",
           "press_key",
           "resize",
+          "screen_size",
           "screenshot",
           "scroll",
           "set",
           "status",
+          "tools",
+          "type",
           "type_text",
+          "window",
           "window_action"
         ]
       }

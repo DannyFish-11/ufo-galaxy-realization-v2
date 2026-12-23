@@ -5,7 +5,7 @@ Node 43: MAVLink - 无人机通信协议
 import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
-import os, time
+import time
 import asyncio
 from datetime import datetime
 from typing import Optional
@@ -53,7 +53,9 @@ async def connect(request: ConnectRequest):
     try:
         def _open_connection():
             c = pymavlink.mavlink_connection(request.connection_string, baud=request.baud)
-            c.wait_heartbeat(timeout=10)  # blocks up to 10s
+            if c.wait_heartbeat(timeout=10) is None:  # blocks up to 10s
+                c.close()
+                raise TimeoutError(f"{request.connection_string} 上 10 秒没收到飞控的心跳,没连上")
             return c
 
         conn = await asyncio.to_thread(_open_connection)
@@ -76,6 +78,27 @@ async def disconnect(connection_id: str):
             logger.warning("Exception suppressed: %s", exc)
     return {"success": False, "error": "Connection not found"}
 
+async def _command(conn, command: int, *args: float) -> dict:
+    """发一条指令并等飞控答复。只有飞控说接受了才算做到;不答复、拒绝都照实说。"""
+
+    def _send_and_wait():
+        padded = [*args, *([0] * (7 - len(args)))]
+        conn.mav.command_long_send(conn.target_system, conn.target_component, command, 0, *padded)
+        deadline = time.monotonic() + 5
+        while (left := deadline - time.monotonic()) > 0:
+            ack = conn.recv_match(type="COMMAND_ACK", blocking=True, timeout=left)
+            if ack is not None and ack.command == command:
+                return ack.result
+        return None
+
+    result = await asyncio.to_thread(_send_and_wait)
+    if result is None:
+        return {"success": False, "error": "指令发了,5 秒内飞控没有答复,不确定有没有执行"}
+    if result != pymavlink.mavlink.MAV_RESULT_ACCEPTED:
+        name = pymavlink.mavlink.enums["MAV_RESULT"].get(result)
+        return {"success": False, "error": f"飞控没有接受:{name.name if name else result}"}
+    return {"success": True}
+
 @app.post("/arm")
 async def arm(connection_id: str):
     if connection_id not in connections:
@@ -83,8 +106,7 @@ async def arm(connection_id: str):
     
     try:
         conn = connections[connection_id]
-        conn.arducopter_arm()
-        return {"success": True, "message": "Arm command sent"}
+        return await _command(conn, pymavlink.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1)
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -95,8 +117,7 @@ async def disarm(connection_id: str):
     
     try:
         conn = connections[connection_id]
-        conn.arducopter_disarm()
-        return {"success": True, "message": "Disarm command sent"}
+        return await _command(conn, pymavlink.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0)
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -107,8 +128,7 @@ async def takeoff(connection_id: str, altitude: float = 10.0):
     
     try:
         conn = connections[connection_id]
-        conn.mav.command_long_send(conn.target_system, conn.target_component, pymavlink.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, 0, altitude)
-        return {"success": True, "message": f"Takeoff to {altitude}m commanded"}
+        return await _command(conn, pymavlink.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, altitude)
     except Exception as e:
         return {"success": False, "error": str(e)}
 

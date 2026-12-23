@@ -154,16 +154,25 @@ async def _describe(node: str) -> Dict[str, Any]:
 # ── 调用 ──────────────────────────────────────────────────────────────────────
 
 
+def _why(result: Dict[str, Any]) -> str:
+    """节点说失败时它给的原因:有的放在 ``error``,有的是 ``errors`` / ``detail`` / ``message``。"""
+    for key in ("error", "errors", "detail", "message"):
+        said = result.get(key)
+        if said:
+            return "；".join(map(str, said)) if isinstance(said, (list, tuple)) else str(said)
+    return "节点说没做成,但没给原因"
+
+
 def _unwrap(inv: Any) -> Dict[str, Any]:
     """统一执行器的结果 → ``{success, result|error}``:两层任一层说失败就是失败。"""
     if not inv.success:
         return {"success": False, "error": inv.error or "执行失败"}
     outer = inv.result if isinstance(inv.result, dict) else {}
     if outer.get("success") is False:
-        return {"success": False, "error": str(outer.get("error") or "节点执行失败")}
+        return {"success": False, "error": _why(outer)}
     inner = outer.get("data", outer.get("result", inv.result)) if outer else inv.result
     if isinstance(inner, dict) and inner.get("success") is False:
-        return {"success": False, "error": str(inner.get("error") or "节点执行失败")}
+        return {"success": False, "error": _why(inner)}
     return {"success": True, "result": inner}
 
 

@@ -12,7 +12,6 @@ import os
 import json
 import logging
 import base64
-import time
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from contextlib import asynccontextmanager
@@ -50,9 +49,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-VISION_PROVIDER = os.getenv("VISION_PROVIDER", "openai").lower()
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_CHAT_API_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com") + "/v1/chat/completions"
+VISION_PROVIDER = os.getenv("VISION_PROVIDER", "model").lower()
 AZURE_VISION_KEY = os.getenv("AZURE_VISION_KEY", "")
 AZURE_VISION_ENDPOINT = os.getenv("AZURE_VISION_ENDPOINT", "")
 
@@ -105,9 +102,9 @@ class MCPCallRequest(BaseModel):
 class ImageAnalysisService:
 
     def _check_provider(self):
-        if VISION_PROVIDER == "openai":
-            if not OPENAI_API_KEY:
-                return False, "OpenAI API key not configured. Set OPENAI_API_KEY env var."
+        if VISION_PROVIDER in ("model", "openai"):
+            if not configured():
+                return False, "没有可用的模型,先在面板上配一个能看图的"
         elif VISION_PROVIDER == "azure":
             if not AZURE_VISION_KEY:
                 return False, "Azure Vision key not configured. Set AZURE_VISION_KEY env var."
@@ -119,40 +116,14 @@ class ImageAnalysisService:
             return False, f"Unknown provider: {VISION_PROVIDER}"
         return True, None
 
-    def _build_image_content(self, image_base64: Optional[str], image_url: Optional[str]) -> dict:
-        """Build an OpenAI-style image_url content dict."""
-        if image_url:
-            return {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}}
-        if image_base64:
-            if "," in image_base64:
-                image_base64 = image_base64.split(",", 1)[1]
-            data_url = f"data:image/jpeg;base64,{image_base64}"
-            return {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}
-        raise ValueError("Provide image_base64 or image_url")
+    @staticmethod
+    def _image(image_base64: Optional[str], image_url: Optional[str]) -> str:
+        if not (image_url or image_base64):
+            raise ValueError("Provide image_base64 or image_url")
+        return image_url or image_base64
 
-    async def _openai_vision(self, prompt: str, image_base64: Optional[str], image_url: Optional[str]) -> str:
-        image_content = self._build_image_content(image_base64, image_url)
-        payload = {
-            "model": "gpt-4o",
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        image_content,
-                    ],
-                }
-            ],
-            "max_tokens": 1024,
-        }
-        headers = {
-            "Authorization": f"Bearer {OPENAI_API_KEY}",
-            "Content-Type": "application/json",
-        }
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(OPENAI_CHAT_API_URL, headers=headers, json=payload)
-            resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
+    async def _model_vision(self, prompt: str, image_base64: Optional[str], image_url: Optional[str]) -> str:
+        return await ask(prompt, images=[self._image(image_base64, image_url)], max_tokens=1024)
 
     async def _azure_vision_analyze(self, features: List[str], image_base64: Optional[str], image_url: Optional[str]) -> dict:
         feature_map = {
@@ -194,20 +165,20 @@ class ImageAnalysisService:
             return {"success": False, "error": f"Invalid features: {invalid}. Supported: {SUPPORTED_FEATURES}"}
 
         try:
-            if VISION_PROVIDER == "openai":
+            if VISION_PROVIDER in ("model", "openai"):
                 prompt = (
                     f"Analyze this image and provide a structured JSON response with these sections: {features}. "
                     "For 'caption': a short description. For 'objects': list of detected objects with confidence. "
                     "For 'tags': relevant keyword tags. For 'color': dominant colors. For 'faces': face count and attributes. "
                     "Return ONLY valid JSON."
                 )
-                text = await self._openai_vision(prompt, req.image_base64, req.image_url)
+                text = await self._model_vision(prompt, req.image_base64, req.image_url)
                 try:
                     parsed = json.loads(text)
                 except Exception as exc:
                     logger.debug("Fallback triggered: %s", exc)
                     parsed = {"raw_analysis": text}
-                return {"success": True, "provider": "openai", "features": features, "analysis": parsed}
+                return {"success": True, "provider": "model", "features": features, "analysis": parsed}
 
             elif VISION_PROVIDER == "azure":
                 result = await self._azure_vision_analyze(features, req.image_base64, req.image_url)
@@ -241,9 +212,9 @@ class ImageAnalysisService:
                 f"Describe this image in detail in {lang}. Include: what is shown, setting/context, "
                 "notable elements, mood or atmosphere, any text visible. Be comprehensive."
             )
-            if VISION_PROVIDER == "openai":
-                description = await self._openai_vision(prompt, req.image_base64, req.image_url)
-                return {"success": True, "description": description, "language": lang, "provider": "openai"}
+            if VISION_PROVIDER in ("model", "openai"):
+                description = await self._model_vision(prompt, req.image_base64, req.image_url)
+                return {"success": True, "description": description, "language": lang, "provider": "model"}
             elif VISION_PROVIDER == "azure":
                 result = await self._azure_vision_analyze(["caption", "tags"], req.image_base64, req.image_url)
                 caption = result.get("captionResult", {}).get("text", "")
@@ -262,19 +233,19 @@ class ImageAnalysisService:
             return {"success": False, "error": "Provide image_base64 or image_url"}
 
         try:
-            if VISION_PROVIDER == "openai":
+            if VISION_PROVIDER in ("model", "openai"):
                 prompt = (
                     "Extract ALL text from this image exactly as it appears. "
                     "Preserve line breaks and formatting. Return ONLY the extracted text, nothing else."
                 )
-                text = await self._openai_vision(prompt, req.image_base64, req.image_url)
+                text = await self._model_vision(prompt, req.image_base64, req.image_url)
                 lines = [l for l in text.strip().splitlines() if l.strip()]
                 return {
                     "success": True,
                     "text": text.strip(),
                     "lines": lines,
                     "word_count": len(text.split()),
-                    "provider": "openai",
+                    "provider": "model",
                 }
             elif VISION_PROVIDER == "azure":
                 endpoint = AZURE_VISION_ENDPOINT.rstrip("/")
@@ -334,15 +305,15 @@ class ImageAnalysisService:
                     "Return ONLY valid JSON."
                 )
 
-            if VISION_PROVIDER == "openai":
-                text = await self._openai_vision(prompt, req.image_base64, req.image_url)
+            if VISION_PROVIDER in ("model", "openai"):
+                text = await self._model_vision(prompt, req.image_base64, req.image_url)
                 try:
                     parsed = json.loads(text)
                     classifications = parsed.get("classifications", [])
                 except Exception as exc:
                     logger.debug("Fallback triggered: %s", exc)
                     classifications = [{"category": text, "confidence": 1.0}]
-                return {"success": True, "classifications": classifications, "provider": "openai"}
+                return {"success": True, "classifications": classifications, "provider": "model"}
             elif VISION_PROVIDER == "azure":
                 result = await self._azure_vision_analyze(["tags"], req.image_base64, req.image_url)
                 tags = result.get("tagsResult", {}).get("values", [])[:top_k]
@@ -361,21 +332,21 @@ class ImageAnalysisService:
 
         threshold = req.confidence_threshold or 0.5
         try:
-            if VISION_PROVIDER == "openai":
+            if VISION_PROVIDER in ("model", "openai"):
                 prompt = (
                     f"Detect and locate all objects in this image with confidence >= {threshold}. "
                     "Return JSON: {\"objects\": [{\"label\": \"...\", \"confidence\": 0.0-1.0, "
                     "\"bounding_box\": {\"x\": %, \"y\": %, \"width\": %, \"height\": %}}]}. "
                     "Bounding box values are percentages (0-100) of image dimensions. Return ONLY valid JSON."
                 )
-                text = await self._openai_vision(prompt, req.image_base64, req.image_url)
+                text = await self._model_vision(prompt, req.image_base64, req.image_url)
                 try:
                     parsed = json.loads(text)
                     objects = parsed.get("objects", [])
                 except Exception as exc:
                     logger.debug("Fallback triggered: %s", exc)
                     objects = []
-                return {"success": True, "objects": objects, "count": len(objects), "provider": "openai"}
+                return {"success": True, "objects": objects, "count": len(objects), "provider": "model"}
             elif VISION_PROVIDER == "azure":
                 result = await self._azure_vision_analyze(["objects"], req.image_base64, req.image_url)
                 raw_objects = result.get("objectsResult", {}).get("values", [])
@@ -403,46 +374,27 @@ class ImageAnalysisService:
             return {"success": False, "error": "Provide image2_base64 or image2_url"}
 
         try:
-            if VISION_PROVIDER == "openai":
-                img1_content = self._build_image_content(req.image1_base64, req.image1_url)
-                img2_content = self._build_image_content(req.image2_base64, req.image2_url)
+            if VISION_PROVIDER in ("model", "openai"):
+                images = [
+                    self._image(req.image1_base64, req.image1_url),
+                    self._image(req.image2_base64, req.image2_url),
+                ]
                 prompt = (
                     "Compare these two images and return JSON: "
                     "{\"similarity_score\": 0.0-1.0, \"similarities\": [...], \"differences\": [...], "
                     "\"summary\": \"...\"}. Return ONLY valid JSON."
                 )
-                payload = {
-                    "model": "gpt-4o",
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prompt},
-                                img1_content,
-                                img2_content,
-                            ],
-                        }
-                    ],
-                    "max_tokens": 1024,
-                }
-                headers = {
-                    "Authorization": f"Bearer {OPENAI_API_KEY}",
-                    "Content-Type": "application/json",
-                }
-                async with httpx.AsyncClient(timeout=60) as client:
-                    resp = await client.post(OPENAI_CHAT_API_URL, headers=headers, json=payload)
-                    resp.raise_for_status()
-                    text = resp.json()["choices"][0]["message"]["content"]
+                text = await ask(prompt, images=images, max_tokens=1024)
                 try:
                     parsed = json.loads(text)
                 except Exception as exc:
                     logger.debug("Fallback triggered: %s", exc)
                     parsed = {"raw_comparison": text}
-                return {"success": True, "comparison": parsed, "provider": "openai"}
+                return {"success": True, "comparison": parsed, "provider": "model"}
             else:
                 return {
                     "success": False,
-                    "error": f"Image comparison is only supported with the 'openai' provider. Current: {VISION_PROVIDER}"
+                    "error": f"Image comparison is only supported with the 'model' provider. Current: {VISION_PROVIDER}"
                 }
         except Exception as e:
             logger.error(f"compare error: {e}")
@@ -459,12 +411,13 @@ image_service = ImageAnalysisService()
 async def lifespan(app: FastAPI):
     logger.info(f"🖼️  Node {NODE_ID} {NODE_NAME} starting on port {PORT}")
     logger.info(f"  Provider : {VISION_PROVIDER}")
-    logger.info(f"  OpenAI   : {'configured' if OPENAI_API_KEY else 'not set'}")
+    logger.info(f"  Model    : {'configured' if configured() else 'not set'}")
     logger.info(f"  Azure    : {'configured' if AZURE_VISION_KEY else 'not set'}")
     yield
     logger.info(f"Node {NODE_ID} shutting down")
 
 
+from nodes.common.main_model import ask, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(
@@ -510,7 +463,7 @@ async def status():
         "uptime_seconds": uptime,
         "provider": VISION_PROVIDER,
         "configuration": {
-            "openai_configured": bool(OPENAI_API_KEY),
+            "model_configured": configured(),
             "azure_configured": bool(AZURE_VISION_KEY) and bool(AZURE_VISION_ENDPOINT),
         },
         "supported_features": SUPPORTED_FEATURES,

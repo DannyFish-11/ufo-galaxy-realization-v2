@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import time
+import weakref
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -45,12 +46,21 @@ class BaseProviderAdapter:
 
     def __init__(self, config: ProviderConfig):
         self.config = config
-        self._client: Optional[httpx.AsyncClient] = None
+        # 一个事件循环一个:连接绑在建它的循环上。节点各有自己的循环(core/node_route_bridge.py),
+        # 共用一个 client 会在别的循环里读到不属于自己的连接。
+        self._clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
+            weakref.WeakKeyDictionary()
+        )
 
     async def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=self.config.timeout)
-        return self._client
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None or client.is_closed:
+            client = self._clients[loop] = httpx.AsyncClient(timeout=self._timeout())
+        return client
+
+    def _timeout(self) -> Any:
+        return self.config.timeout
 
     async def _post_with_retry(
         self,
@@ -125,8 +135,9 @@ class BaseProviderAdapter:
         )
 
     async def close(self):
-        if self._client and not self._client.is_closed:
-            await self._client.aclose()
+        client = self._clients.pop(asyncio.get_running_loop(), None)
+        if client and not client.is_closed:
+            await client.aclose()
 
 
 class OpenAIAdapter(BaseProviderAdapter):

@@ -25,13 +25,7 @@ logger = logging.getLogger(__name__)
 import asyncio
 
 
-import os
 import ast
-import sys
-import json
-import traceback
-import subprocess
-from io import StringIO
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
@@ -40,6 +34,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
 
+from nodes.common.main_model import ask, code_block, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node_102_DebugOptimize", version="1.0.0")
@@ -59,8 +54,6 @@ install_node_auth(app, "Node_102_DebugOptimize")
 # 配置
 # ============================================================================
 
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_API_BASE = os.getenv("DEEPSEEK_API_BASE", "https://api.deepseek.com")
 
 # ============================================================================
 # 数据模型
@@ -189,7 +182,7 @@ error_detector = ErrorDetector()
 class ErrorDiagnoser:
     """错误诊断器"""
     
-    def diagnose(self, code: str, error: str, language: str) -> Dict[str, Any]:
+    async def diagnose(self, code: str, error: str, language: str) -> Dict[str, Any]:
         """诊断错误"""
         # 基础诊断
         diagnosis = {
@@ -220,50 +213,17 @@ class ErrorDiagnoser:
             diagnosis["suggestions"].append("确保索引在有效范围内")
         
         # 使用 LLM 进行深度诊断
-        if DEEPSEEK_API_KEY:
-            llm_diagnosis = self._llm_diagnose(code, error)
-            if llm_diagnosis:
-                diagnosis["llm_diagnosis"] = llm_diagnosis
-        
+        if configured():
+            diagnosis["llm_diagnosis"] = await ask(
+                f"代码:\n```\n{code}\n```\n\n错误:\n{error}\n\n请分析错误原因并提供解决方案。",
+                system="你是一个调试专家，帮助用户诊断代码错误。",
+                temperature=0.3,
+            )
+        else:
+            diagnosis["llm_diagnosis"] = "没有配模型,只做了静态检查"
+
         return diagnosis
     
-    def _llm_diagnose(self, code: str, error: str) -> Optional[str]:
-        """使用 LLM 诊断错误"""
-        try:
-            import httpx
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个调试专家，帮助用户诊断代码错误。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"代码:\n```\n{code}\n```\n\n错误:\n{error}\n\n请分析错误原因并提供解决方案。"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                return result["choices"][0]["message"]["content"]
-            else:
-                return None
-        
-        except Exception as e:
-            return None
-
 # 初始化错误诊断器
 error_diagnoser = ErrorDiagnoser()
 
@@ -274,7 +234,7 @@ error_diagnoser = ErrorDiagnoser()
 class AutoFixer:
     """自动修复器"""
     
-    def fix(self, code: str, error: str, language: str) -> Optional[Fix]:
+    async def fix(self, code: str, error: str, language: str) -> Optional[Fix]:
         """自动修复错误"""
         # 尝试简单修复
         simple_fix = self._simple_fix(code, error, language)
@@ -282,12 +242,12 @@ class AutoFixer:
             return simple_fix
         
         # 使用 LLM 修复
-        if DEEPSEEK_API_KEY:
-            llm_fix = self._llm_fix(code, error, language)
-            if llm_fix:
-                return llm_fix
-        
-        return None
+        fixed = await ask(
+            f"请修复以下代码中的错误:\n\n代码:\n```{language}\n{code}\n```\n\n错误:\n{error}\n\n请返回修复后的完整代码。",
+            system="你是一个代码修复专家，帮助用户修复代码错误。请只返回修复后的代码，不要添加额外的解释。",
+            temperature=0.3,
+        )
+        return Fix(original_code=code, fixed_code=code_block(fixed), explanation="主模型给的修复", confidence=0.8)
     
     def _simple_fix(self, code: str, error: str, language: str) -> Optional[Fix]:
         """简单修复"""
@@ -314,61 +274,6 @@ class AutoFixer:
         
         return None
     
-    def _llm_fix(self, code: str, error: str, language: str) -> Optional[Fix]:
-        """使用 LLM 修复"""
-        try:
-            import httpx
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个代码修复专家，帮助用户修复代码错误。请只返回修复后的代码，不要添加额外的解释。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"请修复以下代码中的错误:\n\n代码:\n```{language}\n{code}\n```\n\n错误:\n{error}\n\n请返回修复后的完整代码。"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=60.0
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                fixed_code = result["choices"][0]["message"]["content"]
-                
-                # 提取代码块
-                if "```" in fixed_code:
-                    parts = fixed_code.split("```")
-                    if len(parts) >= 3:
-                        code_block = parts[1]
-                        if code_block.startswith(language):
-                            code_block = code_block[len(language):].strip()
-                        elif code_block.startswith("python"):
-                            code_block = code_block[6:].strip()
-                        fixed_code = code_block
-                
-                return Fix(
-                    original_code=code,
-                    fixed_code=fixed_code,
-                    explanation="使用 LLM 自动修复",
-                    confidence=0.8
-                )
-            else:
-                return None
-        
-        except Exception as e:
-            return None
-
 # 初始化自动修复器
 auto_fixer = AutoFixer()
 
@@ -449,66 +354,20 @@ performance_analyzer = PerformanceAnalyzer()
 class CodeOptimizer:
     """代码优化器"""
     
-    def optimize(self, code: str, target: str, language: str) -> str:
+    async def optimize(self, code: str, target: str, language: str) -> str:
         """优化代码"""
-        if not DEEPSEEK_API_KEY:
-            return code
-        
-        try:
-            import httpx
-            
-            target_descriptions = {
-                "speed": "提高执行速度",
-                "memory": "减少内存使用",
-                "both": "同时优化速度和内存"
-            }
-            
-            target_desc = target_descriptions.get(target, target)
-            
-            response = httpx.post(
-                f"{DEEPSEEK_API_BASE}/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "deepseek-coder",
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "你是一个性能优化专家，帮助用户优化代码性能。"
-                        },
-                        {
-                            "role": "user",
-                            "content": f"请优化以下 {language} 代码，目标是{target_desc}:\n```\n{code}\n```"
-                        }
-                    ],
-                    "temperature": 0.3
-                },
-                timeout=60.0
+        target_desc = {
+            "speed": "提高执行速度",
+            "memory": "减少内存使用",
+            "both": "同时优化速度和内存",
+        }.get(target, target)
+        return code_block(
+            await ask(
+                f"请优化以下 {language} 代码，目标是{target_desc}:\n```\n{code}\n```",
+                system="你是一个性能优化专家，帮助用户优化代码性能。",
+                temperature=0.3,
             )
-            
-            if response.status_code == 200:
-                result = response.json()
-                optimized_code = result["choices"][0]["message"]["content"]
-                
-                # 提取代码块
-                if "```" in optimized_code:
-                    parts = optimized_code.split("```")
-                    if len(parts) >= 3:
-                        code_block = parts[1]
-                        if code_block.startswith(language):
-                            code_block = code_block[len(language):].strip()
-                        elif code_block.startswith("python"):
-                            code_block = code_block[6:].strip()
-                        return code_block
-                
-                return optimized_code
-            else:
-                return code
-        
-        except Exception as e:
-            return code
+        )
 
 # 初始化代码优化器
 code_optimizer = CodeOptimizer()
@@ -524,7 +383,7 @@ async def health():
         "status": "healthy",
         "version": "1.0.0",
         "name": "Node_102_DebugOptimize",
-        "deepseek_configured": bool(DEEPSEEK_API_KEY),
+        "model_configured": configured(),
         "timestamp": "2026-01-22"
     }
 
@@ -545,10 +404,7 @@ async def detect_errors(request: DetectErrorsRequest) -> Dict[str, Any]:
 @app.post("/diagnose_error")
 async def diagnose_error(request: DiagnoseErrorRequest) -> Dict[str, Any]:
     """诊断错误"""
-    # diagnose 内部走同步 httpx.post(_llm_diagnose,长超时),卸载到线程避免冻结事件循环。
-    diagnosis = await asyncio.to_thread(
-        error_diagnoser.diagnose, request.code, request.error, request.language
-    )
+    diagnosis = await error_diagnoser.diagnose(request.code, request.error, request.language)
     
     return {
         "success": True,
@@ -558,8 +414,7 @@ async def diagnose_error(request: DiagnoseErrorRequest) -> Dict[str, Any]:
 @app.post("/auto_fix")
 async def auto_fix(request: AutoFixRequest) -> Dict[str, Any]:
     """自动修复"""
-    # fix 内部走同步 httpx.post(_llm_fix),卸载到线程。
-    fix = await asyncio.to_thread(auto_fixer.fix, request.code, request.error, request.language)
+    fix = await auto_fixer.fix(request.code, request.error, request.language)
     
     if fix:
         return {
@@ -585,9 +440,7 @@ async def analyze_performance(request: AnalyzePerformanceRequest) -> Dict[str, A
 @app.post("/optimize_code")
 async def optimize_code(request: OptimizeCodeRequest) -> Dict[str, Any]:
     """优化代码"""
-    optimized_code = await asyncio.to_thread(
-        code_optimizer.optimize, request.code, request.target, request.language
-    )
+    optimized_code = await code_optimizer.optimize(request.code, request.target, request.language)
     
     return {
         "success": True,

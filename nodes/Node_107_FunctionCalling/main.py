@@ -44,12 +44,10 @@ logger = logging.getLogger(__name__)
 NODE_ID = "107"
 NODE_NAME = "FunctionCalling"
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 _start_time = datetime.now()
 
+from nodes.common.main_model import complete, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title=f"Node {NODE_ID} - {NODE_NAME}", version="1.0.0")
@@ -286,42 +284,14 @@ async def _execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Any:
 # OpenAI function-calling
 # ---------------------------------------------------------------------------
 
-async def _openai_function_call(
-    prompt: str,
-    tools: List[ToolDefinition],
-) -> Dict[str, Any]:
-    """
-    Send a prompt to OpenAI with function-calling tools.
-    Returns {"tool_name": str, "arguments": dict} or {"content": str} for plain answers.
-    """
-    if not OPENAI_API_KEY:
-        return {"error": "OPENAI_API_KEY not configured."}
-
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": OPENAI_MODEL,
-        "messages": [{"role": "user", "content": prompt}],
-        "tools": [t.to_openai_schema() for t in tools],
-        "tool_choice": "auto",
-    }
-    async with httpx.AsyncClient(base_url=OPENAI_BASE_URL, timeout=60.0) as client:
-        resp = await client.post("/chat/completions", headers=headers, json=payload)
-        resp.raise_for_status()
-        choice = resp.json()["choices"][0]
-
-    message = choice["message"]
-    tool_calls = message.get("tool_calls")
-
-    if tool_calls:
-        tc = tool_calls[0]
-        return {
-            "tool_name": tc["function"]["name"],
-            "arguments": json.loads(tc["function"]["arguments"]),
-        }
-    return {"content": message.get("content", "")}
+async def _model_function_call(prompt: str, tools: List[ToolDefinition]) -> Dict[str, Any]:
+    """让主模型从这些工具里挑一个。回 ``{"tool_name", "arguments"}``;它直接作答就回 ``{"content"}``。"""
+    resp = await complete([{"role": "user", "content": prompt}], tools=[t.to_openai_schema() for t in tools] or None)
+    if resp.tool_calls:
+        fn = resp.tool_calls[0]["function"]
+        args = fn.get("arguments") or {}
+        return {"tool_name": fn["name"], "arguments": json.loads(args) if isinstance(args, str) else args}
+    return {"content": resp.content or ""}
 
 # ---------------------------------------------------------------------------
 # Request / Response models
@@ -347,7 +317,7 @@ async def health():
         "status": "healthy",
         "node": "Node_107_FunctionCalling",
         "version": "1.0.0",
-        "openai_configured": bool(OPENAI_API_KEY),
+        "model_configured": configured(),
         "tools_count": len(_tool_registry),
     }
 
@@ -360,8 +330,7 @@ async def status():
         "node_name": NODE_NAME,
         "status": "running",
         "uptime_seconds": round(uptime, 1),
-        "openai_configured": bool(OPENAI_API_KEY),
-        "openai_model": OPENAI_MODEL,
+        "model_configured": configured(),
         "tools": [t.to_info() for t in _tool_registry.values()],
     }
 
@@ -419,7 +388,7 @@ async def call(req: CallRequest):
     if not active_tools:
         raise HTTPException(status_code=400, detail="No valid tools available for this request.")
 
-    decision = await _openai_function_call(req.prompt, active_tools)
+    decision = await _model_function_call(req.prompt, active_tools)
 
     if "error" in decision:
         raise HTTPException(status_code=503, detail=decision["error"])
