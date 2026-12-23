@@ -917,18 +917,6 @@
       "description": "System alert management and notification routing",
       "health_endpoint": "/health"
     },
-    "Node_77_TaskScheduler": {
-      "port": 8077,
-      "group": "extended",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "Cron-style and delayed task scheduling service",
-      "health_endpoint": "/health"
-    },
     "Node_78_DataValidator": {
       "port": 8078,
       "group": "extended",

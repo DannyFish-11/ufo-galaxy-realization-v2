@@ -247,9 +247,11 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
 ### 入口分流与参与方
 - `core/presence_line.py` - **只有电脑这边发起的请求进桌面三态**（本机感官、桌面控制面、桌面外壳声明
   `client_surface=desktop_shell` 的对话、带本机标识或不带设备号且连接来自本机的请求；电脑发起的跨设备/混合任务
-  也算）。其余——任何别的设备、别的机器、智能体自己的定时心跳——都不进：直接交给智能体，不在电脑上朗读或
-  边生成边念；真在本机落手时才交还桌面（回答仍归发起方）。这是架构，**没有开关**。自主工作用
-  `DesktopPresenceRuntime.autonomous_session(kind)`；`GET /api/v1/agent/activity` 列出全部请求（含不进三态的）
+  也算）。其余——任何别的设备、别的机器、到点自己来做的事——都不进：直接交给智能体，不在电脑上朗读或
+  边生成边念；真在本机落手时才交还桌面（回答仍归发起方）。这是架构，**没有开关**。`GET /api/v1/agent/activity` 列出全部请求（含不进三态的）
+- `core/schedule.py` - **到点提醒、到点做事**（`schedule__set/list/cancel`）：存盘，由 `core/periodic_maintenance.py` 那个循环看有没有到点的；
+  提醒不经模型，做事走 `handle_request(source="schedule")`。计时器、日历提醒都往这里放，**别再另起定时循环**
+- `core/speaking_up.py` - 没人等着的话（自发开口、提醒、到点做完的事）怎么到人那里：面板 + 对话主线 + 出声或回到托付的那台设备
 - `core/ambient_governance.py` - **常驻注意力循环的治理**（借自 Comma 对后台循环的约束）：自发开口 / 委托每小时额度（`GALAXY_AMBIENT_SPEAK_PER_HOUR` / `GALAXY_AMBIENT_DELEGATE_PER_HOUR`）、决策 / 转写 / 委托各有期限、失败留痕（≤32 条）。超额与超时**一律说得出原因**，不静默、不自动重试；只有 SPEAK 出声、进对话。`GET /api/v1/presence/ambient-status`，面板打开时提示「后台任务没做完」。并发上限 / 按来源配额不在这里，那是 `core/request_admission.py`
 - **所有窗口共用一条对话主线**（电脑面板 / 语音 / 自发开口 / 手机 / 手表 / 通话）：`core/conversation_mainline.py` —— `mainline_session_id()` 是哪条，`window_conversation_id()` 给设备上说的话定归属，`session_is_a_conversation()` 判哪些会话算对话（`SIDE_SESSION_PREFIXES` 是旁支），`conversation_owner()` 定属主（不再按设备分）。A2A 链路号 `bridge:<设备号>` 只标识链路，不是对话。同一条对话按先来后到一轮一轮做（`core/session_execution_lane.py`）。共用的只有上下文：相位、朗读、推演仍按发起方分（`core/presence_line.py`），回答只回说话的那扇窗口
 - `core/participant_admission.py` - 非安卓设备的通用接入（注册 → 进 mesh → 提交任务），

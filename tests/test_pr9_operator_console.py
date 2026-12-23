@@ -84,7 +84,6 @@ REQUIRED_API_PATHS = [
     "/api/v1/operator/flows",
     "/api/v1/operator/llm",
     "/api/v1/operator/nats",
-    "/api/v1/operator/heartbeat",
     "/api/v1/ports",
     "/api/v1/operator/devices/ecosystem",
     "/api/v1/operator/devices/execution-events",
@@ -164,16 +163,6 @@ class TestNatsBinding:
     def test_nats_has_connected_key(self, op_client):
         data = op_client.get("/api/v1/operator/nats").json()
         assert "connected" in data
-
-
-class TestHeartbeatBinding:
-    def test_heartbeat_returns_200(self, op_client):
-        r = op_client.get("/api/v1/operator/heartbeat")
-        assert r.status_code == 200
-
-    def test_heartbeat_has_enabled_key(self, op_client):
-        data = op_client.get("/api/v1/operator/heartbeat").json()
-        assert "enabled" in data
 
 
 class TestPortsBinding:

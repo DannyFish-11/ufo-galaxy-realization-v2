@@ -234,7 +234,7 @@ def test_client_discovery_stays_public(client, monkeypatch):
     assert client.get("/api/v1/config").status_code != 401
 
 
-@pytest.mark.parametrize("path", ["/api/v1/models/catalog", "/api/v1/panel/self", "/api/v1/operator/heartbeat"])
+@pytest.mark.parametrize("path", ["/api/v1/models/catalog", "/api/v1/panel/self", "/api/v1/ports"])
 def test_newly_guarded_reads_still_work_for_the_panel(client, path, auth_headers, monkeypatch):
     monkeypatch.setenv("GALAXY_AUTH_ENABLED", "true")
     assert client.get(path).status_code == 401

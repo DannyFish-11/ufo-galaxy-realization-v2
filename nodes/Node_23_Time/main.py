@@ -10,6 +10,8 @@ from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+from core.schedule import get_schedule
 import pytz
 from nodes.common.cors_config import get_cors_origins
 from nodes.common.node_port import resolve_node_port
@@ -41,9 +43,6 @@ class TimerRequest(BaseModel):
     name: str = "timer"
 
 class TimeManager:
-    def __init__(self):
-        self.timers: Dict[str, Dict] = {}
-
     def get_current_time(self, timezone: str = "UTC") -> Dict:
         """获取当前时间"""
         try:
@@ -112,38 +111,33 @@ class TimeManager:
         except pytz.UnknownTimeZoneError as e:
             raise ValueError(f"Unknown timezone: {e}")
 
+    # 计时器就是一条到点的提醒(core/schedule.py):到时候真的会告诉你,重启也还在
     def create_timer(self, name: str, duration_seconds: int) -> Dict:
-        """创建定时器"""
-        end_time = datetime.now() + timedelta(seconds=duration_seconds)
-        self.timers[name] = {
-            "name": name,
-            "duration": duration_seconds,
-            "created_at": datetime.now().isoformat(),
-            "end_time": end_time.isoformat(),
-            "remaining": duration_seconds
-        }
-        return self.timers[name]
+        """定一个计时器,到时间提醒"""
+        if duration_seconds <= 0:
+            raise ValueError("duration_seconds 要大于 0")
+        item = get_schedule().add(
+            f"计时到了:{name}", at=datetime.now() + timedelta(seconds=duration_seconds), id=f"timer:{name}"
+        )
+        return self._timer(name, item)
 
     def get_timer(self, name: str) -> Optional[Dict]:
-        """获取定时器状态"""
-        if name not in self.timers:
-            return None
-
-        timer = self.timers[name]
-        end_time = datetime.fromisoformat(timer["end_time"])
-        remaining = (end_time - datetime.now()).total_seconds()
-
-        timer["remaining"] = max(0, int(remaining))
-        timer["finished"] = remaining <= 0
-
-        return timer
+        """还剩多久;到了或没有这个计时器就是 None"""
+        item = next((i for i in get_schedule().items() if i["id"] == f"timer:{name}"), None)
+        return self._timer(name, item) if item else None
 
     def delete_timer(self, name: str) -> bool:
-        """删除定时器"""
-        if name in self.timers:
-            del self.timers[name]
-            return True
-        return False
+        """取消计时器"""
+        return get_schedule().cancel(f"timer:{name}") is not None
+
+    @staticmethod
+    def _timer(name: str, item: Dict) -> Dict:
+        end = datetime.fromtimestamp(item["next_at"])
+        return {
+            "name": name,
+            "end_time": end.isoformat(),
+            "remaining": max(0, round((end - datetime.now()).total_seconds())),
+        }
 
 # 全局时间管理器
 time_manager = TimeManager()
@@ -209,7 +203,10 @@ async def get_time_difference(tz1: str, tz2: str):
 @app.post("/timers")
 async def create_timer(request: TimerRequest):
     """创建定时器"""
-    return time_manager.create_timer(request.name, request.duration_seconds)
+    try:
+        return time_manager.create_timer(request.name, request.duration_seconds)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/timers/{name}")
 async def get_timer(name: str):

@@ -8,7 +8,6 @@ Tests for the new V2 control-plane operator endpoints added in this PR:
   GET /api/v1/operator/flows/{flow_id}
   GET /api/v1/operator/llm
   GET /api/v1/operator/nats
-  GET /api/v1/operator/heartbeat
   GET /api/v1/ports
   GET /api/v1/operator/devices/ecosystem
   GET /api/v1/operator/devices/ecosystem/{device_id}
@@ -168,26 +167,6 @@ def test_operator_nats_exposes_posture_fields(client):
     assert "posture" in data
     assert "required" in data
     assert "assertion_ok" in data
-
-
-# ---------------------------------------------------------------------------
-# GET /api/v1/operator/heartbeat
-# ---------------------------------------------------------------------------
-
-
-def test_operator_heartbeat_returns_200(client):
-    resp = client.get("/api/v1/operator/heartbeat")
-    assert resp.status_code == 200
-
-
-def test_operator_heartbeat_has_enabled(client):
-    data = client.get("/api/v1/operator/heartbeat").json()
-    assert "enabled" in data
-
-
-def test_operator_heartbeat_has_running(client):
-    data = client.get("/api/v1/operator/heartbeat").json()
-    assert "running" in data
 
 
 # ---------------------------------------------------------------------------

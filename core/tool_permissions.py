@@ -90,6 +90,7 @@ _AGENT_READS = (
     "home__devices",
     "tuning__list",
     "nodes__list",
+    "schedule__list",
 )
 #: 智能体自家会改东西的工具(各自另有门,见下面的说明)。
 _AGENT_WRITES = (
@@ -107,6 +108,8 @@ _AGENT_WRITES = (
     "tuning__set",
     "tuning__reset",
     "nodes__invoke",
+    "schedule__set",
+    "schedule__cancel",
     "ask_human__*",
 )
 #: MCP 服务器上常见的写文件类动作。

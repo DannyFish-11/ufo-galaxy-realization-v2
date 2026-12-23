@@ -45,10 +45,6 @@ Routes
       NATS bus connection state and statistics from
       :func:`~core.nats_bus.nats_bus.get_stats`.
 
-  GET /api/v1/operator/heartbeat
-      OpenClawd HeartbeatScheduler state — enabled flag, interval, cycle
-      count, and configuration summary.
-
   GET /api/v1/ports
       Port registry — all known node and service ports from
       :class:`~core.port_config.PortConfig`.
@@ -783,64 +779,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
             )
         except Exception as exc:
             logger.error("nats_status endpoint error: %s", exc)
-            return JSONResponse(
-                content={"error": str(exc), "authority": "OPERATOR_ROUTES_V1"},
-                status_code=500,
-            )
-
-    # ------------------------------------------------------------------
-    # GET /api/v1/operator/heartbeat
-    # ------------------------------------------------------------------
-
-    @router.get("/api/v1/operator/heartbeat")
-    async def heartbeat_status() -> JSONResponse:
-        """Return OpenClawd HeartbeatScheduler state.
-
-        Sources data from
-        :func:`~core.openclawd_heartbeat.get_heartbeat_scheduler`.
-
-        Returns::
-
-            {
-              "enabled": bool,
-              "running": bool,
-              "cycle_count": int,
-              "interval_seconds": int,
-              "task_file": str,
-              "tier1_model": str,
-              "tier2_model": str
-            }
-        """
-        try:
-            from core.openclawd_heartbeat import get_heartbeat_scheduler
-
-            scheduler = get_heartbeat_scheduler()
-            if scheduler is None:
-                return JSONResponse(
-                    content={
-                        "enabled": False,
-                        "running": False,
-                        "detail": "HeartbeatScheduler not initialised (OpenClawd unavailable)",
-                        "authority": "OPERATOR_ROUTES_V1",
-                    }
-                )
-            running = (
-                (scheduler._task is not None and not scheduler._task.done()) if hasattr(scheduler, "_task") else False
-            )
-            return JSONResponse(
-                content={
-                    "enabled": scheduler.is_enabled(),
-                    "running": running,
-                    "cycle_count": getattr(scheduler, "_cycle_count", 0),
-                    "interval_seconds": getattr(scheduler, "_interval_seconds", None),
-                    "task_file": getattr(scheduler, "_task_file", None),
-                    "tier1_model": getattr(scheduler, "_tier1_model", None),
-                    "tier2_model": getattr(scheduler, "_tier2_model", None),
-                    "authority": "OPERATOR_ROUTES_V1",
-                }
-            )
-        except Exception as exc:
-            logger.error("heartbeat_status endpoint error: %s", exc)
             return JSONResponse(
                 content={"error": str(exc), "authority": "OPERATOR_ROUTES_V1"},
                 status_code=500,

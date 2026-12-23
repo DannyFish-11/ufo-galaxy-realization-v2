@@ -85,7 +85,6 @@ OPTIONAL_NODES: List[str] = [
     "Node_71_MultiDeviceCoordination",
     "Node_75_DataPipeline",
     "Node_76_AlertManager",
-    "Node_77_TaskScheduler",
     "Node_78_DataValidator",
     "Node_86_SpeechProcessor",
     "Node_87_ImageAnalysis",
@@ -276,7 +275,7 @@ def test_optional_node_no_hygiene_violations(name):
 
 def test_audit_optional_count(audit_report):
     """Test 9: audit report optional_count equals 29."""
-    assert audit_report.get("optional_count") == 29, f"optional_count={audit_report.get('optional_count')}, expected 29"
+    assert audit_report.get("optional_count") == 28, f"optional_count={audit_report.get('optional_count')}, expected 28"
 
 
 def test_audit_optional_baseline_pass_complete(audit_report):
@@ -511,7 +510,7 @@ def test_audit_optional_count_attribute(node_audit_module):
     """Test 36: run_audit result has optional_count attribute set."""
     report = node_audit_module.run_audit(PROJECT_ROOT)
     assert hasattr(report, "optional_count")
-    assert report.optional_count == 29
+    assert report.optional_count == 28
 
 
 def test_optional_baseline_pass_only_optional_nodes(audit_report, ndj_nodes):

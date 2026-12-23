@@ -121,6 +121,7 @@ from core.orchestration.lifecycle import (  # noqa: E402
     _is_local_device,
     _SubtaskEntry,
 )
+from core.schedule import SCHEDULE_TOOLS, dispatch_schedule_tool  # noqa: E402
 from core.smart_home_tools import HOME_BUILTIN_TOOLS, dispatch_home_tool, home_tools_enabled  # noqa: E402
 from core.tuning import dispatch_tuning_tool, tuning_tools_for_agent  # noqa: E402
 
@@ -7163,6 +7164,7 @@ class OpenClawd:
             tools.extend(HOME_BUILTIN_TOOLS)
         tools.extend(devices_tools_for_agent())  # 设备:看、接入、调用(不分模式,只看设备接入开关)—— 见 agent_tools.py
         tools.extend(tuning_tools_for_agent())  # 按人的话调「调数据方式」的参数(不上面板)—— 见 core/tuning.py
+        tools.extend(SCHEDULE_TOOLS)  # 到点提醒、到点做事 —— 见 core/schedule.py
         tools.extend(nodes_tools_for_agent())  # 节点:查、调(危险的先问人)—— 见 core/node_tools.py
 
         # ── computer use 闭环工具(仅开关开启时暴露,避免广告死工具) ────────
@@ -7228,6 +7230,7 @@ class OpenClawd:
             "devices__",
             "tuning__",
             "nodes__",
+            "schedule__",
         )
         _is_inline_only = tool_name.startswith(_INLINE_ONLY_PREFIXES)
         from core.approval_gate import mark_interactive
@@ -7466,13 +7469,16 @@ class OpenClawd:
                 action = tool_name[len("ask_human__") :]
                 return await self._dispatch_ask_human_tool(action, arguments)
 
-            elif tool_name.startswith(("devices__", "tuning__", "home__", "nodes__")):  # 同形的四族：(动作, 参数, 会话)
+            elif tool_name.startswith(
+                ("devices__", "tuning__", "home__", "nodes__", "schedule__")
+            ):  # 同形的五族：(动作, 参数, 会话)
                 _family, _, _action = tool_name.partition("__")
                 _fam = {
                     "devices": dispatch_devices_tool,
                     "tuning": dispatch_tuning_tool,
                     "home": dispatch_home_tool,
                     "nodes": dispatch_nodes_tool,
+                    "schedule": dispatch_schedule_tool,
                 }
                 return await _fam[_family](
                     _action, arguments, session_id=getattr(self, "_current_session_id", "") or ""

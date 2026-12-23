@@ -719,10 +719,6 @@ class TestExistingReadEndpointsNotBroken:
         resp = client.get("/api/v1/operator/llm")
         assert resp.status_code == 200
 
-    def test_heartbeat_still_returns_200(self, client):
-        resp = client.get("/api/v1/operator/heartbeat")
-        assert resp.status_code == 200
-
     def test_ports_still_returns_200(self, client):
         resp = client.get("/api/v1/ports")
         assert resp.status_code == 200

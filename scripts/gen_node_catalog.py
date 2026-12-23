@@ -90,7 +90,6 @@ _ROWS = [
     (74, "DigitalTwin", "device-automation", True, None, "物理设备数字孪生"),
     (75, "DataPipeline", "data", True, None, "数据处理流水线"),
     (76, "AlertManager", "observability-ops", True, "key:SMTP", "告警管理器"),
-    (77, "TaskScheduler", "core-runtime", True, None, "任务调度器"),
     (78, "DataValidator", "data", True, None, "数据校验服务"),
     (79, "LocalLLM", "ai-cognition", True, None, "本地 LLM 服务"),
     (80, "MemorySystem", "memory-knowledge", True, None, "记忆系统"),

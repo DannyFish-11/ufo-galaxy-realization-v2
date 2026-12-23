@@ -1819,32 +1819,6 @@
       }
     },
     {
-      "id": "Node_77",
-      "name": "TaskScheduler",
-      "layer": "perception",
-      "domain": "task_management",
-      "coordinates": {
-        "theta": 1.7315,
-        "phi": 3.1513,
-        "radius": 3.0
-      },
-      "capabilities": [
-        "general"
-      ],
-      "api_url": "http://localhost:8077",
-      "neighbors": [
-        "Node_81",
-        "Node_96",
-        "Node_110",
-        "Node_16",
-        "Node_17"
-      ],
-      "metadata": {
-        "priority": "normal",
-        "max_load": 300
-      }
-    },
-    {
       "id": "Node_78",
       "name": "DataValidator",
       "layer": "perception",
@@ -1937,7 +1911,6 @@
       ],
       "api_url": "http://localhost:8081",
       "neighbors": [
-        "Node_77",
         "Node_96",
         "Node_110",
         "Node_16",
@@ -2325,7 +2298,6 @@
       ],
       "api_url": "http://localhost:8096",
       "neighbors": [
-        "Node_77",
         "Node_81",
         "Node_110",
         "Node_16",
@@ -2691,7 +2663,6 @@
       ],
       "api_url": "http://localhost:7997",
       "neighbors": [
-        "Node_77",
         "Node_81",
         "Node_96",
         "Node_16",

@@ -51,7 +51,6 @@ _PINNED = [
     ("Node_127_BambuLab", "gcode", "POST", "send_gcode", CRITICAL),
     ("Node_89_APIGateway", "proxy", "GET", "proxy_to_node", CRITICAL),
     ("Node_71_MultiDeviceCoordination", "parallel", "POST", "execute_parallel", CRITICAL),
-    ("Node_77_TaskScheduler", "create", "POST", "job_create", CRITICAL),
     ("Node_34_Scrcpy", "install", "POST", "install_apk", CRITICAL),
     ("Node_12_Postgres", "query", "POST", "execute_query", CRITICAL),
     ("Node_16_Email", "send", "POST", "send_email", DANGEROUS),

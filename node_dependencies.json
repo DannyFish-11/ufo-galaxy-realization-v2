@@ -1336,20 +1336,6 @@
       "audit_action": "repair",
       "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
     },
-    "Node_77_TaskScheduler": {
-      "port": 8077,
-      "group": "extended",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Cron-style and delayed task scheduling service",
-      "optional": true,
-      "startup_policy": "optional",
-      "audit_action": "repair",
-      "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
-    },
     "Node_78_DataValidator": {
       "port": 8078,
       "group": "extended",

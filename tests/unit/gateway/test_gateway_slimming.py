@@ -163,7 +163,6 @@ class TestBackwardCompatImports:
             "openclawd_instance",
             "llm_router_instance",
             "nats_adapter",
-            "heartbeat_scheduler",
         ):
             assert hasattr(
                 gw_app, name

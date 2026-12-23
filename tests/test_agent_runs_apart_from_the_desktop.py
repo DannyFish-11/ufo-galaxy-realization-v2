@@ -98,58 +98,38 @@ def test_control_surfaces_are_not_affected_by_the_client_address():
 # ---------------------------------------------------------------------------
 
 
-def test_autonomous_work_stays_out_of_the_tri_state(seb_events):
-    runtime = DesktopPresenceRuntime()
+def test_a_scheduled_task_stays_out_of_the_tri_state(seb_events, spoken):
+    from core.liminal_activity import current_runtime_session
 
-    async def _work():
-        async with runtime.autonomous_session("heartbeat") as session:
-            assert session.host_bound is False and session.desktop_originated is False
-            assert session.origin_device_id == "" and session.presence_line_reason == "agent_autonomous"
-            snapshot = runtime.agent_activity()
-            assert [r["source"] for r in snapshot["sessions"]] == ["heartbeat"]
-            assert snapshot["outside_tri_state"] == 1 and snapshot["in_tri_state"] == 0
-            return session
+    runtime, seen = DesktopPresenceRuntime(), {}
 
-    session = asyncio.run(_work())
-    assert _phases(seb_events) == []
-    assert [s.value for s, _ in session.transitions] == ["liminal", "manifest", "silent"], "自己的生命周期照走"
+    async def _process(**_kw):
+        session = current_runtime_session()
+        seen.update(host=session.host_bound, origin=session.origin_device_id)
+        seen["active"] = [r["source"] for r in runtime.agent_activity()["sessions"]]
+        return {"success": True, "response": "查好了", "metadata": {}}
+
+    _run(runtime, _process, source="schedule")
+    assert seen == {"host": False, "origin": "", "active": ["schedule"]}
+    assert _phases(seb_events) == [] and spoken == [], "做完由定时那边去说,这里不念"
     assert runtime.agent_activity()["sessions"] == [], "结束即摘除"
 
 
-def test_autonomous_work_enters_the_tri_state_when_it_acts_on_this_machine(seb_events):
-    from core.liminal_activity import note_local_actuation
+def test_a_task_scheduled_on_a_phone_belongs_to_that_phone():
+    decision = decide_presence_line("schedule", "phone-1")
+    assert decision.host_bound is False and decision.origin_device_id == "phone-1", "进度和要点头的事回到手机"
 
-    runtime = DesktopPresenceRuntime()
 
-    async def _work():
-        async with runtime.autonomous_session("heartbeat") as session:
-            with patch.object(session, "_on_advance_tick"):
-                assert note_local_actuation("computer_use") is True
-            assert runtime.agent_activity()["in_tri_state"] == 1
-            return session
+def test_a_scheduled_task_enters_the_tri_state_when_it_acts_on_this_machine(seb_events):
+    from core.liminal_activity import current_runtime_session, note_local_actuation
 
-    session = asyncio.run(_work())
+    async def _process(**_kw):
+        with patch.object(current_runtime_session(), "_on_advance_tick"):
+            assert note_local_actuation("computer_use") is True
+        return {"success": True, "response": "ok", "metadata": {}}
+
+    _run(DesktopPresenceRuntime(), _process, source="schedule")
     assert _phases(seb_events) == ["phase.liminal", "phase.manifest", "phase.silent"], "落手后桌面补放并收尾"
-    assert session.desktop_originated is False
-
-
-def test_heartbeat_runs_inside_an_autonomous_session():
-    from core.liminal_activity import current_runtime_session
-    from core.openclawd_heartbeat import HeartbeatScheduler
-
-    seen: Dict[str, Any] = {}
-
-    async def _process(**kwargs):
-        session = current_runtime_session()
-        seen.update(source=session.source, host_bound=session.host_bound)
-        return {"response": "HEARTBEAT_OK", "success": True}
-
-    clawd = MagicMock()
-    clawd.process = AsyncMock(side_effect=_process)
-    scheduler = HeartbeatScheduler(openclawd=clawd)
-    with patch("core.openclawd_heartbeat.load_heartbeat_tasks", return_value="- 检查磁盘"):
-        asyncio.run(scheduler._run_cycle())
-    assert seen == {"source": "heartbeat", "host_bound": False}
 
 
 # ---------------------------------------------------------------------------

@@ -113,7 +113,6 @@ _ACTION_MAP: Dict[str, Dict[str, str]] = {
     "Node_69_BackupRestore": {"execute": "execute", "get_node_instance": "get_node_instance"},
     "Node_75_DataPipeline": {"execute": "execute", "get_node_instance": "get_node_instance"},
     "Node_76_AlertManager": {"execute": "execute", "get_node_instance": "get_node_instance"},
-    "Node_77_TaskScheduler": {"execute": "execute", "get_node_instance": "get_node_instance"},
     "Node_78_DataValidator": {"execute": "execute", "get_node_instance": "get_node_instance"},
     "Node_82_NetworkGuard": {"execute": "execute", "get_node_instance": "get_node_instance"},
     "Node_88_WorkflowEngine": {"execute": "execute", "get_node_instance": "get_node_instance"},

@@ -12,7 +12,7 @@
     "infra-adapter": "基础设施适配",
     "data": "数据"
   },
-  "count": 125,
+  "count": 124,
   "nodes": [
     {
       "num": 0,
@@ -794,14 +794,6 @@
         "kind": "key",
         "service": "SMTP"
       }
-    },
-    {
-      "num": 77,
-      "name": "TaskScheduler",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "任务调度器"
     },
     {
       "num": 78,

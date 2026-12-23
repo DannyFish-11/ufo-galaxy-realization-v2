@@ -207,7 +207,7 @@ def test_4_a_proactive_notify_is_held_while_someone_says_do_not_disturb(env):
 
 def test_4_proactive_notifies_have_an_hourly_budget(env):
     env.setenv("GALAXY_AMBIENT_SPEAK_PER_HOUR", "2")
-    _proactive(env, source="heartbeat")
+    _proactive(env, source="active_perception")
     assert b.interrupt_budget("watch-1", "notify", now=1000.0) is None
     assert b.interrupt_budget("phone-1", "notify", now=1001.0) is None
     stop = b.interrupt_budget("watch-1", "notify", now=1002.0)

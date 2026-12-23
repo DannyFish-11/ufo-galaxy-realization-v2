@@ -13,7 +13,7 @@
 入口 ``source``            判定
 ========================== =====================================================
 ``REMOTE_SOURCES``         不进。入口本身就说明请求来自别的设备。
-``AGENT_AUTONOMOUS_SOURCES`` 不进。智能体自己发起的工作（定时心跳等），没有人在电脑前等它。
+``AGENT_AUTONOMOUS_SOURCES`` 不进。到点的事（提醒之外的 ``schedule``），此刻没有人在电脑前等它。
 ``LOCAL_BODY_SOURCES``     进。本机麦克风、唤醒词、自发注意力、主动感知、桌面视觉。
 ``DESKTOP_CONTROL_SOURCES`` 进。操作员面板、OpenClawd 直调、E2E 编排是桌面的控制面 ——
                            它们带的 ``device_id`` 可能是**目标**设备（操作员把任务派给
@@ -44,11 +44,11 @@
 ``SILENT → LIMINAL（→ MANIFEST）``。落手的目标不是本机（手机、别的电脑）时不交还。触发点在
 :func:`core.liminal_activity.note_local_actuation`。
 
-智能体自己发起的工作
-====================
-不在任何一次请求里的自主工作（``core.openclawd_heartbeat`` 的定时心跳）经
-:func:`autonomous_session` 拿到一条会话：不进三态、不朗读、没有发起设备可推；它若真在本机
-落手，同样经 :func:`attach_to_host` 交还桌面 —— 与别的设备发起的请求同一条规则。
+到点的事
+========
+你以前定下、到点它自己来做的事（:mod:`core.schedule`）走同一个 ``handle_request``：不进三态、不在这里
+朗读（做完由它自己去告诉你）；在手机上定的，进度和要点头的事回到手机。它若真在本机落手，同样经
+:func:`attach_to_host` 交还桌面 —— 与别的设备发起的请求同一条规则。
 
 回复归发起方
 ============
@@ -60,7 +60,6 @@
 ========
 * :func:`decide_presence_line` / :func:`bind_presence_line` —— 判定与写入会话；
 * :func:`attach_to_host` —— 有需要时进三态（由 ``note_local_actuation`` 调）；
-* :func:`autonomous_session` —— 智能体自主工作的会话；
 * :func:`activity_snapshot` —— 智能体此刻在处理的全部请求，含不进三态的（``GET /api/v1/agent/activity``）。
 
 没有开关
@@ -79,10 +78,9 @@ import ipaddress
 import logging
 import socket
 import time
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterable, MutableMapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, Optional, Set, Tuple
 
 logger = logging.getLogger("Galaxy.PresenceLine")
 
@@ -104,14 +102,26 @@ REMOTE_SOURCES: FrozenSet[str] = frozenset(
 #: 交给智能体主循环(OpenClawd)处理的已知来源。表外的来源也会兜底到主循环,但要打一条
 #: "unknown source" 警告 —— 别的设备转来的请求都是主体自己的通道,不该被标成外来未知调用者。
 AGENT_LOOP_SOURCES: FrozenSet[str] = REMOTE_SOURCES | frozenset(
-    {"chat", "voice", "voice_duplex", "openclawd", "ambient", "active_perception", "vision_sampler", "operator"}
+    {
+        "schedule",
+        "chat",
+        "voice",
+        "voice_duplex",
+        "openclawd",
+        "ambient",
+        "active_perception",
+        "vision_sampler",
+        "operator",
+    }
 )
 
-#: 智能体自己发起的工作 —— 没有发起设备，也没有人在电脑前等它。
-AGENT_AUTONOMOUS_SOURCES: FrozenSet[str] = frozenset({"heartbeat"})
+#: 你以前定下、到点它自己来做的事（:mod:`core.schedule`）—— 此刻没有人在电脑前等它。做完由它自己去告诉你，
+#: 所以不在这里朗读；是在别的设备上定的，进度和要点头的事就回到那台设备。
+AGENT_AUTONOMOUS_SOURCES: FrozenSet[str] = frozenset({"schedule"})
 
-#: 后台自发工作的来源 —— 没有人在等它们的结果。它们给「人在等」的请求让路，不是反过来。
-BACKGROUND_SOURCES: FrozenSet[str] = AGENT_AUTONOMOUS_SOURCES | frozenset({"ambient", "active_perception"})
+#: 后台自发工作的来源 —— 没有人要过它们的结果。它们给「人在等」的请求让路，不是反过来。
+#: 到点的事不在里面：那是你要的，不占「主动打扰」的额度，也不让路。
+BACKGROUND_SOURCES: FrozenSet[str] = frozenset({"ambient", "active_perception"})
 
 #: 桌面外壳（Electron）在请求里声明自己时用的值。
 DESKTOP_SHELL_SURFACE = "desktop_shell"
@@ -198,7 +208,7 @@ def decide_presence_line(
     if source in REMOTE_SOURCES:
         return PresenceLineDecision(False, origin, "remote_source")
     if source in AGENT_AUTONOMOUS_SOURCES:
-        return PresenceLineDecision(False, "", "agent_autonomous")
+        return PresenceLineDecision(False, "" if is_local_body(origin) else origin, "agent_autonomous")
     if source in LOCAL_BODY_SOURCES:
         return PresenceLineDecision(True, origin, "local_body_source")
     if source in DESKTOP_CONTROL_SOURCES:
@@ -348,38 +358,10 @@ def attach_to_host(session: Any, kind: str, target_device_id: Optional[str] = ""
     return True
 
 
-@asynccontextmanager
-async def autonomous_session(
-    kind: str, create: Callable[[str], Any], sessions: MutableMapping[str, Any]
-) -> AsyncIterator[Any]:
-    """智能体自己发起的一段工作：不进三态；期间若在本机落手，经 ``note_local_actuation`` 交还桌面。
-
-    ``create`` / ``sessions`` 由在场运行时传入（它的建会话方法与活动会话表）——
-    自主工作与请求用同一种会话，所以 :func:`activity_snapshot`、落手交还都自动适用。
-    """
-    from core.liminal_activity import bind_runtime_session, unbind_runtime_session
-
-    session = create(kind)
-    bind_presence_line(session, kind, None)
-    token = bind_runtime_session(session)
-    phase = type(session.tristate)
-    try:
-        session.advance(phase("liminal"))
-        yield session
-    finally:
-        try:
-            if session.tristate.value == "liminal":
-                session.advance(phase("manifest"))
-            session.advance(phase("silent"))
-        finally:
-            sessions.pop(session.runtime_session_id, None)
-            unbind_runtime_session(token)
-
-
 def foreground_request_active(sessions: Iterable[Any], persistent_handles: Iterable[str] = ()) -> bool:
     """有没有「人在等」的请求正在处理。
 
-    后台自发工作（自发注意力、主动感知、定时心跳）不算；常驻在场（``open_ambient_presence`` 开的
+    后台自发工作（自发注意力、主动感知）不算；常驻在场（``open_ambient_presence`` 开的
     语音双工之类，一开就是几个小时）也不算 —— 它们是"在场"，不是"在等一句回答"。
     自发注意力循环靠这个判断要不要把本地模型让给用户：Ollama 一次只算一个，它的一次决策调用
     占着模型的几十秒里，用户的对话请求只能排队，真机上 90 秒超时。
@@ -451,10 +433,6 @@ class RuntimeOriginMixin:
             return None
         return self._update_presence_mode(**mode)  # type: ignore[attr-defined]
 
-    def autonomous_session(self, kind: str) -> Any:
-        """智能体自己发起的工作用的会话：不进三态，真在本机落手时才进。"""
-        return autonomous_session(kind, self._create_session, self._active_sessions)  # type: ignore[attr-defined]
-
     def agent_activity(self) -> Dict[str, Any]:
         """智能体此刻在处理的全部请求，含不进三态的 —— ``presence_summary`` 只数进三态的。"""
         return activity_snapshot(self._active_sessions.values())  # type: ignore[attr-defined]
@@ -482,7 +460,6 @@ __all__ = [
     "activity_snapshot",
     "advance_detached",
     "attach_to_host",
-    "autonomous_session",
     "bind_presence_line",
     "decide_presence_line",
     "desktop_conversation_mirror",

@@ -97,7 +97,6 @@ APPROVED_IMPORT_FALLBACK_FILES = {
     # 继续豁免 —— 这笔债是还掉的，不是搬走的。
     "core/openclawd.py",
     "core/scheduler.py",
-    "core/openclawd_heartbeat.py",
     "core/nodes/node_fabric_registry.py",
     "core/academic_retrieval.py",
     "core/mcp_gateway.py",

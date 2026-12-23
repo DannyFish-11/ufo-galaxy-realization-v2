@@ -87,7 +87,6 @@ task_orchestrator: Optional[Any] = None
 openclawd_instance: Optional[Any] = None
 llm_router_instance: Optional[Any] = None
 nats_adapter: Optional[Any] = None
-heartbeat_scheduler: Optional[Any] = None
 
 
 # ============================================================================

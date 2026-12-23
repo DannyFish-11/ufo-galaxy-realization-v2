@@ -41,6 +41,7 @@ _CORE_TOOL_MARKERS = (
     "context__",
     "tuning__",
     "nodes__",
+    "schedule__",
     "devices__list",
     "devices__invoke",
     "devices__delegate",

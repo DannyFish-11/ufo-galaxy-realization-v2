@@ -44,7 +44,7 @@ class TestForegroundRequestActive:
 
     def test_background_sources_do_not_count(self):
         assert (
-            foreground_request_active([_S("ambient", "r1"), _S("heartbeat", "r2"), _S("active_perception", "r3")])
+            foreground_request_active([_S("ambient", "r1"), _S("active_perception", "r3")])
             is False
         )
 

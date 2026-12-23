@@ -698,14 +698,6 @@ layer_advanced:
       dependencies: []
       description: "告警管理器"
 
-    Node_77_TaskScheduler:
-      port: 8077
-      name: "TaskScheduler"
-      group: "advanced"
-      critical: false
-      dependencies: []
-      description: "任务调度器"
-
     Node_78_DataValidator:
       port: 8078
       name: "DataValidator"

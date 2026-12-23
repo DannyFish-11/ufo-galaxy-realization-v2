@@ -13,6 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
 from core.atomic_json import atomic_write_json
+from core.data_paths import data_path_or_legacy
+from core.schedule import get_schedule
 
 from nodes.common.node_auth import install_node_auth
 
@@ -24,7 +26,7 @@ app.add_middleware(CORSMiddleware, allow_origins=get_cors_origins(), allow_crede
 install_node_auth(app, "Node_123_Calendar")
 
 # 配置
-CALENDAR_FILE = os.getenv("CALENDAR_FILE", "/tmp/calendar.json")
+CALENDAR_FILE = os.getenv("CALENDAR_FILE") or data_path_or_legacy("calendar.json", "/tmp/calendar.json")
 
 class Event(BaseModel):
     id: str
@@ -86,6 +88,7 @@ class CalendarManager:
         )
         self.events[event.id] = event
         self._save_events()
+        self._remind(event)
         return event
 
     def update_event(self, event_id: str, **kwargs) -> Optional[Event]:
@@ -99,13 +102,30 @@ class CalendarManager:
                 setattr(event, key, value)
         event.updated_at = datetime.now()
         self._save_events()
+        self._remind(event)
         return event
+
+    @staticmethod
+    def _remind(event: Event) -> None:
+        """提前 reminder_minutes 分钟提醒 —— 往到点的事里放一条(core/schedule.py),改日程就跟着改。"""
+        start = event.start_time.astimezone().replace(tzinfo=None) if event.start_time.tzinfo else event.start_time
+        at = start - timedelta(minutes=event.reminder_minutes)
+        what = f"{start:%H:%M} 有「{event.title}」" + (f",在{event.location}" if event.location else "")
+        every = {
+            "daily": f"{at.minute} {at.hour} * * *",
+            "weekly": f"{at.minute} {at.hour} * * {at.isoweekday() % 7}",
+            "monthly": f"{at.minute} {at.hour} {at.day} * *",
+        }.get(event.recurrence or "", "")
+        get_schedule().cancel(f"event:{event.id}")
+        if every or at > datetime.now():
+            get_schedule().add(what, at=at, every=every, id=f"event:{event.id}")
 
     def delete_event(self, event_id: str) -> bool:
         """删除事件"""
         if event_id in self.events:
             del self.events[event_id]
             self._save_events()
+            get_schedule().cancel(f"event:{event_id}")
             return True
         return False
 

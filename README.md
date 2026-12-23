@@ -38,7 +38,7 @@
 │ 元层 (RSI)  core/meta/  采集 → 提案 → 验证 → 裁决 → 生效/回滚；GALAXY_META_RSI 默认 off             │
 └───────────────────────────────────────────────────────────────────────────────────────────────────┘
         │                              │                                 │
-   节点 nodes/（125 个，按需启动）   本地模型 Ollama（A/B/C/D 档）      云端模型（DeepSeek / OpenAI / Anthropic / … 按 Key 启用）
+   节点 nodes/（124 个，按需启动）   本地模型 Ollama（A/B/C/D 档）      云端模型（DeepSeek / OpenAI / Anthropic / … 按 Key 启用）
 ```
 
 统一主体：桌面在场运行时（DesktopPresenceRuntime）是唯一主体核心，Electron / Tauri 覆盖层和面板只是它的
@@ -54,7 +54,7 @@
 | 部分 | Python 文件 | 行数 | 说明 |
 |---|---:|---:|---|
 | `core/` | 1,008 | ~55 万 | 主体 |
-| `nodes/` | 476 | ~9.5 万 | 125 个节点 |
+| `nodes/` | 476 | ~9.5 万 | 124 个节点 |
 | `galaxy_gateway/` | 107 | ~4.2 万 | 设备网关 |
 | `contracts/` · `launcher/` | 48 | ~3.8 万 | 跨运行时契约 · 启动编排 |
 | `tests/` | 1,300+ | ~64 万 | 全量约 4.5 万个测试 |
@@ -164,7 +164,7 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 提案者自报的成败只记为 claimed，不算数；算子不得改验证器。总闸 `GALAXY_META_RSI=off|shadow|on`，**默认 off**，
 面板「全部设置 → 自我改进」里就这一个开关。CLI：`python scripts/meta_rsi.py`。
 
-### 10. 节点（125 个，按需启动）
+### 10. 节点（124 个，按需启动）
 
 节点定义在 `node_dependencies.json`，启动档位由 `core/node_activation_policy.py` 判定：
 13 个常开（核心组：StateMachine、OneAPI、Tasker、SecretVault、Router、Auth、Filesystem、Git、Fetch、

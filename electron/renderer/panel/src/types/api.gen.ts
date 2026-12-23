@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 447 条 · 组件 schema 120 个
+// 路径 446 条 · 组件 schema 120 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -268,7 +268,6 @@ export type ApiPath =
   | "/api/v1/operator/flows"
   | "/api/v1/operator/flows/{flow_id}"
   | "/api/v1/operator/flows/{flow_id}/cancel"
-  | "/api/v1/operator/heartbeat"
   | "/api/v1/operator/inspect/audit-evidence/{task_id}"
   | "/api/v1/operator/inspect/executor/{node_id}"
   | "/api/v1/operator/inspect/failure/{task_id}"
@@ -719,7 +718,6 @@ export const API_METHODS = {
   "/api/v1/operator/flows": ["get"],
   "/api/v1/operator/flows/{flow_id}": ["get"],
   "/api/v1/operator/flows/{flow_id}/cancel": ["post"],
-  "/api/v1/operator/heartbeat": ["get"],
   "/api/v1/operator/inspect/audit-evidence/{task_id}": ["get"],
   "/api/v1/operator/inspect/executor/{node_id}": ["get"],
   "/api/v1/operator/inspect/failure/{task_id}": ["get"],

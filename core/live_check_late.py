@@ -50,7 +50,7 @@ JUDGE_TIMEOUT_S = 30.0
 EVIDENCE_ITEMS = 5
 SEARCH_NODE = "Node_22_BraveSearch"
 #: 不核的来源（与 core.presence_line.BACKGROUND_SOURCES 同一份意思：不是人在问）
-_NOT_A_PERSON = frozenset({"ambient", "heartbeat", "active_perception"})
+_NOT_A_PERSON = frozenset({"ambient", "active_perception"})
 
 _GUESS = re.compile(r"(我猜|猜测|我估计|估计|可能|也许|或许|大概|应该是|说不定)")
 #: 给人的建议（「你可能需要……」）不是对事实的猜

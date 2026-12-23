@@ -164,7 +164,6 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
     app.state.openclawd_instance = None
     app.state.llm_router_instance = None
     app.state.nats_adapter = None
-    app.state.heartbeat_scheduler = None
 
     # ── Phase 3: OpenClawd unified intelligence entry ──
     try:
@@ -174,18 +173,6 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         logger.info("OpenClawd initialized")
     except Exception as e:
         logger.warning("OpenClawd unavailable (chat endpoint will degrade): %s", e)
-
-    # ── Agent-level heartbeat scheduler ──
-    if app.state.openclawd_instance is not None:
-        try:
-            from core.openclawd_heartbeat import get_heartbeat_scheduler
-
-            scheduler = get_heartbeat_scheduler(openclawd=app.state.openclawd_instance)
-            if scheduler is not None:
-                await scheduler.start()
-                app.state.heartbeat_scheduler = scheduler
-        except Exception as e:
-            logger.warning("OpenClawd heartbeat scheduler not started (non-fatal): %s", e, exc_info=True)  # H4 fixed
 
     # ── Phase 6: LLM router reference ──
     try:
@@ -510,7 +497,6 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         _gw_app.openclawd_instance = app.state.openclawd_instance
         _gw_app.llm_router_instance = app.state.llm_router_instance
         _gw_app.nats_adapter = app.state.nats_adapter
-        _gw_app.heartbeat_scheduler = app.state.heartbeat_scheduler
         _gw_app.aip_transport = getattr(app.state, "aip_transport", None)
     except Exception as _bc_err:
         logger.debug("Module-level backward-compat globals update failed: %s", _bc_err)
@@ -561,15 +547,6 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         except Exception:
             logger.warning("Stale cleanup shutdown error", exc_info=True)
 
-    # H7 fixed: add timeout and proper error logging for heartbeat scheduler stop
-    if app.state.heartbeat_scheduler is not None:
-        try:
-            await asyncio.wait_for(app.state.heartbeat_scheduler.stop(), timeout=10.0)
-        except asyncio.TimeoutError:
-            logger.error("Heartbeat scheduler stop timed out")
-        except Exception as e:
-            logger.error("Heartbeat scheduler stop failed: %s", e, exc_info=True)
-
     try:
         from core.master_brain import get_master_brain
 
@@ -617,7 +594,6 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         _gw_app.openclawd_instance = None
         _gw_app.llm_router_instance = None
         _gw_app.nats_adapter = None
-        _gw_app.heartbeat_scheduler = None
         _gw_app.aip_transport = None
     except Exception:
         pass

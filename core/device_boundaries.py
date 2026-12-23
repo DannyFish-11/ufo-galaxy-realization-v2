@@ -334,7 +334,7 @@ _interrupts_lock = threading.Lock()
 
 
 def _proactive() -> bool:
-    """这一次是不是智能体自发的:在一次请求里,且这次请求没人在等结果(自发注意力、定时心跳、主动感知)。"""
+    """这一次是不是智能体自发的:在一次请求里,且这次请求没人在等结果(自发注意力、主动感知)。"""
     try:
         from core.liminal_activity import current_runtime_session
         from core.presence_line import BACKGROUND_SOURCES

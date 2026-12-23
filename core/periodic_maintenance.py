@@ -291,7 +291,10 @@ class DelegatedFlowCheckpoint:
 
 def register_core_sweeps(maintenance: Optional[PeriodicMaintenance] = None) -> PeriodicMaintenance:
     """登记 core 自己的各项清扫（周期按各注册表自己的时间尺度定）。"""
+    from core.schedule import fire_due
+
     m = maintenance or get_periodic_maintenance()
+    m.register("schedule.fire_due", fire_due, every_s=5)  # 到点的提醒和事(core/schedule.py)
     m.register("task_envelopes.cancel_timed_out", _envelopes_timed_out, every_s=10)
     m.register("pending_decisions.sweep_expired", _pending_decisions_expired, every_s=15)
     m.register("task_memory.evict_expired", _task_memory_expired, every_s=600)

@@ -531,28 +531,10 @@ class AmbientAttentionLoop(AmbientYieldMixin):
         只记日志 —— 记不上不该让它下次不敢开口。
         """
         text = (utterance or "").strip()
-        if not text:
-            return
-        try:
-            from core.lumiv_websocket_bridge import emit_conversation
+        if text:
+            from core.speaking_up import put_in_conversation
 
-            emit_conversation("ai", text, source="ambient")
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("自发开口推面板失败(非致命): %s", exc)
-        try:
-            from core.conversation_mainline import mainline_session_id
-            from core.session_memory_facade import record_session_turn
-
-            sid = mainline_session_id(create=True)
-            if sid:
-                await record_session_turn(
-                    conversation_session_id=sid,
-                    role="assistant",
-                    content=text,
-                    metadata={"channel": "ambient", "source": "ambient_speak"},
-                )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("自发开口记进对话主线失败(非致命): %s", exc)
+            await put_in_conversation(text)
 
     async def _delegate(self, decision: AmbientDecision, obs: AmbientObservation) -> bool:
         """DELEGATE → handle_request 正门（source="ambient"）→ LIMINAL 执行分支。
