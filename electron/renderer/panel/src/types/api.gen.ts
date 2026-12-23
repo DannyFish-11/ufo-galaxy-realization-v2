@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 446 条 · 组件 schema 120 个
+// 路径 448 条 · 组件 schema 122 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -148,6 +148,8 @@ export type ApiPath =
   | "/api/v1/federation/peers/{instance_id}"
   | "/api/v1/federation/peers/{instance_id}/ping"
   | "/api/v1/federation/task"
+  | "/api/v1/files/transfer"
+  | "/api/v1/files/transfer/state"
   | "/api/v1/github/context"
   | "/api/v1/github/ingest"
   | "/api/v1/github/install"
@@ -598,6 +600,8 @@ export const API_METHODS = {
   "/api/v1/federation/peers/{instance_id}": ["delete"],
   "/api/v1/federation/peers/{instance_id}/ping": ["get"],
   "/api/v1/federation/task": ["post"],
+  "/api/v1/files/transfer": ["get", "post", "put"],
+  "/api/v1/files/transfer/state": ["get", "post"],
   "/api/v1/github/context": ["post"],
   "/api/v1/github/ingest": ["post"],
   "/api/v1/github/install": ["post"],
@@ -1018,7 +1022,6 @@ export interface CheckRequest {
 }
 
 export interface ClaimRequest {
-  "auto_accept"?: Array<string> | null;
   "capabilities"?: Array<string> | null;
   "code"?: string | null;
   "device_id": string;
@@ -1028,7 +1031,6 @@ export interface ClaimRequest {
   "note"?: string;
   "tailnet"?: string;
   "token_ttl_s"?: number;
-  "trust"?: string;
 }
 
 export interface CodeExecuteRequest {
@@ -1186,6 +1188,14 @@ export interface FileTransferRequest {
   "source_device": string;
   "target_device": string;
   "target_path"?: string;
+}
+
+export interface Finished {
+  "error"?: string;
+  "id": string;
+  "name"?: string;
+  "saved_as"?: string;
+  "sha256"?: string;
 }
 
 export interface GitHubCodeRequest {
@@ -1351,6 +1361,12 @@ export interface MultiModalVideoFrame {
   "data": string;
   "mime"?: string;
   "offset_ms"?: number;
+}
+
+export interface NewTransfer {
+  "device_id": string;
+  "name"?: string;
+  "size"?: number;
 }
 
 export interface NodeCallRequest {

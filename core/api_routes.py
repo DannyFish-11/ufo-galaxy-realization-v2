@@ -316,6 +316,7 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     from core.routes import cost, devices
     from core.routes import diagnostics as diagnostics_routes
     from core.routes import federation
+    from core.routes import files as files_routes
     from core.routes import health as health_routes
     from core.routes import hybrid
     from core.routes import modality as modality_route
@@ -387,6 +388,8 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     router.include_router(
         pairing_routes.create_router(service_manager=service_manager, config=config), dependencies=_auth_deps
     )
+    # 设备收发文件:凭设备自己的配对令牌,端点内核验
+    router.include_router(files_routes.create_router(), dependencies=_auth_deps)
     # 设备接入平面:候选 → 成员、移除、邀请。能把设备拉进/踢出系统,必须鉴权。
     router.include_router(
         onboarding_routes.create_router(service_manager=service_manager, config=config), dependencies=_auth_deps

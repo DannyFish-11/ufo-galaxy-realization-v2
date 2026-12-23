@@ -325,6 +325,11 @@ def pair_anywhere(
     )
 
 
+def http_base(uri: str) -> str:
+    """连接地址 → 同一个入口的 http 基址。"""
+    return _base(uri).split("/ws/", 1)[0].rstrip("/")
+
+
 def connect_urls(state: Dict[str, Any], fallback_host: str, fallback_port: int, device_id: str) -> List[str]:
     """按可达性排好的连接地址:配对时主脑给的在前,命令行给的兜底。"""
     urls: List[str] = []

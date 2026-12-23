@@ -212,14 +212,14 @@ def test_mac_only_advertises_mouse_actions_when_it_can_move_the_mouse(monkeypatc
 # ── 连接层如实上报 ───────────────────────────────────────────────────────────────
 
 
-def test_an_unusable_plugin_still_connects_but_offers_no_actions(monkeypatch):
+def test_an_unusable_plugin_still_connects_but_offers_none_of_its_actions(monkeypatch):
     from device_client.client import DeviceClient
     from device_client.executors.linux_x11 import LinuxX11Executor
 
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     msg = DeviceClient(LinuxX11Executor(), state={})._device_register_msg()
-    assert msg["supported_actions"] == []
+    assert msg["supported_actions"] == ["save_file", "send_file"], "收发文件不靠执行插件,别的都不该报"
     assert msg["executor_status"]["available"] is False and "DISPLAY" in msg["executor_status"]["reason"]
     assert msg["platform"] == "linux" and msg["device_type"].startswith("linux_")
 

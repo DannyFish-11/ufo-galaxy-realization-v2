@@ -13,6 +13,8 @@ from __future__ import annotations
 import platform
 from typing import Any, Dict, List
 
+from device_client.files import ACTIONS as FILE_ACTIONS
+
 SCHEMA = "device_self/1"
 
 #: 桌面执行插件常见动作的一句话说明(说效果,不说实现)。
@@ -57,6 +59,7 @@ def effect_for(action: str) -> str:
 def _actions(executor: Any, actions: List[str]) -> List[Dict[str, Any]]:
     schemas = getattr(executor, "capability_schemas", None)
     by_action = {s["action"]: s for s in (schemas() if callable(schemas) else []) if isinstance(s, dict)}
+    by_action.update(FILE_ACTIONS)
     out = []
     for a in actions:
         s = by_action.get(a, {})

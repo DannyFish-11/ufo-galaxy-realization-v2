@@ -410,6 +410,50 @@ def test_a_request_on_the_desktop_is_carried_out_step_by_step_on_the_phone(backe
         assert f"手机做了{action}" in reply["response"], reply
 
 
+def test_files_go_both_ways_between_the_computer_and_a_device(backend, tmp_path):
+    """电脑上说一句 → 智能体 → 真的 device_client → 文件真的落到对面。存过去、发过来都先在对话里问一声,答了「好」才动。"""
+    from device_client.client import DeviceClient
+    from device_client.executors.carrier import CarrierExecutor
+
+    device_id, token = _pair(backend, "linux_server")
+    here, work = tmp_path / "电脑上的.bin", tmp_path / "work"
+    here.write_bytes(os.urandom(2_000_000))
+    work.mkdir()
+    (work / "设备上的.bin").write_bytes(os.urandom(1_500_000))
+    save = {"device_id": device_id, "action": "save_file", "params": {"path": str(here)}}
+    send = {"device_id": device_id, "action": "send_file", "params": {"path": "设备上的.bin"}}
+
+    async def go():
+        state = {"device_id": device_id, "token": token, "gateway": backend, "token_expires_at": time.time() + 9e5}
+        device = DeviceClient(CarrierExecutor(), carrier=True, state=state, state_file=str(tmp_path / "state.json"))
+        running, replies = asyncio.create_task(device.run()), []
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            for _ in range(100):
+                info = (await client.get(f"{backend}/api/v1/devices", headers=_owner())).text
+                if device_id in info and "save_file" in info:
+                    break
+                await asyncio.sleep(0.2)
+            for step, text in ((save, "PHONETASK 把文件传过去"), (save, "好"), (send, "再拿一个过来"), (send, "好")):
+                _Model.steps = [step]
+                said = {"message": text, "client_surface": "desktop_shell"}
+                got = (await client.post(f"{backend}/api/v1/chat", json=said, headers=_owner())).json()
+                replies.append(got["response"])
+        device.stop()
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        return replies
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("GALAXY_CARRIER_WORKDIR", str(work))
+        asked, saved, asked_too, came = asyncio.run(asyncio.wait_for(go(), 150))
+    assert "save_file" in asked and "回一句「好」" in asked and "send_file" in asked_too
+    assert (work / here.name).is_file(), saved
+    assert (work / here.name).read_bytes() == here.read_bytes()
+    arrived = Path(json.loads(came.split("办完了:")[1])["saved_as"])
+    assert arrived.read_bytes() == (work / "设备上的.bin").read_bytes()
+    arrived.unlink()
+
+
 def test_a_follow_up_request_still_knows_what_it_refers_to(backend):
     """「把刚才那条改短」走任务链路时,模型要看得到「刚才那条」是什么。"""
     session = uuid.uuid4().hex

@@ -414,7 +414,7 @@ async def one_at_a_time(
         return {"success": False, "error": f"「{_name(device_id)}」那边没有回结果"}
     if "success" not in r:
         r = {**r, "success": not r.get("error")}
-    if r["success"] is False and not r.get("error"):
+    if r["success"] is False and not r.get("error") and not r.get("needs_confirmation"):
         r = {**r, "error": "没有成功,也没说原因"}
     return r
 

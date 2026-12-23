@@ -26,6 +26,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
+from device_client import files as _files
 from device_client import pairing as _dp
 from device_client.executors import DesktopExecutor
 
@@ -65,6 +66,11 @@ class DeviceClient:
         self.device_type = str(self.state.get("device_type") or "") or default_type
         #: 载体上接中心派来的 Agent(不是载体时为 None)
         self.agent = CarrierAgent(executor, lambda: self.device_id, self._send) if carrier else None
+        # 载体收发文件也只在它的工作目录里
+        within = {"folder": executor.workdir(), "locate": executor.locate} if carrier else {}
+        self.files = _files.Files(self.state, lambda: _dp.http_base(self._uri), **within)
+        #: 此刻连着的那条地址,传文件走同一条
+        self._uri = str(self.state.get("gateway") or f"ws://{host}:{port}")
         self._ws = None
         self._running = False
         self._on_event_stream = None
@@ -77,8 +83,9 @@ class DeviceClient:
     # ── 动作清单 ──────────────────────────────────────────────────────────────
 
     def supported_actions(self) -> list:
+        """插件此刻做得了的,加上互传文件(不靠插件,哪台都行)。"""
         ok, _ = self.executor.available()
-        return self.executor.supported_actions() if ok else []
+        return (self.executor.supported_actions() if ok else []) + list(_files.ACTIONS)
 
     # ── 消息构建 ──────────────────────────────────────────────────────────────
 
@@ -179,7 +186,8 @@ class DeviceClient:
     # ── 执行(在线程里跑,不堵住收发) ────────────────────────────────────────
 
     async def _run_action(self, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
-        return await asyncio.get_running_loop().run_in_executor(None, self.executor.execute, action, params)
+        do = self.files.execute if action in _files.ACTIONS else self.executor.execute
+        return await asyncio.get_running_loop().run_in_executor(None, do, action, params)
 
     async def _run_agent_task(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         return await asyncio.get_running_loop().run_in_executor(None, self.executor.execute_agent_task, payload)
@@ -309,7 +317,7 @@ class DeviceClient:
             logger.info("连接主脑: %s", uri)
             try:
                 async with websockets.connect(uri, open_timeout=10) as ws:
-                    self._ws = ws
+                    self._ws, self._uri = ws, uri
                     attempt -= 1  # 这条通了,断线后先重试它
                     logger.info("已连接,device_id=%s", self.device_id)
                     await self._send(self._device_register_msg())

@@ -142,7 +142,7 @@ def test_a_whole_goal_given_as_steps_is_done_on_the_carrier(gateway):
     assert out["success"] is True, out
     assert any("交电费" in s.get("observation", "") for s in out["steps"]), out["steps"]
     assert [p.get("action") for p in out["progress"]] == ["write_file", "read_file"], "每做完一步报一次进度"
-    assert (carrier.executor._path("todo.txt")).read_text(encoding="utf-8") == "买菜\n交电费"
+    assert (carrier.executor.locate("todo.txt")).read_text(encoding="utf-8") == "买菜\n交电费"
 
 
 def test_a_goal_in_plain_words_runs_a_reasoning_loop_on_the_carrier_with_the_centers_model(gateway, monkeypatch):
@@ -174,7 +174,7 @@ def test_a_goal_in_plain_words_runs_a_reasoning_loop_on_the_carrier_with_the_cen
     assert len(seen) == 2, "两轮都问的中心的模型(钥匙只在中心)"
     assert "write_file" in seen[0]["tools"]
     assert any("[工具 write_file 的结果]" in m["content"] for m in seen[1]["messages"]), "上一轮工具的结果带回去了"
-    assert (carrier.executor._path("hello.txt")).read_text(encoding="utf-8") == "你好"
+    assert (carrier.executor.locate("hello.txt")).read_text(encoding="utf-8") == "你好"
 
 
 def test_when_the_center_has_no_model_the_carrier_says_so_instead_of_claiming_success(gateway, monkeypatch):

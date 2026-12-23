@@ -146,9 +146,12 @@ class CarrierExecutor(DesktopExecutor):
         out["host"] = self.host_facts()
         return out
 
+    def workdir(self) -> Path:
+        return _workdir()
+
     # ── 动作 ──────────────────────────────────────────────────────────────────
 
-    def _path(self, rel: str) -> Path:
+    def locate(self, rel: str) -> Path:
         base = _workdir()
         target = (base / str(rel or "")).resolve()
         if target != base and base not in target.parents:
@@ -159,17 +162,17 @@ class CarrierExecutor(DesktopExecutor):
         if action == "get_status":
             return {"success": True, "host": self.host_facts(), "workdir": str(_workdir())}
         if action == "list_files":
-            d = self._path(params.get("path", ""))
+            d = self.locate(params.get("path", ""))
             if not d.is_dir():
                 return {"success": False, "error": f"不是目录:{params.get('path', '')}"}
             return {"success": True, "files": sorted(str(p.relative_to(_workdir())) for p in d.iterdir())[:500]}
         if action == "read_file":
-            f = self._path(params.get("path", ""))
+            f = self.locate(params.get("path", ""))
             if not f.is_file():
                 return {"success": False, "error": f"没有这个文件:{params.get('path', '')}"}
             return {"success": True, "content": f.read_bytes()[:MAX_FILE_BYTES].decode("utf-8", errors="replace")}
         if action == "write_file":
-            f = self._path(params.get("path", ""))
+            f = self.locate(params.get("path", ""))
             data = str(params.get("content", "")).encode("utf-8")
             if len(data) > MAX_FILE_BYTES:
                 return {"success": False, "error": f"太大了(上限 {MAX_FILE_BYTES} 字节)"}

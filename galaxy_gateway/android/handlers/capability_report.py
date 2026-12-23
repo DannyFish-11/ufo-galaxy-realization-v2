@@ -361,6 +361,9 @@ async def handle_capability_report(bridge: "AndroidBridge", websocket: Any, mess
                 )
                 schedule_dispatch(device_id)
             note_reported(device_id)
+            from core.file_passing import resume  # noqa: PLC0415
+
+            resume(device_id)
         except Exception as bridge_exc:  # noqa: BLE001
             logger.debug("capability_report: bridge dispatch non-fatal: device_id=%s error=%s", device_id, bridge_exc)
     return ack

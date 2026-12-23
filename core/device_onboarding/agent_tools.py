@@ -370,6 +370,7 @@ BRIDGE_INVOKERS: Dict[str, Callable[[Any, str, Dict[str, Any], str], Awaitable[D
 
 
 async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
+    from core import file_passing
     from core.device_boundaries import member
     from core.unified.device_manager import get_unified_device_manager
 
@@ -397,8 +398,13 @@ async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
         if stop:
             return stop
 
-        r = await get_canonical_dispatcher().dispatch(f"device__{did}__{action}", params, session_id=session_id)
-        return r.as_legacy_dict()
+        async def send(p: Dict[str, Any]) -> Dict[str, Any]:
+            r = await get_canonical_dispatcher().dispatch(f"device__{did}__{action}", p, session_id=session_id)
+            return r.as_legacy_dict()
+
+        if action in (file_passing.SAVE, file_passing.SEND):
+            return await file_passing.invoke(did, action, params, send)
+        return await send(params)
     # 由驱动节点服务的设备:走统一执行器(白名单 + 自治档位照常)
     drv = get_onboarding_service()._driver_for(d)
     if drv.get("kind") != "node":
