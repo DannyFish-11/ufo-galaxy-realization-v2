@@ -16,7 +16,7 @@
   4. 执行:交给桌面自动化整体(core.desktop_automation,经 Windows 执行仲裁器)——按现场挑方式:
      系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36);
      别的节点(如安卓)经 invoke_node 直接派,动作别名复用 core.routes.ui_act 的 _ACTION_ALIAS;
-  5. 静置:等 GALAXY_CU_SETTLE_S(默认 1s)让界面反应,回到 1。
+  5. 静置:等画面反应完、静下来(最多 GALAXY_CU_SETTLE_S,默认 1s),回到 1。
 终止:模型宣布 done/fail、步数达 GALAXY_CU_MAX_STEPS(默认 15)、循环检测命中、
 或感知不可用(如实报错,绝不闭眼乱点)。
 
@@ -43,6 +43,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from core.computer_use_dialects import map_action_to_screen, measure_screenshot
 from core.computer_use_memory import ComputerUseEpisodicMemory
 from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS
+from core.perception.screen_now import ScreenNow
 
 logger = logging.getLogger("Galaxy.ComputerUse")
 
@@ -142,6 +143,12 @@ def _settle_s() -> float:
         return 1.0
 
 
+#: 开始操作时,最多等覆盖层收光影多久(秒)。
+_CLEAR_THE_STAGE_S = 1.5
+#: 连着「等一下」这么多次还没等到,才算等不来。
+_WAITS_IN_A_ROW = 6
+
+
 @dataclass
 class StepRecord:
     """一步的完整记录(可观测:面板/日志/测试都用它)。"""
@@ -153,6 +160,12 @@ class StepRecord:
     dispatched: bool = False
     success: bool = False
     error: str = ""
+    #: 模型自己说的参数(坐标属于它看的那张图)。``params`` 里的已经换成屏幕坐标,
+    #: 拿去当「你刚才点了哪儿」给模型看,跟它眼前的图对不上。
+    said: Optional[Dict[str, Any]] = None
+
+    def in_its_words(self) -> Dict[str, Any]:
+        return self.params if self.said is None else self.said
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -299,7 +312,7 @@ async def _screen_size_via_node(node_id: str) -> Optional[Tuple[int, int]]:
 
         result = await invoke_node(
             node_id,
-            "screen_size",
+            "get_screen_size" if node_id == _DEFAULT_NODE else "screen_size",
             {},
             invocation_source=InvocationSource.UNKNOWN,
         )
@@ -323,12 +336,9 @@ async def _screen_size_via_node(node_id: str) -> Optional[Tuple[int, int]]:
 
 
 async def _default_perceive() -> Optional[str]:
-    """取新鲜屏幕帧(base64,不带 data: 前缀)。没有新鲜帧返回 None——绝不闭眼操作。"""
+    """此刻的屏幕(base64,不带 data: 前缀)。感知没在看返回 None——绝不闭眼操作。"""
     try:
-        from core.perception.desktop_perception_store import get_desktop_perception_store
-
-        snap = get_desktop_perception_store().snapshot_media()
-        return snap.get("screen_b64") or None
+        return await ScreenNow().look()
     except Exception as exc:  # noqa: BLE001
         logger.debug("computer_use 感知读取失败: %s", exc)
         return None
@@ -420,7 +430,9 @@ class ComputerUseLoop:
         memory: Any = None,
     ) -> None:
         self._router = router
-        self._perceive = perceive_fn or _default_perceive
+        # 本机桌面:一双贯穿整个任务的眼睛 —— 动手前后各长什么样,它记得
+        self._eyes = ScreenNow() if perceive_fn is None and node_id == _DEFAULT_NODE else None
+        self._perceive = perceive_fn or (self._eyes.look if self._eyes else _default_perceive)
         self._act = act_fn or _default_act
         self._node_id = node_id
         self._island_id = ""  # 这一轮在灵动岛上那张卡的 id(run() 里起名,dry_run 不上岛)
@@ -434,6 +446,17 @@ class ComputerUseLoop:
 
             self._router = get_llm_router()
         return self._router
+
+    async def _real_size(self) -> Any:
+        """真实屏幕多大(坐标要从截图换回去)。节点说不出来,就按自己截到的那张算。"""
+        return await _screen_size_via_node(self._node_id) or (self._eyes.size if self._eyes else None)
+
+    async def _let_it_settle(self) -> None:
+        """动手之后等界面反应完,下一眼看到的才是动手的结果。"""
+        if self._eyes is not None:
+            await self._eyes.settle(_settle_s())
+        else:
+            await asyncio.sleep(_settle_s())
 
     async def _plan_step(
         self,
@@ -451,7 +474,7 @@ class ComputerUseLoop:
         模型以为系统查过且确实没有,而实际可能是记忆层根本没配。
         """
         hist_lines = [
-            f"步骤{r.index}: {r.action}({json.dumps(r.params, ensure_ascii=False)})"
+            f"步骤{r.index}: {r.action}({json.dumps(r.in_its_words(), ensure_ascii=False)})"
             f" → {'成功' if r.success else '失败:' + r.error} | {r.reason}"
             for r in history[-8:]  # 只带最近 8 步,防上下文膨胀
         ]
@@ -665,13 +688,18 @@ class ComputerUseLoop:
         # dry_run 不算：它只规划、不落手，报成在操作是一句假话。
         from contextlib import nullcontext
 
+        from core.approval_gate import part_of
         from core.liminal_activity import acting as _acting
 
         # 灵动岛上那张「桌面操作 第 k/N 步」的卡(core.island_cards):每一步原地更新,跑完由结论那张接替。
         # dry_run 不上岛:它没动这台机器。
         self._island_id = "" if dry_run else f"cu:{uuid.uuid4().hex[:12]}"
         try:
-            with nullcontext() if dry_run else _acting("computer_use"):
+            # 要人点头的那几步(双击、组合键、拖动……)合成一次问:批的是「操作电脑:做这件事」
+            with (
+                part_of("computer_use:desktop", f"操作电脑:{instruction}"),
+                nullcontext() if dry_run else _acting("computer_use"),
+            ):
                 result = await self._run_guarded(instruction, max_steps=max_steps, dry_run=dry_run)
         finally:
             if _guard_token is not None:
@@ -754,6 +782,9 @@ class ComputerUseLoop:
         if experience_media:
             logger.info("computer_use 这一轮带回了 %d 项过往画面/声音", len(experience_media))
 
+        if self._eyes is not None:  # 覆盖层的光影从屏幕上收干净了再看第一眼
+            await self._eyes.settle(_CLEAR_THE_STAGE_S)
+
         for i in range(1, limit + 1):
             if self._island_id:
                 _island_step(self._island_id, i, limit, steps[-1].action if steps else "")
@@ -777,12 +808,13 @@ class ComputerUseLoop:
             # 每一个动作照样过坐标换算 + 白名单 + 同一条派发路径,一步都没绕。
             if computer_use_strategy() == STRATEGY_SCRIPT:
                 if screen_size is _SCREEN_SIZE_UNRESOLVED:
-                    screen_size = await _screen_size_via_node(self._node_id)
+                    screen_size = await self._real_size()
                 outcome = await self._run_one_script(
                     instruction, steps, screen, experience, experience_media, screen_size, i, t0
                 )
                 if outcome is not None:
                     return outcome
+                await self._let_it_settle()
                 continue
 
             # ── 2. 规划 ────────────────────────────────────────────────
@@ -801,8 +833,9 @@ class ComputerUseLoop:
             # 判据在 core.computer_use_dialects.map_action_to_screen:
             # 有一边不知道就**不换算**并标 coord_space=screenshot,绝不假设 1:1。
             if screen_size is _SCREEN_SIZE_UNRESOLVED:
-                screen_size = await _screen_size_via_node(self._node_id)
+                screen_size = await self._real_size()
             shot_size, _shot_why = measure_screenshot(screen)
+            said = {k: v for k, v in planned.items() if k not in ("action", "reason")}
             planned, _coord_why = map_action_to_screen(planned, shot_size=shot_size, screen_size=screen_size)
             if _coord_why:
                 logger.info("坐标: %s", _coord_why)
@@ -836,16 +869,17 @@ class ComputerUseLoop:
             # 循环检测:连续 3 次同一动作+参数 → 判定原地打转
             sig = f"{action}:{json.dumps(params, sort_keys=True, ensure_ascii=False)}"
             recent_sig.append(sig)
-            if len(recent_sig) >= 3 and recent_sig[-1] == recent_sig[-2] == recent_sig[-3]:
+            same = _WAITS_IN_A_ROW if action == "wait" else 3  # 等着加载不是打转,多给几次
+            if len(recent_sig) >= same and len(set(recent_sig[-same:])) == 1:
                 steps.append(StepRecord(i, action, params, reason, error="重复动作循环"))
                 return {
                     "success": False,
                     "stop_reason": "loop_detected",
-                    "message": "连续 3 次重复同一动作,判定为死循环,已中止",
+                    "message": f"连续 {same} 次重复同一动作,判定为死循环,已中止",
                     "steps": [s.to_dict() for s in steps],
                 }
 
-            rec = StepRecord(i, action, params, reason)
+            rec = StepRecord(i, action, params, reason, said=said)
 
             # ── 4. 执行 ────────────────────────────────────────────────
             if dry_run:
@@ -889,7 +923,7 @@ class ComputerUseLoop:
                         instruction,
                         index=i,
                         action=action,
-                        params=params,
+                        params={**said, "coord_space": "screenshot"},  # 跟一起记下的那张截图同一套坐标
                         error=rec.error,
                         screen_b64=screen,
                     )
@@ -898,7 +932,7 @@ class ComputerUseLoop:
 
             # ── 5. 静置后进入下一轮感知 ────────────────────────────────
             if action != "wait":
-                await asyncio.sleep(_settle_s())
+                await self._let_it_settle()
 
         return {
             "success": False,

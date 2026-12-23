@@ -52,7 +52,7 @@ def test_a_big_screen_is_shrunk_and_a_small_picture_is_left_alone():
 def test_what_is_attached_to_a_sentence_is_already_small():
     frames = [_shot(1920, 1080, i) for i in range(3)]
     context = MultiModalContext(
-        images=[MultiModalImage(data=frames[-1], source="desktop_screen")],
+        images=[MultiModalImage(mime="image/jpeg", data=frames[-1], source="desktop_screen")],
         video=[
             MultiModalVideo(
                 source="desktop_screen",

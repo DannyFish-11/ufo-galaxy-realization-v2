@@ -201,7 +201,6 @@ class PcmPlayer:
             self.blocks_dropped += 1
             return False
         try:
-            np = self._np
             samples = float_from_pcm16(pcm16)
             with self._lock:
                 self._later.append(samples)

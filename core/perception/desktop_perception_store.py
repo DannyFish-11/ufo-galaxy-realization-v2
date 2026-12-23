@@ -345,6 +345,11 @@ class DesktopPerceptionStore:
     def _fresh(self, ts: float) -> bool:
         return ts > 0.0 and (time.time() - ts) <= self.ttl_sec
 
+    def screen_seen_at(self) -> float:
+        """最近一次看到屏幕的时刻(画面没变也算看到)。"""
+        with self._lock:
+            return self._scr_ts
+
     def has_fresh_frame(self) -> bool:
         """摄像头或屏幕任一有新鲜帧即为 True。隐私暂停时恒为 False。"""
         with self._lock:

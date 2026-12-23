@@ -337,12 +337,21 @@ class GalaxyOverlay {
     if (kind === 'dissolving') { if (this.hide > 0.001 && !this.spreading) { this.spreading = true; this.spread = 0; } }
   }
 
+  /**
+   * 主轴走到哪一相。**正在动手就是第三态**：后端在一次多步操作里主轴停在 liminal（它还在想下一步），
+   * 但鼠标键盘已经在动了 —— 空间这时候还展着，人看不清它在点什么，它自己截屏看到的也是一块压暗的屏幕。
+   */
+  _life() {
+    const r = this.render;
+    return r && r.acting ? 'manifest' : (r && r.lifecycle) || this.phase;
+  }
+
   // ── 边光：收回与铺回 ──
   //
   // 收回只有一条路径（两臂上退 → 顶边左→右），铺回只有一种样子（从顶部中间长开）。
   // 回来的时候**不把收回倒着放** —— 那是进场动画倒放，这套编排从一开始就不要它。
   _stepRim(dt) {
-    const life = (this.render && this.render.lifecycle) || this.phase;
+    const life = this._life();
     const pull = ease(seg(this.open, 'pull'));
 
     // 表达期屏幕是干净的：边光不能跟着空间一起回来。
@@ -389,7 +398,7 @@ class GalaxyOverlay {
   // 倾向按**要去哪一相**取（toward），不按往哪边走取：这条轴上 manifest 是 0，
   // 落手那一下是往下走 —— 按方向取就取成了回撤倾向。见 presence_motion.js 的 tendencyFor。
   _advance(dt) {
-    const life = (this.render && this.render.lifecycle) || this.phase;
+    const life = this._life();
     const target = OPEN_BY_LIFECYCLE[life] !== undefined ? OPEN_BY_LIFECYCLE[life] : 0;
 
     if (typeof PresenceMotion === 'undefined') {
@@ -412,7 +421,7 @@ class GalaxyOverlay {
 
     // 自适应帧率（无独显机器的省电闸）：静默且没有过渡 → 12fps，只够那口慢呼吸；
     // 过渡中或已展开 → 30fps。
-    const life = (this.render && this.render.lifecycle) || this.phase;
+    const life = this._life();
     const moving = Math.abs(this.openV) > 0.0015
       || Math.abs(this.open - (OPEN_BY_LIFECYCLE[life] || 0)) > 0.01
       || this.spreading
@@ -525,7 +534,7 @@ class GalaxyOverlay {
 
   _paintPet(p) {
     // 推导用三只桌宠共用的那一份（pet_state.js）：同一份帧，面板、托盘那两只推出来的是同一档。
-    const life = (this.render && this.render.lifecycle) || this.phase;
+    const life = this._life();
     const d = PetState.derive({
       lifecycle: life,
       liminal_activity: (this.render && this.render.liminal_activity) || 'none',

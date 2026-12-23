@@ -227,6 +227,25 @@ def label(what: str) -> Iterator[None]:
         _LABEL.reset(token)
 
 
+_PART_OF: "contextvars.ContextVar[Tuple[str, str]]" = contextvars.ContextVar(
+    "galaxy_approval_part_of", default=("", "")
+)
+
+
+@contextlib.contextmanager
+def part_of(key: str, what: str) -> Iterator[None]:
+    """里面的节点动作都是**同一件事**的一步(``key``),人批的是这件事(``what`` 说清是什么),不是一步一批。
+
+    「填完那张表」要点击、打字、按组合键:每个动词各问一遍,问的那句还是「Node_36_UIAWindows.click」,
+    人看不懂也点不完。危险动作照样要人点头才做,授权照样只到这段对话结束 —— 只是合成一次问。
+    """
+    token = _PART_OF.set((key, what))
+    try:
+        yield
+    finally:
+        _PART_OF.reset(token)
+
+
 def _current_session() -> Any:
     try:
         from core.liminal_activity import current_runtime_session
@@ -702,18 +721,19 @@ async def gate_node_call(node_id: str, action: str, params: Any) -> NodeGateVerd
     decision = evaluate_autonomy(node_id, action, params=params, target=target, session_id=sid)
     if not decision.needs_approval:
         return NodeGateVerdict(True)
-    what = _LABEL.get() or (f"{node_id}.{action}" + (f"({target})" if target else ""))
+    whole, whole_what = _PART_OF.get()
+    what = _LABEL.get() or whole_what or (f"{node_id}.{action}" + (f"({target})" if target else ""))
     if caller_is_interactive():
         outcome = await request_approval(
-            key=key,
-            target=target,
+            key=whole or key,
+            target="" if whole else target,
             what=what,
             risk="moderate" if is_read_action(action) else "high",
             session_id=sid,
             params=params,
         )
         if outcome.approved:
-            take_pre_approval(key, target)  # 记下的这一笔就是给这一次的,别留着
+            take_pre_approval(whole or key, "" if whole else target)  # 记下的这一笔就是给这一次的,别留着
             return NodeGateVerdict(True)
         return NodeGateVerdict(
             False,
@@ -747,6 +767,7 @@ __all__ = [
     "mark_interactive",
     "may_wait_for_a_human",
     "node_key",
+    "part_of",
     "pending_summary",
     "post_approval_card",
     "publish_pending",

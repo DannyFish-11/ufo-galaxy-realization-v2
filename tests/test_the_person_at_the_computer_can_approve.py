@@ -299,6 +299,30 @@ def test_an_interactive_node_call_is_asked_on_the_spot(registry, desktop):
     assert asyncio.run(run()).proceed
 
 
+def test_steps_of_one_task_are_asked_once_and_say_what_the_task_is(registry, desktop):
+    """填一张表要点击、打字、按组合键 —— 问一次「操作电脑:填表」,不是每个动词各问一遍。"""
+
+    async def run():
+        with gate.interactive(), gate.part_of("computer_use:desktop", "操作电脑:把报名表填好"):
+            call = asyncio.create_task(gate.gate_node_call("Node_36_UIAWindows", "click", {"x": 1}))
+            (req,) = await _wait_pending(registry)
+            assert "操作电脑:把报名表填好" in str(req.context), "问的那句要让人看得懂"
+            await _click(registry)
+            verdicts = [await call]
+            for action in ("type_text", "hotkey", "drag"):
+                verdicts.append(await asyncio.wait_for(gate.gate_node_call("Node_36_UIAWindows", action, {}), 2))
+        with gate.interactive():  # 出了这件事,单独点一下照样要问
+            alone = asyncio.create_task(gate.gate_node_call("Node_36_UIAWindows", "click", {"x": 1}))
+            await asyncio.sleep(0.3)
+            still_waiting = not alone.done()
+            alone.cancel()
+        return verdicts, still_waiting
+
+    verdicts, still_waiting = asyncio.run(run())
+    assert all(v.proceed for v in verdicts)
+    assert still_waiting
+
+
 def test_a_non_interactive_node_call_is_queued_and_the_panel_sees_it(registry):
     verdict = asyncio.run(gate.gate_node_call("Node_36_UIAWindows", "click", {"x": 1}))
     assert not verdict.proceed and verdict.error.startswith("approval_required")

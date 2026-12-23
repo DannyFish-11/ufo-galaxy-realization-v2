@@ -117,6 +117,21 @@ test('动手时岛上说「正在操作」；「Esc 停止」只在后端占到�
   }
 });
 
+test('主轴还在 liminal、手已经在动：空间照样收干净，不压在它正操作的屏幕上', async (t) => {
+  if (skipped) return;
+  const { ctx, page, send } = await open();
+  try {
+    await send(frame({ lifecycle: 'liminal', transition_seq: 1, last_transition: 'emerging' }));
+    await until(page, () => window.lumivRenderer.open > 0.9, undefined, 10000);
+    await send(frame({ lifecycle: 'liminal', transition_seq: 1, last_transition: 'emerging', acting: true }));
+    await until(page, () => window.lumivRenderer.open < 0.01 && document.documentElement.dataset.space === 'off', undefined, 10000);
+    await send(frame({ lifecycle: 'liminal', transition_seq: 1, last_transition: 'emerging', acting: false }));
+    await until(page, () => window.lumivRenderer.open > 0.9, undefined, 10000);
+  } finally {
+    await ctx.close();
+  }
+});
+
 // 变异验证时发现：把「按序号认转移」整段关掉，这条照样过 —— 覆盖层自己的状态机在「静默、
 // 而光还收着」时本来就会把光铺回来（_stepRim 那一支），与转移事件是两条互为冗余的路。所以这条
 // 钉的是**看得见的结果**：一拍性的那一位丢了，光也照样回来。序号怎么认，由后端的性质测试
