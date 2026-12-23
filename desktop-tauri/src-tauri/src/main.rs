@@ -275,9 +275,9 @@ fn resolve_perception_consent(app: &AppHandle) -> bool {
         .dialog()
         .message(
             "允许 Galaxy 使用摄像头、麦克风与屏幕画面？\n\n\
-             授权后，Galaxy 在第一态(待机)会连续原生采集【摄像头+麦克风+屏幕】，由本地多模态\
-             模型(Gemma4 / MiniCPM-o)一体化理解，提供更自然的在场助理体验。\
-             采集仅在本机处理；可随时在设置中关闭。",
+             授权后，Galaxy 在第一态(待机)会持续采集【摄像头+麦克风+屏幕】，让它知道你眼前是什么。\
+             画面和声音只留最近几秒，存在本机内存里。你说话时、以及隔几分钟它自己看一眼时，会把当时的画面\
+             发给你选的模型：选的是本地模型，就不出这台电脑；选的是云端 API，就会发到那一家。可随时在设置中关闭。",
         )
         .title("Galaxy 多模态感知授权")
         .buttons(MessageDialogButtons::OkCancelCustom(

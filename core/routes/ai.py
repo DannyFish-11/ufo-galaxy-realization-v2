@@ -244,15 +244,15 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
             factory = get_agent_factory()
             children = []
-            for aid, agent in factory._agents.items():
+            for aid, agent in factory.agents.items():
                 parent = getattr(agent, "parent_id", None)
                 if parent == agent_id:
                     children.append(
                         {
                             "agent_id": aid,
-                            "name": getattr(agent, "name", aid),
-                            "status": getattr(agent, "status", "unknown"),
-                            "template": getattr(agent, "template_name", ""),
+                            "name": agent.config.name,
+                            "status": agent.state.value,
+                            "template": agent.config.role.value,
                         }
                     )
 

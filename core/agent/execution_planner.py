@@ -1016,7 +1016,8 @@ class ExecutionPlanner:
             task_dict = {
                 "description": plan.message,
                 "session_id": plan.session_id,
-                CONVERSATION_KEY: build_turn(
+                CONVERSATION_KEY: await asyncio.to_thread(  # 带图时要缩图,别占住事件循环
+                    build_turn,
                     plan.message,
                     context,
                     multimodal_context=plan.multimodal_context,

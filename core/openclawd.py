@@ -88,7 +88,6 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-
 _logger = logging.getLogger(__name__)
 logger = logging.getLogger("Galaxy.OpenClawd")
 
@@ -748,6 +747,15 @@ TASK_SEMANTIC_MULTIMODAL_ROUTE_WIRED_PR17: str = (
     "and passes it into the multimodal routing call; "
     "falls back to TaskType.GENERAL when unavailable."
 )
+
+
+def _said_at_this_computer(device_id: Optional[str]) -> bool:
+    """这句话是不是在这台电脑上说的(面板、语音不带设备号,或带的就是本机的)。"""
+    if not device_id:
+        return True
+    from core.agent_card import local_device_id
+
+    return device_id == local_device_id()
 
 
 def _note_liminal(activity: str, summary: Optional[Dict[str, Any]] = None) -> None:
@@ -4266,11 +4274,15 @@ class OpenClawd:
         # 显式上传图像的请求不受影响；任何异常都静默跳过，绝不影响主流程。
         try:
             _has_req_images = bool(getattr(multimodal_context, "images", None)) if multimodal_context else False
-            if not _has_req_images:
+            # 从手机 / 手表说的话不带这台电脑的画面:那不是他眼前的东西
+            if not _has_req_images and _said_at_this_computer(device_id):
+                from core.agent.multimodal_messages import about_what_just_happened
                 from core.perception.desktop_perception_store import get_desktop_perception_store
 
                 _injected_ctx = get_desktop_perception_store().build_multimodal_context(existing=multimodal_context)
                 if _injected_ctx is not None:
+                    if not about_what_just_happened(message):  # 最近几秒的一串截图,只在问「刚才怎么了」时才带
+                        _injected_ctx.video = []
                     multimodal_context = _injected_ctx
                     logger.debug("Injected fresh desktop perception frame into request context")
         except Exception as _dp_err:  # noqa: BLE001 — 注入失败不影响请求

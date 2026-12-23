@@ -14,6 +14,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Memory is on disk by default: notes in `<data>/memory/MEMORY.md`, past conversation in `<data>/memory/recall.db`
   (SQLite FTS5). An existing chroma library is carried over once and left untouched.
 - Dropping `<data>/skills/<name>/SKILL.md` or editing `<data>/mcp.json` takes effect on the next sentence.
+- Screen watching no longer floods the network when the model is in the cloud: it looks by itself at most every five
+  minutes, pictures are shrunk to 1568 px, and recent keyframes go along only when the question is about them. The
+  consent dialog now says where the pictures go.
 - Startup starts only what is used: node processes, local models, containers and port 8766 are on demand.
 
 ### Removed (2026-12-23)

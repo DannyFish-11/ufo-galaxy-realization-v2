@@ -18,8 +18,15 @@ Ollama 的 message 级 images)。
 
 from __future__ import annotations
 
+import base64
+import io
+import logging
 import os
-from typing import Any, List, Union
+import re
+from functools import lru_cache
+from typing import Any, List, Tuple, Union
+
+logger = logging.getLogger("Galaxy.MultimodalMessages")
 
 MULTIMODAL_TASK_KEY = "__multimodal_context__"
 """执行路径上 task dict 里承载 MultiModalContext 的键名。
@@ -78,6 +85,50 @@ MAX_AUDIO_CLIPS = 2
 MAX_IMAGES = 4
 
 
+#: 发给模型的图最长边。再大各家也会先缩到差不多这个尺寸再看,多出来的只是上传时间和钱。
+MODEL_IMAGE_EDGE = 1568
+#: 关键帧看的是「发生了什么」,不用读小字。
+KEYFRAME_EDGE = 768
+
+#: 问的是「刚才那一下」—— 这时一张静止图答不了,要带上最近几秒的关键帧。
+_ABOUT_A_MOMENT = re.compile(
+    r"刚才|刚刚|一闪|闪了|闪退|没反应|卡住|动画|视频|录像|过程|just now|flash|froze|animation|video", re.I
+)
+
+
+def about_what_just_happened(message: str) -> bool:
+    return bool(_ABOUT_A_MOMENT.search(message or ""))
+
+
+@lru_cache(maxsize=16)
+def fit_for_model(data: str, mime: str, edge: int = MODEL_IMAGE_EDGE) -> Tuple[str, str]:
+    """把图缩到模型真正会看的大小;本来就小的、读不出来的原样返回。
+
+    一张 1080p 的屏幕约 0.4 MB,笔记本的上行带宽就耗在这上面。
+    """
+    if len(data) < 60_000:  # 不到 45 KB,不值得动
+        return data, mime
+    try:
+        from PIL import Image
+
+        raw = data.split(",", 1)[1] if data.startswith("data:") else data
+        img = Image.open(io.BytesIO(base64.b64decode(raw)))
+        if max(img.size) <= edge:
+            return data, mime
+        img.thumbnail((edge, edge))
+        out = io.BytesIO()
+        img.convert("RGB").save(out, "JPEG", quality=75)
+        return base64.b64encode(out.getvalue()).decode(), "image/jpeg"
+    except Exception as exc:  # noqa: BLE001 — 缩不了就发原图,别因此看不见
+        logger.debug("图没缩成,发原图: %s", exc)
+        return data, mime
+
+
+def _image_part(data: str, mime: str, edge: int) -> dict:
+    data, mime = fit_for_model(data, mime, edge)
+    return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+
+
 def _audio_format(mime: str) -> str:
     """mime → OpenAI ``input_audio`` 的 format 字段。
 
@@ -122,16 +173,18 @@ def build_user_message_content(text: str, multimodal_context: Any) -> Union[str,
         mime = getattr(im, "mime", "image/jpeg") or "image/jpeg"
         data = getattr(im, "data", "") or ""
         if data:
-            url = f"data:{mime};base64,{data}"
-            seen_urls.add(url)
-            content.append({"type": "image_url", "image_url": {"url": url}})
+            seen_urls.add(f"data:{mime};base64,{data}")
+            content.append(_image_part(data, mime, MODEL_IMAGE_EDGE))
     # 视频排在静止图之后:静止图是"此刻",关键帧序列是"这段时间里发生了什么",
     # 后者带自己的时间戳标注,放在末尾不会被误读成对前面那张图的说明。
     if videos:
         from core.video_keyframes import build_video_content_parts
 
         for vid in videos[:1]:  # 一次一段:两段视频的时间轴叠在一个 content 数组里没法区分
-            content.extend(_dedupe_against(build_video_content_parts(vid), seen_urls))
+            for part in _dedupe_against(build_video_content_parts(vid), seen_urls):
+                url = part.get("image_url", {}).get("url", "")
+                head, _, data = url.partition(";base64,")
+                content.append(_image_part(data, head[len("data:") :], KEYFRAME_EDGE) if data else part)
     # 音频排在最后。形状用 OpenAI 的 ``input_audio`` —— 那是仓内的规范表示,
     # 各条传输由 core.modality.to_native 各自翻译(装不下的会如实摘掉并留痕)。
     for clip in audio[:MAX_AUDIO_CLIPS]:

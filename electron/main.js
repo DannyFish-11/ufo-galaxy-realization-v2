@@ -273,8 +273,9 @@ async function resolvePerceptionConsent() {
             cancelId: 1,
             title: 'Galaxy 多模态感知授权',
             message: '允许 Galaxy 使用摄像头、麦克风与屏幕画面？',
-            detail: '授权后，Galaxy 在第一态(待机)会连续原生采集【摄像头+麦克风+屏幕】，由本地多模态模型(Gemma4 / MiniCPM-o)一体化理解，' +
-                '提供更自然的在场助理体验。\n采集仅在本机处理；可随时在设置中关闭。\n（系统稍后还会再弹一次摄像头/麦克风权限，请一并允许。）',
+            detail: '授权后，Galaxy 在第一态(待机)会持续采集【摄像头+麦克风+屏幕】，让它知道你眼前是什么。\n' +
+                '画面和声音只留最近几秒，存在本机内存里。你说话时、以及隔几分钟它自己看一眼时，会把当时的画面发给你选的模型：' +
+                '选的是本地模型，就不出这台电脑；选的是云端 API，就会发到那一家。\n可随时在设置中关闭。\n（系统稍后还会再弹一次摄像头/麦克风权限，请一并允许。）',
         });
         perceptionEnabled = (response === 0);
         _writePerceptionConsent(perceptionEnabled);

@@ -15,7 +15,7 @@ Ollama 一次只算一个：用户发的「你好」排在自发观察后面，9
 2. 一次决策调用进行中用户的请求到了 → **放弃这次调用**。取消协程会断开到模型服务的连接，
    Ollama 随之停掉这次生成；
 3. 一次调用用了 T 秒，之后至少歇 ``_REST_FACTOR * T`` 秒 —— 把占用模型的时间比例压在 1/4 以内。
-   快模型（云端 1~2 秒）几乎不受影响。
+   走云端的另有一条更长的（``_CLOUD_REST_S``）。
 
 被让路挡下的那一拍记成「延后」：门控已经把那一帧当看过了，不记着的话那次变化永远没人看；
 让路结束后补看一次。
@@ -32,6 +32,8 @@ logger = logging.getLogger("Galaxy.Ambient")
 
 #: 一次决策调用用了 T 秒，之后至少歇 ``_REST_FACTOR * T`` 秒再看下一次。
 _REST_FACTOR = 3.0
+#: 看一眼要发到云端时，两次之间至少隔这么久。见 :func:`_rest_after`。
+_CLOUD_REST_S = 300.0
 #: 决策调用进行中，每隔这么久看一眼有没有用户的请求到了。
 _FOREGROUND_POLL_S = 0.25
 
@@ -45,6 +47,23 @@ def _foreground_busy() -> bool:
     except Exception as exc:  # noqa: BLE001
         logger.debug("Ambient: 查前台请求失败(按没有处理): %s", exc)
         return False
+
+
+def _rest_after(took: float) -> float:
+    """用了 ``took`` 秒的一次决策之后，歇多久再看下一眼。
+
+    这条循环当初是照着本地模型设计的：看一眼不花钱、画面不出本机。只接云端 API 的机器上，同一个节拍就成了
+    人每动一下屏幕就往外发一张截图 —— 实测 30 秒 12 次、每次约 0.5 MB：占满笔记本的上行带宽、撞上厂商的频率
+    限制，人自己说的话反而要排队。所以走云端时隔几分钟看一眼；离上次够久了，一有变化仍然当场就看。
+    """
+    try:
+        from core.local_brain_policy import local_brain_wanted
+
+        local = local_brain_wanted()[0]
+    except Exception as exc:  # noqa: BLE001 — 说不清就按贵的算
+        logger.debug("Ambient: 判断不了模型在本机还是云端(按云端算): %s", exc)
+        local = False
+    return max(_REST_FACTOR * took, 0.0 if local else _CLOUD_REST_S)
 
 
 class AmbientYieldMixin:
@@ -99,5 +118,5 @@ class AmbientYieldMixin:
         except asyncio.CancelledError:
             task.cancel()
             raise
-        self._rest_until = time.time() + _REST_FACTOR * (time.monotonic() - started)
+        self._rest_until = time.time() + _rest_after(time.monotonic() - started)
         return task.result()

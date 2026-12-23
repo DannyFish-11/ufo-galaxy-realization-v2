@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -65,6 +66,9 @@ class LLMRouterDecider:
 
     @staticmethod
     def _image_part(image_b64: str, mime: str) -> Dict[str, Any]:
+        from core.agent.multimodal_messages import fit_for_model
+
+        image_b64, mime = fit_for_model(image_b64, mime or "image/jpeg")
         url = image_b64 if image_b64.startswith("data:") else f"data:{mime or 'image/jpeg'};base64,{image_b64}"
         return {"type": "image_url", "image_url": {"url": url}}
 
@@ -145,7 +149,7 @@ class LLMRouterDecider:
 
     async def decide(self, obs: AmbientObservation) -> AmbientDecision:
         router = self._get_router()
-        messages = self._build_messages(obs)
+        messages = await asyncio.to_thread(self._build_messages, obs)  # 里面要缩图,别占住事件循环
         try:
             resp = await router.chat(messages, temperature=0.2, max_tokens=200)
             text = (resp.content or "").strip()
