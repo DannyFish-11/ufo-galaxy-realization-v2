@@ -23,7 +23,7 @@ _ROWS = [
     (2, "Tasker", "core-runtime", True, None, "任务调度/分发引擎"),
     (3, "SecretVault", "core-runtime", True, None, "密钥/凭据保险库"),
     (4, "Router", "core-runtime", True, None, "全局请求路由"),
-    (5, "Auth", "core-runtime", True, "oauth:Auth", "鉴权/授权中心(OAuth2 流程)"),
+    (5, "Auth", "core-runtime", True, None, "鉴权中心(签发与核验令牌)"),
     (6, "Filesystem", "tool-integration", True, None, "文件系统 MCP 访问服务"),
     (7, "Git", "tool-integration", True, None, "本地 Git 版本控制操作"),
     (8, "Fetch", "tool-integration", True, None, "通用 HTTP 抓取/请求服务"),

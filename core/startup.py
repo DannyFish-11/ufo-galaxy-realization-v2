@@ -60,7 +60,6 @@ _SUBSYSTEM_DEPS: Dict[str, List[str]] = {
     "mcp_loader": [],
     "capability_orchestrator": ["mcp_loader"],  # 能力编排需要 MCP 工具
     "digital_twin": [],
-    "world_model": [],
     "node_discovery": [],
     "health_integration": ["monitoring", "concurrency_manager", "node_discovery"],
     "galaxy_gateway": [],
@@ -747,20 +746,6 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
         logger.debug("Fallback triggered: %s", e)
         results["digital_twin"] = {"status": "degraded", "error": str(e)}
         logger.warning(f"数字孪生引擎初始化失败: {e}")
-
-    # ====================================================================
-    # 11. 三位一体世界模型
-    # ====================================================================
-    try:
-        WorldModel = upper_ports.resolve("enhancements.reasoning.world_model.WorldModel")
-
-        WorldModel()
-        results["world_model"] = {"status": "ok", "pillars": ["ontology", "epistemology", "information"]}
-        logger.info("三位一体世界模型已初始化 (本体论 + 认知论 + 信息论)")
-    except Exception as e:
-        logger.debug("Fallback triggered: %s", e)
-        results["world_model"] = {"status": "degraded", "error": str(e)}
-        logger.warning(f"世界模型初始化失败: {e}")
 
     # ====================================================================
     # 14. 节点发现服务

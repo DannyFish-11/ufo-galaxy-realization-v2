@@ -298,44 +298,6 @@ class TestSpatialFieldSeparation:
     # These are the spatial-dimension names from LiminalSpaceState
     _SPATIAL_DIMS = {"depth_factor", "topology_visibility", "domain_path_emphasis", "ambient_intensity"}
 
-    def test_liminal_space_state_has_spatial_dims(self) -> None:
-        """LiminalSpaceState must expose the four canonical spatial dimensions."""
-        from desktop_projection import StateSpaceMapper
-
-        mapper = StateSpaceMapper()
-        sample = {
-            "tri_state_phase": "liminal",
-            "runtime_domain": "local",
-            "presence_intensity": 0.5,
-            "coherence": 0.5,
-            "collapse_tendency": 0.2,
-            "retreat_tendency": 0.1,
-            "active_weights": {"gpt-4o": 0.8},
-        }
-        state = mapper.map(sample)
-        for dim in self._SPATIAL_DIMS:
-            assert hasattr(state, dim), f"LiminalSpaceState must expose spatial dimension '{dim}'"
-
-    def test_spatial_dims_are_floats_in_0_1(self) -> None:
-        """Spatial dimensions must be floats in [0, 1]."""
-        from desktop_projection import StateSpaceMapper
-
-        mapper = StateSpaceMapper()
-        sample = {
-            "tri_state_phase": "liminal",
-            "runtime_domain": "local",
-            "presence_intensity": 0.5,
-            "coherence": 0.7,
-            "collapse_tendency": 0.1,
-            "retreat_tendency": 0.05,
-            "active_weights": {"gpt-4o": 0.9},
-        }
-        state = mapper.map(sample)
-        for dim in self._SPATIAL_DIMS:
-            val = getattr(state, dim)
-            assert isinstance(val, float), f"Spatial dimension '{dim}' must be a float"
-            assert 0.0 <= val <= 1.0, f"Spatial dimension '{dim}' must be in [0, 1], got {val}"
-
     def test_desktop_status_projection_fields_do_not_include_spatial_dims(self) -> None:
         """DesktopStatusProjection must not have spatial dimension fields at the top level."""
         mod = importlib.import_module("contracts.desktop_status_projection")

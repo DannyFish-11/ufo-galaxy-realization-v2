@@ -64,11 +64,7 @@
       "type": "core-runtime",
       "type_label": "核心运行时",
       "runnable": true,
-      "purpose": "鉴权/授权中心(OAuth2 流程)",
-      "connector": {
-        "kind": "oauth",
-        "service": "Auth"
-      }
+      "purpose": "鉴权中心(签发与核验令牌)"
     },
     {
       "num": 6,

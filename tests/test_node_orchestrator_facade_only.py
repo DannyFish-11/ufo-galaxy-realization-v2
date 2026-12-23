@@ -414,18 +414,6 @@ def test_f02_galaxy_orchestrator_facade_authority_intact():
     assert GALAXY_ORCHESTRATOR_FACADE_AUTHORITY
 
 
-def test_f03_unified_orchestrator_facade_authority_intact():
-    import warnings
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-    except (ImportError, AttributeError, Exception) as e:
-        pytest.skip(f"unified_orchestrator import unavailable (missing dependency): {e}")
-    assert UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-
-
 def test_f04_device_orchestrator_facade_authority_intact():
     from core.device_orchestrator import DEVICE_ORCHESTRATOR_FACADE_AUTHORITY
 

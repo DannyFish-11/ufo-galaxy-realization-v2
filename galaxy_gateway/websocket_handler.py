@@ -170,7 +170,6 @@ _ANDROID_DOMAIN_KINDS: FrozenSet[str] = frozenset(
         IngressEventKind.CAPABILITY_REPORT,
         IngressEventKind.AGENT_STATUS,
         # P2P mesh overlay
-        IngressEventKind.FILE_TRANSFER,
         IngressEventKind.PEER_ANNOUNCE,
         IngressEventKind.PEER_EXCHANGE,
         IngressEventKind.MESH_TOPOLOGY,
@@ -378,63 +377,6 @@ class GatewayWSManager:
 
 # 全局连接管理器
 connection_manager = GatewayWSManager()
-
-
-async def handle_websocket(websocket: WebSocket, connection_id: str):
-    """处理 WebSocket 连接"""
-    await connection_manager.connect(websocket, connection_id)
-
-    # B4 fix: 最大连续错误计数和重试限制，防止无限循环
-    _MAX_CONSECUTIVE_ERRORS = 10
-    _RECEIVE_TIMEOUT = 60.0  # 60秒接收超时
-    consecutive_errors = 0
-
-    try:
-        while consecutive_errors < _MAX_CONSECUTIVE_ERRORS:
-            try:
-                # 接收消息（带超时）
-                data = await asyncio.wait_for(websocket.receive_text(), timeout=_RECEIVE_TIMEOUT)
-                message = json.loads(data)
-
-                # 处理消息
-                await handle_message(connection_id, message, websocket)
-                # 成功处理，重置错误计数
-                consecutive_errors = 0
-
-            except asyncio.TimeoutError:
-                consecutive_errors += 1
-                logger.warning(
-                    "⏱️ WebSocket 接收超时 (%s/%s): %s", consecutive_errors, _MAX_CONSECUTIVE_ERRORS, connection_id
-                )
-                # 发送心跳保持连接
-                try:
-                    await websocket.send_json({"type": "ping", "timestamp": datetime.now(timezone.utc).isoformat()})
-                except Exception:
-                    break
-
-            except json.JSONDecodeError as e:
-                # 单个畸形 JSON 帧不应拆掉整条连接:此前它会冒泡到外层 except
-                # 直接退出,绕过 _MAX_CONSECUTIVE_ERRORS 容错。计入连续错误、回一条
-                # 错误帧并继续,连续超限才优雅退出。
-                consecutive_errors += 1
-                logger.warning("⚠️ WebSocket 收到畸形 JSON (%s/%s): %s", consecutive_errors, _MAX_CONSECUTIVE_ERRORS, e)
-                try:
-                    await websocket.send_json({"type": "error", "error": "invalid_json"})
-                except Exception:
-                    break
-
-    except WebSocketDisconnect:
-        logger.info("📡 WebSocket 连接断开: %s", connection_id)
-    except Exception as e:
-        logger.error("❌ WebSocket 处理异常: %s", e)
-    finally:
-        # 先收通话再收连接:disconnect() 全程持锁,而挂断要 await 关网络。漏了这一步,
-        # 手表进隧道断线后 provider 那头会挂着一条会话继续计费,且没有任何报错提示。
-        try:
-            await close_voice_route(connection_id)
-        except Exception as _voice_err:  # noqa: BLE001
-            logger.warning("通话收尾失败(非致命): %s", _voice_err)
-        await connection_manager.disconnect(connection_id)
 
 
 async def handle_message(connection_id: str, message: Dict, websocket: WebSocket):
@@ -1178,18 +1120,6 @@ async def handle_device_perception_emission(connection_id: str, aip_msg):
         grounding = payload.get("grounding_payload") or {}
         # 此前还取了 local_perception_payload 却从不使用。全仓只有那一处、无生产者也无
         # schema，猜字段名等于静默丢数据，故先去掉；待 Android 侧定型后照上面两行接入。
-
-        # 结构化界面快照(Stage C)：设备带了才收，字段默认不存在 → 与改造前逐字节相同。
-        # 收下它只是为了让服务端**看得见**手机屏幕；Android 的 grounding 归属仍在设备本地
-        # (core/perception_grounding.py POLICY_1)，绝不用它去覆盖设备端已经做出的裁决。
-        _ui_snapshot = payload.get("ui_snapshot_payload")
-        if _ui_snapshot:
-            try:
-                from core.android_ui_snapshot import absorb_snapshot_payload
-
-                absorb_snapshot_payload(_ui_snapshot, device_id=device_id)
-            except Exception as _snap_err:  # noqa: BLE001 — 上行不因一个可选载荷而中断
-                logger.debug("a11y 快照吸收跳过: %s", _snap_err)
 
         # 组装可读文本语义（只取有信息量的字段）
         parts = []

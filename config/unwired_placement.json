@@ -19,16 +19,6 @@
     "随 core/routes/nodes.py 创建 Agent 的端点：需要多步顺序 Agent 时从那里调"
    ]
   },
-  "core/agent_team.py": {
-   "AgentTeam.couple_member": [
-    "object",
-    "耦合模式切换随团队对象：core/control_plane/swarm_scaler.py 扩缩容时用"
-   ],
-   "AgentTeam.decouple_member": [
-    "object",
-    "耦合模式切换随团队对象：core/control_plane/swarm_scaler.py 扩缩容时用"
-   ]
-  },
   "core/ai_intent.py": {
    "SemanticSearch.index_document": [
     "delete",
@@ -473,22 +463,10 @@
     "模块设计边界写明「不自动结束焦点」（容量 + 陈旧淘汰收口，焦点栈是工作记忆不是任务清单）；没有「用户显式结束一件事」的判定点，这个方法没有该被调用的时刻。有测试引用，删除待授权"
    ]
   },
-  "core/galaxy_main_loop_l4_enhanced.py": {
-   "*": [
-    "delete",
-    "launcher/services.py 第 2297 行注释已查明：主启动链不拉它，真正的自主性由 ambient_attention_loop → OpenClawd 承担"
-   ]
-  },
   "core/gateway_capability_default_enforcement.py": {
    "audit_gateway_override": [
     "delete",
     "网关能力门禁没有任何「显式绕过」分支（device_selection 里不存在 override），审计一个不存在的动作；需要时 capability_enforcement_hardener.audit_capability_override 是同一件事的另一份"
-   ]
-  },
-  "core/generative_ui/runtime.py": {
-   "*": [
-    "delete",
-    "to_dict 的便利包装"
    ]
   },
   "core/grounded_planner.py": {
@@ -691,6 +669,10 @@
    "assimilate_nats_state": [
     "delete",
     "与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途"
+   ],
+   "NetworkTopologyRuntime.remove_edge": [
+    "object",
+    "拓扑图的删边操作；断开现在按节点整体移除，单条边撤下时用"
    ]
   },
   "core/node_cognition_activation.py": {
@@ -915,6 +897,10 @@
    "result_envelope_to_node_update": [
     "delete",
     "被 TaskGraphRuntime.complete_from_result_envelope 取代：后者按 RESULT→COMPLETED/FAILED 走 transition 留记录（command_router / cross_device_result_surface 在用）；本函数就地改节点、不留迁移记录。有测试引用，删除待授权"
+   ],
+   "TaskGraphRuntime.register_fanout": [
+    "object",
+    "任务图的并行分支登记；现在并行派发走子任务链，图上只在要画扇出边时用"
    ]
   },
   "core/task_lifecycle.py": {
@@ -1031,46 +1017,16 @@
     "device_router 的跨设备分支手里没有 TaskEnvelope（只有 command / analysis / ctx），契约的 task 形状也不同（command+analysis+context vs tool_name+args）—— 换成它会丢掉 analysis 与上下文；全仓没有持 TaskEnvelope 去做 agent 交接的调用点。有测试引用，删除待授权（handoff_contract_from_envelope 随之一起）"
    ]
   },
-  "galaxy_gateway/enhanced_nlu_v2.py": {
-   "*": [
-    "delete",
-    "零导入的旧 NLU 模块"
-   ]
-  },
-  "galaxy_gateway/multimodal_transfer.py": {
-   "*": [
-    "delete",
-    "整个模块零导入；文件传输走 galaxy_gateway/android/handlers/file_transfer.py"
-   ]
-  },
   "galaxy_gateway/orchestrator/task_orchestrator.py": {
    "MultiDeviceOrchestrator.submit_multi_device_task": [
     "delete",
     "PR-2 后多设备任务强制经 TaskGraph；本入口只被 legacy_paths 登记"
    ]
   },
-  "galaxy_gateway/resumable_transfer.py": {
-   "*": [
-    "delete",
-    "整个模块零导入；与 file_transfer handler 重复"
-   ]
-  },
-  "galaxy_gateway/routing/router.py": {
-   "*": [
-    "delete",
-    "RoutingOrchestrator 零导入；选设备 / 构造消息由同目录 device_selection.py、dispatch.py 承担"
-   ]
-  },
   "galaxy_gateway/ssot.py": {
    "udm_write_upsert": [
     "wire",
     "安卓相关，先放着：唯一合适的调用点是 galaxy_gateway/android_bridge.py 的 _patch_runtime_state_to_udm（现在直连 UDM）；device_router 的同类写法被测试按 _get_udm 桩住"
-   ]
-  },
-  "galaxy_gateway/task_decomposer.py": {
-   "*": [
-    "delete",
-    "已登记在 core/legacy_purge_registry.py 的旧任务分解器"
    ]
   },
   "galaxy_gateway/transport/websocket_server.py": {
@@ -1109,40 +1065,26 @@
     "扩展点：随 execute_custom 一起"
    ]
   },
-  "nodes/Node_127_BambuLab/enhanced_bambu_controller.py": {
-   "*": [
-    "object",
-    "拓竹打印机增强控制（错误检查、温度 / 进度报告）：设备能力，等有真实打印机接入时接进 Node_127 main.py；误删后已恢复"
-   ]
-  },
-  "nodes/Node_33_ADB/cluster_manager.py": {
-   "*": [
-    "wire",
-    "安卓侧（ADB 多台手机并行执行），按所有者的意思先放着；误删后已恢复"
-   ]
-  },
   "nodes/Node_43_MAVLink/universal_drone_controller.py": {
    "*": [
     "object",
     "无人机航点任务与录像：设备能力，等有真实无人机接入时由节点 app 挂出；误删后已恢复"
    ]
   },
-  "nodes/Node_70_AutonomousLearning/core/autonomous_learning_engine.py": {
-   "*": [
-    "wire",
-    "观察 → 泛化技能 → 生成 ADB 命令的学习流程，安卓相关，先放着。注意这份引擎副本目前没有任何进程加载（节点在跑的是 main.py 里的引擎）；误删后已恢复"
+  "nodes/Node_71_MultiDeviceCoordination/core/canonical_device_view_adapter.py": {
+   "CoordinationDeviceView.mark_task_assigned": [
+    "object",
+    "节点内部的本地占用标记；派活走 core/device_orchestrator，这里只在节点自己排队时用"
+   ],
+   "CoordinationDeviceView.mark_task_released": [
+    "object",
+    "与 mark_task_assigned 成对"
    ]
   },
   "nodes/Node_71_MultiDeviceCoordination/main.py": {
    "*": [
     "object",
     "统一 DeviceModel 与节点 Device 的互转，随 Node_71 对接网关设备模型时用"
-   ]
-  },
-  "nodes/Node_71_MultiDeviceCoordination/models/task.py": {
-   "*": [
-    "delete",
-    "Task.update_progress / TaskQueue.dequeue / TaskQueue.is_empty：调度器（core/task_scheduler.py）按优先级 + 依赖从 TaskQueue.snapshot() 挑任务再 remove，不走 FIFO 出队；进度在 _complete_task 直接置 1.0，调度器不追踪子任务完成数，没有要逐个更新进度的地方。有测试引用（本节点 tests/test_models.py），删除待授权"
    ]
   },
   "nodes/Node_72_KnowledgeBase/knowledge_base_system.py": {

@@ -46,16 +46,6 @@ according to the "Gateway + Node_71 + NATS mainline" architecture.
 
 ---
 
-## E. Legacy Compatibility Layer
-
-- [ ] `enhancements/multidevice` is disabled by default (importing it shows a warning)
-- [ ] `GALAXY_ENABLE_LEGACY_MULTIDEVICE=false` (or unset) — legacy layer inactive
-- [ ] Setting `GALAXY_ENABLE_LEGACY_MULTIDEVICE=true` activates the layer
-- [ ] Legacy layer does NOT maintain independent device state when enabled
-- [ ] Legacy layer only performs AIP v2 protocol/message adaptation
-
----
-
 ## F. Observability & Dashboard
 
 - [ ] Dashboard (port 9000) shows NATS status as "required"
@@ -112,15 +102,6 @@ bash scripts/health_check.sh
 
 # 4. Verify NATS is required
 curl -s http://localhost:9000/health/nats | python3 -m json.tool
-
-# 5. Verify legacy multidevice is disabled
-python3 -c "import enhancements.multidevice" 2>&1 | grep -i "disabled"
-
-# 6. Enable legacy multidevice (test only)
-GALAXY_ENABLE_LEGACY_MULTIDEVICE=true python3 -c "
-import enhancements.multidevice as m
-print('Legacy layer version:', m.__version__)
-"
 ```
 
 ---

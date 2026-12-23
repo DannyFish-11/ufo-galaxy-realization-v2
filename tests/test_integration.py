@@ -15,7 +15,6 @@ _project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
-from core.galaxy_main_loop_l4_enhanced import GalaxyMainLoopL4Enhanced, PendingGoal, get_galaxy_loop
 from integration.event_bus import EventBus, EventType, UIGalaxyEvent, event_bus, ui_progress_callback
 from system_integration.state_machine_ui_integration import (
     HardwareTriggerManager,
@@ -67,34 +66,6 @@ class TestEventBus(unittest.TestCase):
 
         self.assertEqual(len(self.received_events), 1)
         self.assertEqual(self.received_events[0].event_type, EventType.GOAL_SUBMITTED)
-
-
-class TestL4Integration(unittest.IsolatedAsyncioTestCase):
-    """测试L4主循环集成"""
-
-    async def asyncSetUp(self):
-        await event_bus.start()
-        self.galaxy_loop = GalaxyMainLoopL4Enhanced({"cycle_interval": 0.1, "auto_scan_interval": 300.0})
-
-    async def asyncTearDown(self):
-        await self.galaxy_loop.stop()
-        await event_bus.stop()
-
-    async def test_receive_goal(self):
-        """测试接收目标（UI → L4 集成点）"""
-        goal_id = self.galaxy_loop.receive_goal("测试目标")
-
-        self.assertIsNotNone(goal_id)
-        self.assertIsInstance(goal_id, str)
-        self.assertTrue(len(goal_id) > 0)
-
-    async def test_get_status(self):
-        """测试获取状态"""
-        status = self.galaxy_loop.get_status()
-
-        self.assertIn("running", status)
-        self.assertIn("state", status)
-        self.assertIn("cycle_count", status)
 
 
 class TestStateMachineIntegration(unittest.TestCase):
@@ -237,47 +208,6 @@ class TestProgressCallback(unittest.TestCase):
         self.assertTrue(len(events) > 0)
 
 
-class TestEndToEndFlow(unittest.IsolatedAsyncioTestCase):
-    """测试端到端数据流"""
-
-    async def asyncSetUp(self):
-        await event_bus.start()
-        self.galaxy_loop = GalaxyMainLoopL4Enhanced({"cycle_interval": 0.1, "auto_scan_interval": 300.0})
-        self.received_events: List[UIGalaxyEvent] = []
-
-        # 订阅所有L4事件
-        for event_type in [
-            EventType.GOAL_SUBMITTED,
-            EventType.GOAL_DECOMPOSITION_STARTED,
-            EventType.GOAL_DECOMPOSITION_COMPLETED,
-            EventType.PLAN_GENERATION_STARTED,
-            EventType.PLAN_GENERATION_COMPLETED,
-            EventType.TASK_COMPLETED,
-        ]:
-            event_bus.subscribe(event_type, self._on_event)
-
-    async def asyncTearDown(self):
-        await self.galaxy_loop.stop()
-        await event_bus.stop()
-
-    def _on_event(self, event: UIGalaxyEvent):
-        self.received_events.append(event)
-
-    async def test_full_flow(self):
-        """测试完整数据流"""
-        # 1. 用户提交目标（UI → L4）
-        goal_id = self.galaxy_loop.receive_goal("搜索关于AI的最新新闻")
-
-        # 等待事件处理
-        await asyncio.sleep(0.2)
-
-        # 验证目标已被接收并入队（receive_goal 返回有效 goal_id）
-        self.assertIsNotNone(goal_id)
-        self.assertTrue(goal_id.startswith("goal_"))
-        # 验证目标队列中有待处理的目标
-        self.assertFalse(self.galaxy_loop._goal_queue.empty())
-
-
 class TestDataFlowDiagram(unittest.TestCase):
     """
     生成数据流图描述
@@ -395,28 +325,3 @@ class TestDataFlowDiagram(unittest.TestCase):
            根据动画类型执行相应操作
         """
         print(flow)
-
-
-def run_tests():
-    """运行所有测试"""
-    loader = unittest.TestLoader()
-    suite = unittest.TestSuite()
-
-    # 添加测试类
-    suite.addTests(loader.loadTestsFromTestCase(TestEventBus))
-    suite.addTests(loader.loadTestsFromTestCase(TestL4Integration))
-    suite.addTests(loader.loadTestsFromTestCase(TestStateMachineIntegration))
-    suite.addTests(loader.loadTestsFromTestCase(TestHardwareTriggerManager))
-    suite.addTests(loader.loadTestsFromTestCase(TestProgressCallback))
-    suite.addTests(loader.loadTestsFromTestCase(TestEndToEndFlow))
-    suite.addTests(loader.loadTestsFromTestCase(TestDataFlowDiagram))
-
-    runner = unittest.TextTestRunner(verbosity=2)
-    result = runner.run(suite)
-
-    return result.wasSuccessful()
-
-
-if __name__ == "__main__":
-    success = run_tests()
-    sys.exit(0 if success else 1)

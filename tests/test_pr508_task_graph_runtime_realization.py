@@ -963,12 +963,6 @@ class TestP_UnifiedOrchestratorContribution(unittest.TestCase):
     def setUp(self) -> None:
         _reset_graph()
 
-    def test_P01_unified_orchestrator_graph_contributor_importable(self) -> None:
-        from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_GRAPH_CONTRIBUTOR
-
-        self.assertIsInstance(UNIFIED_ORCHESTRATOR_GRAPH_CONTRIBUTOR, str)
-        self.assertIn("UNIFIED_ORCHESTRATOR", UNIFIED_ORCHESTRATOR_GRAPH_CONTRIBUTOR)
-
     def test_P02_unified_orchestrator_node_write_pattern(self) -> None:
         """Validate the node write pattern that UnifiedOrchestrator uses."""
         from core.task_graph_runtime import (

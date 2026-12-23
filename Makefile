@@ -179,7 +179,7 @@ governance:
 	@echo "→ [3/4] Runtime structural validation..."
 	$(PYTHON) scripts/validate_runtime.py
 	@echo "→ [4/4] Governance unit tests..."
-	$(PYTEST) tests/test_pr6_node_audit.py tests/test_pr8_optional_governance.py tests/test_repo_hygiene.py -v --tb=short
+	$(PYTEST) tests/test_pr8_optional_governance.py tests/test_repo_hygiene.py -v --tb=short
 	@echo "✓ All governance checks passed."
 
 # ── Governance document regeneration (PR-10) ─────────────────────────────

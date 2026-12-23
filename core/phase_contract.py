@@ -61,7 +61,6 @@ __all__ = [
     "SimulationSummary",
     "ExecutionChainView",
     "HybridExecutionView",
-    "WorldModelView",
     "PerceptionView",
     "ModalityView",
     "ModalityPathwayView",
@@ -69,7 +68,6 @@ __all__ = [
     "ThinkingLocusView",
     "CHAIN_KINDS",
     "HYBRID_EXECUTION_MODES",
-    "WORLD_MODEL_SOURCES",
     "VIEW_SOURCES",
     "PERCEPTION_MODALITIES",
     "MODALITY_STATES",
@@ -300,11 +298,6 @@ HYBRID_EXECUTION_MODES: Tuple[str, ...] = (
 #: "建好了，数就是这个"。混成一个 ``null`` 或一个 ``0``，前端只能当成"后端没给"，
 #: 等真接上时判断还得再改一遍。
 VIEW_SOURCES: Tuple[str, ...] = ("unwired", "live")
-
-#: ``WorldModelView.source`` 的取值域。与 :data:`VIEW_SOURCES` **是同一份定义**
-#: （别名而非副本 —— 抄一份就多一个会漂的取值域）。保留这个名字是因为它已经在
-#: 生成的 TS 类型里，且该类的文档说明了为什么要显式区分这两者。
-WORLD_MODEL_SOURCES: Tuple[str, ...] = VIEW_SOURCES
 
 #: 感知模态。四条**恒定存在**，缺席的那条以 ``unavailable`` 出现而不是从列表里消失 ——
 #: 渲染端要能把"这一侧不亮"画出来，而不是遍历一个长度会变的数组。
@@ -620,42 +613,6 @@ class HybridExecutionView:
 
 
 @dataclasses.dataclass(frozen=True)
-class WorldModelView:
-    """世界模型在阈限空间里的位置 —— **目前是占位，但刻意可区分**。
-
-    ``enhancements/reasoning/world_model.py`` 是存在的，维护着实体（device / node /
-    service / user / task / goal）及其状态。但它只在 ``core/startup.py`` 与
-    ``galaxy_main_loop_l4_enhanced.py`` 里被实例化，**没有任何通向渲染层的投影通路**。
-
-    为什么现在就把位置留出来，而不是等接上了再加字段
-    ------------------------------------------------
-    因为「留一个空档」和「这一格恒为 null」是两件事。恒 null 的字段在前端只能被
-    当成「后端没给」，等真接上时前端还得改判断；而 :attr:`source` 明确区分
-    ``unwired``（这条链路还没建）与 ``live``（建好了，数就是这个），前端一次写对，
-    Layer 3 落地时**只有构造函数需要改**。
-
-    这也是仓库既有的纪律：空返回必须可区分（见 ``tests/test_empty_return_is_distinguishable.py``）。
-    """
-
-    is_wired: bool
-    """世界模型是否已经接到渲染链路上。当前恒为 ``False``。"""
-
-    source: str
-    """``unwired`` / ``live``，见 :data:`WORLD_MODEL_SOURCES`。"""
-
-    entity_count: int
-    """已知实体数。``is_wired=False`` 时恒 0 —— 那是「不知道」，不是「零个」。"""
-
-    entity_kinds: Tuple[str, ...]
-    """出现过的实体种类。``is_wired=False`` 时为空元组。"""
-
-    @staticmethod
-    def unwired() -> "WorldModelView":
-        """世界模型尚未接入渲染链路时的视图 —— 如实标注，不假装是零。"""
-        return WorldModelView(is_wired=False, source="unwired", entity_count=0, entity_kinds=())
-
-
-@dataclasses.dataclass(frozen=True)
 class ModalityView:
     """一个感知模态的当前状态。
 
@@ -833,9 +790,6 @@ class RenderPosture:
     cross_device_chain: ExecutionChainView
     """跨设备执行链视图。阈限空间三类内容之二。"""
 
-    world_model: WorldModelView
-    """世界模型视图 —— **留出的位置，当前恒为 unwired**。见 :class:`WorldModelView`。"""
-
     # ── 第一态的主体：它此刻在感知什么 ──────────────────────────────────
 
     perception: PerceptionView
@@ -952,8 +906,6 @@ class RenderPosture:
         ):
             d[key] = dict(d[key])
             d[key]["chain_order"] = list(order)
-        d["world_model"] = dict(d["world_model"])
-        d["world_model"]["entity_kinds"] = list(self.world_model.entity_kinds)
         d["perception"] = dict(d["perception"])
         d["perception"]["modalities"] = [dict(m) for m in d["perception"]["modalities"]]
         for m in d["perception"]["modalities"]:
@@ -1133,7 +1085,6 @@ def _anchor_only_render_posture(
         simulation=SimulationSummary.inactive(),
         local_chain=ExecutionChainView.empty("local"),
         cross_device_chain=ExecutionChainView.empty("cross_device"),
-        world_model=WorldModelView.unwired(),
         perception=perception_view,
         hybrid_execution=HybridExecutionView.undecided(),
         acting=bool(acting),
@@ -1299,7 +1250,6 @@ def resolve_render_posture(
         simulation=sim,
         local_chain=local,
         cross_device_chain=cross,
-        world_model=WorldModelView.unwired(),
         perception=percept,
         hybrid_execution=hybrid,
         acting=bool(acting),

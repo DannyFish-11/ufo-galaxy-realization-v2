@@ -117,17 +117,9 @@ class MessageKind(str, Enum):
     Source: core/projection/runtime_projection.py — RuntimeProjection,
             GET /api/v1/projection/runtime."""
 
-    return_projection = "return_projection"
-    """RuntimeProjection enriched with return-intelligence summary.
-    Source: core/routes/projection.py — GET /api/v1/projection/return."""
-
     execution_policy_projection = "execution_policy_projection"
     """RuntimeProjection enriched with execution-policy view.
     Source: core/routes/projection.py — GET /api/v1/projection/execution_policy."""
-
-    merge_summary = "merge_summary"
-    """Summary of cross-device result merge status.
-    Source: core/routes/projection.py — GET /api/v1/execution/merge-summary."""
 
     # ------------------------------------------------------------------ #
     # Observability plane — audit / telemetry                             #

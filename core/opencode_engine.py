@@ -343,7 +343,7 @@ class OpenCodeEngine:
 
         2026-09-04:这里原来是**第三份手写型号表**,停在 2024 年(gpt-4o / o1 /
         o3-mini / claude-opus-4-20250514 / deepseek-chat / gemini-2.0-flash)。
-        它不是死代码 —— ``nodes/Node_117_OpenCode/server.py`` 把它当接口对外提供,
+        它不是死代码 —— 引擎状态接口把它对外提供,
         于是调用方拿到的是一份两年前的清单,其中 deepseek-chat 已经彻底退役。
 
         同一个毛病连着犯三次(registry / 拓扑默认表 / 这里),说明问题不在哪个

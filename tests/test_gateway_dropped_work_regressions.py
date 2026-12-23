@@ -107,37 +107,6 @@ class _FakeADB:
         return ""
 
 
-def _screenshot(adb: _FakeADB) -> Dict[str, Any]:
-    from galaxy_gateway.android_granular_adapter import AndroidGranularAdapter
-
-    adapter = AndroidGranularAdapter(adb)
-    return asyncio.run(adapter._handle_screenshot("dev_regr_screenshot", {}))
-
-
-def test_screenshot_does_not_return_empty_image_as_success() -> None:
-    """pull 没取回数据时，不得回一张"成功"的空图。
-
-    原缺陷：返回 ``{"status": "success", "image_base64": ""}`` —— 调用方拿到一个
-    看似成功的空截图，问题被推到更下游才暴露。
-
-    既有契约是「返回 base64 **或** note」（tests/test_granular_adapter_v3.py
-    的 test_v3_screenshot_command_returns_base64_or_note 钉住了这一点），所以
-    这里走的是与 FileNotFoundError 相同的 note 降级出口，而不是新造一个 error
-    状态 —— 判据是"不得出现空的 image_base64"，不是"必须报错"。
-    """
-    result = _screenshot(_FakeADB(pull_writes=b""))
-    assert "image_base64" not in result or result["image_base64"], f"空图仍被当作取回成功的截图返回：{result!r}"
-    assert result.get("note"), f"未走降级出口，调用方无从得知图没取回来：{result!r}"
-
-
-def test_screenshot_succeeds_with_real_content() -> None:
-    """正常路径不能被上面的校验误伤。"""
-    payload = b"\x89PNG\r\n\x1a\nfake-image-bytes"
-    result = _screenshot(_FakeADB(pull_writes=payload))
-    assert result["status"] == "success", f"正常截图被误判：{result!r}"
-    assert base64.b64decode(result["image_base64"]) == payload
-
-
 # ===========================================================================
 # 三、RAG 增强上下文必须真的进入下游
 # ===========================================================================

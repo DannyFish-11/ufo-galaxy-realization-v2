@@ -124,7 +124,7 @@
       "status": "nominal_only",
       "evidence_file": "galaxy_gateway/android/handlers/mesh_topology.py + galaxy_gateway/android/handlers/peer_exchange.py + core/mesh/body_mesh_registry.py",
       "notes": "Peer exchange messages handled, body mesh roles registered; full P2P multi-device task coordination not traced to complete closure",
-      "rederived_2026_09_27": {"verdict": "structural_only", "evidence": "core/mesh/mesh_session_progression_driver.py + core/mesh/live_mesh_runtime_engine.py + core/canonical_capability_status.py", "note": "引擎代码已在，运行时登记 mesh=structural_only：缺的是真机多设备证据，不是代码"}
+      "rederived_2026_09_27": {"verdict": "structural_only", "evidence": "core/mesh/live_mesh_runtime_engine.py + core/canonical_capability_status.py", "note": "引擎代码已在，运行时登记 mesh=structural_only：缺的是真机多设备证据，不是代码"}
     },
     "federation_multi_center": {
       "score_pct": 20,

@@ -77,31 +77,6 @@ class TestDeletedFilesAbsent:
 # ===========================================================================
 
 
-class TestLegacyInitAcknowledgesDeletions:
-    """The _legacy/__init__.py must document the PR-8 deletions."""
-
-    def test_init_mentions_start_client_bat_deleted(self):
-        content = _read("windows_client/_legacy/__init__.py")
-        assert "START_CLIENT.bat" in content, "_legacy/__init__.py must reference the deleted START_CLIENT.bat"
-
-    def test_init_mentions_start_galaxy_client_bat_deleted(self):
-        content = _read("windows_client/_legacy/__init__.py")
-        assert (
-            "start_galaxy_client.bat" in content
-        ), "_legacy/__init__.py must reference the deleted start_galaxy_client.bat"
-
-    def test_init_mentions_deletion_or_pr8(self):
-        content = _read("windows_client/_legacy/__init__.py")
-        has_deleted = "deleted" in content.lower() or "pr-8" in content.lower()
-        assert has_deleted, "_legacy/__init__.py must note that the .bat files were deleted (PR-8)"
-
-    def test_init_still_documents_active_direction(self):
-        content = _read("windows_client/_legacy/__init__.py")
-        assert (
-            "DesktopPresenceRuntime" in content or "status_board_v2" in content
-        ), "_legacy/__init__.py must still document the active Windows direction"
-
-
 # ===========================================================================
 # C) legacy_paths.py contains PR-8 registry entries
 # ===========================================================================
@@ -253,11 +228,6 @@ class TestCheckLegacyRegressionScript:
         """The script must support --warn-only for CI warning-mode usage."""
         content = _read("scripts/check_legacy_regression.py")
         assert "--warn-only" in content, "check_legacy_regression.py must support --warn-only flag for CI warning mode"
-
-    def test_script_checks_pr8_deleted_files(self):
-        content = _read("scripts/check_legacy_regression.py")
-        assert "START_CLIENT.bat" in content
-        assert "start_galaxy_client.bat" in content
 
     def test_script_checks_no_new_bat_launchers(self):
         content = _read("scripts/check_legacy_regression.py")

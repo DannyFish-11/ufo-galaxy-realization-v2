@@ -17,7 +17,7 @@ Architecture role
 
     ┌──────────────────────────────────────────────────────────────────┐
     │  OPERATOR INSPECTION / STATUS BOARD / PROJECTION SURFACE        │
-    │  status_board_v2  ·  desktop_projection  ·  /api/v1/projection  │
+    │  status_board_v2  ·  /api/v1/projection                       │
     └────────────────────────────┬─────────────────────────────────────┘
                                  │  AUTHORITY-CONFLICT-FREE BOUNDARIES
                                  ▼
@@ -75,7 +75,7 @@ Governance invariants
     Governed by :data:`PROJECTION_ADAPTS_BUT_DOES_NOT_REDEFINE_BOUNDARY`.
 
 4.  **Status surfaces display but do not invent authority.**
-    Status board surfaces (desktop_projection, status_board_v2) MUST assemble
+    Status board surfaces (status_board_v2) MUST assemble
     payloads from the canonical projection and operator layers.  They must
     not maintain independent state stores that compete with those layers.
     Governed by :data:`STATUS_SURFACE_DISPLAYS_BUT_DOES_NOT_INVENT_BOUNDARY`.
@@ -206,7 +206,7 @@ PROJECTION_ADAPTS_BUT_DOES_NOT_REDEFINE_BOUNDARY: str = (
 #: Documents where status surfaces display without inventing authority.
 STATUS_SURFACE_DISPLAYS_BUT_DOES_NOT_INVENT_BOUNDARY: str = (
     "STATUS_SURFACE_DISPLAYS_BUT_DOES_NOT_INVENT_BOUNDARY_V1: "
-    "Status board surfaces (desktop_projection, status_board_v2, "
+    "Status board surfaces (status_board_v2, "
     "GET /api/v1/projection/runtime) "
     "assemble payloads for display only.  They MUST consume from the "
     "canonical projection stack (enriched by ProjectionSurfaceBridge) and "
@@ -451,8 +451,7 @@ _CONFLICT_RESOLUTIONS: List[Dict[str, Any]] = [
         "runtime_fact": "operator runtime snapshot / executor health",
         "canonical_layer": "core.operator_surface.OperatorSurface",
         "competing_layer": (
-            "desktop_projection / status_board_v2 assembly paths "
-            "that build their own runtime view without consuming OperatorSurface"
+            "status_board_v2 assembly paths " "that build their own runtime view without consuming OperatorSurface"
         ),
         "resolution_kind": ConflictResolutionKind.BRIDGED,
         "resolution_note": (
@@ -473,10 +472,7 @@ _CONFLICT_RESOLUTIONS: List[Dict[str, Any]] = [
         "gap_id": "GAP-512-008",
         "runtime_fact": "desktop projection topology representation",
         "canonical_layer": "core.network_topology_runtime.NetworkTopologyRuntime",
-        "competing_layer": (
-            "ContinuumState / DesktopStatusProjection topology representations "
-            "in desktop_projection / status_board_v2"
-        ),
+        "competing_layer": ("ContinuumState / DesktopStatusProjection topology representations " "in status_board_v2"),
         "resolution_kind": ConflictResolutionKind.ANNOTATED,
         "resolution_note": (
             "PR-514 establishes boundary sentinel NO_COMPETING_TOPOLOGY_TRUTH_POLICY "

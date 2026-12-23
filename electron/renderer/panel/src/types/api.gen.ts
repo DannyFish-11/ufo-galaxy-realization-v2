@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 448 条 · 组件 schema 122 个
+// 路径 436 条 · 组件 schema 115 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -121,7 +121,6 @@ export type ApiPath =
   | "/api/v1/devices/register"
   | "/api/v1/devices/runtime-hosts"
   | "/api/v1/devices/status"
-  | "/api/v1/devices/transfer"
   | "/api/v1/devices/{device_id}"
   | "/api/v1/devices/{device_id}/command"
   | "/api/v1/devices/{device_id}/health"
@@ -436,17 +435,6 @@ export type ApiPath =
   | "/api/v5/optimize_code"
   | "/api/v5/reason"
   | "/api/v5/stats"
-  | "/auth/oauth/callback"
-  | "/auth/oauth/device/poll"
-  | "/auth/oauth/device/start"
-  | "/auth/oauth/github"
-  | "/auth/oauth/google"
-  | "/auth/oauth/health"
-  | "/auth/oauth/logout"
-  | "/auth/oauth/me"
-  | "/auth/oauth/providers"
-  | "/auth/oauth/refresh"
-  | "/auth/oauth/{provider}/authorize"
   | "/health/metrics"
   | "/health/nats"
   | "/metrics"
@@ -573,7 +561,6 @@ export const API_METHODS = {
   "/api/v1/devices/register": ["post"],
   "/api/v1/devices/runtime-hosts": ["get"],
   "/api/v1/devices/status": ["post"],
-  "/api/v1/devices/transfer": ["post"],
   "/api/v1/devices/{device_id}": ["delete", "get"],
   "/api/v1/devices/{device_id}/command": ["post"],
   "/api/v1/devices/{device_id}/health": ["get"],
@@ -888,17 +875,6 @@ export const API_METHODS = {
   "/api/v5/optimize_code": ["post"],
   "/api/v5/reason": ["post"],
   "/api/v5/stats": ["get"],
-  "/auth/oauth/callback": ["get"],
-  "/auth/oauth/device/poll": ["post"],
-  "/auth/oauth/device/start": ["post"],
-  "/auth/oauth/github": ["post"],
-  "/auth/oauth/google": ["post"],
-  "/auth/oauth/health": ["get"],
-  "/auth/oauth/logout": ["post"],
-  "/auth/oauth/me": ["get"],
-  "/auth/oauth/providers": ["get"],
-  "/auth/oauth/refresh": ["post"],
-  "/auth/oauth/{provider}/authorize": ["get"],
   "/health/metrics": ["get"],
   "/health/nats": ["get"],
   "/metrics": ["get"],
@@ -1131,11 +1107,6 @@ export interface DeviceHealthResponse {
   "recent_error_rate": number;
 }
 
-export interface DevicePollRequest {
-  "device_code": string;
-  "provider": string;
-}
-
 export interface DeviceRegisterRequest {
   "app_version"?: string;
   "capabilities"?: Array<string>;
@@ -1153,10 +1124,6 @@ export interface DeviceRelayRequest {
   "source_device": string;
   "target_device": string;
   "timeout_seconds"?: number;
-}
-
-export interface DeviceStartRequest {
-  "provider"?: string;
 }
 
 export interface DeviceStatusUpdate {
@@ -1183,24 +1150,12 @@ export interface ExecuteResponse {
   "timestamp": string;
 }
 
-export interface FileTransferRequest {
-  "file_path": string;
-  "source_device": string;
-  "target_device": string;
-  "target_path"?: string;
-}
-
 export interface Finished {
   "error"?: string;
   "id": string;
   "name"?: string;
   "saved_as"?: string;
   "sha256"?: string;
-}
-
-export interface GitHubCodeRequest {
-  "code": string;
-  "redirect_uri"?: string | null;
 }
 
 export interface GitHubContextRequest {
@@ -1223,10 +1178,6 @@ export interface GitHubInstallRequest {
 
 export interface GitHubUninstallRequest {
   "name": string;
-}
-
-export interface GoogleIdTokenRequest {
-  "id_token": string;
 }
 
 export interface HTTPValidationError {
@@ -1373,14 +1324,6 @@ export interface NodeCallRequest {
   "action": string;
   "node_id": string;
   "params"?: Record<string, unknown>;
-}
-
-export interface OAuthLogoutRequest {
-  "refresh_token": string;
-}
-
-export interface OAuthRefreshRequest {
-  "refresh_token": string;
 }
 
 export interface OCRRequest {

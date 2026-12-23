@@ -15,39 +15,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 pytest.importorskip("sklearn")
 
 
-def test_core_modules():
-    """测试核心模块导入和实例化"""
-    print("=" * 60)
-    print("测试 1: 核心模块导入和实例化")
-    print("=" * 60)
-
-    # 测试学习引擎
-    from enhancements.learning.autonomous_learning_engine import AutonomousLearningEngine
-
-    engine = AutonomousLearningEngine()
-    print("✅ AutonomousLearningEngine 导入和实例化成功")
-
-    # 测试跨设备调度器
-    from enhancements.multidevice.cross_device_scheduler import CrossDeviceScheduler
-
-    scheduler = CrossDeviceScheduler()
-    print("✅ CrossDeviceScheduler 导入和实例化成功")
-
-    # 测试故障恢复管理器
-    from enhancements.multidevice.failover_manager import FailoverManager
-
-    failover = FailoverManager()
-    print("✅ FailoverManager 导入和实例化成功")
-
-    # 测试 Android Bridge
-    from galaxy_gateway.android_bridge import AndroidBridge
-
-    bridge = AndroidBridge()
-    print("✅ AndroidBridge 导入和实例化成功")
-
-    print("\n✅ 所有核心模块测试通过\n")
-
-
 def test_key_nodes():
     """测试关键节点的存在性和代码完整性"""
     print("=" * 60)
@@ -160,38 +127,3 @@ def test_code_statistics():
     print(f"✅ 节点目录数: {node_count}")
 
     print("\n✅ 代码统计测试通过\n")
-
-
-def main():
-    """运行所有测试"""
-    print("\n" + "=" * 60)
-    print("Galaxy 系统最终端到端功能测试")
-    print("=" * 60 + "\n")
-
-    tests = [test_core_modules, test_key_nodes, test_ui_files, test_code_statistics]
-
-    passed = 0
-    failed = 0
-
-    for test in tests:
-        try:
-            test()
-            passed += 1
-        except Exception as e:
-            print(f"❌ 测试异常: {e}\n")
-            failed += 1
-
-    print("=" * 60)
-    print(f"测试结果: {passed} 通过, {failed} 失败")
-    print("=" * 60)
-
-    if failed == 0:
-        print("\n🎉 所有测试通过！系统完全健康！\n")
-        return 0
-    else:
-        print(f"\n⚠️  有 {failed} 个测试失败，请检查。\n")
-        return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -327,46 +327,6 @@ class TestNode81DeprecationWarnings:
 # ===========================================================================
 
 
-class TestNode50DeprecationWarning:
-    """TaskOrchestrator must emit a DeprecationWarning when instantiated directly."""
-
-    def test_task_orchestrator_emits_deprecation_warning(self):
-        """Instantiating TaskOrchestrator must raise DeprecationWarning."""
-        import sys
-
-        # Stub out the dependency that TaskOrchestrator imports at module level.
-        # enhanced_nlu_engine is not always installed in test environment.
-        stub_nlu = MagicMock()
-        stub_nlu.TaskStep = object
-        stub_nlu.TargetDevice = object
-        sys.modules.setdefault("enhanced_nlu_engine", stub_nlu)
-
-        from nodes.Node_50_Transformer.task_orchestrator import TaskOrchestrator
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            TaskOrchestrator()
-
-        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-        assert deprecations, "TaskOrchestrator.__init__ must emit a DeprecationWarning"
-        msg = str(deprecations[0].message)
-        assert "legacy" in msg.lower() or "subordinate" in msg.lower() or "ConstellationRuntime" in msg
-
-    def test_task_orchestrator_docstring_marks_legacy(self):
-        """task_orchestrator.py module docstring must mention legacy/subordinate."""
-        import ast
-        import pathlib
-
-        src_path = pathlib.Path(__file__).parent.parent / "nodes" / "Node_50_Transformer" / "task_orchestrator.py"
-        source = src_path.read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        doc = ast.get_docstring(tree) or ""
-        doc_lower = doc.lower()
-        assert (
-            "legacy" in doc_lower or "从属" in doc or "subordinate" in doc_lower
-        ), "task_orchestrator.py docstring must mark this module as legacy/subordinate"
-
-
 # ===========================================================================
 # D) core/constellation_runtime — warn_legacy_path() + LEGACY_ORCHESTRATOR_PATHS
 # ===========================================================================
@@ -387,19 +347,6 @@ class TestConstellationRuntimeGuardrails:
 
         assert isinstance(LEGACY_ORCHESTRATOR_PATHS, frozenset)
         assert len(LEGACY_ORCHESTRATOR_PATHS) > 0
-
-    def test_legacy_orchestrator_paths_contains_known_nodes(self):
-        """LEGACY_ORCHESTRATOR_PATHS must include Node_81, Node_110, and Node_50."""
-        from core.constellation_runtime import LEGACY_ORCHESTRATOR_PATHS
-
-        known = {
-            "nodes.Node_110_SmartOrchestrator.server",
-            "nodes.Node_81_Orchestrator.main",
-            "nodes.Node_50_Transformer.task_orchestrator",
-        }
-        assert known.issubset(
-            LEGACY_ORCHESTRATOR_PATHS
-        ), f"LEGACY_ORCHESTRATOR_PATHS must contain {known}, got {LEGACY_ORCHESTRATOR_PATHS}"
 
     def test_warn_legacy_path_logs_structured_warning(self, caplog):
         """warn_legacy_path() must log a WARNING containing caller and trace_id."""

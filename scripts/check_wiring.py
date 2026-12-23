@@ -79,7 +79,7 @@ BASELINE_PATH = REPO_ROOT / "config" / "wiring_baseline.json"
 #: 定义侧:在这几个目录里找"公开能力"。
 #:
 #: nodes/ 是后加的,而**它的缺席造成过一次真实的长期缺陷**:
-#: ``nodes/Node_05_Auth/oauth_routes.py`` 里的 ``register_oauth_routes(app)``
+#: ``nodes/Node_05_Auth/oauth_routes.py``（2026-12-23 已删，登录改走配对码）里的 ``register_oauth_routes(app)``
 #: 定义了 9 条 ``/auth/oauth/*`` 路由,却从来没有被任何地方调用过 ——
 #: 那一族因此不在统一启动器的 9000 上,也不在 Node_05 自己的 8005 上,
 #: 任何进程都没有服务过它们。手表的设备码登录、Android 的 logout/refresh

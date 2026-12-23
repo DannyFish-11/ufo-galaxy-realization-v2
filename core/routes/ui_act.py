@@ -13,21 +13,21 @@
       "model_reply": "[2]",                 # 可选:模型看了 to_prompt() 后的回复
       "execute": true,                       # 可选:false=只规划不执行(dry-run)
       "screenshot_b64": "...",               # 可选:没有结构树时走视觉投影;与 ui_graph 同给则融合
-      "device_id": "d1",                     # 可选:设备最近上报过界面结构就直接用
+      "device_id": "d1",                     # 可选:这张图是哪台设备的
       "platform": "android"                  # 可选:决定服务端能不能派发(见下)
     }
     resp: { planned: {...}, dispatched: bool, result?: {...}, grounding_prompt?: str,
             grounding_authority: {...}, vision_note?: str, dispatch_declined?: str }
 
   GET /api/v1/ui/perception
-    界面感知自述:谁说了算、设备有没有在上报屏幕结构、有多少次因过期被挡下。
+    界面感知自述:谁说了算、桌面这一侧现在看不看得见界面。
 
-界面图有三个来源，同一份契约
+界面图有两个来源，同一份契约
 ----------------------------
-桌面 UIA(``Node_36_UIAWindows``)、视觉投影(``core.vision_ui_projection``,
-截图 → OCR/GUI 元素 → ``UISource.VISION``/``OCR``)、Android 无障碍快照
-(``core.android_ui_snapshot``, ``UISource.ANDROID_A11Y``)。结构与视觉同给时
-两条腿一起走(``UIGraph.merge``),不是谁 fallback 谁。
+桌面 UIA(``Node_36_UIAWindows``)与视觉投影(``core.vision_ui_projection``,
+截图 → OCR/GUI 元素 → ``UISource.VISION``/``OCR``)。两样同给时一起走
+(``UIGraph.merge``),不是谁 fallback 谁。手机的屏幕不从这里进:要看手机屏幕时让
+手机自己读(``read_screen`` 动作),读到的是那一刻的界面。
 
 谁能派发
 --------
@@ -140,21 +140,10 @@ async def _merge_screenshot_into(req: UIActRequest, structural: Dict[str, Any]) 
 
 @router.get("/perception")
 async def ui_perception_state() -> Dict[str, Any]:
-    """界面感知的当前状态：谁说了算、设备有没有在上报屏幕结构。
-
-    没有这一处，Stage C 整条链路是不可见的：设备到底传没传、传上来的被不被当成
-    "当前界面"、有多少次因为过期被挡下——全都只能靠翻日志猜。
-    """
+    """界面感知的当前状态：谁说了算、桌面这一侧现在看不看得见界面。"""
     from core.perception_grounding import describe_grounding_authority
 
     out: Dict[str, Any] = {"authority": describe_grounding_authority()}
-    try:
-        from core.android_ui_snapshot import snapshot_store_stats
-
-        out["android_ui_snapshot"] = snapshot_store_stats()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("界面快照统计不可读", exc_info=True)
-        out["android_ui_snapshot_error"] = type(exc).__name__
     out["desktop"] = desktop_perception_state()
     return out
 
@@ -334,16 +323,6 @@ async def ui_act(req: UIActRequest) -> Dict[str, Any]:
 
     ui_graph = req.ui_graph
     graph_note = ""
-    if not ui_graph and req.device_id:
-        # 设备最近上报过界面结构就直接用(Stage C)。这一步只让服务端**看得见**——
-        # Android 仍不派发,下面 POLICY_1 那一段照样拦。
-        from core.android_ui_snapshot import latest_graph_for
-
-        stored, stored_note = latest_graph_for(req.device_id)
-        if stored is not None:
-            ui_graph, graph_note = stored.model_dump(mode="json"), stored_note
-        elif stored_note:
-            graph_note = stored_note
     if not ui_graph and req.screenshot_b64:
         ui_graph, graph_note = await _graph_from_screenshot(req)
     elif ui_graph and req.screenshot_b64:

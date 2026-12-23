@@ -345,24 +345,6 @@ class TestOrchestratorFacadeAuthority(unittest.TestCase):
             self.skipTest(f"galaxy_orchestrator import unavailable (missing dependency): {e}")
         self.assertIn("FACADE", GALAXY_ORCHESTRATOR_FACADE_AUTHORITY)
 
-    def test_39_unified_orchestrator_facade_importable(self):
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-        except (ImportError, AttributeError) as e:
-            self.skipTest(f"unified_orchestrator import unavailable (missing dependency): {e}")
-        self.assertIsNotNone(UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY)
-
-    def test_40_unified_orchestrator_facade_contains_facade(self):
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-        except (ImportError, AttributeError) as e:
-            self.skipTest(f"unified_orchestrator import unavailable (missing dependency): {e}")
-        self.assertIn("FACADE", UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY)
-
 
 class TestCompatBypassFencing(unittest.TestCase):
     """PR-3 convergence: compat ingress paths are explicitly fenced/downgraded."""

@@ -12,7 +12,7 @@ Stack A — production projection/status stack
   - ContinuumState
   - TopologyRoutePlan
   - RuntimeProjection / DesktopStatusProjection
-  - React panel (electron/renderer/panel/) / desktop_projection surfaces
+  - React panel (electron/renderer/panel/) surface
 
 Stack B — canonical runtime / operator stack
   - CanonicalTask / TaskGraphRuntime

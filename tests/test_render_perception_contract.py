@@ -40,7 +40,6 @@ from core.phase_contract import (
     MODALITY_STATES,
     PERCEPTION_MODALITIES,
     VIEW_SOURCES,
-    WORLD_MODEL_SOURCES,
     ModalityView,
     PerceptionView,
     resolve_perception_view,
@@ -261,10 +260,6 @@ class TestGroupDUnwiredIsDistinguishable:
         v = resolve_perception_view(store.status())
         assert v.source == "live"
         assert v.is_sensing is False
-
-    def test_d03_view_sources_is_one_definition_not_two(self) -> None:
-        """世界模型与感知共用同一份取值域 —— 抄一份就多一个会漂的定义。"""
-        assert WORLD_MODEL_SOURCES is VIEW_SOURCES
 
     def test_d04_bogus_ambient_action_is_dropped(self) -> None:
         v = resolve_perception_view({"privacy": {"paused": False}}, ambient_action="teleport")

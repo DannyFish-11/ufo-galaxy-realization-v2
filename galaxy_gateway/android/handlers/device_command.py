@@ -8,8 +8,8 @@
   提问）、``query_devices``、``interruptibility``（"现在能不能打扰他"的遥测）……
 * ``voice_call_*``：人与智能体实时通话的信令。
 
-它们的处理逻辑早就写好了，却挂在**没有挂载**的旧入口（``websocket_handler.handle_websocket``）
-上。规范入口 ``android_bridge`` 对这两类帧没有处理器，掉进通用兜底，只回一个
+它们的处理逻辑早就写好了，却挂在一个**没有挂载**的旧入口上（那个入口现在已经删掉）。
+规范入口 ``android_bridge`` 对这两类帧没有处理器，掉进通用兜底，只回一个
 "No specific handler registered" 的 ack —— 于是手表说的话到不了智能体，通话接不通。
 
 这里不重写逻辑，只做接线：

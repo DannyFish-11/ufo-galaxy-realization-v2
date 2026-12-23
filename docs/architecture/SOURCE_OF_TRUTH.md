@@ -101,8 +101,6 @@ Convergence stages: `core/mainline_convergence.py` (11 stages)
 See [`LEGACY_SURFACE_INVENTORY.md`](../migration/LEGACY_SURFACE_INVENTORY.md) for the full structured inventory.
 
 Summary:
-- `galaxy_main_loop_l4.py` — root tombstone shim → `core/galaxy_main_loop_l4_enhanced`
-- `galaxy_gateway/aip_protocol_v2.py` — AIP v2 compat shim → `galaxy_gateway/protocol/aip_v3.py`
 - `core/architecture_*.py` shims → `tools/architecture/`
 - `dashboard/backend/main.py` — legacy headless backend, retirement pending
 - `core/legacy_adapters/` — transition-period adapters, scheduled for removal

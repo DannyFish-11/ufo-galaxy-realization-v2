@@ -21,7 +21,7 @@ Source signals consumed (read-only, not modified)
 * :class:`~core.continuum.types.TriStatePhase` — PR-3
 * :class:`~core.continuum.types.RuntimeDomain` — PR-3
 * :class:`~core.orchestration_authority.AuthorityRole` — PR-9
-* :class:`~core.return_intelligence.ReturnSummary` — PR-10
+* ``ReturnSummary``-shaped object — PR-10
 * :class:`~core.execution_observability.executor_level.ExecutorLevel` — PR-7
 
 Public API

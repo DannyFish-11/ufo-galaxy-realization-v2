@@ -83,7 +83,6 @@ _CLASSIFICATION_TABLE: List[Tuple[str, AuthorityRole]] = [
     ("nodes.Node_50_Transformer", AuthorityRole.DEPRECATED),
     ("galaxy_gateway.orchestrator.task_orchestrator", AuthorityRole.LEGACY_COMPATIBILITY),
     ("galaxy_gateway.orchestrator", AuthorityRole.LEGACY_COMPATIBILITY),
-    ("fusion.unified_orchestrator", AuthorityRole.LEGACY_COMPATIBILITY),
     ("core.orchestrator_engine", AuthorityRole.LEGACY_COMPATIBILITY),
 ]
 

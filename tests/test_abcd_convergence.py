@@ -80,7 +80,6 @@ class TestAOrchestrationEntry:
         assert isinstance(LEGACY_ORCHESTRATOR_PATHS, frozenset)
         assert "nodes.Node_110_SmartOrchestrator.server" in LEGACY_ORCHESTRATOR_PATHS
         assert "nodes.Node_81_Orchestrator.main" in LEGACY_ORCHESTRATOR_PATHS
-        assert "nodes.Node_50_Transformer.task_orchestrator" in LEGACY_ORCHESTRATOR_PATHS
 
     def test_warn_legacy_path_logs_warning(self, caplog):
         """warn_legacy_path must emit a WARNING-level structured log."""
@@ -152,40 +151,6 @@ class TestAOrchestrationEntry:
         assert (
             "get_constellation_runtime" in source
         ), "Node_81 main must delegate workflow execution to get_constellation_runtime()"
-
-    def test_node50_task_orchestrator_deprecation_warning(self):
-        """Instantiating Node_50 TaskOrchestrator must raise DeprecationWarning."""
-        stub_nlu = MagicMock()
-        stub_nlu.TaskStep = object
-        stub_nlu.TargetDevice = object
-        sys.modules.setdefault("enhanced_nlu_engine", stub_nlu)
-
-        # Reload to ensure warning fires on fresh import
-        if "nodes.Node_50_Transformer.task_orchestrator" in sys.modules:
-            del sys.modules["nodes.Node_50_Transformer.task_orchestrator"]
-
-        from nodes.Node_50_Transformer.task_orchestrator import TaskOrchestrator
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            TaskOrchestrator()
-
-        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
-        assert deprecations, "TaskOrchestrator must emit DeprecationWarning on instantiation"
-
-    def test_node50_docstring_marks_legacy(self):
-        """Node_50 task_orchestrator module docstring must mention 'legacy'."""
-        stub_nlu = MagicMock()
-        stub_nlu.TaskStep = object
-        stub_nlu.TargetDevice = object
-        sys.modules.setdefault("enhanced_nlu_engine", stub_nlu)
-
-        import nodes.Node_50_Transformer.task_orchestrator as mod
-
-        doc = mod.__doc__ or ""
-        assert (
-            "legacy" in doc.lower() or "subordinate" in doc.lower()
-        ), "Module docstring must mark it as legacy/subordinate"
 
 
 # =============================================================================
@@ -455,26 +420,6 @@ class TestCSchedulingUnification:
             "get_device_pool_manager" in source or "DevicePoolManager" in source
         ), "galaxy_gateway/device_router.py must reference DevicePoolManager for selection"
 
-    def test_node71_task_scheduler_docstring_marks_strategy_provider(self):
-        """Node_71 task_scheduler.py docstring must mark it as strategy provider only."""
-        import os
-
-        ts_path = os.path.join(
-            os.path.dirname(__file__),
-            "..",
-            "nodes",
-            "Node_71_MultiDeviceCoordination",
-            "core",
-            "task_scheduler.py",
-        )
-        with open(ts_path) as f:
-            source = f.read()
-        assert "strategy" in source.lower(), "Node_71 task_scheduler.py must describe itself as a strategy provider"
-        # Confirm there is a guardrail note warning against standalone use
-        assert (
-            "DevicePoolManager" in source or "MUST NOT" in source or "standalone" in source
-        ), "Node_71 task_scheduler.py must include guardrail against standalone scheduling"
-
 
 # =============================================================================
 # Part D — Protocol convergence (AIP v3 only in business layer)
@@ -544,27 +489,6 @@ class TestDProtocolConvergence:
         assert isinstance(msg, AIPMessage)
         assert msg.type == "device_register"
 
-    def test_core_business_files_do_not_import_enhancements_multidevice(self):
-        """Core business files must not import enhancements.multidevice directly."""
-        import os
-
-        core_root = os.path.join(os.path.dirname(__file__), "..", "core")
-        # Files that form the business layer
-        business_files = [
-            "galaxy_core.py",
-            "repo_coordinator.py",
-        ]
-
-        for fname in business_files:
-            fpath = os.path.join(core_root, fname)
-            if not os.path.exists(fpath):
-                continue
-            with open(fpath) as f:
-                source = f.read()
-            assert (
-                "enhancements.multidevice" not in source and "from enhancements" not in source
-            ), f"{fname} must not import enhancements.multidevice directly (use compat adapter)"
-
     def test_enforce_aip_v3_rejects_version_below_3(self):
         """enforce_aip_v3 must raise AIPVersionError for sub-3 versions."""
         from galaxy_gateway.protocol.compat import AIPVersionError, enforce_aip_v3
@@ -590,17 +514,6 @@ class TestDProtocolConvergence:
 
         with pytest.raises(AIPVersionError):
             parse_message_strict({"version": "2.0", "type": "heartbeat", "device_id": "x"})
-
-    def test_device_protocol_uses_v3_message_type(self):
-        """enhancements/multidevice/device_protocol.py must import from aip_v3."""
-        import inspect
-
-        from enhancements.multidevice import device_protocol as dp_mod
-
-        source = inspect.getsource(dp_mod)
-        assert (
-            "V3MessageType" in source or "aip_v3" in source
-        ), "device_protocol must import from aip_v3 (not define its own v3 types)"
 
     def test_websocket_handler_uses_compat_or_strict_not_raw_bytes(self):
         """galaxy_gateway websocket_handler must use compat/strict parsing, not raw from_bytes."""

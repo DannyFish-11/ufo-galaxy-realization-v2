@@ -56,7 +56,6 @@ Architecture
     ┌───────────────────────────────────────────────────────────────────┐
     │  Legacy orchestrators (retained as contributors)                  │
     │  • galaxy_gateway.orchestrator.GalaxyOrchestrator                 │
-    │  • fusion.unified_orchestrator.UnifiedOrchestrator                │
     │  • core.orchestration.*                                           │
     │  • core.e2e_orchestrator                                          │
     │  Each emits node/edge records that the runtime indexes and tracks.│

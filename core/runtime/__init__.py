@@ -741,20 +741,13 @@ _LAZY_SOURCES: _Tuple[_Tuple[str, _Tuple[str, ...]], ...] = (
     # PR-37: Mesh Session Coordinator (mesh package)
     # Imported here for convenience so consumers can reach the coordinator
     # from either core.runtime or core.mesh.
-    # PR-J: live mesh runtime execution helpers; MESH-002 closure: MeshSession progression driver
+    # PR-J: live mesh runtime execution helpers
     (
         "core.mesh.mesh_session_coordinator",
         (
-            "MERGE_TRIGGERED_WHEN_BARRIER_RELEASED_POLICY",
             "MESH_SESSION_COORDINATOR_LIVE_RUNTIME_ENGINE_PR_J_SENTINEL",
-            "MESH_SESSION_PROGRESSION_DRIVER_SENTINEL",
-            "SESSION_STATUS_DRIVEN_BY_COORDINATOR_POLICY",
-            "SUBTASK_ASSIGNMENT_STATUS_DRIVEN_BY_PARTICIPANT_POLICY",
             "MeshSessionCoordinator",
-            "MeshSessionProgressionDriver",
-            "MeshSessionProgressionFinalResult",
             "coordinate_mesh_session",
-            "create_progression_driver",
             "drop_participant",
             "get_coordinator_summary",
             "register_participant",

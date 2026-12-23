@@ -55,7 +55,6 @@ Usage::
     # Full call
     from core.continuum.types import RuntimeDomain
     from core.orchestration_authority import AuthorityRole
-    from core.return_intelligence import IDLE_RETURN_SUMMARY
 
     policy = resolve_policy(
         phase=TriStatePhase.MANIFEST,
@@ -121,7 +120,7 @@ def _compute_return_pressure(return_summary: Optional[Any]) -> float:
     Parameters
     ----------
     return_summary:
-        A :class:`~core.return_intelligence.ReturnSummary` instance, a
+        A ``ReturnSummary``-shaped object instance, a
         compatible dict, or ``None``.
 
     Returns
@@ -242,7 +241,7 @@ def resolve_policy(
         :class:`~core.orchestration_authority.AuthorityRole` enum member or
         its string value.  Legacy/deprecated roles downgrade the band.
     return_summary:
-        :class:`~core.return_intelligence.ReturnSummary` instance or a
+        ``ReturnSummary``-shaped object instance or a
         compatible dict.  High return pressure overrides the band.
     retreat_tendency:
         Optional float [0.0, 1.0] from :class:`~core.projection.RuntimeProjection`.

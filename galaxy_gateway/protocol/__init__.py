@@ -12,10 +12,8 @@ Protocol authority chain::
 
     galaxy_gateway.protocol.aip_v3     — CANONICAL (AIP v3.0 types + helpers)
     galaxy_gateway.protocol.compat     — Shim: legacy → v3 conversion only
-    galaxy_gateway.aip_protocol_v2     — HARD DISABLED (raises ImportError)
 
-Do **not** import ``galaxy_gateway.aip_protocol_v2`` directly — it will raise
-:class:`ImportError`.  Legacy message payloads can be normalized to v3 via::
+Legacy message payloads can be normalized to v3 via::
 
     from galaxy_gateway.protocol.compat import parse_message_compat
 

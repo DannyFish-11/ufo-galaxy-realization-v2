@@ -252,20 +252,9 @@ class TestShellSafetyFixes:
         src = self._read_source("nodes/Node_116_ExternalToolWrapper/main.py")
         assert "create_subprocess_shell" not in src, "Node_116/main.py 仍使用 create_subprocess_shell"
 
-    def test_node116_engine_no_shell_true(self):
-        src = self._read_source("nodes/Node_116_ExternalToolWrapper/core/tool_wrapper_engine.py")
-        # shell=True inside subprocess.run is gone
-        assert "shell=True" not in src, "Node_116/tool_wrapper_engine.py 仍使用 shell=True"
-
     def test_node117_main_no_create_subprocess_shell(self):
         src = self._read_source("nodes/Node_117_OpenCode/main.py")
         assert "create_subprocess_shell" not in src, "Node_117/main.py 仍使用 create_subprocess_shell"
-
-    def test_node117_engine_no_shell_true(self):
-        src = self._read_source("nodes/Node_117_OpenCode/core/opencode_engine.py")
-        # Only the commented-out line may reference shell=True; active code must not
-        uncommented = "\n".join(line for line in src.splitlines() if not line.lstrip().startswith("#"))
-        assert "shell=True" not in uncommented, "Node_117/opencode_engine.py 的活跃代码仍使用 shell=True"
 
     def test_windows_bridge_no_shell_true(self):
         # 死代码清理:ufo_ui_automation_bridge.py(UFO 胶水,零调用者)已整体删除,

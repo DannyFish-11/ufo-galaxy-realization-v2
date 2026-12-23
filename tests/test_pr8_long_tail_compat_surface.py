@@ -74,115 +74,6 @@ except ImportError:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-class TestHandleFileTransfer:
-    @pytest.mark.skipif(not _PYDANTIC_AVAILABLE, reason="pydantic not installed")
-    @pytest.mark.asyncio
-    async def test_basic_ack_structure(self):
-        from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
-
-        bridge = MagicMock()
-        ws = MagicMock()
-        msg = {
-            "type": "file_transfer",
-            "device_id": "dev-01",
-            "message_id": "msg-abc",
-            "payload": {
-                "file_name": "photo.jpg",
-                "file_size": 2048,
-                "checksum": "abc123",
-            },
-        }
-
-        result = await handle_file_transfer(bridge, ws, msg)
-
-        assert result["type"] == "file_transfer_ack"
-        assert result["device_id"] == "dev-01"
-        assert result["file_name"] == "photo.jpg"
-        assert result["file_size"] == 2048
-        assert result["checksum"] == "abc123"
-        assert result["lifecycle_state"] == "transfer_accepted"
-        assert result["transfer_id"]
-        assert result["correlation_id"] == "msg-abc"
-
-    @pytest.mark.skipif(not _PYDANTIC_AVAILABLE, reason="pydantic not installed")
-    @pytest.mark.asyncio
-    async def test_transfer_id_generated_when_absent(self):
-        from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
-
-        bridge = MagicMock()
-        ws = MagicMock()
-        msg = {"type": "file_transfer", "device_id": "dev-01"}
-
-        result = await handle_file_transfer(bridge, ws, msg)
-        assert result.get("transfer_id"), "transfer_id should be auto-generated"
-
-    @pytest.mark.skipif(not _PYDANTIC_AVAILABLE, reason="pydantic not installed")
-    @pytest.mark.asyncio
-    async def test_orchestrated_transfer_success(self):
-        """When source/target/path are provided, delegates to DeviceOrchestrator."""
-        from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
-
-        bridge = MagicMock()
-        ws = MagicMock()
-        msg = {
-            "type": "file_transfer",
-            "device_id": "dev-01",
-            "payload": {
-                "source_device": "phone-1",
-                "target_device": "laptop-1",
-                "file_path": "/sdcard/photo.jpg",
-            },
-        }
-
-        mock_orch = MagicMock()
-        mock_orch.transfer_file = AsyncMock(
-            return_value={
-                "status": "success",
-                "elapsed_ms": 120.5,
-            }
-        )
-
-        with patch(
-            "core.device_orchestrator.DeviceOrchestrator",
-            return_value=mock_orch,
-        ):
-            result = await handle_file_transfer(bridge, ws, msg)
-
-        assert result["status"] == "success"
-        assert result["lifecycle_state"] == "transfer_complete"
-        assert result["source_device"] == "phone-1"
-        assert result["target_device"] == "laptop-1"
-        assert result["elapsed_ms"] == 120.5
-
-    @pytest.mark.skipif(not _PYDANTIC_AVAILABLE, reason="pydantic not installed")
-    @pytest.mark.asyncio
-    async def test_orchestrated_transfer_falls_back_on_import_error(self):
-        """Falls back to announcement ACK when DeviceOrchestrator not available."""
-        from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
-
-        bridge = MagicMock()
-        ws = MagicMock()
-        msg = {
-            "type": "file_transfer",
-            "device_id": "dev-01",
-            "payload": {
-                "source_device": "phone-1",
-                "target_device": "laptop-1",
-                "file_path": "/sdcard/photo.jpg",
-            },
-        }
-
-        with patch(
-            "core.device_orchestrator.DeviceOrchestrator",
-            side_effect=ImportError("not available"),
-        ):
-            result = await handle_file_transfer(bridge, ws, msg)
-
-        # Should still return a valid ACK
-        assert result["type"] == "file_transfer_ack"
-        assert result["lifecycle_state"] == "transfer_accepted"
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # 7. handle_peer_announce — MeshCoordinator 集成
 # ──────────────────────────────────────────────────────────────────────────────
@@ -360,15 +251,6 @@ class TestHandleMeshTopology:
 
 
 class TestAndroidBridgeDispatch:
-    def test_file_transfer_handler_is_not_generic_forward(self):
-        """FILE_TRANSFER must not be routed through handle_generic_forward."""
-        import pathlib
-
-        src = pathlib.Path(__file__).parent.parent / "galaxy_gateway" / "android_bridge.py"
-        text = src.read_text(encoding="utf-8")
-        # The dispatch line for FILE_TRANSFER must reference handle_file_transfer
-        assert "handle_file_transfer" in text, "android_bridge.py should use handle_file_transfer for FILE_TRANSFER"
-
     def test_peer_announce_handler_is_not_generic_forward(self):
         import pathlib
 
@@ -391,7 +273,7 @@ class TestAndroidBridgeDispatch:
         assert "handle_mesh_topology" in text, "android_bridge.py should use handle_mesh_topology for MESH_TOPOLOGY"
 
     def test_dispatch_wiring_in_source(self):
-        """Verify the dispatch table uses canonical handlers for the 4 types.
+        """Verify the dispatch table uses canonical handlers for the 3 types.
 
         Checks are done via AST inspection of the source to avoid brittle
         exact-string-format dependencies.
@@ -419,13 +301,13 @@ class TestAndroidBridgeDispatch:
                     and target.value.attr == "_message_handlers"
                 ):
                     continue
-                # Extract key: MessageType.FILE_TRANSFER → "FILE_TRANSFER"
+                # Extract key: MessageType.PEER_ANNOUNCE → "PEER_ANNOUNCE"
                 key_node = target.slice
                 if isinstance(key_node, ast.Attribute):
-                    type_attr = key_node.attr  # e.g. "FILE_TRANSFER"
+                    type_attr = key_node.attr  # e.g. "PEER_ANNOUNCE"
                 else:
                     continue
-                # Extract value: _wrap(handle_file_transfer) → "handle_file_transfer"
+                # Extract value: _wrap(handle_peer_announce) → "handle_peer_announce"
                 val_node = node.value
                 if (
                     isinstance(val_node, ast.Call)
@@ -438,7 +320,6 @@ class TestAndroidBridgeDispatch:
                         dispatch_map[type_attr] = arg0.id
 
         expected = {
-            "FILE_TRANSFER": "handle_file_transfer",
             "PEER_ANNOUNCE": "handle_peer_announce",
             "PEER_EXCHANGE": "handle_peer_exchange",
             "MESH_TOPOLOGY": "handle_mesh_topology",

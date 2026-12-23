@@ -28,16 +28,6 @@ from galaxy_gateway.protocol.compat import parse_message_compat
 # ---------------------------------------------------------------------------
 
 
-class TestV2ImportBlocked:
-    """Importing galaxy_gateway.aip_protocol_v2 must raise ImportError."""
-
-    def test_direct_import_raises(self):
-        # Make sure the module is not cached from a previous successful import.
-        sys.modules.pop("galaxy_gateway.aip_protocol_v2", None)
-        with pytest.raises(ImportError, match="aip_protocol_v2 is DEPRECATED"):
-            import galaxy_gateway.aip_protocol_v2  # noqa: F401
-
-
 # ---------------------------------------------------------------------------
 # 2. Legacy → compat → v3
 # ---------------------------------------------------------------------------

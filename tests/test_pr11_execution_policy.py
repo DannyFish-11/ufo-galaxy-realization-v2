@@ -604,12 +604,6 @@ class TestResolvePolicyPartialInputs:
         )
         assert p.policy_band is PolicyBand.FULL_EXECUTE
 
-    def test_return_summary_object_accepted(self):
-        from core.return_intelligence import IDLE_RETURN_SUMMARY
-
-        p = resolve_policy(phase="manifest", return_summary=IDLE_RETURN_SUMMARY)
-        assert p.policy_band is PolicyBand.BOUNDED_EXECUTE
-
     def test_bogus_phase_defaults_observe_only(self):
         p = resolve_policy(phase="not_a_phase")
         assert p.policy_band is PolicyBand.OBSERVE_ONLY

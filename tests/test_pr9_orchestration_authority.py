@@ -128,7 +128,6 @@ class TestLegacyPathRegistry:
             "nodes.Node_110_SmartOrchestrator.server",
             "nodes.Node_110_SmartOrchestrator.main",
             "nodes.Node_81_Orchestrator.main",
-            "nodes.Node_50_Transformer.task_orchestrator",
             "galaxy_gateway.orchestrator.task_orchestrator",
         }
         for path in expected:
@@ -166,9 +165,14 @@ class TestLegacyPathRegistry:
             LegacyPathStatus,
         )
 
-        entry = LEGACY_PATH_REGISTRY.get("nodes.Node_50_Transformer.task_orchestrator")
+        entry = LEGACY_PATH_REGISTRY.get("nodes.Node_50_Transformer")
         assert entry is not None
         assert entry.status == LegacyPathStatus.DEPRECATED
+
+    def test_removed_task_orchestrator_is_recorded_as_deleted(self):
+        from core.orchestration_authority import LEGACY_PATH_REGISTRY, LegacyPathStatus
+
+        assert LEGACY_PATH_REGISTRY["nodes.Node_50_Transformer.task_orchestrator"].status == LegacyPathStatus.DELETED
 
 
 # ===========================================================================
@@ -211,7 +215,7 @@ class TestLegacyGuardrail:
     def test_classify_path_status_deprecated(self):
         from core.orchestration_authority import LegacyPathStatus, classify_path_status
 
-        status = classify_path_status("nodes.Node_50_Transformer.task_orchestrator")
+        status = classify_path_status("nodes.Node_50_Transformer")
         assert status == LegacyPathStatus.DEPRECATED
 
     def test_classify_path_status_active_for_unknown(self):
@@ -300,11 +304,6 @@ class TestClassifyModule:
         from core.orchestration_authority import AuthorityRole, classify_module
 
         assert classify_module("galaxy_gateway.orchestrator.task_orchestrator") == AuthorityRole.LEGACY_COMPATIBILITY
-
-    def test_fusion_unified_orchestrator(self):
-        from core.orchestration_authority import AuthorityRole, classify_module
-
-        assert classify_module("fusion.unified_orchestrator") == AuthorityRole.LEGACY_COMPATIBILITY
 
     def test_orchestrator_engine(self):
         from core.orchestration_authority import AuthorityRole, classify_module

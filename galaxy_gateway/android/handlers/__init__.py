@@ -13,7 +13,6 @@ from galaxy_gateway.android.handlers.delegated_signal import handle_delegated_ex
 from galaxy_gateway.android.handlers.device_command import handle_device_command, handle_voice_call
 from galaxy_gateway.android.handlers.diagnostics import handle_diagnostics_payload
 from galaxy_gateway.android.handlers.evaluator_artifact_report import handle_evaluator_artifact_report
-from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
 from galaxy_gateway.android.handlers.generic import handle_generic_forward
 from galaxy_gateway.android.handlers.goal_execution import (
     handle_goal_execution,
@@ -75,7 +74,6 @@ __all__ = [
     "handle_handoff_v2_result",
     "handle_reconciliation_signal",
     "handle_takeover_response",
-    "handle_file_transfer",
     "handle_peer_announce",
     "handle_peer_exchange",
     "handle_mesh_topology",

@@ -128,9 +128,6 @@ export type HybridExecutionMode = "none" | "sequential_degrade" | "parallel_race
 /** 「这一维接没接上」。unwired = 这条链路还没建，不是「零个」。 */
 export type ViewSource = "unwired" | "live";
 
-/** 世界模型视图的来源。与 ViewSource 同一份取值域（后端是别名，不是副本）。 */
-export type WorldModelSource = ViewSource;
-
 /** 感知模态。四条恒定存在，缺席的那条以 unavailable 出现而不是从数组里消失。 */
 export type PerceptionModality = "screen" | "camera" | "microphone" | "system_audio";
 
@@ -245,24 +242,6 @@ export interface HybridExecutionView {
   reason: string;
   /** [0,1]：1=精确命中规则，0.5=启发式，0=兜底 */
   confidence: number;
-}
-
-/**
- * 世界模型在阈限空间里的位置 —— **目前是留出的位置，`is_wired` 恒为 false**。
- *
- * enhancements/reasoning/world_model.py 是存在的，但没有通向渲染层的投影通路。
- * 这里显式区分 `unwired`（链路还没建）与 `live`（建好了，数就是这个），于是前端
- * 一次写对：链路接上时只有后端的构造函数需要改，前端判断不用动。
- */
-export interface WorldModelView {
-  /** 世界模型是否已接到渲染链路；当前恒 false */
-  is_wired: boolean;
-  /** unwired=链路还没建，live=数就是这个 */
-  source: WorldModelSource;
-  /** 已知实体数；unwired 时的 0 是「不知道」 */
-  entity_count: number;
-  /** 出现过的实体种类 */
-  entity_kinds: string[];
 }
 
 /** 一条模态通路的名字。与后端协商层的四个模态一一对应。 */
@@ -433,8 +412,6 @@ export interface RenderPosture {
   local_chain: ExecutionChainView;
   /** 跨设备执行链 —— 阈限态的可视内容之二 */
   cross_device_chain: ExecutionChainView;
-  /** 世界模型 —— 留出的位置，当前恒 unwired */
-  world_model: WorldModelView;
   /** **第一态的主体** —— 原生多模态摄入此刻的样子；不随相位裁剪 */
   perception: PerceptionView;
   /** 表达期用什么手法动手（GUI／API／混合） */

@@ -31,8 +31,6 @@ AST-based pattern matching:
     objects whose name suggests OpenClawd or DesktopPresenceRuntime,
     unless the same scope also calls ``route_request`` or the file is in
     an allowed list.
-  * Import of ``galaxy_gateway/aip_protocol_v2`` outside the deprecated
-    stub (already caught by CI, duplicated here for completeness).
   * Direct ``submit_task()`` / ``submit_multi_device_task()`` calls that
     are *not* wrapped by ``run_multi_device_via_task_graph()``.
 
@@ -45,7 +43,6 @@ allow-listed:
   * ``core/routes/chat.py`` (stamps canonical metadata itself)
   * ``core/desktop_presence_runtime.py`` (called by the router)
   * ``core/openclawd.py`` (IS the primary authority)
-  * ``galaxy_gateway/aip_protocol_v2.py`` (deprecated stub, allow-listed)
   * ``tests/`` (test helpers may call internals directly)
   * ``scripts/`` (utility scripts)
 
@@ -99,7 +96,6 @@ SELF_FILES = frozenset(
         "entrypoint_router",
         "openclawd",
         "desktop_presence_runtime",
-        "aip_protocol_v2",
         "chat.py",
         "task_orchestrator",
         "e2e_orchestrator",
@@ -126,7 +122,7 @@ class BypassFinding:
     file: str
     line: int
     col: int
-    kind: str  # "direct_handler_call" | "direct_submit" | "forbidden_v2_import"
+    kind: str  # "direct_handler_call" | "direct_submit"
     detail: str
 
 
@@ -144,33 +140,6 @@ class BypassVisitor(ast.NodeVisitor):
         self.rel_path = str(filepath)
         self.findings: List[BypassFinding] = []
         self._has_canonical_call = False
-
-    def visit_Import(self, node: ast.Import) -> None:
-        for alias in node.names:
-            if "aip_protocol_v2" in alias.name:
-                self.findings.append(
-                    BypassFinding(
-                        file=self.rel_path,
-                        line=node.lineno,
-                        col=node.col_offset,
-                        kind="forbidden_v2_import",
-                        detail=f"import {alias.name}",
-                    )
-                )
-        self.generic_visit(node)
-
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        if node.module and "aip_protocol_v2" in node.module:
-            self.findings.append(
-                BypassFinding(
-                    file=self.rel_path,
-                    line=node.lineno,
-                    col=node.col_offset,
-                    kind="forbidden_v2_import",
-                    detail=f"from {node.module} import ...",
-                )
-            )
-        self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
         func = node.func
@@ -269,7 +238,6 @@ def scan_repo(repo_root: Path) -> List[BypassFinding]:
 
 def _severity(kind: str) -> str:
     return {
-        "forbidden_v2_import": "HIGH",
         "direct_submit": "MEDIUM",
         "direct_handler_call": "HIGH",
     }.get(kind, "LOW")

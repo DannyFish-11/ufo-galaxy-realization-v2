@@ -73,9 +73,7 @@ git clone https://github.com/DannyFish-11/ufo-galaxy-android.git
 
 ```bash
 cd ufo-galaxy-realization-v2
-python main.py
-# 或
-python launch_desktop.py --backend
+python main.py            # 或只起后端：python main.py --backend
 ```
 
 确保 Gateway 在 `ws://<host>:9000` 可访问。（端口来自 `config/unified_ports.yaml` 的 `gateway: 9000`；此前文档写的 8765 是历史值，已在端口冲突解决时统一为 9000。）

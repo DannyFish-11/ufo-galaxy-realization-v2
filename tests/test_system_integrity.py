@@ -17,38 +17,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 class TestPhase1ImportProtection:
     """All L4 modules should be importable without crashing."""
 
-    def test_galaxy_main_loop_importable(self):
-        # Canonical location: core.galaxy_main_loop_l4_enhanced
-        from core.galaxy_main_loop_l4_enhanced import GalaxyMainLoopL4
-
-        assert GalaxyMainLoopL4 is not None
-
-    def test_module_availability_flags_exist(self):
-        import core.galaxy_main_loop_l4_enhanced as g
-
-        flags = [
-            "_PERCEPTION_AVAILABLE",
-            "_GOAL_DECOMPOSER_AVAILABLE",
-            "_PLANNER_AVAILABLE",
-            "_WORLD_MODEL_AVAILABLE",
-            "_METACOGNITION_AVAILABLE",
-            "_CODER_AVAILABLE",
-            "_EXECUTOR_AVAILABLE",
-            "_MONITOR_AVAILABLE",
-            "_SAFETY_AVAILABLE",
-            "_LEARNING_AVAILABLE",
-        ]
-        for flag in flags:
-            assert hasattr(g, flag), f"Missing availability flag: {flag}"
-
-    def test_module_status_method(self):
-        from core.galaxy_main_loop_l4_enhanced import GalaxyMainLoopL4
-
-        loop = GalaxyMainLoopL4()
-        status = loop._module_status()
-        assert isinstance(status, dict)
-        assert len(status) >= 10
-
     def test_placeholder_api_keys_not_loaded(self):
         from core.unified_config import UnifiedConfig
 
@@ -124,27 +92,6 @@ class TestPhase3AgentSkills:
         skills = skill_loader.list_skills()
         assert isinstance(skills, list), "list_skills() should return a list"
 
-    def test_fallback_action_not_none(self):
-        from enhancements.reasoning.autonomous_planner import (
-            Action,
-            AutonomousPlanner,
-        )
-
-        planner = AutonomousPlanner()
-        action = Action(
-            id="test_action",
-            subtask_id="st1",
-            node_id="Node_01",
-            device_id=None,
-            command="test_cmd",
-            parameters={},
-            expected_duration=60,
-            fallback_actions=[],
-        )
-        fallback = planner._generate_fallback_action(action)
-        assert fallback is not None
-        assert fallback.parameters.get("retry") is True
-
 
 # ── Phase 4: Cross-device coordination ────────────────────
 
@@ -190,35 +137,6 @@ class TestPhase4CrossDevice:
 class TestPhase5ReasoningLearning:
     """Goal decomposer uses LLM path; experiment is real; confidence normalized."""
 
-    def test_goal_decomposer_has_llm_path(self):
-        import inspect
-
-        from enhancements.reasoning.goal_decomposer import GoalDecomposer
-
-        source = inspect.getsource(GoalDecomposer._generate_subtasks)
-        assert "self.llm_client" in source
-        assert "_generate_subtasks_with_llm" in source
-
-    def test_experiment_stage_no_fake_sleep(self):
-        source_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "enhancements",
-            "learning",
-            "autonomous_learning_engine.py",
-        )
-        with open(source_path) as f:
-            content = f.read()
-        # The fake "await asyncio.sleep(0.1)" pattern in _experiment_stage should be gone
-        lines = content.split("\n")
-        in_experiment = False
-        for line in lines:
-            if "_experiment_stage" in line and "async def" in line:
-                in_experiment = True
-            elif in_experiment and "async def " in line and "_experiment_stage" not in line:
-                in_experiment = False
-            if in_experiment and "asyncio.sleep(0.1)" in line:
-                pytest.fail("Fake asyncio.sleep(0.1) still present in _experiment_stage")
-
     def test_confidence_formula_normalized(self):
         source_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -235,25 +153,6 @@ class TestPhase5ReasoningLearning:
 
 class TestPhase6SecurityConfig:
     """STUN ID random; safety thresholds configurable; digital twin logs."""
-
-    def test_stun_transaction_id_random(self):
-        source_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "p2p_connector.py",
-        )
-        with open(source_path) as f:
-            content = f.read()
-        assert "os.urandom(12)" in content
-        assert "b'\\x00' * 12" not in content
-
-    def test_safety_thresholds_configurable(self):
-        from enhancements.safety.safety_manager import SafetyManager, SafetyThresholds
-
-        custom = SafetyThresholds(max_bed_temperature=100.0, max_nozzle_temperature=250.0)
-        sm = SafetyManager(thresholds=custom)
-        assert sm.thresholds.max_bed_temperature == 100.0
-        assert sm.thresholds.max_nozzle_temperature == 250.0
 
     def test_digital_twin_logs_warning(self):
         import inspect
@@ -298,18 +197,3 @@ class TestPhase7Architecture:
         assert agg["failure_count"] == 1
         assert not agg["overall_success"]
         assert "dev1" in agg["results_by_device"]
-
-    def test_ab_experiment_dataclass(self):
-        pytest.importorskip("numpy", reason="numpy required for learning engine")
-        from enhancements.learning.autonomous_learning_engine import ABExperiment
-
-        exp = ABExperiment(
-            id="test_ab",
-            hypothesis="Treatment is better",
-            control_group=[{"success": True}, {"success": False}, {"success": True}],
-            treatment_group=[{"success": True}, {"success": True}, {"success": True}],
-        )
-        result = exp.run()
-        assert result["winner"] == "treatment"
-        assert exp.completed is True
-        assert exp.treatment_metric > exp.control_metric

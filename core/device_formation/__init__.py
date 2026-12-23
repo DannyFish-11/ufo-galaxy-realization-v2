@@ -23,7 +23,6 @@ Source signals consumed (read-only, not modified)
 --------------------------------------------------
 * :class:`~core.cross_device_policy.CrossDeviceAssignmentSummary` — PR-13
 * :class:`~core.execution_policy.ExecutionPolicy` — PR-11
-* :class:`~core.distributed_execution.MergeSummary` — PR-14
 * :class:`~core.contract_map.ContractDescriptor` — PR-16
 * Task/task-envelope metadata (``task_id``, ``trace_id``, device lists)
 * Device manager / health signals (optional)
@@ -113,7 +112,6 @@ See Also
 --------
 docs/DEVICE_FORMATION_AND_MULTI_DEVICE_GROUPS.md — design document.
 core/cross_device_policy/ — PR-13 routing role & policy (upstream signal).
-core/distributed_execution/ — PR-14 merge/recovery (upstream signal).
 core/execution_policy/ — PR-11 execution policy (upstream signal).
 core/contract_map/ — PR-16 cross-plane contract map (upstream signal).
 """

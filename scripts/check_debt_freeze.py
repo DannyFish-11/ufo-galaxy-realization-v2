@@ -56,14 +56,11 @@ KNOWN_ROOT_PLACEHOLDERS = {
 APPROVED_SHIM_ZONES = {
     "core/legacy",
     "core/legacy_adapters",
-    "galaxy_gateway/legacy",
-    "windows_client/_legacy",
 }
 
 # Known shim files outside approved zones (grandfathered; not flagged as NEW)
 KNOWN_SHIM_FILES = {
     "galaxy_main_loop_l4.py",  # root tombstone
-    "galaxy_gateway/aip_protocol_v2.py",  # hard-raise guard
     "core/routes/compat.py",  # route compat layer
     "core/orchestration_authority/legacy_paths.py",  # legacy orchestration registry
     "core/capability_orchestrator.py",  # deprecation wrapper
@@ -76,16 +73,11 @@ KNOWN_SHIM_FILES = {
     # core/legacy_system_decommission.py 共 8 个文件。它们已作为零可达死代码删除，
     # 白名单条目指向不存在的文件 —— 永远匹配不上，只会让后人误以为这些 shim 还在。
     "core/unified/config_manager.py",  # compatibility facade
-    "galaxy_gateway/task_decomposer.py",  # legacy; copy in galaxy_gateway/legacy/
-    "galaxy_gateway/capability_registry.py",  # legacy; copy in galaxy_gateway/legacy/
-    "galaxy_gateway/task_router.py",  # legacy; → galaxy_gateway/routing/
     "galaxy_gateway/handlers/message_handler.py",  # legacy chain-B dispatcher
     # PR-3 convergence — shims identified during session/continuity/authority unification
     "core/llm/execution_authority.py",  # PR-3 LLM execution authority compat
     "core/schemas/ugcp/shared.py",  # PR-3 UGCP shared schema compat
     "galaxy_gateway/session_roaming.py",  # PR-3 session roaming compat
-    "galaxy_gateway/enhanced_nlu_v2.py",  # PR-3 enhanced NLU v2 compat
-    "galaxy_gateway/smart_transport_router.py",  # PR-3 smart transport router compat
 }
 
 # Approved files that may contain `except ImportError` fallback definitions
@@ -245,8 +237,7 @@ def check_compat_shims_outside_approved_zones() -> list[str]:
             if _has_shim_indicators(content):
                 violations.append(
                     f"  NEW compat shim outside approved zone: {rel} — "
-                    f"move to core/legacy/, core/legacy_adapters/, "
-                    f"galaxy_gateway/legacy/, or windows_client/_legacy/"
+                    f"move to core/legacy/ or core/legacy_adapters/"
                 )
     return violations
 

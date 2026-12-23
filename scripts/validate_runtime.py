@@ -352,23 +352,6 @@ def check_purge_hardening() -> None:
         )
         _print_result(r)
 
-    # 6b. Canonical L4 runtime module must be importable
-    try:
-        from core.galaxy_main_loop_l4_enhanced import GalaxyMainLoopL4  # type: ignore[import]
-
-        r = _record(
-            "core.galaxy_main_loop_l4_enhanced: canonical L4 module importable",
-            True,
-            "GalaxyMainLoopL4 is now the canonical class in core.galaxy_main_loop_l4_enhanced",
-        )
-    except Exception as exc:
-        r = _record(
-            "core.galaxy_main_loop_l4_enhanced: canonical L4 module importable",
-            False,
-            str(exc),
-        )
-    _print_result(r)
-
     # 6c. docs/LEGACY_PURGE_HARDENING.md exists (also checked in section 5,
     #     but we verify content here)
     purge_doc = PROJECT_ROOT / "docs" / "LEGACY_PURGE_HARDENING.md"

@@ -60,12 +60,7 @@ Date: 2026-01-22
 """
 
 import asyncio
-import hashlib
 import logging
-import os
-import shutil
-import tempfile
-import unicodedata
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -179,7 +174,6 @@ class CrossDeviceCoordinator:
     """
 
     def __init__(self):
-        self.shared_clipboard: Dict[str, Any] = {}
         self.device_states: Dict[str, Dict] = {}
 
     # ------------------------------------------------------------------
@@ -497,8 +491,6 @@ class CrossDeviceCoordinator:
             # 根据任务类型执行
             if task_type == "clipboard_sync":
                 result = await self._sync_clipboard(command, context)
-            elif task_type == "file_transfer":
-                result = await self._transfer_file(command, context)
             elif task_type == "media_control":
                 result = await self._sync_media_control(command, context)
             elif task_type == "notification_sync":
@@ -672,8 +664,6 @@ class CrossDeviceCoordinator:
 
         if any(kw in command_lower for kw in ["复制", "粘贴", "剪贴板", "clipboard"]):
             return "clipboard_sync"
-        elif any(kw in command_lower for kw in ["传输", "发送", "transfer", "send"]):
-            return "file_transfer"
         elif any(kw in command_lower for kw in ["播放", "暂停", "音乐", "视频", "media"]):
             return "media_control"
         elif any(kw in command_lower for kw in ["通知", "提醒", "notification"]):
@@ -770,173 +760,6 @@ class CrossDeviceCoordinator:
 
         except Exception as e:
             logger.error(f"❌ 剪贴板同步失败: {e}")
-            return {"success": False, "error": str(e)}
-
-    def _sanitize_path(self, file_path: str, allowed_base_dir: str = "") -> str:
-        """验证并清理文件路径，防止路径遍历攻击。
-
-        1. Unicode 规范化（NFC）防御同形异义攻击
-        2. 提取 basename 去除目录跳跃
-        3. 拼接绝对路径
-        4. 验证路径在允许目录下
-        """
-        if not file_path:
-            return ""
-        # Unicode 规范化，防止 NFC/NFD 不同编码绕过验证
-        file_path = unicodedata.normalize("NFC", file_path)
-        # 提取文件名，丢弃任何路径遍历尝试
-        safe_name = os.path.basename(file_path)
-        if not safe_name:
-            return ""
-        # 设置默认安全目录（系统临时目录），避免空目录跳过验证
-        if not allowed_base_dir:
-            allowed_base_dir = tempfile.gettempdir()
-        safe_path = os.path.abspath(os.path.join(allowed_base_dir, safe_name))
-        if not safe_path.startswith(os.path.abspath(allowed_base_dir)):
-            return ""
-        return safe_path
-
-    async def _transfer_file(self, command: str, context: Optional[Dict] = None) -> Dict:
-        """
-        跨设备文件传输 - 通过中转目录实现
-
-        场景：
-        - "把手机上的照片发送到电脑"
-        - "把电脑上的文档传到手机"
-        """
-        try:
-            logger.info("📁 执行文件传输")
-            context = context or {}
-
-            # 解析源设备和目标设备
-            source_type, target_type = self._parse_devices_from_command(command)
-
-            # 创建中转目录
-            transfer_dir = os.path.join(tempfile.gettempdir(), "galaxy_transfers")
-            os.makedirs(transfer_dir, exist_ok=True)
-
-            # 从上下文获取文件路径（安全验证）
-            raw_file_path = context.get("file_path", "")
-            file_name = context.get("file_name", os.path.basename(raw_file_path) if raw_file_path else "")
-            # 安全验证：防止路径遍历
-            file_path = self._sanitize_path(raw_file_path, transfer_dir) if raw_file_path else ""
-            if not file_path and raw_file_path:
-                return {"success": False, "error": "文件路径包含非法字符或路径遍历攻击"}
-            # 如果 file_path 为空但 file_name 有效，使用 transfer_dir 作为基准
-            if not file_path and file_name:
-                file_path = os.path.join(transfer_dir, file_name)
-
-            # 获取源设备和目标设备
-            # PR-6: resolve devices from canonical projections; router used for dispatch only
-            source_canonical = self._get_canonical_devices_by_type(source_type)
-            target_canonical = self._get_canonical_devices_by_type(target_type)
-
-            if not source_canonical:
-                return {"success": False, "error": f"没有可用的{source_type}设备"}
-            if not target_canonical:
-                return {"success": False, "error": f"没有可用的{target_type}设备"}
-
-            source_device_id = source_canonical[0].device_id
-            target_device_id = target_canonical[0].device_id
-            source_device = device_router.devices.get(source_device_id)
-            target_device = device_router.devices.get(target_device_id)
-
-            if source_device is None:
-                return {"success": False, "error": f"没有可用的{source_type}设备"}
-            if target_device is None:
-                return {"success": False, "error": f"没有可用的{target_type}设备"}
-
-            # 步骤 1: 从源设备拉取文件到中转目录
-            _name_digest = hashlib.sha256(file_name.encode("utf-8", errors="strict")).hexdigest()
-            safe_transfer_name = f"{_name_digest}_{os.path.basename(file_name)}"
-            transfer_path = os.path.join(transfer_dir, safe_transfer_name)
-
-            if source_type == DeviceType.ANDROID:
-                # ADB pull 从安卓设备拉取
-                pull_task = {
-                    "task_type": "system_control",
-                    "action": "shell",
-                    "target": "",
-                    "params": {"command": f"pull {raw_file_path} {transfer_path}"},
-                }
-                pull_result = await device_router.dispatch_task(
-                    {"task_id": "file_pull", "payload": pull_task}, source_device
-                )
-            elif source_type == DeviceType.WINDOWS:
-                # 本地文件复制（使用安全验证后的路径）
-                safe_source = self._sanitize_path(raw_file_path)
-                if safe_source and os.path.exists(safe_source):
-                    shutil.copy2(safe_source, transfer_path)
-                    pull_result = {"success": True}
-                else:
-                    pull_result = {"success": False, "error": f"文件不存在或路径不安全: {raw_file_path}"}
-            else:
-                pull_result = {"success": False, "error": f"不支持的源设备类型: {source_type}"}
-
-            if not pull_result.get("success") and not os.path.exists(transfer_path):
-                # 如果文件传输失败但没有错误信息，尝试查找最新的文件
-                return {"success": False, "error": f"从源设备获取文件失败: {pull_result.get('error', '未知错误')}"}
-
-            # 步骤 2: 将文件推送到目标设备
-            if target_type == DeviceType.ANDROID:
-                # ADB push 推送到安卓设备
-                raw_target = context.get("target_path", f"/sdcard/Download/{file_name}")
-                target_path = raw_target
-                push_task = {
-                    "task_type": "system_control",
-                    "action": "shell",
-                    "target": "",
-                    "params": {"command": f"push {transfer_path} {target_path}"},
-                }
-                push_result = await device_router.dispatch_task(
-                    {"task_id": "file_push", "payload": push_task}, target_device
-                )
-            elif target_type == DeviceType.WINDOWS:
-                # 本地文件复制（安全验证目标路径）
-                raw_target = context.get("target_path", os.path.join(os.path.expanduser("~"), "Downloads", file_name))
-                # 使用 transfer_dir 作为 allowed_base_dir，防止写入任意目录
-                target_path = self._sanitize_path(raw_target, transfer_dir)
-                if not target_path:
-                    return {"success": False, "error": "目标路径包含非法字符或路径遍历攻击"}
-                os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                shutil.copy2(transfer_path, target_path)
-                push_result = {"success": True}
-            else:
-                push_result = {"success": False, "error": f"不支持的目标设备类型: {target_type}"}
-
-            # 清理中转文件
-            try:
-                if os.path.exists(transfer_path):
-                    os.remove(transfer_path)
-            except OSError:
-                pass
-
-            # 记录传输到共享数据
-            if push_result.get("success"):
-                self.set_shared_data(
-                    "last_transfer",
-                    {
-                        "file_name": file_name,
-                        "source": source_type,
-                        "target": target_type,
-                        "target_path": (
-                            target_path if target_type == DeviceType.WINDOWS else context.get("target_path", "")
-                        ),
-                        "timestamp": datetime.now().isoformat(),
-                    },
-                )
-
-            return {
-                "success": push_result.get("success", False),
-                "message": "文件传输完成" if push_result.get("success") else "文件传输失败",
-                "file_name": file_name,
-                "source_device": source_type,
-                "target_device": target_type,
-                "target_path": target_path if target_type == DeviceType.WINDOWS else context.get("target_path", ""),
-            }
-
-        except Exception as e:
-            logger.error(f"❌ 文件传输失败: {e}")
             return {"success": False, "error": str(e)}
 
     async def _sync_media_control(self, command: str, context: Optional[Dict] = None) -> Dict:
@@ -1092,18 +915,6 @@ class CrossDeviceCoordinator:
             return "volume"
         else:
             return "pause_media"
-
-    def set_shared_data(self, key: str, value: Any):
-        """设置共享数据"""
-        self.shared_clipboard[key] = {"value": value, "timestamp": datetime.now().isoformat()}
-        logger.info(f"✅ 共享数据已设置: {key}")
-
-    def get_shared_data(self, key: str) -> Optional[Any]:
-        """获取共享数据"""
-        data = self.shared_clipboard.get(key)
-        if data:
-            return data.get("value")
-        return None
 
     def update_device_state(self, device_id: str, state: Dict):
         """更新设备状态"""

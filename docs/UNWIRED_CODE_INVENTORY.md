@@ -253,14 +253,14 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 <!-- BEGIN GENERATED: scripts/unwired_inventory.py --write -->
 
-未接线公开能力 **339** 条，分布在 **186** 个文件。
+未接线公开能力 **323** 条，分布在 **174** 个文件。
 
 | 维度 | 数 |
 |---|---|
-| 类方法 / 模块函数 | 223 / 116 |
-| 只有测试在引用（写了、测了、没接） | 272 |
-| 全仓连测试都没引用 | 67 |
-| 所在模块本身从入口不可达 | 1 |
+| 类方法 / 模块函数 | 207 / 116 |
+| 只有测试在引用（写了、测了、没接） | 271 |
+| 全仓连测试都没引用 | 52 |
+| 所在模块本身从入口不可达 | 0 |
 
 ### 按名字表明的角色
 
@@ -269,24 +269,24 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 测试复位钩子 | 7 | 7 | 0 |
 | 序列化/转换 | 19 | 13 | 6 |
 | 事件回调 | 4 | 4 | 0 |
-| 判定谓词 | 65 | 57 | 8 |
-| 只读查询 | 50 | 43 | 7 |
-| 计算/构造 | 41 | 37 | 4 |
-| 动作/变更 | 153 | 111 | 42 |
+| 判定谓词 | 65 | 58 | 7 |
+| 只读查询 | 49 | 43 | 6 |
+| 计算/构造 | 36 | 34 | 2 |
+| 动作/变更 | 143 | 112 | 31 |
 
 ### 按用途
 
 | 用途 | 条数 | 其中只有测试引用 | 其中连测试都没有 | 文件数 |
 |---|---|---|---|---|
-| 节点服务里的方法 | 16 | 1 | 15 | 8 |
-| 安卓协作的契约、治理与对账层 | 54 | 49 | 5 | 31 |
-| 持久化、重启恢复与断点续跑 | 23 | 23 | 0 | 6 |
+| 节点服务里的方法 | 13 | 1 | 12 | 5 |
+| 安卓协作的契约、治理与对账层 | 53 | 48 | 5 | 30 |
+| 持久化、重启恢复与断点续跑 | 24 | 24 | 0 | 6 |
 | 指标、可观测与审计记录 | 10 | 10 | 0 | 10 |
 | 架构治理：权威声明、边界断言与自检 | 38 | 36 | 2 | 14 |
-| 多设备编组、协同网络与拓扑 | 28 | 22 | 6 | 18 |
-| 设备与节点：注册、发现、连接、通信、传输 | 49 | 28 | 21 | 22 |
+| 多设备编组、协同网络与拓扑 | 31 | 25 | 6 | 18 |
+| 设备与节点：注册、发现、连接、通信、传输 | 37 | 26 | 11 | 17 |
 | 能力、模型与执行路由 | 35 | 29 | 6 | 23 |
-| 智能体、认知与记忆 | 38 | 32 | 6 | 25 |
+| 智能体、认知与记忆 | 34 | 30 | 4 | 22 |
 | 语音、桌面在场与感知 | 14 | 14 | 0 | 9 |
 | 配置、启动、安全、扩展与通用基础件 | 34 | 28 | 6 | 20 |
 
@@ -296,49 +296,45 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 | 去处 | 条数 | 意思 |
 |---|---|---|
-| 接上（`wire`） | 27 | 该有人调它：写明调用点（文件、第几行附近、在做什么的时候） |
+| 接上（`wire`） | 24 | 该有人调它：写明调用点（文件、第几行附近、在做什么的时候） |
 | 挂出来（`surface`） | 0 | 该有人读它：写明挂到哪个端点 / 面板 / 诊断输出 |
-| 删掉（`delete`） | 134 | 已被别的实现取代或根本没有用途：写明被什么取代 |
-| 随对象走（`object`） | 120 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
+| 删掉（`delete`） | 117 | 已被别的实现取代或根本没有用途：写明被什么取代 |
+| 随对象走（`object`） | 125 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
 | 测试钩子（`testhook`） | 0 | 只为测试或断言存在（复位、注入、不变量断言），不该进生产路径 |
 | 框架回调（`framework`） | 0 | 由第三方框架按名字回调（zeroconf、asyncio），清单误报 |
 | 产品决定（`product`） | 4 | 接不接是功能取舍，不是技术问题：等所有者定 |
-| 合计 | 285 | |
+| 合计 | 270 | |
 
 按用途 × 去处：
 
 | 用途 | 接上 | 挂出来 | 删掉 | 随对象走 | 测试钩子 | 框架回调 | 产品决定 | 合计 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 节点服务里的方法 | 5 | 0 | 4 | 7 | 0 | 0 | 0 | 16 |
-| 持久化、重启恢复与断点续跑 | 12 | 0 | 11 | 0 | 0 | 0 | 0 | 23 |
+| 节点服务里的方法 | 0 | 0 | 1 | 12 | 0 | 0 | 0 | 13 |
+| 持久化、重启恢复与断点续跑 | 12 | 0 | 11 | 1 | 0 | 0 | 0 | 24 |
 | 指标、可观测与审计记录 | 0 | 0 | 4 | 6 | 0 | 0 | 0 | 10 |
 | 架构治理：权威声明、边界断言与自检 | 0 | 0 | 27 | 11 | 0 | 0 | 0 | 38 |
-| 多设备编组、协同网络与拓扑 | 4 | 0 | 11 | 11 | 0 | 0 | 2 | 28 |
-| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 26 | 16 | 0 | 0 | 1 | 49 |
+| 多设备编组、协同网络与拓扑 | 6 | 0 | 11 | 12 | 0 | 0 | 2 | 31 |
+| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 14 | 16 | 0 | 0 | 1 | 37 |
 | 能力、模型与执行路由 | 0 | 0 | 12 | 23 | 0 | 0 | 0 | 35 |
-| 智能体、认知与记忆 | 0 | 0 | 14 | 24 | 0 | 0 | 0 | 38 |
+| 智能体、认知与记忆 | 0 | 0 | 12 | 22 | 0 | 0 | 0 | 34 |
 | 语音、桌面在场与感知 | 0 | 0 | 5 | 8 | 0 | 0 | 1 | 14 |
 | 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 20 | 14 | 0 | 0 | 0 | 34 |
 
-<details><summary>接上（wire）— 27 条</summary>
+<details><summary>接上（wire）— 24 条</summary>
 
 - `core/cross_device_sync.py`
   - `push_task_state_to_device`：安卓相关（推任务状态到手机），先放着；非安卓参与方要这个能力时，放在 core/participant_admission.py 的任务状态更新处
 - `core/delegated_flow_recovery_coordinator.py` — `decide_recovery`、`decide_recovery_from_continuity_artifact`、`begin_recovery_attempt`、`complete_recovery_attempt`、`suppress_recovery_attempt`：安卓设备带着在途委托流重连时（galaxy_gateway/android/handlers/registration.py 的重连分支）：先 decide_recovery，再 begin / complete。整个协调器在生产里没有驱动方；安卓相关，按你的意思先放着
 - `core/flow_continuity_coordinator.py` — `coordinate_attach`、`coordinate_reconnect`、`coordinate_reattach_process_recreation`、`coordinate_stale_identity`、`coordinate_duplicate_signal`、`coordinate_partial_result`、`coordinate_v2_restart_recovery`：安卓附着 / 重附着 / 重复信号 / 部分结果 / 重启恢复各自的处理点（galaxy_gateway/android/handlers/*）。便捷包装，底下的协调器方法才是本体；安卓相关，先放着
-- `core/mesh/live_mesh_session_coordinator.py`
-  - `LiveMeshSessionCoordinator.on_android_participant_signal`：安卓 Mesh 参与信号的入口，安卓相关，先放着
+- `core/mesh/live_mesh_session_coordinator.py` — `LiveMeshSessionCoordinator.is_complete`、`LiveMeshSessionCoordinator.add_participant`、`LiveMeshSessionCoordinator.on_android_participant_signal`：安卓 Mesh 参与信号的入口，安卓相关，先放着
 - `core/node_protocol.py` — `MessageRouter.send_request`、`ProtocolAdapter.to_android_format`、`ProtocolAdapter.from_android_format`、`ProtocolAdapter.to_websocket_format`、`ProtocolAdapter.from_websocket_format`：安卓 / WebSocket 旧格式互转与节点请求，安卓相关，按所有者的意思先放着；误删后已恢复
 - `core/swarm_coordinator.py` — `SwarmCoordinator.build_execution_plan_for_orchestration`、`SwarmCoordinator.device_candidates_from_canonical`：随产品项 6（智能体清单下发的服务端一半）一起接：SwarmCoordinator.dispatch_team 是把智能体清单派到设备的编排入口，网关只把它挂在 app.state 上、没有调用方；device_candidates_from_canonical 补上「没给候选设备时从规范设备表取」
 - `galaxy_gateway/ssot.py`
   - `udm_write_upsert`：安卓相关，先放着：唯一合适的调用点是 galaxy_gateway/android_bridge.py 的 _patch_runtime_state_to_udm（现在直连 UDM）；device_router 的同类写法被测试按 _get_udm 桩住
-- `nodes/Node_33_ADB/cluster_manager.py`
-  - `ADBClusterManager.parallel_execute`：安卓侧（ADB 多台手机并行执行），按所有者的意思先放着；误删后已恢复
-- `nodes/Node_70_AutonomousLearning/core/autonomous_learning_engine.py` — `AutonomousLearningEngine.generalize_skill`、`AutonomousLearningEngine.find_similar_skills`、`AutonomousLearningEngine.process_observation`、`AutonomousLearningEngine.update_experience_outcome`：观察 → 泛化技能 → 生成 ADB 命令的学习流程，安卓相关，先放着。注意这份引擎副本目前没有任何进程加载（节点在跑的是 main.py 里的引擎）；误删后已恢复
 
 </details>
 
-<details><summary>删掉（delete）— 134 条</summary>
+<details><summary>删掉（delete）— 117 条</summary>
 
 - `core/ai_intent.py`
   - `SemanticSearch.index_document`：SemanticSearch 整个类在生产里没人实例化（原唯一调用方是已删的 index_document_vector）；知识检索走 core/rag_memory.py → 知识库节点
@@ -400,12 +396,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `map_to_pr_b_domain`：对外的失败域（CanonicalTask、operator 面）用的是 canonical_task.FailureDomain 另一套词表；core.failure_domains 的细分域只进本模块的记录，没有要消费 PR-B 归并结果的读取方。有测试引用，删除待授权
 - `core/focus_stack.py`
   - `FocusStack.drop_current`：模块设计边界写明「不自动结束焦点」（容量 + 陈旧淘汰收口，焦点栈是工作记忆不是任务清单）；没有「用户显式结束一件事」的判定点，这个方法没有该被调用的时刻。有测试引用，删除待授权
-- `core/galaxy_main_loop_l4_enhanced.py`
-  - `GalaxyMainLoopL4.receive_goal`：launcher/services.py 第 2297 行注释已查明：主启动链不拉它，真正的自主性由 ambient_attention_loop → OpenClawd 承担
 - `core/gateway_capability_default_enforcement.py`
   - `audit_gateway_override`：网关能力门禁没有任何「显式绕过」分支（device_selection 里不存在 override），审计一个不存在的动作；需要时 capability_enforcement_hardener.audit_capability_override 是同一件事的另一份
-- `core/generative_ui/runtime.py`
-  - `GenerativeUIRuntime.render_surface_dict`：to_dict 的便利包装
 - `core/grounded_planner.py`
   - `to_task_assign`：core/routes/ui_act.py 的设计是本机经仲裁器执行，跨设备明确拒绝并指向 agent_deploy + agent_execute；把规划动作以 TASK_ASSIGN 直接下发设备正是它刻意不走的路。有测试引用，删除待授权
 - `core/hybrid_orchestration_continuity.py` — `load_hybrid_execution`、`recover_hybrid_executions`：run_startup_recovery 第 4 步已直接用 store 读回；这个便捷包装是重复入口
@@ -481,14 +473,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `galaxy_gateway/agent_bridge.py`
   - `AgentBridge.handoff_from_envelope`：device_router 的跨设备分支手里没有 TaskEnvelope（只有 command / analysis / ctx），契约的 task 形状也不同（command+analysis+context vs tool_name+args）—— 换成它会丢掉 analysis 与上下文；全仓没有持 TaskEnvelope 去做 agent 交接的调用点。有测试引用，删除待授权（handoff_contract_from_envelope 随之一起）
   - `AgentBridge.build_envelope_v2`：旧 HandoffContract → Envelope v2 的转换；只被 legacy_paths 登记引用
-- `galaxy_gateway/enhanced_nlu_v2.py`
-  - `DeviceRegistry.find_device_by_name`：零导入的旧 NLU 模块
-- `galaxy_gateway/multimodal_transfer.py` — `MultimodalTransferManager.receive_image`、`MultimodalTransferManager.send_video`、`MultimodalTransferManager.send_file_chunk`、`MultimodalTransferManager.receive_file_chunk`、`MultimodalTransferManager.send_screenshot`：整个模块零导入；文件传输走 galaxy_gateway/android/handlers/file_transfer.py
 - `galaxy_gateway/orchestrator/task_orchestrator.py`
   - `MultiDeviceOrchestrator.submit_multi_device_task`：PR-2 后多设备任务强制经 TaskGraph；本入口只被 legacy_paths 登记
-- `galaxy_gateway/resumable_transfer.py` — `ResumableTransferManager.receive_file`、`ResumableTransferManager.write_chunk`：整个模块零导入；与 file_transfer handler 重复
-- `galaxy_gateway/routing/router.py` — `RoutingOrchestrator.filter_eligible`、`RoutingOrchestrator.build_message`：RoutingOrchestrator 零导入；选设备 / 构造消息由同目录 device_selection.py、dispatch.py 承担
-- `galaxy_gateway/task_decomposer.py` — `TaskDecomposer.decompose_search_and_open`、`TaskDecomposer.decompose_conditional_task`：已登记在 core/legacy_purge_registry.py 的旧任务分解器
 - `galaxy_gateway/transport/websocket_server.py`
   - `WebSocketManager.handle_connection`：规范设备 WS 入口是 galaxy_gateway/routes/websocket.py → websocket_handler.handle_websocket
 - `galaxy_gateway/websocket_handler.py`
@@ -497,13 +483,12 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `SystemConfig.has_llm_api`：「有没有可用 LLM Key」的判据在 launcher/env_check.py（api_keys_configured，doctor 复用的正是它）；这是第二份判据。有测试引用，删除待授权
 - `launcher/gateway.py`
   - `wait_for_gateway`：模块零导入；launcher/services.py 起网关时自己轮询
-- `nodes/Node_71_MultiDeviceCoordination/models/task.py` — `Task.update_progress`、`TaskQueue.dequeue`、`TaskQueue.is_empty`：Task.update_progress / TaskQueue.dequeue / TaskQueue.is_empty：调度器（core/task_scheduler.py）按优先级 + 依赖从 TaskQueue.snapshot() 挑任务再 remove，不走 FIFO 出队；进度在 _complete_task 直接置 1.0，调度器不追踪子任务完成数，没有要逐个更新进度的地方。有测试引用（本节点 tests/test_models.py），删除待授权
 - `nodes/Node_72_KnowledgeBase/knowledge_base_system.py`
   - `KnowledgeBaseSystem.update_knowledge`：节点 72 的 HTTP 面走 main.py 的 KnowledgeBaseService.update_entry；这个文件的 KnowledgeBaseSystem 只有测试在用。此前唯一的「引用」是 Node_70 模板 help 里写死的字符串 update_knowledge（第 10 轮改成照实列服务上的方法后消失）。有测试引用（tests/test_core_fixes.py），删除待授权
 
 </details>
 
-<details><summary>随对象走（object）— 120 条</summary>
+<details><summary>随对象走（object）— 125 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer`：send() 已按需临时建连；长连接没有读循环，主动连局域网里所有 _galaxy 广播方也不是该默认做的事
@@ -511,7 +496,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `reload_policies`：策略文件缓存本身带 60 秒 TTL，改了会自己读到；进程里没有任何地方写这几个 .md，显式重载只给手工改文件后想立即生效的人用
 - `core/agent_manifest.py`
   - `AgentManifest.create_multi_step_agent`：随 core/routes/nodes.py 创建 Agent 的端点：需要多步顺序 Agent 时从那里调
-- `core/agent_team.py` — `AgentTeam.couple_member`、`AgentTeam.decouple_member`：耦合模式切换随团队对象：core/control_plane/swarm_scaler.py 扩缩容时用
 - `core/canonical_ownership_truth_bridge.py` — `is_recovery_eligible`、`build_ownership_aware_replay_execution_record`：唯一导入方是 core/android_participant_truth_ingress.py：安卓参与方真相那一侧，按所有者安排暂缓
 - `core/canonical_task.py`
   - `CanonicalTaskRuntime.list_allocation_records`：分配记录的只读列举；测试靠它核对落盘与重载
@@ -583,6 +567,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `PerceptionSourceRegistry.mark_inactive`：感知源健康上报：由采集端在关闭时调，随 run_source_recovery_cycle 一起接
   - `PerceptionSourceRegistry.mark_degraded`：感知源健康上报：由采集端在读帧失败时调，随 run_source_recovery_cycle 一起接
   - `PerceptionSourceRegistry.sources_by_type`：按类型查询，随调用方需要时用
+- `core/network_topology_runtime.py`
+  - `NetworkTopologyRuntime.remove_edge`：拓扑图的删边操作；断开现在按节点整体移除，单条边撤下时用
 - `core/node_cognition_activation.py` — `evaluate_activation_eligibility`、`transition_activation_state`：节点激活资格判定 + 状态迁移：随「节点按角色激活」这一对象一起接；core/routes/projection.py 已读本模块其余部分
 - `core/node_registry.py`
   - `NodeRegistry.register_node_class`：随 NodeRegistry 这一对象：若保留则由 launcher/node_startup.py 调用；与 NodeFabricRegistry 职责重叠，二选一时一起定
@@ -620,6 +606,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `CanonicalValidationInput.from_legacy`：随 validate_target_device_from_canonical 一起：旧调用方数据 → 规范输入
 - `core/task_cost_ledger.py`
   - `current_task_bill`：上下文变量访问器：HTTP 请求自己的上下文里永远没有在途账单，挂成端点恒为 null；结清的账单已由 GET /api/v1/cost/tasks 给出
+- `core/task_graph_runtime.py`
+  - `TaskGraphRuntime.register_fanout`：任务图的并行分支登记；现在并行派发走子任务链，图上只在要画扇出边时用
 - `core/unified/capability_resolver.py`
   - `CapabilityResolver.resolve_by_tag`：按标签查契约；随 CapabilityResolver 被按标签查询时用
 - `core/unified/command_envelope.py` — `CommandEnvelope.make_cancel`、`CommandEnvelope.make_interrupt`、`CommandEnvelope.is_cancel`：make_cancel / make_interrupt / is_cancel：取消目前只在本进程生效（core/routes/tasks.py → OpenClawd cancel_registry），没有把取消下发到设备的通道；CommandEnvelope 在全仓只用来记审计日志（e2e_orchestrator / task_orchestrator 的 log_command_envelope），造出来的 CANCEL / INTERRUPT 信封没有发送方。设备侧有取消处理时再接
@@ -642,10 +630,11 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `equivalent_legacy_command`：存在只为让「每种老用法都有新写法」可测（docstring 写明，tests/test_launcher_nodes.py 在用）；旧 system_manager.py 已退役，运行期不该再提示老写法
 - `nodes/Node_116_ExternalToolWrapper/main.py`
   - `ExternalToolWrapper.register_custom_handler`：扩展点：随 execute_custom 一起
-- `nodes/Node_127_BambuLab/enhanced_bambu_controller.py`
-  - `EnhancedBambuController.add_to_history`：拓竹打印机增强控制（错误检查、温度 / 进度报告）：设备能力，等有真实打印机接入时接进 Node_127 main.py；误删后已恢复
 - `nodes/Node_43_MAVLink/universal_drone_controller.py` — `UniversalDroneController.start_recording`、`UniversalDroneController.stop_recording`、`UniversalDroneController.execute_waypoint_mission`：无人机航点任务与录像：设备能力，等有真实无人机接入时由节点 app 挂出；误删后已恢复
-- `nodes/Node_71_MultiDeviceCoordination/main.py` — `Device.to_unified_model`、`Device.from_unified_model`：统一 DeviceModel 与节点 Device 的互转，随 Node_71 对接网关设备模型时用
+- `nodes/Node_71_MultiDeviceCoordination/core/canonical_device_view_adapter.py`
+  - `CoordinationDeviceView.mark_task_assigned`：节点内部的本地占用标记；派活走 core/device_orchestrator，这里只在节点自己排队时用
+  - `CoordinationDeviceView.mark_task_released`：与 mark_task_assigned 成对
+- `nodes/Node_71_MultiDeviceCoordination/main.py` — `Device.to_unified_model`、`Device.from_unified_model`、`MultiDeviceCoordinator.ingest_canonical_device_view`、`MultiDeviceCoordinator.ingest_canonical_device_view_dict`、`MultiDeviceCoordinator.remove_canonical_device_view`、`MultiDeviceCoordinator.list_canonical_views`：统一 DeviceModel 与节点 Device 的互转，随 Node_71 对接网关设备模型时用
 
 </details>
 
@@ -666,27 +655,26 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 | 子系统 | 条数 | 文件数 |
 |---|---|---|
-| `core/（其余单文件）` | 99 | 57 |
-| `galaxy_gateway/` | 29 | 14 |
+| `core/（其余单文件）` | 97 | 55 |
 | `core/android_*` | 20 | 13 |
 | `core/cognitive/` | 16 | 7 |
+| `galaxy_gateway/` | 16 | 8 |
 | `core/unified/` | 14 | 6 |
 | `core/delegated_*` | 13 | 3 |
 | `core/node_*` | 13 | 5 |
+| `core/mesh/` | 11 | 5 |
 | `core/attached_runtime_*` | 10 | 5 |
 | `core/model_topology/` | 10 | 5 |
 | `core/capability_*` | 9 | 6 |
 | `core/device_*` | 9 | 5 |
-| `core/mesh/` | 9 | 5 |
+| `nodes/Node_71_MultiDeviceCoordination/` | 8 | 2 |
 | `core/flow_*` | 7 | 1 |
 | `core/cross_*` | 6 | 2 |
 | `core/orchestration/` | 6 | 5 |
 | `core/multimodal/` | 5 | 1 |
-| `nodes/Node_71_MultiDeviceCoordination/` | 5 | 2 |
+| `core/task_*` | 5 | 4 |
 | `core/execution_observability/` | 4 | 4 |
 | `core/nodes/` | 4 | 1 |
-| `core/task_*` | 4 | 4 |
-| `nodes/Node_70_AutonomousLearning/` | 4 | 1 |
 | `core/canonical_*` | 3 | 2 |
 | `core/continuum/` | 3 | 2 |
 | `core/control_plane/` | 3 | 2 |
@@ -703,7 +691,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | `core/device_formation/` | 1 | 1 |
 | `core/execution/` | 1 | 1 |
 | `core/execution_*` | 1 | 1 |
-| `core/generative_ui/` | 1 | 1 |
 | `core/operator_*` | 1 | 1 |
 | `core/orchestration*` | 1 | 1 |
 | `core/reliability_contract/` | 1 | 1 |
@@ -711,8 +698,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | `core/ugcp_*` | 1 | 1 |
 | `core/v2_*` | 1 | 1 |
 | `nodes/Node_116_ExternalToolWrapper/` | 1 | 1 |
-| `nodes/Node_127_BambuLab/` | 1 | 1 |
-| `nodes/Node_33_ADB/` | 1 | 1 |
 | `nodes/Node_72_KnowledgeBase/` | 1 | 1 |
 
 ### 从真实入口不可达的模块
@@ -720,61 +705,37 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 模块 | 行数 |
 |---|---|
 | `core.delegated_runtime_dispatch_intent` | 1114 |
-| `core.distributed_execution` | 163 |
-| `core.distributed_execution.merge_status` | 163 |
-| `core.distributed_execution.merge_summary` | 318 |
-| `core.distributed_execution.recovery_policy` | 420 |
-| `core.distributed_execution.result_merge` | 622 |
 | `core.fusion_entry_adapter` | 252 |
-| `core.generative_ui` | 31 |
-| `core.generative_ui.runtime` | 114 |
-| `core.generative_ui.surface_selector` | 126 |
-| `core.generative_ui.widget_schema` | 136 |
-| `core.return_intelligence` | 85 |
-| `core.return_intelligence.return_modes` | 89 |
-| `core.return_intelligence.return_projection_adapter` | 232 |
-| `core.return_intelligence.return_summary` | 133 |
-| `core.task_semantics` | 194 |
-| `core.task_semantics.step_kind` | 230 |
-| `core.task_semantics.step_policy` | 323 |
-| `core.task_semantics.step_resolver` | 804 |
-| `core.task_semantics.task_semantic_summary` | 350 |
 
 ### 逐文件清单
 
 按用途分组，每个函数后面是它**自己的说明**（docstring 第一行，原文照录；没写说明的标「无说明」）。
 标记：`T` 只有测试在引用；`—` 连测试都没有。
 
-<details><summary>节点服务里的方法 — 16 条</summary>
+<details><summary>节点服务里的方法 — 13 条</summary>
 
 - `nodes/Node_116_ExternalToolWrapper/main.py`
   - `ExternalToolWrapper.register_custom_handler` — — 注册自定义处理器
-- `nodes/Node_127_BambuLab/enhanced_bambu_controller.py`
-  - `EnhancedBambuController.add_to_history` — — 添加打印记录到历史
-- `nodes/Node_33_ADB/cluster_manager.py`
-  - `ADBClusterManager.parallel_execute` — — 在多个设备上并行执行命令
 - `nodes/Node_43_MAVLink/universal_drone_controller.py`
   - `UniversalDroneController.start_recording` — — 开始录像
   - `UniversalDroneController.stop_recording` — — 停止录像
   - `UniversalDroneController.execute_waypoint_mission` — — 执行航点任务
-- `nodes/Node_70_AutonomousLearning/core/autonomous_learning_engine.py`
-  - `AutonomousLearningEngine.generalize_skill` — — 从模式中泛化技能
-  - `AutonomousLearningEngine.find_similar_skills` — — 基于相似度查找相关技能
-  - `AutonomousLearningEngine.process_observation` — — 处理 VLM 观察结果，生成下一步行动计划（增强版）
-  - `AutonomousLearningEngine.update_experience_outcome` — — 更新经验结果（用于强化学习反馈）
+- `nodes/Node_71_MultiDeviceCoordination/core/canonical_device_view_adapter.py`
+  - `CoordinationDeviceView.mark_task_assigned` — — Record a coordination-local task assignment.
+  - `CoordinationDeviceView.mark_task_released` — — Record that a task has been released from this device.
 - `nodes/Node_71_MultiDeviceCoordination/main.py`
   - `Device.to_unified_model` — — 转换为统一 DeviceModel。
   - `Device.from_unified_model` — — 从统一 DeviceModel 创建 Node_71 Device。
-- `nodes/Node_71_MultiDeviceCoordination/models/task.py`
-  - `Task.update_progress` — — 更新进度
-  - `TaskQueue.dequeue` — — 出队
-  - `TaskQueue.is_empty` — — 是否为空
+  - `MultiDeviceCoordinator.ingest_canonical_device_view` — — 将规范设备投影（RegisteredRuntimeDevice）摄取为本地协调视图。
+  - `MultiDeviceCoordinator.ingest_canonical_device_view_dict` — — 将字典格式的规范投影摄取为本地协调视图（canonical intake — PR-7）。
+  - `MultiDeviceCoordinator.remove_canonical_device_view` — — 从本地协调运行时中移除设备的规范视图（协调本地操作）。
+  - `MultiDeviceCoordinator.list_canonical_views` — — 列出所有本地协调视图。
 - `nodes/Node_72_KnowledgeBase/knowledge_base_system.py`
   - `KnowledgeBaseSystem.update_knowledge` T — 更新知识条目
 
 </details>
 
-<details><summary>安卓协作的契约、治理与对账层 — 54 条</summary>
+<details><summary>安卓协作的契约、治理与对账层 — 53 条</summary>
 
 - `core/android_acceptance_evidence_store.py`
   - `clear_device_acceptance_evidence` T — 清理 acceptance 证据（测试辅助）。
@@ -859,12 +820,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `AndroidBridge.query_elements` T — Android GUI action adapter — translate element query to AIP protocol and send.
   - `AndroidBridge.send_takeover_request` T — Send a ``takeover_request`` downlink to an Android device.
   - `AndroidBridge.reconnect_device` T — 重新连接设备（WebSocket 断线重连时调用）.
-- `galaxy_gateway/android_granular_adapter.py`
-  - `AndroidGranularAdapter.dispatch_aip_message` T — Dispatch an AIP v3 message to the corresponding Android operation.
 
 </details>
 
-<details><summary>持久化、重启恢复与断点续跑 — 23 条</summary>
+<details><summary>持久化、重启恢复与断点续跑 — 24 条</summary>
 
 - `core/delegated_flow_persistence.py`
   - `persist_session_snapshot` T — Persist *sessions* to the durable session store.
@@ -892,6 +851,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `load_hybrid_execution` T — Load a record by *execution_id* from the durable store.
   - `recover_hybrid_executions` T — Return restart-normalised, non-terminal records from the durable store.
 - `core/task_graph_runtime.py`
+  - `TaskGraphRuntime.register_fanout` T — Register a multi-target fanout from one parent to multiple children.
   - `result_envelope_to_node_update` T — Apply a ``ResultEnvelope`` (or compatible object) to a ``GraphNode``.
 - `core/task_lifecycle.py`
   - `TaskLifecycleManager.run_with_lifecycle` T — Execute ``coro_factory(envelope)`` with automatic lifecycle bookkeeping.
@@ -980,7 +940,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>多设备编组、协同网络与拓扑 — 28 条</summary>
+<details><summary>多设备编组、协同网络与拓扑 — 31 条</summary>
 
 - `core/capability_network_bridge.py`
   - `explain_joint_selection` T — Produce a full human-readable explanation for a :class:`JointSelectionResult`.
@@ -1009,12 +969,15 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `DeviceRoleAllocator.register_capability_rule` T — Add a custom capability keyword → role mapping.
   - `DeviceRoleAllocator.allocate_all` T — Allocate roles for all online devices in UnifiedDeviceManager.
 - `core/mesh/live_mesh_session_coordinator.py`
+  - `LiveMeshSessionCoordinator.is_complete` T — True when all registered participants have contributed or dropped.
+  - `LiveMeshSessionCoordinator.add_participant` T — Register a new participant or update an existing one.
   - `LiveMeshSessionCoordinator.on_android_participant_signal` T — Route an Android-originated mesh participation signal to this coordinator.
 - `core/mesh/mesh_session_coordinator.py`
   - `MeshSessionCoordinator.update_with_dispatch_result` T — Incorporate a source dispatch result into the coordinator state.
   - `MeshSessionCoordinator.update_with_takeover_result` T — Incorporate a target takeover result into the coordinator state.
   - `MeshSessionCoordinator.update_with_merged_result` T — Incorporate a cross-runtime merged result into the coordinator state.
 - `core/network_topology_runtime.py`
+  - `NetworkTopologyRuntime.remove_edge` T — Remove an edge; ``False`` if not present.
   - `assimilate_nats_state` T — Absorb NATS fabric state into the singleton runtime.
   - `assimilate_gateway_state` T — Absorb gateway substrate state into the singleton runtime.
   - `assimilate_device_connectivity` T — Absorb a device connectivity report into the singleton runtime.
@@ -1031,7 +994,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>设备与节点：注册、发现、连接、通信、传输 — 49 条</summary>
+<details><summary>设备与节点：注册、发现、连接、通信、传输 — 37 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer` — — 主动连接到 P2P 对等端。
@@ -1079,27 +1042,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `galaxy_gateway/agent_bridge.py`
   - `AgentBridge.handoff_from_envelope` T — PR-2 primary entry point: delegate a TaskEnvelope to the agent runtime.
   - `AgentBridge.build_envelope_v2` T — PR-31: Build a Handoff Envelope v2 from a legacy :class:`HandoffContract`.
-- `galaxy_gateway/enhanced_nlu_v2.py`
-  - `DeviceRegistry.find_device_by_name` — — 通过名称或别名查找设备
-- `galaxy_gateway/multimodal_transfer.py`
-  - `MultimodalTransferManager.receive_image` — — 接收图片
-  - `MultimodalTransferManager.send_video` — — 发送视频
-  - `MultimodalTransferManager.send_file_chunk` — — 发送文件分块
-  - `MultimodalTransferManager.receive_file_chunk` — — 接收文件分块
-  - `MultimodalTransferManager.send_screenshot` — — 发送屏幕截图
 - `galaxy_gateway/orchestrator/task_orchestrator.py`
   - `MultiDeviceOrchestrator.submit_multi_device_task` T — 提交多设备协同任务 — PR-2: 所有多设备任务强制经过 TaskGraph.
-- `galaxy_gateway/resumable_transfer.py`
-  - `ResumableTransferManager.receive_file` — — 接收文件（支持断点续传）
-  - `ResumableTransferManager.write_chunk` — — 写入分块数据
-- `galaxy_gateway/routing/router.py`
-  - `RoutingOrchestrator.filter_eligible` T — Return *devices* that pass the online health gate.
-  - `RoutingOrchestrator.build_message` T — Build an AIP v3 command envelope for WebSocket dispatch.
 - `galaxy_gateway/ssot.py`
   - `udm_write_upsert` T — Perform a partial or full device state update through UnifiedDeviceManager.
-- `galaxy_gateway/task_decomposer.py`
-  - `TaskDecomposer.decompose_search_and_open` — — 分解"搜索并打开"任务
-  - `TaskDecomposer.decompose_conditional_task` — — 分解条件任务
 - `galaxy_gateway/transport/websocket_server.py`
   - `WebSocketManager.handle_connection` T — 处理设备连接的完整生命周期
 - `galaxy_gateway/websocket_handler.py`
@@ -1170,15 +1116,12 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>智能体、认知与记忆 — 38 条</summary>
+<details><summary>智能体、认知与记忆 — 34 条</summary>
 
 - `core/agent/policy_loader.py`
   - `reload_policies` T — 强制重新从磁盘加载所有策略文件。
 - `core/agent_manifest.py`
   - `AgentManifest.create_multi_step_agent` T — 创建多步骤顺序执行 Agent
-- `core/agent_team.py`
-  - `AgentTeam.couple_member` — — 切换成员的耦合模式
-  - `AgentTeam.decouple_member` — — 解耦成员
 - `core/ai_intent.py`
   - `SemanticSearch.index_document` T — 索引文档（优先使用统一向量后端，降级到内置本地索引）
 - `core/cognitive/cognitive_activation_budget.py`
@@ -1216,10 +1159,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `process_user_input` T — 统一用户输入处理入口。
 - `core/focus_stack.py`
   - `FocusStack.drop_current` T — 显式结束当前焦点,上一个自动恢复为当前。
-- `core/galaxy_main_loop_l4_enhanced.py`
-  - `GalaxyMainLoopL4.receive_goal` T — 接收外部目标（UI → L4 集成点）。
-- `core/generative_ui/runtime.py`
-  - `GenerativeUIRuntime.render_surface_dict` T — Convenience wrapper returning :meth:`SurfaceSpec.to_dict`.
 - `core/grounded_planner.py`
   - `to_task_assign` T — 把规划出的动作落成 AIP v3 TASK_ASSIGN，带上当前结构化界面态。
 - `core/openclawd_memory_backflow.py`

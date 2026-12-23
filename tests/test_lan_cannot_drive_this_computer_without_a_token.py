@@ -51,7 +51,6 @@ GUARDED = [
     ("POST", "/api/v1/approvals/x"),
     ("POST", "/api/v1/devices/x/command"),
     ("DELETE", "/api/v1/devices/x"),
-    ("POST", "/api/v1/devices/transfer"),
     ("POST", "/api/devices/unregister"),
     ("POST", "/api/v1/devices/x/unquarantine"),
     ("POST", "/api/v1/operator/dispatch"),
@@ -88,12 +87,6 @@ OPEN_BY_DESIGN = {
     ("POST", "/api/v1/pair/renew"),
     ("POST", "/api/v1/pair/leave"),
     # OAuth 登录面:登录本身就是拿令牌的地方
-    ("POST", "/auth/oauth/google"),
-    ("POST", "/auth/oauth/github"),
-    ("POST", "/auth/oauth/device/start"),
-    ("POST", "/auth/oauth/device/poll"),
-    ("POST", "/auth/oauth/refresh"),
-    ("POST", "/auth/oauth/logout"),
 }
 
 
@@ -181,11 +174,6 @@ PUBLIC_READS = {
     "/api/v1/config",
     "/api/v1/connectors/{service}/authorize",
     "/api/v1/connectors/{service}/callback",
-    "/auth/oauth/providers",
-    "/auth/oauth/{provider}/authorize",
-    "/auth/oauth/callback",
-    "/auth/oauth/health",
-    "/auth/oauth/me",  # 自己核验 OAuth 登录令牌(HTTPBearer + get_current_oauth_user)
 }
 
 

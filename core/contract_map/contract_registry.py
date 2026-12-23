@@ -472,24 +472,6 @@ def _seed_registry(reg: ContractRegistry) -> None:  # noqa: C901  (intentionally
     reg.register(
         ContractDescriptor(
             plane=PlaneKind.projection_plane,
-            kind=MessageKind.return_projection,
-            canonical_type="core.projection.runtime_projection.RuntimeProjection",
-            source_module="core.routes.projection",
-            identity_fields=["timestamp"],
-            producer_modules=["core.routes.projection"],
-            consumer_modules=["dashboard_frontend"],
-            notes=(
-                "RuntimeProjection + nested 'return_intelligence' key at "
-                "GET /api/v1/projection/return.  "
-                "Includes ReturnSummary (PR-10).  "
-                "Public-safe: internal 'receding' phase not exposed."
-            ),
-        )
-    )
-
-    reg.register(
-        ContractDescriptor(
-            plane=PlaneKind.projection_plane,
             kind=MessageKind.execution_policy_projection,
             canonical_type="core.projection.runtime_projection.RuntimeProjection",
             source_module="core.routes.projection",
@@ -501,23 +483,6 @@ def _seed_registry(reg: ContractRegistry) -> None:  # noqa: C901  (intentionally
                 "GET /api/v1/projection/execution_policy (PR-11).  "
                 "Includes policy band, risk/action/fallback budgets, "
                 "executor levels, cross-device permissions."
-            ),
-        )
-    )
-
-    reg.register(
-        ContractDescriptor(
-            plane=PlaneKind.projection_plane,
-            kind=MessageKind.merge_summary,
-            canonical_type=None,
-            source_module="core.routes.projection",
-            identity_fields=["task_id"],
-            producer_modules=["core.distributed_execution"],
-            consumer_modules=["core.routes.projection", "dashboard_frontend"],
-            notes=(
-                "Cross-device result merge status at "
-                "GET /api/v1/execution/merge-summary (PR-14).  "
-                "Covers distributed merge and recovery semantics."
             ),
         )
     )

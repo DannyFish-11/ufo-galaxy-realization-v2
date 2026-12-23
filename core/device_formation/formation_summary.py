@@ -220,7 +220,7 @@ def attach_formation_to_projection(
 
     Follows the same additive pattern used by PR-13
     (:func:`~core.cross_device_policy.attach_cross_device_to_projection`) and
-    PR-14 (:func:`~core.distributed_execution.attach_merge_summary_to_projection`).
+    PR-14 merge-summary helper.
 
     The original ``projection_dict`` is not mutated — a new dict is returned
     with the ``"device_formation"`` key added.

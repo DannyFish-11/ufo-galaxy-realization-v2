@@ -34,7 +34,7 @@
 | C1 DeviceRouter 残留退役 | 已落地（兜底有意保留） | 同 A2：兜底路径留给不提供预分析的老调用方 |
 | C2 CapabilityRegistry 路由守卫 | 已落地 | `core/capability_registry.py` 的 `CapabilityRegistryMisuseEvent` |
 | C3 LEGACY_DISPATCH 可观测 | 已落地 | 指标 `galaxy_legacy_dispatch_total`（`galaxy_gateway/observability.py`，Q7 已在代码里决定）；告警规则 `GalaxyLegacyDispatchUsed` 在 `config/prometheus_alerts.yml`（2026-09-27 补齐，prometheus 抓取目标同时改对） |
-| C4 TaskRouter 文件移除 | 有意保留 | 仍在盘上，已登记为 LEGACY COMPAT 治理面；删不删是产品决定（结论 `C4-task-router-still-on-disk`） |
+| C4 TaskRouter 文件移除 | 完成 | 2026-12-23 按所有者的决定删除，`legacy_paths.py` 登记为 DELETED（结论 `C4-task-router-removed`） |
 | C5 安卓 REST 兼容别名退役 | 部分 | 弃用头与用量记账已有（`deprecation_headers`、`compat_usage.record_use`）；删除要等安卓侧 |
 | C6 旧 WS 路径退役 | **已落地（2026-11-02）** | `/ws/ufo3`、`/ws/android/{id}`、`/ws/android` 一起退役：两个 App 的全部历史里都没连过；`tests/test_retired_device_ingress_stays_retired.py` 守着 |
 | D1 task_cancel（原 P0） | 已落地 | `handle_task_cancel` @ `galaxy_gateway/android/handlers/task_lifecycle.py`（结论 `D1-task-cancel-implemented`） |
@@ -480,7 +480,7 @@ protocol with V2 outward truth.
 ### Longer-term (P3/P4)
 19. **B5** — Dynamic formation rebalance
 20. **B6** — Recovery / resume from checkpoint
-21. **C4** — TaskRouter file removal — *有意保留（已治理为 LEGACY COMPAT）*
+21. **C4** — TaskRouter file removal — *已删除（2026-12-23）*
 22. **C5** — Android REST compat alias retirement
 23. **C6** — Legacy WebSocket path retirement
 

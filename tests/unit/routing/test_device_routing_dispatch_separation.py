@@ -125,9 +125,6 @@ class TestRoutingPackageImports:
     def test_dispatch_importable(self):
         from galaxy_gateway.routing import dispatch  # noqa: F401
 
-    def test_router_importable(self):
-        from galaxy_gateway.routing import router  # noqa: F401
-
     def test_health_policy_authority_sentinel(self):
         from galaxy_gateway.routing.health_policy import DEVICE_HEALTH_POLICY_AUTHORITY
 
@@ -152,12 +149,6 @@ class TestRoutingPackageImports:
         assert isinstance(DISPATCH_AUTHORITY, str)
         assert "dispatch" in DISPATCH_AUTHORITY
 
-    def test_router_orchestration_sentinel(self):
-        from galaxy_gateway.routing.router import ROUTING_ORCHESTRATION_AUTHORITY
-
-        assert isinstance(ROUTING_ORCHESTRATION_AUTHORITY, str)
-        assert "RoutingOrchestrator" in ROUTING_ORCHESTRATION_AUTHORITY
-
     def test_top_level_reexports_all_symbols(self):
         import galaxy_gateway.routing as r
 
@@ -168,15 +159,6 @@ class TestRoutingPackageImports:
         assert hasattr(r, "analyze_command")
         assert hasattr(r, "build_aip_message")
         assert hasattr(r, "dispatch_to_websocket")
-
-    def test_routing_orchestrator_has_authority_constants(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        assert hasattr(orch, "POLICY_AUTHORITY")
-        assert hasattr(orch, "SELECTION_AUTHORITY")
-        assert hasattr(orch, "HEALTH_AUTHORITY")
-        assert hasattr(orch, "DISPATCH_AUTHORITY")
 
 
 # ===========================================================================
@@ -369,123 +351,6 @@ class TestDeviceSelection:
 
         assert len(result) == 1
         assert result[0].device_id == "d1"
-
-    def test_exec_mode_local_selects_local_device(self):
-        from galaxy_gateway.capability_registry import ExecMode, GatewayCapabilityRegistry
-        from galaxy_gateway.routing.device_selection import select_devices
-
-        dev_local = _make_device("dev-local", status="online")
-        dev_remote = _make_device("dev-remote", status="online")
-
-        reg = GatewayCapabilityRegistry()
-        reg.upsert("dev-local", "click", {"exec_mode": "local"})
-        reg.upsert("dev-remote", "click", {"exec_mode": "remote"})
-
-        analysis = {
-            "exec_mode": "local",
-            "actions": ["click"],
-            "requires_cross_device": False,
-            "task_role": None,
-            "required_capabilities": [],
-            "target_device_type": "android",
-        }
-
-        with (
-            patch("galaxy_gateway.routing.device_selection.query_gateway_capabilities", side_effect=reg.query),
-            patch(
-                "galaxy_gateway.routing.device_selection.get_gateway_capabilities_for_device",
-                side_effect=reg.get_by_device,
-            ),
-        ):
-            with patch(
-                "galaxy_gateway.autonomous_filter.filter_autonomous_devices",
-                side_effect=lambda devs, **kw: [d for d in devs if d.status == "online"],
-            ):
-                with patch(
-                    "galaxy_gateway.routing.device_selection.get_device_pool_manager",
-                    side_effect=Exception("pool unavailable"),
-                ):
-                    result = select_devices(analysis, [dev_local, dev_remote])
-
-        assert len(result) == 1
-        assert result[0].device_id == "dev-local"
-
-    def test_exec_mode_remote_selects_remote_device(self):
-        from galaxy_gateway.capability_registry import GatewayCapabilityRegistry
-        from galaxy_gateway.routing.device_selection import select_devices
-
-        dev_local = _make_device("dev-local", status="online")
-        dev_remote = _make_device("dev-remote", status="online")
-
-        reg = GatewayCapabilityRegistry()
-        reg.upsert("dev-local", "tap", {"exec_mode": "local"})
-        reg.upsert("dev-remote", "tap", {"exec_mode": "remote"})
-
-        analysis = {
-            "exec_mode": "remote",
-            "actions": ["tap"],
-            "requires_cross_device": False,
-            "task_role": None,
-            "required_capabilities": [],
-            "target_device_type": "android",
-        }
-
-        with (
-            patch("galaxy_gateway.routing.device_selection.query_gateway_capabilities", side_effect=reg.query),
-            patch(
-                "galaxy_gateway.routing.device_selection.get_gateway_capabilities_for_device",
-                side_effect=reg.get_by_device,
-            ),
-        ):
-            with patch(
-                "galaxy_gateway.autonomous_filter.filter_autonomous_devices",
-                side_effect=lambda devs, **kw: [d for d in devs if d.status == "online"],
-            ):
-                with patch(
-                    "galaxy_gateway.routing.device_selection.get_device_pool_manager",
-                    side_effect=Exception("pool unavailable"),
-                ):
-                    result = select_devices(analysis, [dev_local, dev_remote])
-
-        assert len(result) == 1
-        assert result[0].device_id == "dev-remote"
-
-    def test_legacy_device_kept_as_fallback_when_no_caps(self):
-        from galaxy_gateway.capability_registry import GatewayCapabilityRegistry
-        from galaxy_gateway.routing.device_selection import select_devices
-
-        dev_legacy = _make_device("dev-legacy", status="online")
-        reg = GatewayCapabilityRegistry()
-        # dev-legacy has no capability_report entries at all
-
-        analysis = {
-            "exec_mode": "local",
-            "actions": ["tap"],
-            "requires_cross_device": False,
-            "task_role": None,
-            "required_capabilities": [],
-            "target_device_type": "android",
-        }
-
-        with (
-            patch("galaxy_gateway.routing.device_selection.query_gateway_capabilities", side_effect=reg.query),
-            patch(
-                "galaxy_gateway.routing.device_selection.get_gateway_capabilities_for_device",
-                side_effect=reg.get_by_device,
-            ),
-        ):
-            with patch(
-                "galaxy_gateway.autonomous_filter.filter_autonomous_devices",
-                side_effect=lambda devs, **kw: [d for d in devs if d.status == "online"],
-            ):
-                with patch(
-                    "galaxy_gateway.routing.device_selection.get_device_pool_manager",
-                    side_effect=Exception("pool unavailable"),
-                ):
-                    result = select_devices(analysis, [dev_legacy])
-
-        assert len(result) == 1
-        assert result[0].device_id == "dev-legacy"
 
     def test_pool_manager_result_used_when_available(self):
         from galaxy_gateway.routing.device_selection import select_devices
@@ -760,75 +625,6 @@ class TestDispatchToWebsocket:
 # ===========================================================================
 # G. RoutingOrchestrator — thin wiring layer
 # ===========================================================================
-
-
-class TestRoutingOrchestrator:
-    """RoutingOrchestrator delegates to the correct sub-module functions."""
-
-    def test_analyze_delegates_to_analyze_command(self):
-        from core.device_types import DeviceType
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        analysis = orch.analyze("打开手机应用")
-        assert analysis["target_device_type"] == DeviceType.ANDROID
-
-    def test_select_delegates_to_select_devices(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        candidates = [_make_device("d1", status="online")]
-        analysis = {
-            "exec_mode": None,
-            "actions": [],
-            "requires_cross_device": False,
-            "task_role": None,
-            "required_capabilities": [],
-            "target_device_type": "android",
-        }
-        with (
-            patch("galaxy_gateway.routing.device_selection.query_gateway_capabilities", side_effect=Exception("skip")),
-            patch(
-                "galaxy_gateway.routing.device_selection.get_gateway_capabilities_for_device",
-                side_effect=Exception("skip"),
-            ),
-        ):
-            with patch(
-                "galaxy_gateway.routing.device_selection.get_device_pool_manager", side_effect=Exception("skip")
-            ):
-                result = orch.select(analysis, candidates)
-        assert result[0].device_id == "d1"
-
-    def test_filter_eligible_delegates_to_filter(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        devices = [_make_device("a", "online"), _make_device("b", "offline")]
-        result = orch.filter_eligible(devices)
-        assert len(result) == 1 and result[0].device_id == "a"
-
-    def test_is_available_delegates(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        assert orch.is_available(_make_device("d", websocket=_make_ws())) is True
-        assert orch.is_available(_make_device("d", websocket=None)) is False
-
-    def test_is_online_delegates(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        assert orch.is_online(_make_device("d", status="online")) is True
-        assert orch.is_online(_make_device("d", status="offline")) is False
-
-    def test_build_message_returns_aip_v3(self):
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orch = RoutingOrchestrator()
-        msg = orch.build_message("dev-1", "t-1", "tr-1", "click")
-        assert msg["version"] == "3.0"
-        assert msg["type"] == "command"
-        assert msg["payload"]["command"] == "click"
 
 
 # ===========================================================================

@@ -138,7 +138,6 @@ def test_generic_forward_allowlist_is_explicit_and_stable() -> None:
 @_skip_if_unavailable
 def test_runtime_ws_profile_keeps_governance_truth_and_transport_off_generic_forward() -> None:
     expected_paths = {
-        MessageType.FILE_TRANSFER: "galaxy_gateway.android.handlers.file_transfer.handle_file_transfer",
         MessageType.PEER_ANNOUNCE: "galaxy_gateway.android.handlers.peer_exchange.handle_peer_announce",
         MessageType.PEER_EXCHANGE: "galaxy_gateway.android.handlers.peer_exchange.handle_peer_exchange",
         MessageType.MESH_TOPOLOGY: "galaxy_gateway.android.handlers.mesh_topology.handle_mesh_topology",

@@ -33,7 +33,6 @@ Session Roaming Manager - 会话漫游管理器（Legacy Compat — 仅保留向
 - 会话创建与跟踪：在唤醒时创建会话，记录对话上下文、任务状态
 - 会话迁移：支持将活跃会话从设备A迁移到设备B
 - 自动迁移触发：当用户注意力从一个设备转移到另一个设备时自动迁移会话
-- 会话持久化：使用 cross_device_coordinator.set_shared_data() 存储会话快照
 
 Author: UFO Galaxy Team
 Version: 1.0

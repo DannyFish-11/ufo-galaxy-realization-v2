@@ -127,17 +127,6 @@ docker compose down
 | `GALAXY_NATS_PORT`                | `4222`                      | NATS port                                      |
 | `GALAXY_API_BASE`                 | `http://localhost:9000`     | Galaxy gateway/core base URL                   |
 | `GALAXY_MASTER_BRAIN_ENABLED`     | `false`                     | Enable MasterBrain orchestrator                |
-| `GALAXY_ENABLE_LEGACY_MULTIDEVICE`| `false`                     | Enable legacy AIP v2 multidevice compat layer  |
-
-### Enabling the legacy multidevice compatibility layer
-
-The legacy multidevice layer (`enhancements/multidevice`) is **disabled by default**.
-To enable it for legacy AIP v2 clients:
-
-```bash
-export GALAXY_ENABLE_LEGACY_MULTIDEVICE=true
-bash start.sh
-```
 
 > **Note:** The canonical multi-device coordination engine is **Node_71**.
 > Use the legacy layer only if you have existing AIP v2 binary clients.
@@ -196,7 +185,6 @@ If you need to revert to the previous behavior where NATS was optional:
 
 1. Set `GALAXY_NATS_URL=` (empty) — the system will still fail as NATS is now required
 2. To fully revert: `git revert HEAD` on the PR commit
-3. The legacy multidevice layer can be re-enabled at any time with `GALAXY_ENABLE_LEGACY_MULTIDEVICE=true`
 
 ---
 

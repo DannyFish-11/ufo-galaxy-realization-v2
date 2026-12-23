@@ -174,15 +174,6 @@ _register(
         notes="Node_81 Orchestrator — older multi-node orchestration path.",
     ),
     LegacyPathEntry(
-        module_path="nodes.Node_50_Transformer.task_orchestrator",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "Superseded by TaskEnvelope routing.  " "Use core.schemas.task_envelope.TaskEnvelope for internal routing."
-        ),
-        pr_guardrail_added="PR-1 (constellation_runtime)",
-        notes="Node_50 Transformer task orchestrator — deprecated in favour of TaskEnvelope.",
-    ),
-    LegacyPathEntry(
         module_path="galaxy_gateway.orchestrator.task_orchestrator",
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,
         recommendation=(
@@ -196,20 +187,6 @@ _register(
         ),
     ),
     # ── Additional paths identified in PR-9 review ────────────────────────
-    LegacyPathEntry(
-        module_path="fusion.unified_orchestrator",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "Use core.e2e_orchestrator.process_user_input() for unified "
-            "orchestration.  fusion.unified_orchestrator is a parallel layer "
-            "that predates the current authority chain."
-        ),
-        pr_guardrail_added="PR-9",
-        notes=(
-            "Fusion unified orchestrator — older parallel orchestration layer; "
-            "predates DesktopPresenceRuntime authority chain."
-        ),
-    ),
     LegacyPathEntry(
         module_path="core.orchestrator_engine",
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,
@@ -562,37 +539,6 @@ _register(
 # repository-layout reorganisation PR.
 # ---------------------------------------------------------------------------
 
-_register(
-    LegacyPathEntry(
-        module_path="enhancements.clients.windows_client.run_ui",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "enhancements/clients/windows_client/run_ui.py is HARD-DISABLED (PR-3).  "
-            "It targeted the retired legacy chat/sidebar client.  "
-            "Active Windows direction: DesktopPresenceRuntime + the React panel "
-            "(electron/renderer/panel/).  "
-            "Authoritative startup path: python main.py "
-            "(on Windows: start.bat)"
-        ),
-        pr_guardrail_added="PR-8-layout",
-        notes=("Hard-disabled stub.  Emits DeprecationWarning on import.  " "See enhancements/LEGACY_TRANSITION.md."),
-    ),
-)
-
-_register(
-    LegacyPathEntry(
-        module_path="enhancements.clients.windows_client",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "enhancements/clients/windows_client/ is a TRANSITIONAL directory (PR-8-layout).  "
-            "The run_ui launcher is hard-disabled.  "
-            "Active Windows direction: DesktopPresenceRuntime + the React panel "
-            "(electron/renderer/panel/)."
-        ),
-        pr_guardrail_added="PR-8-layout",
-        notes="enhancements/clients/windows_client/ — TRANSITIONAL.  See enhancements/LEGACY_TRANSITION.md.",
-    ),
-)
 
 # ---------------------------------------------------------------------------
 # PR-routing-authority: Demote legacy model-routing paths to bridge-only roles.
@@ -1217,19 +1163,6 @@ _register(
 # LocalAgentRuntime demotion) the following server-side entry points still
 # carried independent runtime authority that can bypass the canonical pipeline:
 #
-#   galaxy_gateway.task_router.TaskScheduler
-#       Standalone topological scheduler that builds ExecutionPlan objects
-#       independently of the canonical TaskGraph (core.task_graph).  Retained
-#       as a legacy compatibility utility for gateway-internal callers; new
-#       code must use core.task_graph directly.
-#
-#   galaxy_gateway.task_router.TaskRouter
-#       Standalone task-dispatch loop that routes tasks to devices via raw
-#       HTTP, bypassing the canonical DeviceRouter / TaskEnvelope / cross-
-#       device chain pipeline.  Retained as a compatibility shim; all new
-#       dispatch must go through DeviceRouter.route_task or the canonical
-#       OpenClawd → DeviceRouter chain.
-#
 #   galaxy_gateway.handlers.message_handler.MessageHandler
 #       The legacy "chain B" gateway message dispatcher
 #       (handlers/message_handler → TaskOrchestrator path).  The canonical
@@ -1238,47 +1171,6 @@ _register(
 #       immediately break; new routing must use chain A exclusively.
 # ---------------------------------------------------------------------------
 _register(
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_router.TaskScheduler",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "TaskScheduler is a LEGACY COMPAT SCHEDULER (PR-S6).  "
-            "It builds topological ExecutionPlan objects independently of the "
-            "canonical TaskGraph (core.task_graph).  "
-            "New code must use core.task_graph.TaskGraph directly for dependency-"
-            "ordered multi-device execution, which integrates with the canonical "
-            "OpenClawd → CommandRouter → TaskEnvelope → DeviceRouter pipeline.  "
-            "TaskScheduler is retained only so gateway-internal code that pre-dates "
-            "the TaskGraph migration does not immediately break."
-        ),
-        pr_guardrail_added="PR-S6",
-        notes=(
-            "TaskScheduler — LEGACY COMPAT topological scheduler (PR-S6).  "
-            "Canonical scheduling authority is core.task_graph.TaskGraph.  "
-            "Not a primary entrypoint; delegate to core.task_graph for new work."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_router.TaskRouter",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "TaskRouter is a LEGACY COMPAT DISPATCH LOOP (PR-S6).  "
-            "It dispatches tasks to devices via raw HTTP, bypassing the canonical "
-            "DeviceRouter / TaskEnvelope / cross-device chain pipeline.  "
-            "Canonical task dispatch is:  "
-            "OpenClawd → CommandRouter → TaskEnvelope → TaskGraph (core.task_graph) "
-            "→ DeviceRouter.route_task → Worker/Device → ResultEnvelope.  "
-            "TaskRouter is retained only for backward compatibility; all new dispatch "
-            "must route through DeviceRouter.route_task or "
-            "core.e2e_orchestrator.process_user_input()."
-        ),
-        pr_guardrail_added="PR-S6",
-        notes=(
-            "TaskRouter — LEGACY COMPAT raw-HTTP dispatch loop (PR-S6).  "
-            "Canonical dispatch authority is DeviceRouter.route_task.  "
-            "Not a primary entrypoint; must not be invoked for new work."
-        ),
-    ),
     LegacyPathEntry(
         module_path="galaxy_gateway.handlers.message_handler.MessageHandler",
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,
@@ -1297,105 +1189,6 @@ _register(
             "MessageHandler — LEGACY CHAIN B gateway ingress (PR-S6).  "
             "Canonical ingress chain is websocket_handler → DeviceRouter (chain A).  "
             "MessageHandler → TaskOrchestrator path is the legacy chain B surface."
-        ),
-    ),
-)
-
-# ---------------------------------------------------------------------------
-# PR-S7: Finalize server-side compatibility demotion — demote last remaining
-# legacy control surfaces so they are operationally passive and clearly
-# delegating.
-#
-# After PR-S6 (TaskScheduler / TaskRouter / MessageHandler demotion) the
-# following server-side surfaces still carry independent runtime authority
-# that can bypass or obscure the canonical pipeline:
-#
-#   galaxy_gateway.task_decomposer.TaskDecomposer
-#       Rule-based complex-task splitter that creates sub-tasks independently
-#       of the canonical TaskGraph (core.task_graph).  Retained as a legacy
-#       compatibility utility; new task decomposition must use
-#       core.task_graph.TaskGraph directly.
-#
-#   galaxy_gateway.task_decomposer.IntelligentTaskPlanner
-#       LLM-based task planner that invokes TaskDecomposer independently of
-#       the canonical OpenClawd → CommandRouter → TaskGraph pipeline.
-#       Retained as a compatibility shim; new planning must route through
-#       core.e2e_orchestrator.process_user_input() or the canonical
-#       OpenClawd pipeline.
-#
-#   galaxy_gateway.capability_registry.GatewayCapabilityRegistry
-#       In-gateway per-device action-schema store introduced before
-#       canonical capability truth was consolidated on CapabilityRegistry /
-#       CapabilityResolver.  Retained so existing DeviceRouter
-#       capability-report pathways do not immediately break; new capability
-#       registration must converge on that canonical path (CapabilityBus
-#       remains a compat bridge).
-# ---------------------------------------------------------------------------
-_register(
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_decomposer.TaskDecomposer",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "TaskDecomposer is a LEGACY COMPAT TASK SPLITTER (PR-S7).  "
-            "It creates sub-tasks using hard-coded rule patterns independently "
-            "of the canonical TaskGraph (core.task_graph).  "
-            "New task decomposition must use core.task_graph.TaskGraph directly, "
-            "which integrates with the canonical OpenClawd → CommandRouter → "
-            "TaskEnvelope → DeviceRouter pipeline.  "
-            "TaskDecomposer is retained only so gateway-internal code that "
-            "pre-dates the TaskGraph migration does not immediately break."
-        ),
-        pr_guardrail_added="PR-S7",
-        notes=(
-            "TaskDecomposer — LEGACY COMPAT rule-based task splitter (PR-S7).  "
-            "Canonical task decomposition authority is core.task_graph.TaskGraph.  "
-            "Not a primary entrypoint; delegate to core.task_graph for new work."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_decomposer.IntelligentTaskPlanner",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "IntelligentTaskPlanner is a LEGACY COMPAT LLM PLANNER (PR-S7).  "
-            "It uses an LLM client to generate sub-tasks independently of the "
-            "canonical OpenClawd → CommandRouter → TaskGraph pipeline.  "
-            "Canonical task planning is: "
-            "core.e2e_orchestrator.process_user_input() or directly through "
-            "OpenClawd → CommandRouter → TaskEnvelope → TaskGraph → DeviceRouter.  "
-            "IntelligentTaskPlanner is retained only for backward compatibility; "
-            "all new planning must route through core.e2e_orchestrator or the "
-            "canonical OpenClawd pipeline."
-        ),
-        pr_guardrail_added="PR-S7",
-        notes=(
-            "IntelligentTaskPlanner — LEGACY COMPAT LLM task planner (PR-S7).  "
-            "Canonical planning authority is core.e2e_orchestrator.process_user_input().  "
-            "Not a primary entrypoint; must not be used for new work."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.capability_registry.GatewayCapabilityRegistry",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "GatewayCapabilityRegistry is a LEGACY COMPAT CAPABILITY STORE (PR-S7).  "
-            "It is an in-gateway per-device action-schema map introduced before "
-            "capability truth was consolidated on CapabilityRegistry / "
-            "CapabilityResolver.  "
-            "Canonical capability registration and lookup is: "
-            "writers → core.agent.capability_registry.CapabilityRegistry; "
-            "readers → core.unified.capability_resolver.CapabilityResolver.  "
-            "CapabilityBus remains a compat bridge into the same truth source.  "
-            "GatewayCapabilityRegistry is retained so existing DeviceRouter and "
-            "capability-report pathways do not immediately break; new capability "
-            "registration and lookup must converge on the canonical registry / "
-            "resolver path."
-        ),
-        pr_guardrail_added="PR-S7",
-        notes=(
-            "GatewayCapabilityRegistry — LEGACY COMPAT in-gateway capability store (PR-S7).  "
-            "Canonical capability authority is CapabilityRegistry / "
-            "CapabilityResolver; CapabilityBus is a compat bridge.  "
-            "Delegating surface only; must not be used for new capability work."
         ),
     ),
 )
@@ -1474,78 +1267,13 @@ _register(
 # parallel system paths.
 #
 # Canonical replacements:
-#   galaxy_gateway.capability_registry  → core.capability_assimilation
-#   galaxy_gateway.task_decomposer      → core.task_graph
 #   dashboard.backend legacy contracts  → core.projection_surface_bridge
-#   galaxy_gateway.task_router          → core.command_router
 #
 # Full decommission catalog: see core/legacy_system_decommission.py and
 # docs/LEGACY_DECOMMISSION_AUDIT.md.
 # ---------------------------------------------------------------------------
 
 _register(
-    LegacyPathEntry(
-        module_path="galaxy_gateway.capability_registry.GatewayCapabilityRegistry",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "GatewayCapabilityRegistry is formally RETIRED in PR-516 as a parallel "
-            "capability authority.  Canonical replacement: "
-            "core.capability_assimilation.CapabilityAssimilationLayer.  "
-            "Use get_capability_assimilation_layer().query_routable_executors() "
-            "for executor-readiness queries."
-        ),
-        pr_guardrail_added="PR-516",
-        notes=(
-            "GatewayCapabilityRegistry — RETIRED parallel capability store (PR-516).  "
-            "Closes CONFLICT-003.  Canonical authority: CapabilityAssimilationLayer."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_decomposer.TaskDecomposer",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "TaskDecomposer is formally RETIRED in PR-516 as a primary task "
-            "decomposition path.  Canonical replacement: core.task_graph.TaskGraph.  "
-            "New task splitting must go through core.task_graph.TaskGraph directly."
-        ),
-        pr_guardrail_added="PR-516",
-        notes=(
-            "TaskDecomposer — RETIRED parallel task-graph authority (PR-516).  "
-            "Closes CONFLICT-009.  Canonical authority: core.task_graph.TaskGraph."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.task_decomposer.IntelligentTaskPlanner",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "IntelligentTaskPlanner is formally RETIRED in PR-516 as a primary "
-            "LLM-based task planning path.  Canonical replacement: "
-            "core.e2e_orchestrator.process_user_input() or the canonical "
-            "OpenClawd → CommandRouter → TaskGraph pipeline."
-        ),
-        pr_guardrail_added="PR-516",
-        notes=(
-            "IntelligentTaskPlanner — RETIRED parallel planning authority (PR-516).  "
-            "Closes CONFLICT-009.  Must not be invoked as primary server-side planner."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="desktop_projection.projection_engine.ProjectionEngine",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "ProjectionEngine direct payload assembly is GATED in PR-516.  "
-            "Canonical enrichment: core.projection_surface_bridge."
-            "ProjectionSurfaceBridge.enrich_runtime_projection().  "
-            "ProjectionEngine must delegate runtime enrichment to "
-            "ProjectionSurfaceBridge; it may not independently assemble "
-            "runtime snapshots."
-        ),
-        pr_guardrail_added="PR-516",
-        notes=(
-            "ProjectionEngine — GATED legacy projection contract (PR-516).  "
-            "Closes CONFLICT-010.  Must delegate to ProjectionSurfaceBridge."
-        ),
-    ),
     LegacyPathEntry(
         module_path="dashboard.backend.legacy_projection_contract",
         status=LegacyPathStatus.DEPRECATED,
@@ -1560,6 +1288,37 @@ _register(
             "Closes CONFLICT-010.  Use canonical API endpoints instead."
         ),
     ),
+)
+
+# ---------------------------------------------------------------------------
+# 已从仓库删除的旧实现。
+#
+# 每一项当时都已有替代者，且从任何真实入口都走不到。留在登记表里只为两件事：
+# 有人按旧名字找时能看到去哪儿，以及 scripts/check_legacy_regression.py
+# 按它核对这些文件没有被加回来。
+# ---------------------------------------------------------------------------
+
+_register(
+    *(
+        LegacyPathEntry(module_path=path, status=LegacyPathStatus.DELETED, recommendation=f"Deleted. Use {use}.")
+        for path, use in (
+            ("nodes.Node_50_Transformer.task_orchestrator", "core.schemas.task_envelope.TaskEnvelope"),
+            ("enhancements.clients.windows_client", "python main.py (electron/renderer/panel/ is the desktop surface)"),
+            ("enhancements.clients.windows_client.run_ui", "python main.py"),
+            ("galaxy_gateway.task_router.TaskScheduler", "core.task_graph.TaskGraph"),
+            ("galaxy_gateway.task_router.TaskRouter", "DeviceRouter.route_task"),
+            ("galaxy_gateway.task_decomposer.TaskDecomposer", "core.task_graph.TaskGraph"),
+            ("galaxy_gateway.task_decomposer.IntelligentTaskPlanner", "core.e2e_orchestrator.process_user_input()"),
+            (
+                "galaxy_gateway.capability_registry.GatewayCapabilityRegistry",
+                "core.agent.capability_registry.CapabilityRegistry / core.unified.capability_resolver",
+            ),
+            ("fusion.unified_orchestrator", "core.e2e_orchestrator.process_user_input()"),
+            ("desktop_projection.projection_engine.ProjectionEngine", "core.projection_surface_bridge"),
+            ("galaxy_gateway.smart_transport_router.SmartTransportRouter", "DeviceRouter.route_task"),
+            ("galaxy_gateway.enhanced_nlu_v2.EnhancedNLUEngineV2", "core.e2e_orchestrator.process_user_input()"),
+        )
+    )
 )
 
 # ---------------------------------------------------------------------------
@@ -1635,10 +1394,6 @@ _register(
 # authoritative decision-making.
 #
 # Canonical replacements:
-#   galaxy_gateway.smart_transport_router  → galaxy_gateway.routing.dispatch
-#                                            (via DeviceRouter.route_task)
-#   galaxy_gateway.enhanced_nlu_v2        → core.e2e_orchestrator.process_user_input
-#                                            (OpenClawd → CommandRouter pipeline)
 #   galaxy_gateway.session_roaming        → core.session_migration (迁移的规范面)
 #                                            + core.canonical_session_axis (会话分类)
 #
@@ -1647,49 +1402,6 @@ _register(
 # ---------------------------------------------------------------------------
 
 _register(
-    LegacyPathEntry(
-        module_path="galaxy_gateway.smart_transport_router.SmartTransportRouter",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "SmartTransportRouter is a LEGACY COMPAT TRANSPORT SELECTOR (PR-M).  "
-            "It selects between WebRTC, Scrcpy, ADB, and HTTP outside the canonical "
-            "DeviceRouter → galaxy_gateway.routing.dispatch pipeline and does not "
-            "produce a TaskEnvelope.  "
-            "New code must route through DeviceRouter.route_task() which delegates "
-            "to galaxy_gateway.routing.dispatch.dispatch_to_websocket.  "
-            "SmartTransportRouter is retained only so existing transport-selection "
-            "call sites do not immediately break."
-        ),
-        pr_guardrail_added="PR-M",
-        notes=(
-            "SmartTransportRouter — LEGACY COMPAT transport-selection helper (PR-M).  "
-            "Canonical transport dispatch authority is DeviceRouter.route_task() "
-            "→ galaxy_gateway.routing.dispatch.  "
-            "Not a primary entrypoint; must not be used for new transport work."
-        ),
-    ),
-    LegacyPathEntry(
-        module_path="galaxy_gateway.enhanced_nlu_v2.EnhancedNLUEngineV2",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "EnhancedNLUEngineV2 is a LEGACY COMPAT NLU ENGINE (PR-M).  "
-            "It processes natural-language commands outside the canonical "
-            "OpenClawd → CommandRouter → TaskEnvelope pipeline, maintaining "
-            "its own device registry and LLM client as parallel authorities.  "
-            "Canonical NLU and intent resolution: "
-            "core.e2e_orchestrator.process_user_input() → OpenClawd → "
-            "CommandRouter.route_envelope(TaskEnvelope) → DeviceRouter.route_task().  "
-            "EnhancedNLUEngineV2 is retained only for backward compatibility; "
-            "all new intent processing must route through core.e2e_orchestrator."
-        ),
-        pr_guardrail_added="PR-M",
-        notes=(
-            "EnhancedNLUEngineV2 — LEGACY COMPAT NLU engine (PR-M).  "
-            "Canonical intent-resolution authority is "
-            "core.e2e_orchestrator.process_user_input().  "
-            "Not a primary entrypoint; must not be used for new NLU work."
-        ),
-    ),
     LegacyPathEntry(
         module_path="galaxy_gateway.session_roaming.SessionRoamingManager",
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,

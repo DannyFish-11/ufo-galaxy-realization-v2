@@ -31,7 +31,7 @@ Roles
 |                             | nodes.Node_110_SmartOrchestrator.*             |
 |                             | nodes.Node_81_Orchestrator.*                   |
 +-----------------------------+------------------------------------------------+
-| DEPRECATED                  | nodes.Node_50_Transformer.task_orchestrator    |
+| DEPRECATED                  | Superseded paths kept only as thin wrappers    |
 +-----------------------------+------------------------------------------------+
 | UNKNOWN                     | Unclassified modules/paths                     |
 +-----------------------------+------------------------------------------------+

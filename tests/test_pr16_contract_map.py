@@ -101,9 +101,7 @@ EXPECTED_CONTRACTS = {
     "swarm_agent_manifest",
     # projection_plane
     "runtime_projection",
-    "return_projection",
     "execution_policy_projection",
-    "merge_summary",
     # observability_plane
     "audit_trace",
     "error_payload",

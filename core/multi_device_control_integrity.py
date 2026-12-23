@@ -22,7 +22,7 @@ Architecture role
 
     ┌──────────────────────────────────────────────────────────────────┐
     │  OPERATOR INSPECTION / STATUS BOARD / PROJECTION SURFACE        │
-    │  status_board_v2  ·  desktop_projection  ·  /api/v1/projection  │
+    │  status_board_v2  ·  /api/v1/projection                       │
     └────────────────────────────┬─────────────────────────────────────┘
                                  │  MULTI-DEVICE RESULT SURFACE
                                  ▼

@@ -120,14 +120,6 @@ _MAPPINGS: Dict[str, AndroidRuntimeWSMapping] = {
         truth_path="core.android_evaluator_artifact_ingress",
         handling_level="canonical",
     ),
-    MessageType.FILE_TRANSFER.value: AndroidRuntimeWSMapping(
-        message_type=MessageType.FILE_TRANSFER.value,
-        semantic_family="transfer_signal",
-        normalization_kind="file_transfer",
-        routing_path="galaxy_gateway.android.handlers.file_transfer.handle_file_transfer",
-        truth_path="transport_coordination_input",
-        handling_level="transport-canonical",
-    ),
     MessageType.PEER_ANNOUNCE.value: AndroidRuntimeWSMapping(
         message_type=MessageType.PEER_ANNOUNCE.value,
         semantic_family="mesh_participation",

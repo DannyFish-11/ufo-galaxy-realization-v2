@@ -23,7 +23,7 @@ The resolver reads (but does not modify) the following upstream layers:
    used to derive ``multi_device_required`` and ``merge_confirmation_required``
    from policy band and gate flags.
 3. **Target device lists** — raw lists of device IDs may be supplied directly.
-4. **Merge/recovery summary** (PR-14, ``core.distributed_execution``) —
+4. **Merge/recovery summary** (PR-14, caller-supplied) —
    when available, used to seed merge-owner derivation.
 5. **Task/trace metadata** — ``task_id`` and ``trace_id`` from task envelopes
    or context.
@@ -120,7 +120,7 @@ def resolve_formation(
         Optional :class:`~core.execution_policy.ExecutionPolicy` or its
         ``to_dict()`` serialisation.  Used to derive policy gates.
     merge_summary:
-        Optional :class:`~core.distributed_execution.MergeSummary` or its
+        Optional merge-summary object or its
         ``to_dict()`` serialisation.  Used to seed merge-owner derivation.
     formation_reason:
         Optional human-readable explanation for why this formation was

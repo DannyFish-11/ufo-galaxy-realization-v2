@@ -365,16 +365,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # E. Legacy regression guard — PR-8
   #
-  # Blocks reintroduction of files that were physically deleted in PR-8:
-  #   - windows_client/_legacy/START_CLIENT.bat
-  #   - windows_client/_legacy/start_galaxy_client.bat
-  #
-  # Also rejects new .bat launchers added inside windows_client/ and new
-  # Python source files buried in the windows_client/_legacy/ archive zone.
-  #
-  # Runs in WARNING mode (exit 0 even on violations) so it never blocks a PR
-  # that is unrelated to legacy surfaces.  Violations are reported in the
-  # workflow log for reviewer awareness.
+  # 已删掉的旧模块(core/orchestration_authority/legacy_paths.py 里标 DELETED 的)
+  # 和 windows_client/ 下的 .bat 启动器不能再被加回来。只告警,不挡 PR。
   # ---------------------------------------------------------------------------
   legacy-regression-guard:
     name: Legacy Regression Guard (PR-8)

@@ -17,7 +17,6 @@ surface to use for development, production, CI, and specialised workloads.
 | `Dockerfile` | Main Galaxy application image | Base for `docker-compose.yml` & production |
 | `Dockerfile.gateway` | Lightweight API gateway image | Gateway-only deployments |
 | `Dockerfile.node` | Generic per-node image (parameterised) | Building individual nodes |
-| `Dockerfile.agentcpm` | AgentCPM-GUI inference service (GPU) | AI-model inference workloads |
 
 All non-development Compose files and deployment scripts live under `deploy/`.
 See `deploy/README.md` for the full directory layout.
@@ -50,7 +49,6 @@ docker compose --profile full up -d
 - `minio` — Object storage *(profile: full)*
 - `oneapi` — LLM API gateway *(profile: full)*
 - `memos` — MemOS memory system *(profile: full)*
-- `agentcpm` — AgentCPM-GUI *(profile: full)*
 
 **Dockerfile:** `Dockerfile` — multi-stage build, non-root user, tini init.
 
@@ -141,11 +139,6 @@ docker build \
   -f Dockerfile.node -t galaxy-node-02 .
 ```
 
-### `Dockerfile.agentcpm` — AgentCPM-GUI
-
-GPU-accelerated inference service.  Requires NVIDIA GPU runtime.
-Special-purpose; not part of the standard development stack.
-
 ---
 
 ## Startup scripts
@@ -156,10 +149,9 @@ Special-purpose; not part of the standard development stack.
 | `start.bat` | Windows quick-start (dev) | Active — **canonical dev launcher** |
 | `deploy/scripts/start_unified.sh` | Extended bootstrap with env setup | Active |
 | `deploy/scripts/deploy.sh` | Production deployment helper | Active |
-| `unified_launcher.py` | Python entry point (preferred) | **Canonical** |
-| `main.py` | Alternate Python entry point | Active |
+| `main.py` | Python entry point | **Canonical** |
 
-For production, prefer `unified_launcher.py` or
+For production, prefer `python main.py` or
 `docker compose -f deploy/compose/production.yml`.
 
 ---

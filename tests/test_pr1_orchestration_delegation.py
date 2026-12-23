@@ -226,20 +226,3 @@ class TestNode81Delegation:
 # ===========================================================================
 # C) Node_50 — marked as subordinate/legacy
 # ===========================================================================
-
-
-class TestNode50LegacyMarker:
-    def test_task_orchestrator_docstring_marks_subordinate(self):
-        """task_orchestrator module docstring must contain legacy/subordinate marker."""
-        import ast
-        import pathlib
-
-        src_path = pathlib.Path(__file__).parent.parent / "nodes" / "Node_50_Transformer" / "task_orchestrator.py"
-        source = src_path.read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        # The first statement of the module should be the docstring
-        doc = ast.get_docstring(tree) or ""
-        doc_lower = doc.lower()
-        assert (
-            "legacy" in doc_lower or "从属" in doc or "subordinate" in doc_lower
-        ), "task_orchestrator.py docstring must mark this as a legacy/subordinate component"

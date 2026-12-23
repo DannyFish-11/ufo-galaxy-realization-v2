@@ -56,7 +56,7 @@ MULTI_MACHINE_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "network",
         "description": "TURN 中继的凭据（密钥 · 存在本机密钥库，不写进 .env）",
     },
-    # ── Tailscale（core/system_mode.py、smart_transport_router.py、webrtc_proxy.py）──
+    # ── Tailscale（core/system_mode.py、webrtc_proxy.py）──
     "GALAXY_TAILSCALE_ENABLED": {
         "default": "false",
         "type": "boolean",
@@ -81,25 +81,7 @@ MULTI_MACHINE_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "network",
         "description": "传输通道的先后顺序，逗号隔开（留空=按运行模式：本地 lan→internet；跨设备 tailscale→lan→internet）",
     },
-    # ── WebRTC 与可选传输通道（galaxy_gateway/smart_transport_router.py、webrtc_proxy.py、api/config.py）──
-    "GALAXY_ENABLE_WEBRTC": {
-        "default": "false",
-        "type": "boolean",
-        "category": "network",
-        "description": "把 WebRTC 直连当作可选传输通道（默认关）",
-    },
-    "GALAXY_ENABLE_SCRCPY": {
-        "default": "false",
-        "type": "boolean",
-        "category": "network",
-        "description": "把 scrcpy 投屏当作可选传输通道（默认关）",
-    },
-    "GALAXY_ENABLE_MQTT": {
-        "default": "false",
-        "type": "boolean",
-        "category": "network",
-        "description": "把 MQTT 当作可选传输通道（默认关）",
-    },
+    # ── WebRTC（galaxy_gateway/webrtc_proxy.py、api/config.py）──
     "GALAXY_USE_GATEWAY_FOR_WEBRTC": {
         "default": "true",
         "type": "boolean",
@@ -161,12 +143,5 @@ MULTI_MACHINE_SCHEMA: Dict[str, Dict[str, Any]] = {
         "type": "string",
         "category": "devices",
         "description": "NATS worker 心跳里报的版本号（默认 1.0.0）",
-    },
-    # ── 旧版多设备兼容层（enhancements/multidevice）──
-    "GALAXY_ENABLE_LEGACY_MULTIDEVICE": {
-        "default": "false",
-        "type": "boolean",
-        "category": "devices",
-        "description": "加载旧版多设备兼容层（默认关；规范实现在 galaxy_gateway，不需要它）",
     },
 }

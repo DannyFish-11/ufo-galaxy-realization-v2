@@ -1055,20 +1055,6 @@ class TestAcceptanceCriterion3TransportLayerPurity:
             "formation_resolver.resolve_formation(), not compute it inline."
         )
 
-    def test_routing_orchestrator_exposes_sub_module_authorities(self):
-        """RoutingOrchestrator exposes sub-module authority sentinels,
-        confirming policy stays in correct layers."""
-        from galaxy_gateway.routing.router import RoutingOrchestrator
-
-        orchestrator = RoutingOrchestrator()
-        assert hasattr(orchestrator, "POLICY_AUTHORITY")
-        assert hasattr(orchestrator, "SELECTION_AUTHORITY")
-        assert hasattr(orchestrator, "HEALTH_AUTHORITY")
-        assert hasattr(orchestrator, "DISPATCH_AUTHORITY")
-        # Each authority belongs to a canonical sub-module — not DeviceRouter itself
-        assert orchestrator.POLICY_AUTHORITY != "galaxy_gateway.device_router"
-        assert orchestrator.SELECTION_AUTHORITY != "galaxy_gateway.device_router"
-
     def test_capability_gate_is_separate_from_device_router(self):
         """The capability gate lives in core/, not in DeviceRouter."""
         import importlib

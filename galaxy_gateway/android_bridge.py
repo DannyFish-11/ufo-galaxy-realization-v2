@@ -56,7 +56,6 @@ from galaxy_gateway.android.handlers.device_state_snapshot import (
 )
 from galaxy_gateway.android.handlers.diagnostics import handle_diagnostics_payload
 from galaxy_gateway.android.handlers.evaluator_artifact_report import handle_evaluator_artifact_report
-from galaxy_gateway.android.handlers.file_transfer import handle_file_transfer
 from galaxy_gateway.android.handlers.generic import get_generic_forward_compat_allowlist, handle_generic_forward
 from galaxy_gateway.android.handlers.goal_execution import (
     handle_goal_execution,
@@ -1047,7 +1046,6 @@ class AndroidBridge:
         # not an open fallback for unclassified message semantics.
         for _compat_message_type in get_generic_forward_compat_allowlist():
             self._message_handlers[MessageType(_compat_message_type)] = _wrap(handle_generic_forward)
-        self._message_handlers[MessageType.FILE_TRANSFER] = _wrap(handle_file_transfer)
         self._message_handlers[MessageType.PEER_ANNOUNCE] = _wrap(handle_peer_announce)
         self._message_handlers[MessageType.PEER_EXCHANGE] = _wrap(handle_peer_exchange)
         self._message_handlers[MessageType.MESH_TOPOLOGY] = _wrap(handle_mesh_topology)

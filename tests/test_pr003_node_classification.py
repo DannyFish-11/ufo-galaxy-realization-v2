@@ -534,15 +534,6 @@ class TestClassifyPathStatus:
         status = classify_path_status("nodes.Node_81_Orchestrator.main")
         assert status != LegacyPathStatus.ACTIVE
 
-    def test_node_50_is_deprecated(self) -> None:
-        from core.orchestration_authority.legacy_paths import (
-            LegacyPathStatus,
-            classify_path_status,
-        )
-
-        status = classify_path_status("nodes.Node_50_Transformer.task_orchestrator")
-        assert status == LegacyPathStatus.DEPRECATED
-
     def test_unknown_path_is_active(self) -> None:
         from core.orchestration_authority.legacy_paths import (
             LegacyPathStatus,

@@ -119,89 +119,6 @@ class TestSelfHealingCodeFix:
 # ---------------------------------------------------------------------------
 
 
-class TestLearningPlannerFeedback:
-    """Loop 2: AutonomousPlanner.update_decision_weights and its call from _perform_optimization."""
-
-    @pytest.fixture(autouse=True)
-    def _import(self):
-        from enhancements.reasoning.autonomous_planner import (
-            AutonomousPlanner,
-            Resource,
-            ResourceType,
-        )
-
-        self.AutonomousPlanner = AutonomousPlanner
-        self.Resource = Resource
-        self.ResourceType = ResourceType
-
-    def _planner_with_resource(self, availability: float = 0.5):
-        r = self.Resource(
-            id="r1",
-            type=self.ResourceType.NODE,
-            name="TestNode",
-            capabilities=[],
-            availability=availability,
-            metadata={},
-        )
-        return self.AutonomousPlanner(available_resources=[r])
-
-    def test_update_decision_weights_method_exists(self):
-        """AutonomousPlanner must expose update_decision_weights."""
-        planner = self._planner_with_resource()
-        assert callable(getattr(planner, "update_decision_weights", None))
-
-    def test_high_success_rate_increases_availability(self):
-        """High success rate (>0.8) should increase resource availability."""
-        planner = self._planner_with_resource(availability=0.5)
-        planner.update_decision_weights({"average_success_rate": 0.9})
-        assert planner.available_resources[0].availability > 0.5
-
-    def test_low_success_rate_decreases_availability(self):
-        """Low success rate (<0.5) should decrease resource availability."""
-        planner = self._planner_with_resource(availability=0.5)
-        planner.update_decision_weights({"average_success_rate": 0.3})
-        assert planner.available_resources[0].availability < 0.5
-
-    def test_availability_bounded_above(self):
-        """Availability must never exceed 1.0."""
-        planner = self._planner_with_resource(availability=1.0)
-        planner.update_decision_weights({"average_success_rate": 1.0})
-        assert planner.available_resources[0].availability <= 1.0
-
-    def test_availability_bounded_below(self):
-        """Availability must not drop below 0.1."""
-        planner = self._planner_with_resource(availability=0.1)
-        planner.update_decision_weights({"average_success_rate": 0.0})
-        assert planner.available_resources[0].availability >= 0.1
-
-    def test_empty_metrics_safe(self):
-        """update_decision_weights must not raise on empty/missing metrics."""
-        planner = self._planner_with_resource()
-        planner.update_decision_weights({})  # missing average_success_rate
-
-    def test_root_l4_file_retired_canonical_module_importable(self):
-        """根 galaxy_main_loop_l4.py 已退役删除,canonical L4 在 core 包内。
-
-        终局钉:canonical 晋升清理(commit 842774e8 "promote canonical L4
-        module")删除了根文件;旧的 _perform_optimization/_learn_from_
-        execution 编排级权重反哺随之退役(planner 级 update_decision_weights
-        API 仍在,由本类其余用例直接覆盖)。根文件不得复活。
-        """
-        assert not (PROJECT_ROOT / "galaxy_main_loop_l4.py").exists(), (
-            "root galaxy_main_loop_l4.py was deleted when the canonical L4 " "module was promoted — do not recreate"
-        )
-        from core.galaxy_main_loop_l4_enhanced import (
-            GalaxyMainLoopL4,
-            get_galaxy_loop,
-        )
-
-        assert callable(GalaxyMainLoopL4)
-        assert callable(get_galaxy_loop)
-        # 旧编排钩子确已退役
-        assert not hasattr(GalaxyMainLoopL4, "_perform_optimization")
-        assert not hasattr(GalaxyMainLoopL4, "_learn_from_execution")
-
-
 # ---------------------------------------------------------------------------
 # Loop 3: Capability gap -> auto expand
 # ---------------------------------------------------------------------------
@@ -477,38 +394,6 @@ class TestSelfHealingPhaseLogging:
 # ---------------------------------------------------------------------------
 # Loop 2 supplemental: forced weight update in _learn_from_execution
 # ---------------------------------------------------------------------------
-
-
-class TestForcedDecisionWeightUpdate:
-    """Loop 2 的 L4 编排面已退役,权重反哺行为下沉到 planner 层直接钉。
-
-    原两用例经根 galaxy_main_loop_l4.py 的 _learn_from_execution 验证
-    "无学习引擎也强制更新权重"——该编排钩子随 canonical L4 晋升清理
-    (commit 842774e8)一并退役。planner 级契约(update_decision_weights
-    对 availability 的影响)在此直接验证,不再经 L4。
-    """
-
-    def test_l4_learn_from_execution_retired(self):
-        """终局钉:根 L4 文件与 _learn_from_execution 编排钩子不得复活。"""
-        assert not (PROJECT_ROOT / "galaxy_main_loop_l4.py").exists()
-        from core.galaxy_main_loop_l4_enhanced import GalaxyMainLoopL4
-
-        assert not hasattr(GalaxyMainLoopL4, "_learn_from_execution")
-
-    def test_weight_update_affects_routing_at_planner_level(self):
-        """低成功率指标直接驱动 planner 资源可用度下降(行为契约保留)。"""
-        from enhancements.reasoning.autonomous_planner import (
-            AutonomousPlanner,
-            Resource,
-            ResourceType,
-        )
-
-        resource = Resource(
-            id="r1", type=ResourceType.NODE, name="TestNode", capabilities=[], availability=0.5, metadata={}
-        )
-        planner = AutonomousPlanner(available_resources=[resource])
-        planner.update_decision_weights({"average_success_rate": 0.1})
-        assert planner.available_resources[0].availability < 0.5
 
 
 # ---------------------------------------------------------------------------

@@ -36,7 +36,7 @@ from core.phase_contract import (
     TIER_KINDS,
     TRANSITION_KIND_OF,
     TRANSITION_KINDS,
-    WORLD_MODEL_SOURCES,
+    VIEW_SOURCES,
     PostureSource,
 )
 
@@ -56,7 +56,7 @@ def build_render_contract_schema() -> Dict[str, Any]:
         "spatial_presences": list(SPATIAL_PRESENCES),
         "chain_kinds": list(CHAIN_KINDS),
         "hybrid_execution_modes": list(HYBRID_EXECUTION_MODES),
-        "world_model_sources": list(WORLD_MODEL_SOURCES),
+        "view_sources": list(VIEW_SOURCES),
         "perception_modalities": list(PERCEPTION_MODALITIES),
         "modality_states": list(MODALITY_STATES),
         "ambient_actions": list(AMBIENT_ACTIONS),
@@ -148,12 +148,6 @@ def build_render_contract_schema() -> Dict[str, Any]:
                 "doc": "这台机器实测的倍数；0=没测过，<1=测过且更慢（那时 draft_active 为 false）",
             },
         ],
-        "world_model_fields": [
-            {"name": "is_wired", "ts": "boolean", "doc": "世界模型是否已接到渲染链路；当前恒 false"},
-            {"name": "source", "ts": "WorldModelSource", "doc": "unwired=链路还没建，live=数就是这个"},
-            {"name": "entity_count", "ts": "number", "doc": "已知实体数；unwired 时的 0 是「不知道」"},
-            {"name": "entity_kinds", "ts": "string[]", "doc": "出现过的实体种类"},
-        ],
         "simulation_fields": [
             {"name": "is_active", "ts": "boolean", "doc": "当前是否有推演在跑"},
             {"name": "simulation_kind", "ts": "SimulationKind", "doc": "none / speculative / sandbox"},
@@ -210,7 +204,6 @@ def build_render_contract_schema() -> Dict[str, Any]:
                 "ts": "ExecutionChainView",
                 "doc": "跨设备执行链 —— 阈限态的可视内容之二",
             },
-            {"name": "world_model", "ts": "WorldModelView", "doc": "世界模型 —— 留出的位置，当前恒 unwired"},
             {
                 "name": "perception",
                 "ts": "PerceptionView",

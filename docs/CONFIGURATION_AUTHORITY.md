@@ -134,7 +134,6 @@ authoritative port lookups.  Refer to `config/unified_ports.yaml` instead:
 |------|--------|
 | `config/unified_config.json` (node port fields) | Stale — use `core.port_config` |
 | `config/topology.json` (api_url fields) | Stale — use `core.port_config` |
-| `config/l4_config.json` (gateway.port field) | Stale — use `core.port_config` |
 | ~~`launcher/config_manager.py` (hardcoded defaults)~~ | **已删除** — 它自称的陈旧端口默认值正是删它的理由；见 §`launcher/config_manager.py` |
 
 ---

@@ -71,11 +71,6 @@ class TestRegressionSafety(unittest.TestCase):
             list_device_state_snapshots,
         )
 
-    def test_E03_surface_selector_module_is_importable(self):
-        """Regression: SurfaceSelector must remain importable (source 3 of 5)."""
-        from core.generative_ui.surface_selector import SurfaceSelector  # noqa: F401
-        from core.generative_ui.widget_schema import SurfaceSpec, SurfaceType  # noqa: F401
-
     def test_E04_operator_snapshot_has_android_ecosystem_field(self):
         """Regression: OperatorSnapshot.android_ecosystem must exist (feeds android section)."""
         from core.operator_surface import OperatorSnapshot

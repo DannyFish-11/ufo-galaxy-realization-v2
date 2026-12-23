@@ -47,11 +47,7 @@ def _ports_used_in_core() -> dict[str, list[str]]:
 # 本仓当前**确实取不到**的端口,以及原因。写在这里而不是跳过,是为了让它可审;
 # 下面 test_the_exemptions_have_not_quietly_started_working 会在它们能取到时发红,
 # 免得这份名单烂在这儿。
-KNOWN_UNRESOLVABLE = {
-    "enhancements.agent_factory.twin_model.CouplingMode": "enhancements/agent_factory/__init__.py 引用了不存在的 dynamic_factory 与 llm_provider,整个包导不进来",
-    "enhancements.agent_factory.twin_model.TwinModelManager": "同上",
-    "enhancements.agent_factory.twin_model.TwinState": "同上",
-}
+KNOWN_UNRESOLVABLE: dict[str, str] = {}
 
 
 @pytest.mark.parametrize("port", sorted(upper_ports.declared_ports()))

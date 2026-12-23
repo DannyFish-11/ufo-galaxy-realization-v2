@@ -105,24 +105,6 @@ class TestNoNodeLocalShadowingImports:
         )
 
 
-class TestNode71ImportsAsARealPackage:
-    """Node_71 必须能按真实点分路径 import —— 不靠任何 sys.path 注入。"""
-
-    def test_engine_imports_by_true_dotted_path(self):
-        from nodes.Node_71_MultiDeviceCoordination.core.multi_device_coordinator_engine import (
-            MultiDeviceCoordinatorEngine,
-        )
-
-        assert MultiDeviceCoordinatorEngine.__module__.startswith("nodes.Node_71_MultiDeviceCoordination")
-
-    def test_engine_and_models_share_one_device_class(self):
-        """引擎与模型必须是**同一份** —— 两份 Device 会让 isinstance 静默走偏。"""
-        from nodes.Node_71_MultiDeviceCoordination.core import device_discovery
-        from nodes.Node_71_MultiDeviceCoordination.models.device import Device
-
-        assert device_discovery.Device is Device
-
-
 class TestNode113VlmEngineSurvivesModuleLoading:
     """Node_113 的 VLM 引擎在"被当作模块加载"时也必须真的加载上。
 

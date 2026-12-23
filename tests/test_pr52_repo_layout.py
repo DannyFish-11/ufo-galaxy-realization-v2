@@ -189,13 +189,6 @@ class TestLegacyPathsRegistration(unittest.TestCase):
         content = _read("core/orchestration_authority/legacy_paths.py")
         self.assertIn("PR-8-layout", content)
 
-    def test_74_legacy_paths_registers_enhancements_run_ui(self):
-        mod = self._get_registry()
-        self.assertIn(
-            "enhancements.clients.windows_client.run_ui",
-            mod.LEGACY_PATH_REGISTRY,
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

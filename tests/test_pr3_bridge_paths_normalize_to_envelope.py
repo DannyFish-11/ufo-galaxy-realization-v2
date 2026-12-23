@@ -104,16 +104,6 @@ class TestFacadeAuthoritySentinels(unittest.TestCase):
         self.assertIsInstance(GALAXY_ORCHESTRATOR_FACADE_AUTHORITY, str)
         self.assertTrue(len(GALAXY_ORCHESTRATOR_FACADE_AUTHORITY) > 0)
 
-    def test_08_unified_orchestrator_facade_non_empty(self):
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-        except (ImportError, AttributeError) as e:
-            self.skipTest(f"unified_orchestrator unavailable: {e}")
-        self.assertIsInstance(UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY, str)
-        self.assertTrue(len(UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY) > 0)
-
 
 class TestDeviceOrchestratorFacade(unittest.TestCase):
     """Tests 9–10: DeviceOrchestrator.send_command uses spine log."""

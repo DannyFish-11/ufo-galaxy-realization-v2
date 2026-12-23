@@ -259,81 +259,9 @@ class TestCompatRouteDeprecation:
 # ---------------------------------------------------------------------------
 
 
-class TestGatewayLegacyCapabilityRegistry:
-
-    def test_has_deprecated_docstring(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert _has_deprecated_docstring(
-            src
-        ), "galaxy_gateway/legacy/capability_registry.py must have '.. deprecated::' in its docstring"
-
-    def test_has_removal_target(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert _has_removal_target(src), "galaxy_gateway/legacy/capability_registry.py must declare a removal target"
-
-    def test_emits_deprecation_warning(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert "warnings.warn" in src, "galaxy_gateway/legacy/capability_registry.py must call warnings.warn()"
-        assert "DeprecationWarning" in src, "DeprecationWarning must be passed to warnings.warn()"
-
-    def test_mentions_canonical_replacement(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert (
-            "core.capability_bus" in src or "capability_bus" in src
-        ), "galaxy_gateway/legacy/capability_registry.py must name the canonical replacement"
-
-    def test_new_code_must_not_depend(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert (
-            "New code must not" in src or "new code must not" in src or "must not depend" in src
-        ), "galaxy_gateway/legacy/capability_registry.py must state that new code must not depend on it"
-
-    def test_removal_target_pr5(self):
-        src = _read("galaxy_gateway/legacy/capability_registry.py")
-        assert (
-            "PR-5" in src or "Batch PR-5" in src
-        ), "galaxy_gateway/legacy/capability_registry.py must mention PR-5 removal target"
-
-
 # ---------------------------------------------------------------------------
 # I) galaxy_gateway/legacy/task_decomposer.py — DeprecationWarning
 # ---------------------------------------------------------------------------
-
-
-class TestGatewayLegacyTaskDecomposer:
-
-    def test_has_deprecated_docstring(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert _has_deprecated_docstring(
-            src
-        ), "galaxy_gateway/legacy/task_decomposer.py must have '.. deprecated::' in its docstring"
-
-    def test_has_removal_target(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert _has_removal_target(src), "galaxy_gateway/legacy/task_decomposer.py must declare a removal target"
-
-    def test_emits_deprecation_warning(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert "warnings.warn" in src, "galaxy_gateway/legacy/task_decomposer.py must call warnings.warn()"
-        assert "DeprecationWarning" in src, "DeprecationWarning must be passed to warnings.warn()"
-
-    def test_mentions_canonical_replacement(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert (
-            "orchestrator" in src
-        ), "galaxy_gateway/legacy/task_decomposer.py must name the canonical replacement (orchestrator)"
-
-    def test_new_code_must_not_depend(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert (
-            "New code must not" in src or "new code must not" in src or "must not depend" in src
-        ), "galaxy_gateway/legacy/task_decomposer.py must state that new code must not depend on it"
-
-    def test_removal_target_pr5(self):
-        src = _read("galaxy_gateway/legacy/task_decomposer.py")
-        assert (
-            "PR-5" in src or "Batch PR-5" in src
-        ), "galaxy_gateway/legacy/task_decomposer.py must mention PR-5 removal target"
 
 
 # ---------------------------------------------------------------------------

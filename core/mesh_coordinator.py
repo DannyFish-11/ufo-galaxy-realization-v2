@@ -11,7 +11,6 @@ MeshCoordinator — 设备协同网络层
 3. 多设备协同 — 同步设备状态、协同决策
 
 与现有组件的关系:
-- p2p_connector.py: 真正的 P2P TCP 直连（独立组件）
 - proxy_relay.py: 服务端中继（独立组件）
 - AIPTransport: 统一传输入口（新建）
 """

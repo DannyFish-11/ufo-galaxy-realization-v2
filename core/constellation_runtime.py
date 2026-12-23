@@ -876,7 +876,6 @@ LEGACY_ORCHESTRATOR_PATHS = frozenset(
         "nodes.Node_110_SmartOrchestrator.server",
         "nodes.Node_110_SmartOrchestrator.main",
         "nodes.Node_81_Orchestrator.main",
-        "nodes.Node_50_Transformer.task_orchestrator",
         "galaxy_gateway.orchestrator.task_orchestrator",
     }
 )

@@ -110,7 +110,7 @@ SSH_KEY_PATH=/home/you/.ssh/id_rsa
 ### 5. 启动
 
 ```bash
-python launch_desktop.py
+python main.py
 ```
 
 ---
@@ -120,7 +120,7 @@ python launch_desktop.py
 ### 方式一：一体化启动（推荐）
 
 ```bash
-python launch_desktop.py
+python main.py
 ```
 
 自动完成：环境检查 → 依赖安装 → 模型下载 → Gateway 启动 → Electron 启动
@@ -128,8 +128,9 @@ python launch_desktop.py
 选项：
 - `--check` — 只检查环境，不启动
 - `--backend` — 只启动 Gateway
-- `--frontend` — 只启动 Electron（后端需已运行）
-- `--docker` — Docker 模式启动后端
+- `--desktop-only` — 只启动桌面界面（后端需已运行）
+- `--status` — 看现在跑着什么
+- `--stop` — 全部停掉
 
 ### 方式二：Docker Compose
 

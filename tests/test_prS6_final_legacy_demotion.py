@@ -53,16 +53,6 @@ if _PROJECT_ROOT not in sys.path:
 class TestPRS6RegistryEntries:
     """All three PR-S6 paths appear in LEGACY_PATH_REGISTRY."""
 
-    def test_task_scheduler_registered(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
-
-        assert "galaxy_gateway.task_router.TaskScheduler" in LEGACY_PATH_REGISTRY
-
-    def test_task_router_registered(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
-
-        assert "galaxy_gateway.task_router.TaskRouter" in LEGACY_PATH_REGISTRY
-
     def test_message_handler_registered(self):
         from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
 
@@ -76,24 +66,6 @@ class TestPRS6RegistryEntries:
 
 class TestPRS6Status:
     """All PR-S6 entries carry LEGACY_COMPATIBILITY status."""
-
-    def test_task_scheduler_is_legacy_compat(self):
-        from core.orchestration_authority.legacy_paths import (
-            LEGACY_PATH_REGISTRY,
-            LegacyPathStatus,
-        )
-
-        entry = LEGACY_PATH_REGISTRY["galaxy_gateway.task_router.TaskScheduler"]
-        assert entry.status is LegacyPathStatus.LEGACY_COMPATIBILITY
-
-    def test_task_router_is_legacy_compat(self):
-        from core.orchestration_authority.legacy_paths import (
-            LEGACY_PATH_REGISTRY,
-            LegacyPathStatus,
-        )
-
-        entry = LEGACY_PATH_REGISTRY["galaxy_gateway.task_router.TaskRouter"]
-        assert entry.status is LegacyPathStatus.LEGACY_COMPATIBILITY
 
     def test_message_handler_is_legacy_compat(self):
         from core.orchestration_authority.legacy_paths import (
@@ -113,18 +85,6 @@ class TestPRS6Status:
 class TestPRS6GuardrailTag:
     """All PR-S6 entries have pr_guardrail_added == 'PR-S6'."""
 
-    def test_task_scheduler_guardrail_tag(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
-
-        entry = LEGACY_PATH_REGISTRY["galaxy_gateway.task_router.TaskScheduler"]
-        assert entry.pr_guardrail_added == "PR-S6"
-
-    def test_task_router_guardrail_tag(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
-
-        entry = LEGACY_PATH_REGISTRY["galaxy_gateway.task_router.TaskRouter"]
-        assert entry.pr_guardrail_added == "PR-S6"
-
     def test_message_handler_guardrail_tag(self):
         from core.orchestration_authority.legacy_paths import LEGACY_PATH_REGISTRY
 
@@ -139,16 +99,6 @@ class TestPRS6GuardrailTag:
 
 class TestLegacyOrchestratorPathsShimPRS6:
     """LEGACY_ORCHESTRATOR_PATHS frozenset includes all PR-S6 paths."""
-
-    def test_shim_includes_task_scheduler(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_PATHS
-
-        assert "galaxy_gateway.task_router.TaskScheduler" in LEGACY_ORCHESTRATOR_PATHS
-
-    def test_shim_includes_task_router(self):
-        from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_PATHS
-
-        assert "galaxy_gateway.task_router.TaskRouter" in LEGACY_ORCHESTRATOR_PATHS
 
     def test_shim_includes_message_handler(self):
         from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_PATHS
@@ -172,62 +122,9 @@ class TestLegacyOrchestratorPathsShimPRS6:
 # ===========================================================================
 
 
-class TestTaskRouterModuleDocstring:
-    """Read source file directly to avoid aiohttp import chain."""
-
-    def _read_task_router_src(self) -> str:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "task_router.py",
-        )
-        with open(path, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_module_docstring_contains_deprecated(self):
-        src = self._read_task_router_src()
-        assert "deprecated" in src.lower() or "PR-S6" in src
-
-    def test_module_docstring_contains_prs6(self):
-        src = self._read_task_router_src()
-        assert "PR-S6" in src
-
-    def test_module_docstring_names_canonical_device_router(self):
-        src = self._read_task_router_src()
-        assert "DeviceRouter" in src or "device_router" in src
-
-    def test_module_docstring_names_task_graph(self):
-        src = self._read_task_router_src()
-        assert "task_graph" in src or "TaskGraph" in src
-
-
 # ===========================================================================
 # 6. TaskScheduler class docstring marks it as legacy compat
 # ===========================================================================
-
-
-class TestTaskSchedulerDocstring:
-    def _read_task_router_src(self) -> str:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "task_router.py",
-        )
-        with open(path, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_task_scheduler_class_docstring_contains_deprecated(self):
-        src = self._read_task_router_src()
-        assert "TaskScheduler" in src
-        assert "deprecated" in src.lower() or ".. deprecated::" in src
-
-    def test_task_scheduler_docstring_names_canonical_task_graph(self):
-        src = self._read_task_router_src()
-        assert "task_graph" in src or "TaskGraph" in src
-
-    def test_task_scheduler_docstring_mentions_legacy_compat(self):
-        src = self._read_task_router_src()
-        assert "legacy" in src.lower()
 
 
 # ===========================================================================
@@ -236,81 +133,15 @@ class TestTaskSchedulerDocstring:
 # ===========================================================================
 
 
-class TestTaskSchedulerGuardrailLog:
-    """Verify guardrail wiring via source inspection."""
-
-    def _read_task_router_src(self) -> str:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "task_router.py",
-        )
-        with open(path, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_task_scheduler_init_contains_guardrail_call(self):
-        src = self._read_task_router_src()
-        assert "emit_legacy_guardrail" in src
-
-    def test_task_scheduler_guardrail_references_correct_caller(self):
-        src = self._read_task_router_src()
-        assert "task_router.TaskScheduler" in src
-
-
 # ===========================================================================
 # 8. TaskRouter class docstring marks it as legacy compat
 # ===========================================================================
-
-
-class TestTaskRouterDocstring:
-    def _read_task_router_src(self) -> str:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "task_router.py",
-        )
-        with open(path, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_task_router_class_docstring_contains_deprecated(self):
-        src = self._read_task_router_src()
-        assert "TaskRouter" in src
-        assert "deprecated" in src.lower() or ".. deprecated::" in src
-
-    def test_task_router_docstring_names_device_router(self):
-        src = self._read_task_router_src()
-        assert "DeviceRouter" in src or "device_router" in src
-
-    def test_task_router_docstring_names_e2e_orchestrator(self):
-        src = self._read_task_router_src()
-        assert "e2e_orchestrator" in src or "process_user_input" in src
 
 
 # ===========================================================================
 # 9. TaskRouter.__init__ emits LEGACY PATH GUARDRAIL
 #    (verified via source inspection — import requires aiohttp not in sandbox)
 # ===========================================================================
-
-
-class TestTaskRouterGuardrailLog:
-    """Verify guardrail wiring via source inspection."""
-
-    def _read_task_router_src(self) -> str:
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "galaxy_gateway",
-            "task_router.py",
-        )
-        with open(path, encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_task_router_init_contains_guardrail_call(self):
-        src = self._read_task_router_src()
-        assert "emit_legacy_guardrail" in src
-
-    def test_task_router_guardrail_references_correct_caller(self):
-        src = self._read_task_router_src()
-        assert "task_router.TaskRouter" in src
 
 
 # ===========================================================================
@@ -412,15 +243,6 @@ class TestMessageHandlerGuardrailLog:
 
 
 class TestIsLegacyPathPRS6:
-    def test_task_scheduler_is_legacy(self):
-        from core.orchestration_authority.legacy_paths import is_legacy_path
-
-        assert is_legacy_path("galaxy_gateway.task_router.TaskScheduler")
-
-    def test_task_router_is_legacy(self):
-        from core.orchestration_authority.legacy_paths import is_legacy_path
-
-        assert is_legacy_path("galaxy_gateway.task_router.TaskRouter")
 
     def test_message_handler_is_legacy(self):
         from core.orchestration_authority.legacy_paths import is_legacy_path

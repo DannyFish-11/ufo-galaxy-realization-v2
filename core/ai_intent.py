@@ -510,7 +510,6 @@ class SmartRecommender:
 
     def __init__(self, memory: Optional[ConversationMemory] = None):
         self._memory = memory
-        self._action_history: Dict[str, List[Dict]] = defaultdict(list)
 
     async def get_recommendations(
         self, session_id: str, current_context: Optional[Dict] = None
@@ -586,19 +585,6 @@ class SmartRecommender:
                 unique.append(r)
 
         return unique[:5]
-
-    def record_action(self, session_id: str, intent: str, success: bool):
-        """记录用户操作（用于强化学习）"""
-        self._action_history[session_id].append(
-            {
-                "intent": intent,
-                "success": success,
-                "timestamp": time.time(),
-            }
-        )
-        # 保留最近 200 条
-        if len(self._action_history[session_id]) > 200:
-            self._action_history[session_id] = self._action_history[session_id][-100:]
 
 
 # ============================================================================

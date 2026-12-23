@@ -21,7 +21,6 @@
 #   minio         — Object storage [profile: full]
 #   oneapi        — LLM API gateway [profile: full]
 #   memos         — MemOS memory system [profile: full]
-#   agentcpm      — AgentCPM-GUI [profile: full]
 #
 # ── 凭据约定（B4 / B5 修复）──────────────────────────────────────────────
 # 本文件不再内置任何可猜的默认密码。凭据分两类处理，差异来自 Compose 的
@@ -500,31 +499,6 @@ services:
       retries: 3
       start_period: 40s
 
-  # ============ AgentCPM-GUI ============
-  agentcpm:
-    build:
-      context: .
-      dockerfile: Dockerfile.agentcpm
-    container_name: agentcpm
-    ports:
-      - "8401:8001"
-    environment:
-      - MODEL_PATH=/models/AgentCPM-GVI
-    volumes:
-      - agentcpm-models:/models
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    profiles:
-      - full
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-
 networks:
   galaxy-network:
     driver: bridge
@@ -558,7 +532,6 @@ volumes:
   ollama-models:
   memos-data:
   redis-data:
-  agentcpm-models:
 
   # Agentic OS
   nats-data:

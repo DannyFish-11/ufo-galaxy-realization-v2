@@ -153,7 +153,6 @@ echo.
 echo   [X]  Windows 客户端独立模式已停用
 echo.
 echo        windows_client/main.py (旧 F12 侧边栏客户端) 已退役。
-echo        windows_client/client.py 已硬禁用 (会抛出 RuntimeError)。
 echo.
 echo        当前 Windows 方向:
 echo          DesktopPresenceRuntime + electron/renderer/panel/

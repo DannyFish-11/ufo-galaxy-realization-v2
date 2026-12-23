@@ -232,12 +232,11 @@ class MessageType(str, Enum):
 
     # === AIP_STANDARD: 文件操作 ===
     # FILE_READ/WRITE 保留为 RESERVED:能力真实存在但经 command action-name
-    # ("file_read"/"file_write" 二段跨设备传输,见 core/device_orchestrator)与
-    # FILE_TRANSFER 走线。FILE_DELETE/FILE_LIST 经全仓核实零足迹(无生产者/无
-    # handler/无客户端定义),已删(融合·域6)。
+    # ("file_read"/"file_write" 二段跨设备传输,见 core/device_orchestrator)。
+    # 设备之间搬整个文件走 HTTP(core/file_passing.py),不占这条命令连接;
+    # 旧的 FILE_TRANSFER / FILE_DELETE / FILE_LIST 没有任何设备端实现,已删。
     FILE_READ = "file_read"
     FILE_WRITE = "file_write"
-    FILE_TRANSFER = "file_transfer"
 
     # === AIP_STANDARD: 进程管理 ===
     PROCESS_START = "process_start"

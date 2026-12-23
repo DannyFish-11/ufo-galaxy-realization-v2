@@ -220,10 +220,7 @@ def _render_contract_lines() -> list:
         "export type HybridExecutionMode = " + " | ".join(f'"{m}"' for m in sch["hybrid_execution_modes"]) + ";",
         "",
         "/** 「这一维接没接上」。unwired = 这条链路还没建，不是「零个」。 */",
-        "export type ViewSource = " + " | ".join(f'"{s}"' for s in sch["world_model_sources"]) + ";",
-        "",
-        "/** 世界模型视图的来源。与 ViewSource 同一份取值域（后端是别名，不是副本）。 */",
-        "export type WorldModelSource = ViewSource;",
+        "export type ViewSource = " + " | ".join(f'"{s}"' for s in sch["view_sources"]) + ";",
         "",
         "/** 感知模态。四条恒定存在，缺席的那条以 unavailable 出现而不是从数组里消失。 */",
         "export type PerceptionModality = " + " | ".join(f'"{m}"' for m in sch["perception_modalities"]) + ";",
@@ -314,21 +311,6 @@ def _render_contract_lines() -> list:
         "export interface HybridExecutionView {",
     ]
     for f in sch["hybrid_fields"]:
-        out.append(f"  /** {f['doc']} */")
-        out.append(f"  {f['name']}: {f['ts']};")
-    out += [
-        "}",
-        "",
-        "/**",
-        " * 世界模型在阈限空间里的位置 —— **目前是留出的位置，`is_wired` 恒为 false**。",
-        " *",
-        " * enhancements/reasoning/world_model.py 是存在的，但没有通向渲染层的投影通路。",
-        " * 这里显式区分 `unwired`（链路还没建）与 `live`（建好了，数就是这个），于是前端",
-        " * 一次写对：链路接上时只有后端的构造函数需要改，前端判断不用动。",
-        " */",
-        "export interface WorldModelView {",
-    ]
-    for f in sch["world_model_fields"]:
         out.append(f"  /** {f['doc']} */")
         out.append(f"  {f['name']}: {f['ts']};")
     out += [

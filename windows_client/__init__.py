@@ -34,18 +34,6 @@ The current Windows-facing runtime story is:
 
        windows_aip_client.py → WindowsExecutionArbiter.route_command()
 
-Retired legacy surfaces (hard-disabled, raise RuntimeError on import)
-----------------------------------------------------------------------
-- ``windows_client/client.py``                — legacy bespoke Gateway/AIP client
-- ``windows_client/ui_sidebar.py``            — legacy Tk chat sidebar
-- ``windows_client/desktop_automation.py``    — legacy pyautogui automation path
-- ``windows_client/windows_mcp_server.py``    — legacy MCP stdio execution path
-- ``windows_client/main.py``                  — legacy F12-hotkey chat/sidebar client
-- ``windows_client/windows_client_integrated.py`` — legacy PyQt6 integrated client
-- ``windows_client/key_listener.py``          — legacy F12 hotkey listener
-
-Launchers and legacy UI assets have been moved to ``windows_client/_legacy/``.
-
 **Canonical outward status surface**
 -------------------------------------
 ``electron/renderer/panel/`` is the **canonical desktop surface**.  It consumes

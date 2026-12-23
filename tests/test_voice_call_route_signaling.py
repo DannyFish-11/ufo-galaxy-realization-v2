@@ -31,7 +31,7 @@ from galaxy_gateway.voice_call_route import (
     VoiceCallRoute,
     close_voice_route,
 )
-from galaxy_gateway.websocket_handler import handle_message, handle_websocket
+from galaxy_gateway.websocket_handler import handle_message
 
 PROVIDER_RATE = 16000
 _needs_webrtc = pytest.mark.skipif(
@@ -499,7 +499,7 @@ async def test_ice_before_call_and_bad_candidate_are_survivable(monkeypatch: Any
 
 @_needs_webrtc
 async def test_real_connection_loop_ends_the_call_on_disconnect(monkeypatch: Any, fake_session: FakeDuplexSession):
-    """跑真 ``handle_websocket``:手表断线后 provider 会话必须关掉。
+    """跑设备真正连的那个入口(``/ws/device/{id}`` 的处理器):手表断线后 provider 会话必须关掉。
 
     上一个用例直接调 ``close_voice_route``,只证明了那个函数是对的;证明不了连接循环
     真的会调它。把收尾漏在 ``finally`` 之外不会报任何错 —— 通话看起来结束了,而
@@ -508,32 +508,36 @@ async def test_real_connection_loop_ends_the_call_on_disconnect(monkeypatch: Any
     from aiortc import RTCPeerConnection
     from fastapi import WebSocketDisconnect
 
+    from galaxy_gateway.routes.websocket import _handle_android_ws
+    from galaxy_gateway.voice_call_route import voice_route_key
+
+    monkeypatch.setattr("core.auth.is_auth_enabled", lambda: False)
     device = RTCPeerConnection()
     device.addTransceiver("audio", direction="recvonly")
     offer = await device.createOffer()
     await device.setLocalDescription(offer)
 
-    frames = [json.dumps(wire("voice_call_start", sdp=device.localDescription.sdp))]
+    frames = [wire("voice_call_start", sdp=device.localDescription.sdp)]
 
     class LoopWebSocket(FakeWebSocket):
         async def accept(self) -> None:
             pass
 
-        async def receive_text(self) -> str:
+        async def receive_json(self) -> Dict[str, Any]:
             if frames:
                 return frames.pop(0)
             raise WebSocketDisconnect(code=1006)
 
     ws = LoopWebSocket()
     try:
-        await handle_websocket(ws, "conn_loop")
+        await _handle_android_ws(ws, "watch_1")
 
         assert ws.last("voice_call_accepted") is not None, f"通话没接通,回包是 {ws.sent}"
         assert fake_session.closed is True, "断线后 provider 会话没关 —— 这是一条在计费的泄漏"
         assert get_call_registry().active_count() == 0
-        assert await close_voice_route("conn_loop") is False, "连接循环没有摘掉连接级路由表项"
+        assert await close_voice_route(voice_route_key(ws)) is False, "连接循环没有摘掉连接级路由表项"
     finally:
-        await close_voice_route("conn_loop")
+        await close_voice_route(voice_route_key(ws))
         await device.close()
 
 

@@ -43,10 +43,6 @@ import copy
 import pytest
 from pydantic import ValidationError
 
-from galaxy_gateway.android_granular_adapter import (
-    AIPAdapterVersionError,
-    AndroidGranularAdapter,
-)
 from galaxy_gateway.protocol.aip_v3 import AIPMessage, MessageType
 from galaxy_gateway.protocol.compat import (
     AIPVersionError,
@@ -428,92 +424,6 @@ class TestNegativeStrictIngress:
         assert msg.type == MessageType.DEVICE_REGISTER
 
 
-class TestNegativeAdapterDirectLegacy:
-    """
-    Raw legacy AIPMessage objects (version != '3.x') must be rejected by
-    AndroidGranularAdapter with AIPAdapterVersionError.  Only messages that
-    have passed through compat should reach the adapter.
-    """
-
-    @pytest.fixture()
-    def adapter(self):
-        from unittest.mock import AsyncMock, MagicMock
-
-        adb = MagicMock()
-        adb.shell = AsyncMock(return_value="ok")
-        adb.pull = AsyncMock(return_value="ok")
-        adb.install = AsyncMock(return_value="ok")
-        return AndroidGranularAdapter(adb)
-
-    @pytest.mark.asyncio
-    async def test_v2_device_register_rejected_by_adapter(self, adapter):
-        """AIPMessage(version='2.0') directly to adapter raises AIPAdapterVersionError."""
-        msg = AIPMessage(
-            version="2.0",
-            type=MessageType.DEVICE_REGISTER,
-            device_id="neg-adapter-v2",
-        )
-        with pytest.raises(AIPAdapterVersionError, match="v3-only"):
-            await adapter.dispatch_aip_message("neg-adapter-v2", msg)
-
-    @pytest.mark.asyncio
-    async def test_v1_heartbeat_rejected_by_adapter(self, adapter):
-        """AIPMessage(version='1.0') directly to adapter raises AIPAdapterVersionError."""
-        msg = AIPMessage(
-            version="1.0",
-            type=MessageType.DEVICE_HEARTBEAT,
-            device_id="neg-adapter-v1",
-        )
-        with pytest.raises(AIPAdapterVersionError):
-            await adapter.dispatch_aip_message("neg-adapter-v1", msg)
-
-    @pytest.mark.asyncio
-    async def test_v2_capability_report_rejected_by_adapter(self, adapter):
-        """AIPMessage(version='2.0', type=CAPABILITY_REPORT) is rejected."""
-        msg = AIPMessage(
-            version="2.0",
-            type=MessageType.CAPABILITY_REPORT,
-            device_id="neg-adapter-cap",
-        )
-        with pytest.raises(AIPAdapterVersionError):
-            await adapter.dispatch_aip_message("neg-adapter-cap", msg)
-
-    @pytest.mark.asyncio
-    async def test_v2_task_assign_rejected_by_adapter(self, adapter):
-        """AIPMessage(version='2.0', type=TASK_ASSIGN) is rejected."""
-        msg = AIPMessage(
-            version="2.0",
-            type=MessageType.TASK_ASSIGN,
-            device_id="neg-adapter-task",
-        )
-        with pytest.raises(AIPAdapterVersionError):
-            await adapter.dispatch_aip_message("neg-adapter-task", msg)
-
-    @pytest.mark.asyncio
-    async def test_v2_command_result_rejected_by_adapter(self, adapter):
-        """AIPMessage(version='2.0', type=COMMAND_RESULT) is rejected."""
-        msg = AIPMessage(
-            version="2.0",
-            type=MessageType.COMMAND_RESULT,
-            device_id="neg-adapter-cmd",
-        )
-        with pytest.raises(AIPAdapterVersionError):
-            await adapter.dispatch_aip_message("neg-adapter-cmd", msg)
-
-    @pytest.mark.asyncio
-    async def test_v1_legacy_via_compat_then_adapter_succeeds(self, adapter):
-        """
-        A v1 legacy payload passed through compat IS accepted by the adapter.
-        This is the correct 'compat then adapter' contract.
-        """
-        raw = {"type": "register", "device_id": "compat-flow-dev"}
-        msg = parse_message_compat(raw)
-        assert msg.version.startswith("3")
-        # Must not raise — compat produced a valid v3 AIPMessage
-        result = await adapter.dispatch_aip_message("compat-flow-dev", msg)
-        assert isinstance(result, AIPMessage)
-
-
 # ===========================================================================
 # Section 4: normalise_legacy_payload field-promotion helper tests
 # ===========================================================================
@@ -587,107 +497,87 @@ class TestE2ESmokeAllPayloadTypes:
     without error.
     """
 
-    @pytest.fixture()
-    def adapter(self):
-        from unittest.mock import AsyncMock, MagicMock
-
-        adb = MagicMock()
-        adb.shell = AsyncMock(return_value="ok")
-        adb.pull = AsyncMock(return_value="ok")
-        adb.install = AsyncMock(return_value="ok")
-        return AndroidGranularAdapter(adb)
-
     # --- device_register ---------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_smoke_v1_device_register(self, adapter):
+    def test_smoke_v1_device_register(self):
         raw = copy.deepcopy(LEGACY_V1["device_register"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.DEVICE_REGISTER
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
-    @pytest.mark.asyncio
-    async def test_smoke_v2_device_register(self, adapter):
+    def test_smoke_v2_device_register(self):
         raw = copy.deepcopy(LEGACY_V2["device_register"])
         msg = parse_message_compat(raw)
         assert msg.version == "3.0"
         assert msg.type == MessageType.DEVICE_REGISTER
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
     # --- heartbeat ---------------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_smoke_v1_heartbeat(self, adapter):
+    def test_smoke_v1_heartbeat(self):
         raw = copy.deepcopy(LEGACY_V1["heartbeat"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.DEVICE_HEARTBEAT
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
-    @pytest.mark.asyncio
-    async def test_smoke_v2_heartbeat(self, adapter):
+    def test_smoke_v2_heartbeat(self):
         raw = copy.deepcopy(LEGACY_V2["heartbeat"])
         msg = parse_message_compat(raw)
         assert msg.version == "3.0"
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
     # --- capability_report -------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_smoke_v1_capability_report(self, adapter):
-        """v1 capability data carried in a register payload flows end-to-end."""
+    def test_smoke_v1_capability_report(self):
+        """v1 capability data carried in a register payload survives a wire round-trip."""
         raw = copy.deepcopy(LEGACY_V1["capability_report_via_register"])
         msg = parse_message_compat(raw)
         # v1 'register' → DEVICE_REGISTER; capability data preserved in payload
         assert msg.version.startswith("3")
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
-    @pytest.mark.asyncio
-    async def test_smoke_v2_capability_report(self, adapter):
+    def test_smoke_v2_capability_report(self):
         raw = copy.deepcopy(LEGACY_V2["capability_report"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.CAPABILITY_REPORT
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
     # --- task_assign -------------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_smoke_v1_task_assign(self, adapter):
-        """v1 'task_execute' → TASK_SUBMIT flows through adapter end-to-end."""
+    def test_smoke_v1_task_assign(self):
+        """v1 'task_execute' → TASK_SUBMIT survives a wire round-trip."""
         raw = copy.deepcopy(LEGACY_V1["task_assign_via_task_execute"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.TASK_SUBMIT
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
-    @pytest.mark.asyncio
-    async def test_smoke_v2_task_assign(self, adapter):
+    def test_smoke_v2_task_assign(self):
         raw = copy.deepcopy(LEGACY_V2["task_assign"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.TASK_ASSIGN
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
     # --- command_result ----------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_smoke_v1_command_result(self, adapter):
-        """v1 'command_result' → TASK_RESULT flows through adapter end-to-end."""
+    def test_smoke_v1_command_result(self):
+        """v1 'command_result' → TASK_RESULT survives a wire round-trip."""
         raw = copy.deepcopy(LEGACY_V1["command_result"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.TASK_RESULT
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg
 
-    @pytest.mark.asyncio
-    async def test_smoke_v2_command_result(self, adapter):
+    def test_smoke_v2_command_result(self):
         raw = copy.deepcopy(LEGACY_V2["command_result"])
         msg = parse_message_compat(raw)
         assert msg.type == MessageType.COMMAND_RESULT
-        result = await adapter.dispatch_aip_message(msg.device_id, msg)
-        assert isinstance(result, AIPMessage)
+        result = AIPMessage.model_validate(msg.model_dump())
+        assert result == msg

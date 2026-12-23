@@ -7,17 +7,11 @@
 于是 ``sys.path[0]`` 就是节点目录 —— 它**排在 PYTHONPATH 前面**,而且这个位置
 是 Python 自己塞的,改环境变量改不掉。
 
-有 12 个节点在自己目录下带着一个叫 ``core`` 的子包/子目录::
-
-    Node_15_OCR  Node_70_AutonomousLearning  Node_71_MultiDeviceCoordination
-    Node_108_MetaCognition  Node_109_ProactiveSensing  Node_110_SmartOrchestrator
-    Node_111_ContextManager  Node_112_SelfHealing  Node_113_AndroidVLM
-    Node_116_ExternalToolWrapper  Node_117_OpenCode  Node_118_NodeFactory
-
-对这些节点,一句朴素的 ``from core.device_types import DeviceType``(想要的是
+有些节点在自己目录下带着一个叫 ``core`` 的子包(现在是 Node_15_OCR、
+Node_71_MultiDeviceCoordination、Node_113_AndroidVLM)。对这些节点,一句朴素的 ``from core.device_types import DeviceType``(想要的是
 **仓库根**的 core)会命中**节点自己的** ``core`` 包。
 
-Node_71 实测的样子::
+Node_71 当时实测的样子(那个 device_discovery.py 后来随旧协调引擎删了)::
 
     File "nodes/Node_71_MultiDeviceCoordination/main.py", line 43
         from core.device_types import DeviceType

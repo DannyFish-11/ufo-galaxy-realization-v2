@@ -30,7 +30,6 @@ MAIN_ENTRY_ID: str = "main.py:main"
 #: 服务编排子入口。宿主文件在启动器统一时从 unified_launcher.py 换成
 #: launcher/services.py —— 角色(SUB_ENTRY)与职责没变，换的是它住在哪。
 UNIFIED_LAUNCHER_ENTRY_ID: str = "launcher/services.py:GalaxyUnified.start"
-LEGACY_WINDOWS_RUN_UI_ENTRY_ID: str = "enhancements.clients.windows_client.run_ui:module_import"
 LEGACY_DOCKER_LAUNCHER_ENTRY_ID: str = "docker-compose.yml:galaxy"
 
 
@@ -127,13 +126,6 @@ ENTRYPOINT_ROLE_REGISTRY: Dict[str, EntrypointRecord] = {
             "retained deliberately so callers of the old path find the migration note "
             "rather than a blank. See core/orchestration_authority/legacy_paths.py."
         ),
-    ),
-    LEGACY_WINDOWS_RUN_UI_ENTRY_ID: EntrypointRecord(
-        entry_id=LEGACY_WINDOWS_RUN_UI_ENTRY_ID,
-        role=EntrypointRole.COMPAT_FALLBACK_LEGACY,
-        module_path="enhancements/clients/windows_client/run_ui.py",
-        trigger_boundary="hard-disabled legacy Windows launcher stub",
-        non_main_reason="retired legacy launcher surface",
     ),
     LEGACY_DOCKER_LAUNCHER_ENTRY_ID: EntrypointRecord(
         entry_id=LEGACY_DOCKER_LAUNCHER_ENTRY_ID,

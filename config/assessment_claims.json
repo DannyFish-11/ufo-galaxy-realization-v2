@@ -196,17 +196,17 @@
       ]
     },
     {
-      "id": "C4-task-router-still-on-disk",
+      "id": "C4-task-router-removed",
       "source": "docs/FOLLOWUP_IMPLEMENTATION_ROADMAP.md (C4)",
-      "recorded_on": "2026-09-27",
-      "statement": "galaxy_gateway/task_router.py 仍在盘上,但已在 orchestration_authority/legacy_paths.py 登记为 LEGACY COMPAT 治理面 —— 不是疏忽,删不删是产品决定",
+      "recorded_on": "2026-12-23",
+      "statement": "galaxy_gateway/task_router.py 已按所有者的决定删除;legacy_paths.py 里登记为 DELETED,替代者是 core.task_graph.TaskGraph 与 DeviceRouter.route_task",
       "supersedes": "路线图 C4 写的是『确认已从盘上移除』,而它没被移除。两边都对,只是路线图没写它已经被治理起来了。 〔2026-09-27 已改源文档:路线图复核表 C4 已写为有意保留、已治理〕",
       "predicates": [
         {
           "kind": "path_exists",
           "target": "galaxy_gateway/task_router.py",
           "scope": "",
-          "expected": true
+          "expected": false
         }
       ]
     },

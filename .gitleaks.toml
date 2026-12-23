@@ -28,7 +28,6 @@ paths = [
     '''README\.md''',
     '''README_.*\.md''',
     '''DEPLOYMENT_GUIDE\.md''',
-    '''L4_QUICK_START_GUIDE\.md''',
 ]
 
 [[allowlists]]

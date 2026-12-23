@@ -15,11 +15,12 @@ Covers:
 
 import unittest
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
 from core.device_types import DeviceType
-from galaxy_gateway.capability_registry import GatewayCapabilityRegistry
+from core.unified.capability_contract import CapabilitySource
 from galaxy_gateway.device_router import Device, DeviceRouter
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -42,34 +43,28 @@ def _make_router_with_devices(devices: List[Device]) -> DeviceRouter:
     return router
 
 
-def _make_registry(*entries) -> GatewayCapabilityRegistry:
-    """Create a fresh registry and populate it with (device_id, action, schema_dict) tuples."""
-    reg = GatewayCapabilityRegistry()
-    for device_id, action, schema_dict in entries:
-        reg.upsert(device_id, action, schema_dict)
-    return reg
+def _make_registry(*entries) -> List[SimpleNamespace]:
+    """(device_id, action, schema_dict) → 能力解析器里会有的那种记录。过滤逻辑走真的那一份。"""
+    return [
+        SimpleNamespace(
+            canonical_name=f"device__{device_id}__{action}",
+            provider_id=device_id,
+            source_kind=CapabilitySource.GATEWAY,
+            exec_mode=schema.get("exec_mode"),
+            metadata={"device_id": device_id, "action": action},
+        )
+        for device_id, action, schema in entries
+    ]
 
 
 @contextmanager
-def _patch_gateway_queries(
-    registry: Optional[GatewayCapabilityRegistry] = None,
-    *,
-    query_side_effect=None,
-    by_device_side_effect=None,
-):
-    if registry is not None:
-        query_side_effect = query_side_effect or registry.query
-        by_device_side_effect = by_device_side_effect or registry.get_by_device
-    with (
-        patch(
-            "galaxy_gateway.routing.device_selection.query_gateway_capabilities",
-            side_effect=query_side_effect,
-        ),
-        patch(
-            "galaxy_gateway.routing.device_selection.get_gateway_capabilities_for_device",
-            side_effect=by_device_side_effect,
-        ),
-    ):
+def _patch_gateway_queries(registry: Optional[List[SimpleNamespace]] = None, *, query_side_effect=None):
+    if query_side_effect is not None:
+        with patch("galaxy_gateway.routing.device_selection.query_gateway_capabilities", side_effect=query_side_effect):
+            yield
+        return
+    resolver = SimpleNamespace(resolve_all_records=lambda source=None: list(registry or []))
+    with patch("core.unified.gateway_capability_projection.get_capability_resolver", return_value=resolver):
         yield
 
 
@@ -278,7 +273,7 @@ class TestExecModeRouting(unittest.TestCase):
         self.assertEqual(len(selected), 1)
 
     def test_registry_unavailable_falls_back_gracefully(self):
-        """If GatewayCapabilityRegistry raises, routing falls back to original logic."""
+        """If the capability lookup raises, routing falls back to original logic."""
         dev1 = _make_device("dev-1")
         router = _make_router_with_devices([dev1])
 
@@ -286,7 +281,6 @@ class TestExecModeRouting(unittest.TestCase):
         with (
             _patch_gateway_queries(
                 query_side_effect=RuntimeError("registry unavailable"),
-                by_device_side_effect=RuntimeError("registry unavailable"),
             ),
             patch(
                 "galaxy_gateway.autonomous_filter.filter_autonomous_devices",

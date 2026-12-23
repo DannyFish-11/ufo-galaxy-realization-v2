@@ -104,27 +104,6 @@ AIP v3 是 Galaxy 的消息格式规范，在 `core/schemas/protocol.py` 中定�
    > **Note:** `start_galaxy_client.bat` was fully deleted in PR-8.  Set the gateway
    > URL via the `.env` file or the `GALAXY_GATEWAY_URL` environment variable instead.
 
-### 可选传输通道
-
-默认只有 Gateway WS（AIP v3）路由生效。以下通道需要明确启用：
-
-| 变量 | 节点 | 说明 |
-|------|------|------|
-| `GALAXY_ENABLE_WEBRTC=true` | Node_95:8095 | WebRTC 实时视频流 |
-| `GALAXY_ENABLE_SCRCPY=true` | Node_34:8034 | Scrcpy 屏幕镜像 |
-| `GALAXY_ENABLE_MQTT=true` | Node_41:8041 | MQTT 轻量级控制信令 |
-
----
-
-## SmartTransportRouter 路由逻辑
-
-`galaxy_gateway/smart_transport_router.py` 的路由规则：
-
-1. **默认**：返回 Gateway WS 端点 `ws(s)://<gateway>/ws/device/{device_id}`
-2. **WebRTC**：仅在 `GALAXY_ENABLE_WEBRTC=true` 且 Node_95 可达时返回 Node_95 直连
-3. **Scrcpy**：仅在 `GALAXY_ENABLE_SCRCPY=true` 且 Node_34 可达时返回 Node_34 直连
-4. **其他**：回退到 Gateway WS
-
 ---
 
 ## 通信状态可视化

@@ -46,11 +46,6 @@ class TestLegacyOrchestratorPathsConstant:
 
         assert any("Node_81" in p for p in LEGACY_ORCHESTRATOR_PATHS)
 
-    def test_contains_node_50(self):
-        from core.constellation_runtime import LEGACY_ORCHESTRATOR_PATHS
-
-        assert any("Node_50" in p for p in LEGACY_ORCHESTRATOR_PATHS)
-
     def test_contains_gateway_task_orchestrator(self):
         from core.constellation_runtime import LEGACY_ORCHESTRATOR_PATHS
 
@@ -105,7 +100,6 @@ class TestWarnLegacyPathIncludesCaller:
         [
             "nodes.Node_110_SmartOrchestrator.server",
             "nodes.Node_81_Orchestrator.main",
-            "nodes.Node_50_Transformer.task_orchestrator",
             "galaxy_gateway.orchestrator.task_orchestrator",
         ],
     )

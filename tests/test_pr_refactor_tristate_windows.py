@@ -291,43 +291,6 @@ class TestAIPClientUsesArbiter:
 # ===========================================================================
 
 
-class TestLegacyDeprecationWarnings:
-    def _reload_with_warning_capture(self, module_name: str):
-        """Force-reload a module and capture any DeprecationWarning raised."""
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            try:
-                importlib.import_module(module_name)
-            except Exception:
-                pass  # import may fail due to missing deps; we only care about warnings
-        return [x for x in w if issubclass(x.category, DeprecationWarning)]
-
-    def test_windows_mcp_server_emits_deprecation(self):
-        warns = self._reload_with_warning_capture("windows_client.windows_mcp_server")
-        assert len(warns) >= 1, "Expected DeprecationWarning from windows_mcp_server"
-        messages = " ".join(str(w.message) for w in warns)
-        assert "deprecated" in messages.lower()
-
-    def test_ui_sidebar_emits_deprecation(self):
-        warns = self._reload_with_warning_capture("windows_client.ui_sidebar")
-        assert len(warns) >= 1, "Expected DeprecationWarning from ui_sidebar"
-
-    def test_desktop_automation_emits_deprecation(self):
-        warns = self._reload_with_warning_capture("windows_client.desktop_automation")
-        assert len(warns) >= 1, "Expected DeprecationWarning from desktop_automation"
-
-    def test_client_emits_deprecation(self):
-        """client.py must call warnings.warn with DeprecationWarning at module level."""
-        import pathlib
-
-        src_path = pathlib.Path(__file__).parent.parent / "windows_client" / "client.py"
-        content = src_path.read_text()
-        assert "DeprecationWarning" in content
-        assert "warnings.warn" in content
-
-
 # ===========================================================================
 # I) __init__.py exports
 # ===========================================================================

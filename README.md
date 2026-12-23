@@ -218,7 +218,7 @@ cp .env.example .env            # 先填必填项（NEO4J_PASSWORD 等，缺了 
 docker compose up -d
 ```
 默认起：galaxy（后端）、galaxy-gateway、ollama、neo4j、qdrant、redis、mongodb、minio、nats；
-`--profile full` 再加 oneapi、memos、temporal、agentcpm 等，`--profile webrtc` 加 coturn。
+`--profile full` 再加 oneapi、memos、temporal 等，`--profile webrtc` 加 coturn。
 
 其它编排在 `deploy/compose/`：`full.yml`（全部节点，`python main.py --docker-full`）、`production.yml`（24/7 + 监控）。
 这些文件的相对路径按文件所在目录解析，2026-09-27 前全都指错了地方（构建找不到 Dockerfile、挂载盖成空目录），
@@ -259,11 +259,8 @@ git config --global http.postBuffer    536870912
 # ② 浅克隆（只拉最新一版历史，体积显著减小；后续可 git fetch --unshallow 补全）
 git clone --depth 1 https://github.com/DannyFish-11/ufo-galaxy-realization-v2.git ufo-galaxy
 
-# ③ 还是卡：部分克隆 + 跳过评测数据（external/agentcpm/eval 约 40MB，仅离线评测用，
-#    运行时完全不需要；其余目录全部保留）
-git clone --filter=blob:none --sparse https://github.com/DannyFish-11/ufo-galaxy-realization-v2.git ufo-galaxy
-cd ufo-galaxy
-git sparse-checkout set --no-cone '/*' '!external/agentcpm/eval'
+# ③ 还是卡：部分克隆（文件内容按需再取）
+git clone --filter=blob:none https://github.com/DannyFish-11/ufo-galaxy-realization-v2.git ufo-galaxy
 ```
 
 > git clone 不支持断点续传——中断后重试是从零开始，所以弱网下**优先用 ②/③ 减小体积**，

@@ -177,7 +177,6 @@
 | `GALAXY_TURN_CREDENTIAL` | 空 | 是 | 全部设置 | — |  |
 | `GALAXY_SIGNALING_TIMEOUT_S` | 空 | 是 | 对话里调 | — |  |
 | `GALAXY_ENABLE_WEBRTC_DATA_CHANNEL` | 关 | 是 | 留在面板 | — | 重启 |
-| `GALAXY_ENABLE_WEBRTC` | 关 | 是 | 运维 | — |  |
 | `GALAXY_WEBRTC_TASK_READY_TIMEOUT_S` | 15 | 是 | 不列（内部调参） | — |  |
 | `GALAXY_USE_GATEWAY_FOR_WEBRTC` | 开 | 是 | 内置 | — |  |
 | `GALAXY_TRANSPORT_ADAPTIVE` | 开 | 是 | 内置 | — |  |
@@ -217,7 +216,6 @@
 | `GALAXY_MULTI_DEVICE_DISPATCH_LIMIT` | 8 | 是 | 不列（内部调参） | — |  |
 | `GALAXY_NODE_HEALTH_RETRIES` | 空 | 是 | 对话里调 | — |  |
 | `GALAXY_SLO_HEARTBEAT_WINDOW` | 200 | 是 | 对话里调 | — |  |
-| `GALAXY_ENABLE_LEGACY_MULTIDEVICE` | 关 | 是 | 运维 | — |  |
 
 
 ### 共用底座 NATS 消息总线（第一层的设备 / 在场 / 能力平面，第四层的任务 / worker 平面都走它）
@@ -257,7 +255,7 @@
 | `GALAXY_WORKER_VERSION` | 1.0.0 | 是 | 不列（内部调参） | — |  |
 | `GALAXY_HEARTBEAT_INTERVAL` | 10 | 是 | 对话里调 | 跨设备 |  |
 
-共 80 个键，其中 **0** 个未登记。
+共 78 个键，其中 **0** 个未登记。
 <!-- tables:end -->
 
 ## 五、模块、接口、面板入口
@@ -344,7 +342,7 @@ Mesh 区的 worker 启停与对端清单；设备清单走面板 feed（WebSocke
    （`docs/DUAL_REPO_*` 与 `FOLLOWUP_IMPLEMENTATION_ROADMAP.md` 里还留着同一个旧名字，它们是历史审计快照，不改。）
 10. ~~18 个相关环境变量只在代码里读、没登记。~~ 现在登记在 `core/routes/config_schema_multimachine.py`（默认都抄自代码实际用的值）：
     联邦 3、TURN / STUN 3、Tailscale 3、传输优先级、WebRTC 与可选传输通道 6、mesh 节点号与端口 2、`GALAXY_MULTI_DEVICE_DISPATCH_LIMIT`、
-    `GALAXY_ENABLE_LEGACY_MULTIDEVICE`、worker 的 id 与版本。用户真要为「连不上」去填的（TURN 账号与凭据、STUN、Tailscale 主机与标签、传输优先级）列在面板「网络与端口」，
+    worker 的 id 与版本（其中旧多设备层与旧 WebRTC 直连那两个开关已随代码删除）。用户真要为「连不上」去填的（TURN 账号与凭据、STUN、Tailscale 主机与标签、传输优先级）列在面板「网络与端口」，
     内部调参与逃生口式的开关只登记不列。`GALAXY_TURN_CREDENTIAL` 以前不会被当成密钥（`classify_key` 不认 `_CREDENTIAL` 后缀），现在认，走本机密钥库、不明文进 `.env`。
 11. ~~「跨设备」整档按钮的 `owns` 里有 `NODE_*_URL`。~~ 已去掉：它们是**本机**各节点微服务的 localhost 地址，只用本机时一样要用；
     算跨设备的话，改个本机端口会让「跨设备」按钮亮起「n 项改过」。

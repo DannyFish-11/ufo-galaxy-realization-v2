@@ -285,8 +285,6 @@ CAPABILITY_TIER_REGISTRY: Dict[str, str] = {
     "biometric": CapabilityTier.EXPERIMENTAL.value,
     # Dual-repo E2E (architecture defined, not yet verified)
     "dual_repo_e2e": CapabilityTier.EXPERIMENTAL.value,
-    # Desktop projection (adapter exists but not in main dispatch path)
-    "desktop_projection": CapabilityTier.EXPERIMENTAL.value,
 }
 
 

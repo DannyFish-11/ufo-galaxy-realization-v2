@@ -158,8 +158,7 @@ OpenClawd  ← 主体认知/执行核心
 ufo-galaxy/
 │
 ├── main.py                          # 系统主入口/编排器
-├── unified_launcher.py              # 统一启动器 (L4增强)
-├── launch_desktop.py                # 桌面一体化启动器
+├── launcher/                        # 启动编排（main.py 调用）
 ├── requirements.txt                 # Python 依赖
 ├── .env.example                     # 环境变量模板
 ├── docker-compose.yml               # Docker 编排
@@ -768,7 +767,7 @@ cp .env.example .env
 # 编辑 .env，配置至少一个 LLM API Key
 
 # 6. 启动
-python launch_desktop.py
+python main.py
 ```
 
 ### 8.3 启动方式
@@ -776,11 +775,12 @@ python launch_desktop.py
 **方式一：一体化启动（推荐）**
 
 ```bash
-python launch_desktop.py              # 完整启动
-python launch_desktop.py --check      # 仅环境检查
-python launch_desktop.py --backend    # 仅 Gateway
-python launch_desktop.py --frontend   # 仅 Electron
-python launch_desktop.py --docker     # Docker模式
+python main.py                  # 完整启动
+python main.py --check          # 仅环境检查
+python main.py --backend        # 仅后端
+python main.py --desktop-only   # 仅桌面界面（后端需已运行）
+python main.py --status         # 看现在跑着什么
+python main.py --stop           # 全部停掉
 ```
 
 **方式二：Docker Compose**

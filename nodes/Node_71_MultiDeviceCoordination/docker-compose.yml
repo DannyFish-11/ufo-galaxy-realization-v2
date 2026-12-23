@@ -6,18 +6,6 @@ services:
     container_name: galaxy-node71-coordinator
     ports:
       - "8071:8071"
-    environment:
-      - NODE71_HOST=0.0.0.0
-      - NODE71_PORT=8071
-      - NODE71_NAME=MultiDeviceCoordinator
-      - NODE71_MDNS_ENABLED=true
-      - NODE71_UPNP_ENABLED=true
-      - NODE71_BROADCAST_ENABLED=true
-      - NODE71_BROADCAST_PORT=37021
-      - NODE71_CB_FAILURE_THRESHOLD=5
-      - NODE71_CB_TIMEOUT=30.0
-      - NODE71_RETRY_MAX=3
-      - NODE71_RETRY_BASE_DELAY=1.0
     volumes:
       - node71-data:/app/data
       - node71-logs:/app/logs

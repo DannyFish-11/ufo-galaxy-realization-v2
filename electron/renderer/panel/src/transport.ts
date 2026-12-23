@@ -54,7 +54,7 @@ const POSTURE_FIELDS = [
   'lifecycle', 'previous_lifecycle', 'transition_kind', 'transition_seq',
   'last_transition', 'continuum_phase',
   'is_returning', 'next_phases', 'liminal_activity', 'simulation',
-  'local_chain', 'cross_device_chain', 'world_model', 'perception',
+  'local_chain', 'cross_device_chain', 'perception',
   'hybrid_execution', 'acting', 'stop_key', 'pathway', 'thinking_locus', 'runtime_domain',
   'motion', 'intensity', 'form_signature', 'spatial_presence', 'texture_hint',
   'presence_intensity', 'coherence', 'ambiguity', 'collapse_tendency',

@@ -15,8 +15,6 @@
 #
 # DEPRECATED DUPLICATES (port data in these files is stale):
 #   - config/unified_config.json  (node port fields)
-#   - config/topology.json        (api_url fields)
-#   - config/l4_config.json       (gateway.port field)
 #   - config/api_config.json      (base_url fields)
 #
 # RETIRED (no longer a duplicate — physically deleted):
@@ -1261,7 +1259,6 @@ docker_host_ports:
     unified_launcher: 9000
     gateway: 9000
     memos: 8180
-    agentcpm: 8401
     oneapi: 3001
     grafana: 3000
     minio_api: 9002

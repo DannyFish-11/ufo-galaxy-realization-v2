@@ -385,36 +385,6 @@ def test_O02_galaxy_orchestrator_graph_contributor_value() -> None:
 # ===========================================================================
 
 
-def test_P01_unified_orchestrator_graph_contributor_importable() -> None:
-    """Verify the sentinel is present in the unified_orchestrator source file."""
-    import os
-
-    path = os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "fusion",
-        "unified_orchestrator.py",
-    )
-    with open(path) as f:
-        source = f.read()
-    assert "UNIFIED_ORCHESTRATOR_GRAPH_CONTRIBUTOR" in source
-
-
-def test_P02_unified_orchestrator_graph_contributor_value() -> None:
-    """Verify the sentinel value contains the expected substring."""
-    import os
-
-    path = os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "fusion",
-        "unified_orchestrator.py",
-    )
-    with open(path) as f:
-        source = f.read()
-    assert '"UNIFIED_ORCHESTRATOR' in source or "'UNIFIED_ORCHESTRATOR" in source
-
-
 # ===========================================================================
 # Q) Terminal state nodes reflected in snapshot
 # ===========================================================================

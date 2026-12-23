@@ -90,8 +90,6 @@ GALAXY_MODE=production
 | `GALAXY_NATS_URL` | No | `nats://localhost:4222` | NATS control-plane URL. Unset → NATS disabled (no-op). |
 | `GALAXY_MASTER_BRAIN_ENABLED` | No | `1` | Enable the master brain coordinator. |
 | `GALAXY_TRACE_SAMPLE_RATE` | No | `1.0` | Fraction of requests to trace (0.0 – 1.0). |
-| `GALAXY_ENABLE_WEBRTC` | No | `1` | Enable WebRTC signalling proxy. |
-| `GALAXY_ENABLE_MQTT` | No | `0` | Enable MQTT bridge. |
 | `GALAXY_TRANSPORT_PRIORITY` | No | `ws` | Preferred transport: `ws` \| `nats` \| `http`. |
 
 ### Minimal working example (gateway)
@@ -120,7 +118,6 @@ GALAXY_TLS_KEY=
 | `GALAXY_TURN_CREDENTIAL` | No | — | TURN server credential (password). |
 | `GALAXY_TAILSCALE_ENABLED` | No | `0` | Enable Tailscale overlay network for device mesh. |
 | `GALAXY_TAILSCALE_HOST` | No | — | Tailscale host for this node. |
-| `GALAXY_ENABLE_SCRCPY` | No | `0` | Enable scrcpy screen-mirror over WS. |
 
 ### Minimal working example (Android bridge)
 
@@ -338,9 +335,6 @@ The table below consolidates the variables most commonly needed:
 | `GALAXY_TRACE_SAMPLE_RATE` | gateway | INFO | `1.0` |
 | `GALAXY_TRANSPORT_PRIORITY` | gateway | INFO | `ws` |
 | `GALAXY_TAILSCALE_ENABLED` | gateway | INFO | `0` |
-| `GALAXY_ENABLE_WEBRTC` | gateway | INFO | `1` |
-| `GALAXY_ENABLE_MQTT` | gateway | INFO | `0` |
-| `GALAXY_ENABLE_SCRCPY` | gateway | INFO | `0` |
 | `KB_VECTOR_BACKEND` | core | INFO | `local` |
 | `GITHUB_TOKEN` | core | INFO | — |
 

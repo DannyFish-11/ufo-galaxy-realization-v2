@@ -18,63 +18,6 @@ import warnings
 
 import pytest
 
-# ===========================================================================
-# Step 3 — Hard-fail stubs raise RuntimeError on import
-# ===========================================================================
-
-_LEGACY_MODULES = [
-    "windows_client.windows_mcp_server",
-    "windows_client.ui_sidebar",
-    "windows_client.client",
-    "windows_client.desktop_automation",
-]
-
-
-class TestLegacyHardFail:
-    """Each legacy Windows module must raise RuntimeError when imported."""
-
-    @pytest.mark.parametrize("module_name", _LEGACY_MODULES)
-    def test_raises_runtime_error_on_import(self, module_name: str):
-        # Ensure a clean import each time.
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-
-        with warnings.catch_warnings(record=True):
-            warnings.simplefilter("always")
-            with pytest.raises(RuntimeError) as exc_info:
-                importlib.import_module(module_name)
-
-        # The error message must guide the user to the replacement.
-        msg = str(exc_info.value).lower()
-        assert (
-            "windows_aip_client" in msg or "arbiter" in msg or "execution" in msg
-        ), f"{module_name}: RuntimeError message should mention the replacement path"
-
-    @pytest.mark.parametrize("module_name", _LEGACY_MODULES)
-    def test_deprecation_warning_still_emitted(self, module_name: str):
-        """DeprecationWarning must be emitted BEFORE the RuntimeError fires."""
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            with pytest.raises(RuntimeError):
-                importlib.import_module(module_name)
-
-        dep_warns = [x for x in w if issubclass(x.category, DeprecationWarning)]
-        assert len(dep_warns) >= 1, f"{module_name}: expected DeprecationWarning before RuntimeError"
-
-    def test_client_source_contains_deprecation_warning(self):
-        """Sanity-check: client.py source still contains warnings.warn."""
-        src = (pathlib.Path(__file__).parent.parent / "windows_client" / "client.py").read_text()
-        assert "DeprecationWarning" in src
-        assert "warnings.warn" in src
-
-
-# ===========================================================================
-# Step 5 — RuntimeDomain enum and ContinuumState.runtime_domain
-# ===========================================================================
-
 from core.continuum import RuntimeDomain as RuntimeDomainFromInit
 from core.continuum.types import (
     ContinuumPhase,
@@ -82,6 +25,15 @@ from core.continuum.types import (
     RuntimeDomain,
     TriStatePhase,
 )
+
+# ===========================================================================
+# Step 3 — Hard-fail stubs raise RuntimeError on import
+# ===========================================================================
+
+
+# ===========================================================================
+# Step 5 — RuntimeDomain enum and ContinuumState.runtime_domain
+# ===========================================================================
 
 
 class TestRuntimeDomainEnum:

@@ -27,7 +27,7 @@ Validates that:
 18.  get_device_telemetry uses UDM data when device present in UDM.
 19.  get_device_telemetry falls back to compat cache when UDM absent.
 20.  get_device_telemetry returns 404 when neither source has device.
-21.  transfer_file uses canonical check for both source and target.
+21.  Canonical check covers both devices of a pair.
 22.  discover_devices returns UDM devices (not only compat cache).
 23.  discover_devices supplements with compat cache devices not in UDM.
 24.  get_device_readiness does NOT import registered_devices at any point.
@@ -55,7 +55,7 @@ Test index
  18.  get_device_telemetry uses UDM data when available.
  19.  get_device_telemetry falls back to compat cache on UDM miss.
  20.  get_device_telemetry 404 when neither source has device.
- 21.  transfer_file canonical check (UDM device passes, unknown device 404).
+ 21.  canonical check for a device pair (UDM device passes, unknown device 404).
  22.  discover_devices includes UDM-only device.
  23.  discover_devices supplements with compat-only device.
  24.  device_readiness module does not reference registered_devices.
@@ -412,11 +412,11 @@ class TestGetDeviceTelemetryCanonical(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# 21. transfer_file canonical check
+# 21. canonical check for a pair of devices
 # ---------------------------------------------------------------------------
 
 
-class TestTransferFileCanonical(unittest.TestCase):
+class TestDevicePairCanonical(unittest.TestCase):
     def test_21_canonical_check_for_both_devices(self):
         from core.routes.devices import _is_device_registered_canonical
 

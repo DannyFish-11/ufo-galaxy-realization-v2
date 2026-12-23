@@ -1136,17 +1136,6 @@ def get_vision_pipeline(config: Optional[Dict] = None) -> VisionPipeline:
     return _pipeline_instance
 
 
-async def understand_screen(
-    image_base64: Optional[str] = None,
-    image_path: Optional[str] = None,
-    mode: str = "full",
-    task_context: str = "",
-) -> VisionResult:
-    """便捷函数：理解屏幕"""
-    pipeline = get_vision_pipeline()
-    return await pipeline.understand(image_base64, image_path, mode, task_context)
-
-
 async def find_element(
     description: str,
     image_base64: Optional[str] = None,

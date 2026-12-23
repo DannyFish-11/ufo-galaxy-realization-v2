@@ -9,7 +9,7 @@
   },
   "_rule_of_thumb": "写 reason 时回答一句『为什么它不该被改』,而不是『它不重要』。答不上来的,就应该去改代码而不是记在这里。",
   "_measured_at": "PR #1641 run a96371f:本 PR 新引入的告警只剩这 1 条。此前 a4f8679 上 7 条,其中 6 条 py/path-injection 在 core/github_addon_integration.py —— 那是拆分时把落点校验落在了下游造成的真洞,已改掉并核实消失。更早 01e0bfd 上 10 条,9 条 py/path-injection 同样已改掉。同轮台账维护:py/full-ssrf 的 8 条行号照 SARIF 更新;py/clear-text-logging-sensitive-data 的 10 条已不在结果里,按规矩删除 —— 没有定位到是哪次上游改动让它们消失的,只核实了它们确实不在当轮结果里。",
-  "total_recorded": 20,
+  "total_recorded": 17,
   "findings": [
     {
       "rule": "py/full-ssrf",
@@ -38,26 +38,15 @@
     },
     {
       "rule": "py/bind-socket-all-network-interfaces",
-      "count": 2,
+      "count": 1,
       "status": "by-design",
       "locations": [
-        "core/adapters/udp_adapter.py:159",
-        "galaxy_gateway/p2p_connector.py:143"
+        "core/adapters/udp_adapter.py:159"
       ],
-      "reason": "带 SO_BROADCAST 的局域网发现监听与 STUN 客户端。广播包只送到绑通配地址的 socket;STUN 要让 NAT 看到真实出口映射,本地端口得对所有接口开着等回包。绑 127.0.0.1 不是修复,是把跨设备发现关掉。已做的改进是把这个**隐式常量**变成显式可配的决定:core/net_bind.discovery_bind_host() 读 GALAXY_DISCOVERY_BIND_HOST,默认仍为 0.0.0.0(改默认值会让绝大多数用户升级后设备发现悄悄失效),部署在公网机器上时可收窄到某块网卡。改完 CodeQL 仍会报,这是预期的 —— 它看到的还是一个可能为 0.0.0.0 的值流进 bind()。补充一点核过的事:告警文案里还提到该值可能是空串 ''。那是 CodeQL 把 os.getenv(名字, \"\") 的默认字面量顺着数据流带了下来,它没有精确建模函数里 `if not host: return default` 那道拦截。穷举过('' / 空格 / 制表符 / 换行 / 混合空白 / 未设置)六种取值,返回的都是 0.0.0.0,能返回空串的路径不存在;这一点由 tests/test_codeql_ledger_and_net_bind.py 的 test_blank_values_fall_back_to_default 钉着。",
+      "reason": "带 SO_BROADCAST 的局域网发现监听。广播包只送到绑通配地址的 socket。绑 127.0.0.1 不是修复,是把跨设备发现关掉。已做的改进是把这个**隐式常量**变成显式可配的决定:core/net_bind.discovery_bind_host() 读 GALAXY_DISCOVERY_BIND_HOST,默认仍为 0.0.0.0(改默认值会让绝大多数用户升级后设备发现悄悄失效),部署在公网机器上时可收窄到某块网卡。改完 CodeQL 仍会报,这是预期的 —— 它看到的还是一个可能为 0.0.0.0 的值流进 bind()。补充一点核过的事:告警文案里还提到该值可能是空串 ''。那是 CodeQL 把 os.getenv(名字, \"\") 的默认字面量顺着数据流带了下来,它没有精确建模函数里 `if not host: return default` 那道拦截。穷举过('' / 空格 / 制表符 / 换行 / 混合空白 / 未设置)六种取值,返回的都是 0.0.0.0,能返回空串的路径不存在;这一点由 tests/test_codeql_ledger_and_net_bind.py 的 test_blank_values_fall_back_to_default 钉着。",
       "guarded_by": [
         "tests/test_net_bind.py"
       ]
-    },
-    {
-      "rule": "py/bind-socket-all-network-interfaces",
-      "count": 2,
-      "status": "by-design",
-      "locations": [
-        "nodes/Node_71_MultiDeviceCoordination/core/device_discovery.py:142",
-        "nodes/Node_71_MultiDeviceCoordination/core/device_discovery.py:521"
-      ],
-      "reason": "这两处是**多播**接收(紧跟着 IP_ADD_MEMBERSHIP 加组),绑的是空串即 INADDR_ANY。多播接收在 Linux 上必须绑通配地址,绑具体 IP 会收不到组播 —— 所以这里刻意**不**接 GALAXY_DISCOVERY_BIND_HOST:让一个开关同时管单播广播和多播,会出现『为了收窄前者而静默弄坏后者』的情形,那比现在更糟。真要限定多播接口,该改的是 mreq 里的 INADDR_ANY(IP_MULTICAST_IF),那是另一件事,有真实的破坏风险,不在本轮范围。"
     },
     {
       "rule": "py/bind-socket-all-network-interfaces",

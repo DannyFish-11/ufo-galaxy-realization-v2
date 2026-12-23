@@ -18,15 +18,6 @@ This document describes the dependency management strategy for the Galaxy Realiz
 | `requirements.txt` | Module-specific dependencies | Each submodule |
 | `requirements-lock.txt` | Complete locked dependencies | Project root |
 
-### Module-Specific Requirements
-
-| Module | Path | Dependencies Count |
-|--------|------|-------------------|
-| AgentCPM Eval | `external/agentcpm/eval/eval_data/` | 49 packages |
-| Learning System | `enhancements/learning/` | 16 packages |
-| Multi-Device Coordination | `enhancements/multidevice/` | 17 packages |
-| Dashboard Backend | `dashboard/backend/` | 5 packages |
-
 ## Version Pinning Strategy
 
 ### Principles
@@ -106,19 +97,6 @@ The following packages are used across multiple modules:
 ```bash
 # From project root
 pip install -r requirements-lock.txt
-```
-
-### Install Module-Specific Dependencies
-
-```bash
-# Learning System
-pip install -r enhancements/learning/requirements.txt
-
-# Multi-Device Coordination
-pip install -r enhancements/multidevice/requirements.txt
-
-# Dashboard Backend
-pip install -r dashboard/backend/requirements.txt
 ```
 
 ### Virtual Environment Setup

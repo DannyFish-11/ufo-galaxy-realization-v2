@@ -71,22 +71,6 @@ class TestSQLInjectionPrevention(unittest.TestCase):
 # =============================================================================
 
 
-class TestCommandInjectionPrevention(unittest.TestCase):
-    """测试命令注入防护"""
-
-    def test_android_list_packages_no_pipe_injection(self):
-        """android_granular_adapter 不应使用 shell 管道"""
-        import inspect
-
-        from galaxy_gateway.android_granular_adapter import AndroidGranularAdapter
-
-        source = inspect.getsource(AndroidGranularAdapter._handle_list_packages)
-        # 确保不再有 shell 管道
-        self.assertNotIn("| grep", source)
-        # 确保使用 Python 侧过滤
-        self.assertIn("if filter_str in p", source)
-
-
 # =============================================================================
 # 路径穿越防护
 # =============================================================================

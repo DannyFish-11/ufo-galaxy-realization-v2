@@ -2,14 +2,11 @@
 
 要解决什么
 ----------
-CodeQL 的 ``py/bind-socket-all-network-interfaces`` 在本仓报了 5 处
-``bind("0.0.0.0", …)``。逐条看下来,它们**都不是笔误**:
+CodeQL 的 ``py/bind-socket-all-network-interfaces`` 会报 ``bind("0.0.0.0", …)``。
+留下来的这些**不是笔误**:
 
 * ``core/adapters/udp_adapter.py`` —— 带 ``SO_BROADCAST`` 的局域网发现监听。
   广播包只会送到绑了通配地址的 socket,绑具体 IP 就收不到,功能直接没了。
-* ``galaxy_gateway/p2p_connector.py`` —— STUN 客户端。要让 NAT 看到真实的
-  出口映射,本地端口必须对所有接口开着等回包。
-* ``nodes/Node_71_MultiDeviceCoordination`` 的两处 —— 同类的设备发现。
 
 也就是说"改成 127.0.0.1"不是修复,是把跨设备发现关掉 —— 而跨设备正是这套系统
 存在的理由。

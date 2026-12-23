@@ -566,13 +566,6 @@ class AIPTransport:
             return json.loads(message)
         raise ValueError(f"Unsupported message type: {type(message)}")
 
-    async def close_all(self) -> None:
-        for adapter in list(self._adapters.values()):
-            try:
-                await adapter.close()
-            except Exception as e:
-                logger.debug("Error closing adapter '%s': %s", adapter.transport_type, e)
-
 
 # ---------------------------------------------------------------------------
 # 全局单例

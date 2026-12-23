@@ -39,7 +39,6 @@ DATA_FILES = [
     ("enhancements", "enhancements"),
     ("core", "core"),
     ("config", "config"),
-    ("fusion", "fusion"),
     ("galaxy_gateway", "galaxy_gateway"),
     ("ui_components", "ui_components"),
     ("system_integration", "system_integration"),

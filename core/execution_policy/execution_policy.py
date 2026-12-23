@@ -17,7 +17,7 @@ combination of existing system signals:
   * :class:`~core.continuum.types.TriStatePhase`
   * :class:`~core.continuum.types.RuntimeDomain`
   * :class:`~core.orchestration_authority.AuthorityRole`
-  * :class:`~core.return_intelligence.ReturnSummary` / return pressure
+  * ``ReturnSummary``-shaped object / return pressure
   * optional :class:`~core.execution_observability.ExecutorLevel` context
 
 Design rules
@@ -102,7 +102,7 @@ class ExecutionPolicy:
         contributed to this policy (``None`` if not available).
     return_pressure
         A normalised [0.0, 1.0] measure of current return/receding pressure
-        derived from the :class:`~core.return_intelligence.ReturnSummary`.
+        derived from the ``ReturnSummary``-shaped object.
         ``0.0`` = no return pressure; ``1.0`` = maximum return pressure.
     """
 

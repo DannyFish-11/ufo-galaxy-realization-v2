@@ -15,7 +15,6 @@ Routes:
   POST   /api/v1/devices/parallel              - 并行多设备命令
   POST   /api/v1/devices/discover-active       - 触发主动设备发现
   GET    /api/v1/devices/{device_id}/telemetry  - 设备遥测数据
-  POST   /api/v1/devices/transfer              - 跨设备文件传输
   GET    /api/v1/devices/runtime-hosts         - PR-30: 列出所有设备的 Local Runtime Host 摘要
   GET    /api/v1/devices/{device_id}/runtime-host - PR-30: 获取单个设备的 Local Runtime Host 合约
 """
@@ -895,52 +894,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 "capabilities": info.get("capabilities", []),
             }
         return JSONResponse(telemetry)
-
-    # ─────── 跨设备文件传输 ─────────
-
-    class FileTransferRequest(BaseModel):
-        source_device: str = Field(..., description="源设备 ID")
-        target_device: str = Field(..., description="目标设备 ID")
-        file_path: str = Field(..., description="源设备上的文件路径")
-        target_path: str = Field(default="", description="目标设备上的保存路径（空则使用默认）")
-
-    @router.post("/api/v1/devices/transfer", dependencies=_OPERATOR)
-    async def transfer_file(req: FileTransferRequest):
-        """跨设备文件传输
-
-        PR-3: Device existence is checked via UDM (SSOT) first.
-        The registered_devices compat cache is a non-authoritative fallback.
-        """
-        for did in [req.source_device, req.target_device]:
-            if not _is_device_registered_canonical(did):
-                raise HTTPException(status_code=404, detail=f"设备 {did} 未注册")
-
-        transfer_id = str(uuid.uuid4())[:8]
-        transfer_msg = {
-            "version": "3.0",
-            "message_id": transfer_id,
-            "type": "FILE_TRANSFER",
-            "device_id": req.source_device,
-            "payload": {
-                "source_device": req.source_device,
-                "target_device": req.target_device,
-                "file_path": req.file_path,
-                "target_path": req.target_path,
-            },
-            "timestamp": datetime.now().isoformat(),
-        }
-
-        sent = await connection_manager.send_to_device(req.source_device, transfer_msg)
-        return JSONResponse(
-            {
-                "success": sent,
-                "transfer_id": transfer_id,
-                "source": req.source_device,
-                "target": req.target_device,
-                "file": req.file_path,
-                "message": "传输请求已发送" if sent else "源设备离线",
-            }
-        )
 
     @router.get("/api/v1/devices/{device_id}/runtime-host", dependencies=_OPERATOR)
     async def get_device_runtime_host(device_id: str):

@@ -9,14 +9,13 @@ bridges, and adapter modules that were developed alongside the core system.
 
 ## Current state
 
-Most sub-modules in `enhancements/` provide bridges or perception adapters that
-are candidates for integration into `core/` or retirement.
-
-The following path is **hard-disabled** (PR-3):
+On 2026-12-23 everything that was superseded or never ran was deleted. What is left:
 
 | Path | Status |
 |------|--------|
-| `enhancements/clients/windows_client/run_ui.py` | **HARD-DISABLED** — targeted the retired legacy chat/sidebar client. Raises `DeprecationWarning` on import. |
+| `coding/` | used by Node_130 and `core/self_improvement.py` |
+| `reasoning/autonomous_coder.py` | used by Node_112 SelfHealing |
+| `git/`, `orchestration/` | **not wired** — kept until the owner decides |
 
 ## Active Windows direction
 
@@ -31,8 +30,8 @@ The canonical Windows-facing runtime assets are:
 - Must not define the primary desktop interaction philosophy
 - Must not maintain a parallel source of truth for system state
 - Must not be treated as the canonical replacement for `core/`
-- Clients sub-directory (`enhancements/clients/`) must not be revived for
-  legacy Windows client use cases
+- Code that was **hard-disabled** before and is deleted now must not come back
+  (`scripts/check_legacy_regression.py` fails CI if it does)
 
 ## Migration guidance
 

@@ -149,39 +149,9 @@ class TestStartL4FullyRemoved:
 # ===========================================================================
 
 
-class TestHardDisabledStubsUnchanged:
-    """Regression: windows_client hard-disabled stubs still raise RuntimeError."""
-
-    @pytest.mark.parametrize(
-        "module_name",
-        [
-            "windows_client.client",
-            "windows_client.ui_sidebar",
-            "windows_client.desktop_automation",
-            "windows_client.windows_mcp_server",
-            "windows_client.main",
-            "windows_client.windows_client_integrated",
-            "windows_client.key_listener",
-        ],
-    )
-    def test_module_still_hard_disabled(self, module_name):
-        assert _import_raises_runtime_error(
-            module_name
-        ), f"{module_name} must still raise RuntimeError on import (hard-disabled stub)"
-
-
 # ===========================================================================
 # 5. TestRunUiStillHardDisabled
 # ===========================================================================
-
-
-class TestRunUiStillHardDisabled:
-    """Regression: enhancements run_ui.py still raises RuntimeError."""
-
-    def test_run_ui_still_hard_disabled(self):
-        assert _import_raises_runtime_error(
-            "enhancements.clients.windows_client.run_ui"
-        ), "enhancements/clients/windows_client/run_ui.py must still be hard-disabled"
 
 
 # ===========================================================================
@@ -207,11 +177,6 @@ class TestLegacyMarkerFiles:
 
     def test_enhancements_legacy_transition_md(self):
         assert (_ROOT / "enhancements" / "LEGACY_TRANSITION.md").exists()
-
-    def test_windows_client_legacy_dir_exists(self):
-        assert (
-            _ROOT / "windows_client" / "_legacy"
-        ).is_dir(), "windows_client/_legacy/ directory must exist (PR-3 isolation)"
 
 
 # ===========================================================================

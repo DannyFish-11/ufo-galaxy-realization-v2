@@ -707,7 +707,7 @@ python scripts/check_assessment_freshness.py
   `POST /api/v1/agents/linux/servers/{id}/execute`（在登记过的服务器上跑命令）与 `/api/v1/agents/sandbox/execute` —— 这两组是
   从网关并过来的，在网关 app 上它们在全局 Bearer 中间件后面，而后端这个 app 没有那层中间件；还有人在环的「批准」本身、给手机
   下命令、派发任务、对话记忆卡片（读）。现在除健康检查 / 文档 / 可观测 / 设备自注册外都要令牌，不带令牌能调的写接口只剩
-  设备自注册与心跳、参与方（端点自己核验入口令牌）、配对、OAuth 登录；`test_every_write_needs_a_token_unless_listed` 逐条扫，
+  设备自注册与心跳、参与方（端点自己核验入口令牌）、配对；`test_every_write_needs_a_token_unless_listed` 逐条扫，
   新加的写接口忘了挂鉴权会红。真跑：局域网地址不带令牌全部 401，带本机令牌照常；面板与 Electron 主进程每个请求本来就带令牌。
 - **「保存设置」把进程这一次推出来的值钉进 `.env`**：真跑（`--backend -v`）在面板上存一个 Key，`.env` 里多出
   `GALAXY_SKIP_ELECTRON=1`（之后正常启动也不开桌面窗口）、`GALAXY_VERBOSE=1`、`GALAXY_NATS_URL=nats://localhost:4222`（非空就算
@@ -736,7 +736,7 @@ python scripts/check_assessment_freshness.py
 
 - **不带令牌能读的接口（约 100 条）**：后端这个 app 没有网关那层全局 Bearer 中间件，读接口里有审计轨迹（带对话原文）、上下文层、
   设备列表与设备细节、运行时投影、隔离队列、SSE 事件流、可观测与监控两组。现在不带令牌能读的只剩健康检查、`/metrics`、客户端
-  配置发现（`GET /api/v1/config`）、OAuth 登录那几条；`test_every_read_needs_a_token_unless_listed` 逐条扫，新加的读接口忘了挂鉴权
+  配置发现（`GET /api/v1/config`）；`test_every_read_needs_a_token_unless_listed` 逐条扫，新加的读接口忘了挂鉴权
   会红。启动横幅里那条「状态面板」链接（指向投影接口，浏览器直接打开会 401）一并去掉。真跑：局域网地址不带令牌全部 401。
 - **冒用设备号改资料**：设备号就写在请求体里。成员不带凭据来重新登记，原先拿请求里报的名字 / 类型 / 能力覆盖 UDM 与能力表 ——
   冒用一台手机的设备号就能改它的名字、给它添上没有的能力。现在只认已登记的（报到照收），改资料要主人的令牌。新旧两个登记口同一条规则。

@@ -356,18 +356,6 @@ class TestAuditCleanDirectory:
             findings = mod.scan_repo(Path(tmpdir))
         assert findings == []
 
-    def test_v2_import_in_non_allowed_file_produces_finding(self) -> None:
-        mod = _import_audit()
-        with tempfile.TemporaryDirectory() as tmpdir:
-            bad_file = Path(tmpdir) / "bad_module.py"
-            bad_file.write_text(
-                "from galaxy_gateway.aip_protocol_v2 import something\n",
-                encoding="utf-8",
-            )
-            findings = mod.scan_repo(Path(tmpdir))
-        assert len(findings) == 1
-        assert findings[0].kind == "forbidden_v2_import"
-
     def test_allowed_dir_prefix_skips_scan(self) -> None:
         mod = _import_audit()
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -407,11 +395,6 @@ class TestCIWorkflowJobs:
         ci = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
         content = ci.read_text(encoding="utf-8")
         assert "ssot-udm-conformance:" in content, "ssot-udm-conformance job missing from ci.yml"
-
-    def test_ci_has_v3_protocol_guard(self) -> None:
-        ci = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
-        content = ci.read_text(encoding="utf-8")
-        assert "v3-protocol-guard:" in content
 
 
 # ---------------------------------------------------------------------------

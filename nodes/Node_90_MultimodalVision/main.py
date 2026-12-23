@@ -147,12 +147,6 @@ def load_image(image_path: Optional[str] = None, image_base64: Optional[str] = N
     else:
         raise HTTPException(status_code=400, detail="Provide image_path or image_base64")
 
-def image_to_base64(image: Image.Image) -> str:
-    """图片转 Base64"""
-    buffered = io.BytesIO()
-    image.save(buffered, format="PNG")
-    return base64.b64encode(buffered.getvalue()).decode()
-
 async def call_node(url: str, endpoint: str, data: dict) -> dict:
     """调用其他节点"""
     try:

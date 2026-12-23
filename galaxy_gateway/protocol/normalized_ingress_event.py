@@ -100,7 +100,6 @@ class IngressEventKind:
     CAPABILITY_REPORT: str = "capability_report"
     AGENT_STATUS: str = "agent_status"
     DELEGATED_EXECUTION_SIGNAL: str = "delegated_execution_signal"
-    FILE_TRANSFER: str = "file_transfer"
     PEER_ANNOUNCE: str = "peer_announce"
     PEER_EXCHANGE: str = "peer_exchange"
     MESH_TOPOLOGY: str = "mesh_topology"
@@ -167,7 +166,6 @@ class IngressEventKind:
         CAPABILITY_REPORT,
         AGENT_STATUS,
         DELEGATED_EXECUTION_SIGNAL,
-        FILE_TRANSFER,
         PEER_ANNOUNCE,
         PEER_EXCHANGE,
         MESH_TOPOLOGY,

@@ -13,7 +13,6 @@ from entrypoint_role_contract import (
     ENTRYPOINT_ROLE_CONTRACT_SENTINEL,
     ENTRYPOINT_ROLE_REGISTRY,
     LEGACY_DOCKER_LAUNCHER_ENTRY_ID,
-    LEGACY_WINDOWS_RUN_UI_ENTRY_ID,
     MAIN_ENTRY_ID,
     PRIMARY_STARTUP_CHAIN,
     UNIFIED_LAUNCHER_ENTRY_ID,
@@ -69,7 +68,6 @@ def test_compat_fallback_legacy_entries_are_not_main():
     assert compat_entries
     assert all(record.non_main_reason for record in compat_entries)
     assert ensure_entrypoint_role(LEGACY_DOCKER_LAUNCHER_ENTRY_ID, EntrypointRole.COMPAT_FALLBACK_LEGACY)
-    assert ensure_entrypoint_role(LEGACY_WINDOWS_RUN_UI_ENTRY_ID, EntrypointRole.COMPAT_FALLBACK_LEGACY)
 
 
 def test_android_v2_mainline_bridge_anchors_are_present():
@@ -140,13 +138,7 @@ def test_snapshot_reports_single_main_and_android_anchor():
     assert snap["role_counts"]["unique_main"] == 1
 
 
-def test_legacy_launchers_point_to_main_py_first():
-    run_ui_src = _read("enhancements/clients/windows_client/run_ui.py")
-    assert "Authoritative startup path: python main.py" in run_ui_src
-    # "还有第二条直接调用路径"这句已经不成立了：unified_launcher.py 已删除，
-    # main.py 是唯一入口。指路只剩一条，这正是统一的目的。
-    assert "unified_launcher" not in run_ui_src, "不该再指向已删除的启动器"
-
+def test_no_third_launcher_shell():
     # 融合(域7):scripts/launcher_v2.py(自述非权威、仅 subprocess 转发 main.py 的
     # 死 shim)已删除——入口收敛,不再保留第三个入口壳。
     import pathlib as _pl

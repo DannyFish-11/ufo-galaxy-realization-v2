@@ -38,8 +38,7 @@ launcher/                   ← authoritative startup package (PR-5)
 > removed.  They were compatibility wrappers that simply delegated to
 > `unified_launcher.py` with a `DeprecationWarning`.  All startup logic belongs
 > in `launcher/`.  See `docs/LEGACY_PURGE_HARDENING.md` for the complete purge
-> audit.  The L4 runtime classes are now canonical in
-> `core.galaxy_main_loop_l4_enhanced`.
+> audit.  The L4 loop itself was deleted on 2026-12-23.
 
 ---
 

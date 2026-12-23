@@ -10,17 +10,10 @@
   - 没有任何脚本 / CI / Makefile 启动它;
   - 只在几份历史报告里被当作独立入口提到(``python integration/websocket_server.py``)。
 
-**没有删** ``core/galaxy_main_loop_l4_enhanced.py`` 与
-``enhancements/reasoning/autonomous_planner.py``,因为仓库自己的治理层把前者
-声明为 **canonical**:``scripts/validate_runtime.py``(跑在 node-governance
-CI 门里)断言它必须可导入,``audit/final_validation_probe.py`` 把它列为
-CRITICAL。删它等于当场打破一个今天就在跑的门,并推翻仓库自己写下的结论 ——
-那是一个治理决策,不是清理动作。
-
-**也没有删** ``AutonomousPlanner.update_plan``:它虽然零调用方,但自带完整的
-设计分析(天然接入点在哪、为什么没接 —— ``ActionExecutor.execute_plan()``
-从第 0 项重跑、不支持断点续跑,替换动作会让已成功的动作连副作用再跑一遍)。
-那是**有意保留的预留 API**,不是忘了接的死代码;删掉等于把分析一起销毁。
+2026-12-23 起 ``core/galaxy_main_loop_l4_enhanced.py`` 与整套 ``enhancements/reasoning``
+规划器也删了。先前留着它们只因为 ``validate_runtime.py`` 断言前者必须可导入;
+所有者看过「常驻注意力循环 → OpenClawd 已经是唯一在跑的那一套」的清单后决定删除,
+那条断言随之撤掉。
 
 ## 这些用例守什么
 
@@ -32,8 +25,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-
-import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 DELETED = "integration/websocket_server.py"
@@ -77,50 +68,12 @@ def test_no_doc_tells_you_to_run_it():
     assert not offenders, "文档里仍教人启动一个已删除的文件:\n" + "\n".join(offenders)
 
 
-def test_l4_module_docstring_no_longer_claims_a_server_drives_it():
-    """L4 模块的文档原本写着"服务端:integration/websocket_server.py 通过
-    get_galaxy_loop() 驱动"。那个服务端已经没了,这句话就成了假话 ——
-    删代码不同步删说法,下一个人照样会以为它在跑。"""
-    src = (REPO / "core" / "galaxy_main_loop_l4_enhanced.py").read_text(encoding="utf-8")
-    head = src[: src.index('"""', 3)]
-
-    # 断言的是**语义**,不是"别提那个文件名"—— 新文档恰恰要提它,才说得清
-    # "原先由它驱动、现在没有了"。所以查的是那两句如实交代。
-    assert "服务端:    **当前没有**" in head, "必须明说现在没有服务端在驱动它"
-    assert "生产路径不可达" in head, "应如实写明本模块当前生产不可达"
-
-
-# ── 保留物的理由也要钉住,免得下次被当成"漏删"顺手清掉 ──────────────
-
-
-def test_canonical_l4_module_is_kept_because_governance_requires_it():
-    """治理层声明它 canonical 且 CI 断言可导入 —— 这条用例是防止后来者
-    (包括我自己)把"零生产调用方"当成"可以删"的理由。"""
-    import importlib
-
-    assert importlib.import_module("core.galaxy_main_loop_l4_enhanced") is not None
-
-    validate = (REPO / "scripts" / "validate_runtime.py").read_text(encoding="utf-8")
-    assert "core.galaxy_main_loop_l4_enhanced" in validate, "治理断言不该被一并删掉"
-
-
-def test_update_plan_is_kept_and_still_explains_why_it_has_no_callers():
-    """``update_plan`` 零调用方,但它是**有意保留的预留 API**,不是死代码。
-
-    判据是它自己那段文档:说明了天然接入点、以及不接的真实阻碍
-    (执行器不支持断点续跑)。哪天有人删掉方法或删掉这段说明,这里会红 ——
-    因为那样一来"为什么没接"就又变回一个没人知道答案的问题了。
-    """
-    from enhancements.reasoning.autonomous_planner import AutonomousPlanner
-
-    doc = AutonomousPlanner.update_plan.__doc__ or ""
-    assert "当前全仓没有调用方" in doc
-    assert "不支持从失败点续跑" in doc, "不接的真实原因必须留在文档里"
-
-
-@pytest.mark.parametrize("method", ["create_plan", "update_decision_weights"])
-def test_still_used_planner_methods_survive(method):
-    """这两个有真实测试调用方,清理不该误伤。"""
-    from enhancements.reasoning.autonomous_planner import AutonomousPlanner
-
-    assert callable(getattr(AutonomousPlanner, method))
+def test_the_l4_loop_is_gone_and_nothing_imports_it():
+    assert not (REPO / "core" / "galaxy_main_loop_l4_enhanced.py").exists()
+    offenders = [
+        str(path.relative_to(REPO))
+        for path in REPO.rglob("*.py")
+        if not {".git", "__pycache__", "node_modules", ".venv"} & set(path.parts)
+        and re.search(r"^\s*(from|import)\s+core\.galaxy_main_loop_l4", path.read_text("utf-8", "ignore"), re.MULTILINE)
+    ]
+    assert not offenders, f"仍有文件 import 已删除的 L4 循环: {offenders}"

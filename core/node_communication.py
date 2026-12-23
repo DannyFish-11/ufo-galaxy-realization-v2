@@ -267,11 +267,6 @@ class LoadBalancer:
         self.node_loads: Dict[str, float] = {}  # node_id -> load_score
         self._lock = asyncio.Lock()
 
-    async def update_load(self, node_id: str, load_score: float) -> None:
-        """更新节点负载"""
-        async with self._lock:
-            self.node_loads[node_id] = load_score
-
     async def select_node(self, candidates: List[str]) -> Optional[str]:
         """使用加权随机选择节点"""
         async with self._lock:

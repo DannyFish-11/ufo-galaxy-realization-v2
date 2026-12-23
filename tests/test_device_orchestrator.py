@@ -27,7 +27,6 @@ class TestDeviceOrchestratorInit:
             "get_device_status",
             "send_command",
             "parallel_commands",
-            "transfer_file",
             "sync_clipboard",
             "get_telemetry",
         ]

@@ -443,13 +443,6 @@ def run_probes(repo_root: Path) -> List[ProbeResult]:
         "Probe PASSES when L4 is ABSENT from openclawd.py — this is the correct layering.",
     )
 
-    probe(
-        "L4-02: galaxy_main_loop_l4_enhanced.py exists in core/",
-        "CRITICAL",
-        _file_exists(repo_root, "core/galaxy_main_loop_l4_enhanced.py"),
-        "L4 enhanced loop must exist in core/",
-    )
-
     # ===========================================================
     # PROBE SET 18: Android participant model (generalization advisory)
     # ===========================================================

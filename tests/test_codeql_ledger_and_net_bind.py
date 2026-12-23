@@ -185,23 +185,8 @@ class TestDiscoveryBindHost:
 
 
 class TestBindSitesGoThroughTheHelper:
-    """两处单播/广播绑定必须走 helper;两处**多播**绑定必须**不**走。
-
-    后半句同样重要:多播接收要绑通配地址才收得到组播,让同一个开关也管住它,
-    会出现"为了收窄单播而静默弄坏多播"的情形。这条用例把那个刻意的不一致
-    钉下来,免得后来有人"顺手统一一下"。
-    """
+    """局域网发现的绑定必须走 helper,不能又变回写死的地址。"""
 
     def test_unicast_sites_use_the_helper(self):
-        for rel in ("core/adapters/udp_adapter.py", "galaxy_gateway/p2p_connector.py"):
-            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-            assert "discovery_bind_host()" in text, f"{rel} 没走 core.net_bind —— 绑定地址又变回写死的了"
-
-    def test_multicast_sites_deliberately_do_not(self):
-        rel = "nodes/Node_71_MultiDeviceCoordination/core/device_discovery.py"
-        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "IP_ADD_MEMBERSHIP" in text, "这个文件不再做多播了,那本用例的前提需要重新确认"
-        assert "discovery_bind_host" not in text, (
-            "多播接收被接上了 GALAXY_DISCOVERY_BIND_HOST —— 一旦有人设了这个变量,"
-            "组播就会静默收不到。理由见 config/codeql_findings_ledger.json 里那条。"
-        )
+        text = (REPO_ROOT / "core/adapters/udp_adapter.py").read_text(encoding="utf-8")
+        assert "discovery_bind_host()" in text, "udp_adapter 没走 core.net_bind —— 绑定地址又变回写死的了"

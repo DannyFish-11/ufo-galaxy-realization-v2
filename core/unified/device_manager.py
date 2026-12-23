@@ -30,7 +30,7 @@ they must not act as parallel canonical truth sources.
   - 设备注册后自动将设备能力注入 CapabilityAssimilationLayer（capability graph integration）
 
 所有旧 DeviceManager 实现（galaxy_gateway/handlers/device_manager.py、
-enhancements/multidevice/device_manager.py、core/device_agent_manager.py）
+core/device_agent_manager.py）
 均应委托此类管理设备生命周期。
 """
 

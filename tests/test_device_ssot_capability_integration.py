@@ -370,14 +370,7 @@ class TestSSOTHelpers(unittest.TestCase):
 
 
 class TestProtocolAuthority(unittest.TestCase):
-    """The canonical protocol path is aip_v3; aip_protocol_v2 must be disabled."""
-
-    def test_aip_protocol_v2_raises_import_error(self):
-        """Importing galaxy_gateway.aip_protocol_v2 must raise ImportError."""
-        # Remove from sys.modules to force a fresh import attempt
-        sys.modules.pop("galaxy_gateway.aip_protocol_v2", None)
-        with self.assertRaises(ImportError, msg="aip_protocol_v2 must raise ImportError"):
-            import galaxy_gateway.aip_protocol_v2  # noqa: F401
+    """The canonical protocol path is aip_v3."""
 
     def test_aip_v3_is_importable(self):
         """galaxy_gateway.protocol.aip_v3 must be importable."""
@@ -392,11 +385,6 @@ class TestProtocolAuthority(unittest.TestCase):
             "aip_v3",
             doc,
             "Protocol __init__ must mention aip_v3 as the canonical path",
-        )
-        self.assertIn(
-            "HARD DISABLED",
-            doc,
-            "Protocol __init__ must state that aip_protocol_v2 is HARD DISABLED",
         )
 
 

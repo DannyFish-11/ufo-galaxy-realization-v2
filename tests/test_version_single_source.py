@@ -52,7 +52,7 @@ def test_no_python_surface_hardcodes_a_version_literal(path):
     assert not offenders, f"{path} 写死了版本号，改为引用 core.version: {offenders}"
 
 
-@pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile.agentcpm"])
+@pytest.mark.parametrize("dockerfile", ["Dockerfile"])
 def test_image_labels_match(dockerfile):
     src = (REPO_ROOT / dockerfile).read_text(encoding="utf-8")
     labels = re.findall(r'LABEL version="([^"]+)"', src)

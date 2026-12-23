@@ -31,10 +31,8 @@ from core.phase_contract import (
     LIFECYCLE_STATES,
     TRANSITION_KIND_OF,
     TRANSITION_KINDS,
-    WORLD_MODEL_SOURCES,
     ExecutionChainView,
     HybridExecutionView,
-    WorldModelView,
     resolve_render_posture,
     transition_kind_of,
 )
@@ -163,16 +161,6 @@ class TestGroupBEmptyIsDistinguishable:
         )
         assert never != once
         assert (never.is_active, once.is_active) == (False, True)
-
-    def test_b04_world_model_unwired_is_not_zero_entities(self) -> None:
-        wm = WorldModelView.unwired()
-        assert wm.is_wired is False
-        assert wm.source == "unwired"
-        assert wm.source in WORLD_MODEL_SOURCES
-        # 「链路没建」与「建好了但一个实体都没有」必须能分开：前者 source=unwired，
-        # 后者会是 source=live 且 entity_count=0。
-        live_but_empty = WorldModelView(is_wired=True, source="live", entity_count=0, entity_kinds=())
-        assert wm != live_but_empty
 
     def test_b04b_hybrid_from_decision_dict_round_trips(self) -> None:
         v = HybridExecutionView.from_decision_dict(
@@ -409,15 +397,6 @@ class TestGroupDBridgeWire:
         b._on_phase_silent({})
         assert b._render_payload("static")["hybrid_execution"]["is_decided"] is False
 
-    def test_d08_world_model_slot_is_on_the_wire_and_honest(self) -> None:
-        d = self._bridge()._render_payload("liminal")
-        assert d["world_model"] == {
-            "is_wired": False,
-            "source": "unwired",
-            "entity_count": 0,
-            "entity_kinds": [],
-        }
-
     def test_d09_payload_is_json_serialisable(self) -> None:
         import json
 
@@ -584,11 +563,9 @@ class TestGroupEVocabularyIsNotHandCopied:
         for key in (
             "chain_kinds",
             "hybrid_execution_modes",
-            "world_model_sources",
             "transition_kinds",
             "transition_kind_of",
             "chain_fields",
             "hybrid_fields",
-            "world_model_fields",
         ):
             assert key in sch, f"schema 少了 {key} —— gen_ts_types.py 会生成不出对应的 TS 类型"

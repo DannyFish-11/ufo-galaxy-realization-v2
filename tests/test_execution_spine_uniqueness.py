@@ -154,30 +154,6 @@ def test_07_spine_trace_task_id_preserved():
 # ---------------------------------------------------------------------------
 
 
-def test_08_unified_orchestrator_canonical_task_facade_importable():
-    import warnings
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_CANONICAL_TASK_FACADE
-    except (ImportError, AttributeError) as exc:
-        pytest.skip(f"unified_orchestrator import unavailable (missing dependency): {exc}")
-    assert UNIFIED_ORCHESTRATOR_CANONICAL_TASK_FACADE is not None
-
-
-def test_08b_unified_orchestrator_facade_mentions_command_router():
-    import warnings
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_CANONICAL_TASK_FACADE
-    except (ImportError, AttributeError) as exc:
-        pytest.skip(f"unified_orchestrator import unavailable (missing dependency): {exc}")
-    assert "CommandRouter" in UNIFIED_ORCHESTRATOR_CANONICAL_TASK_FACADE
-
-
 # ---------------------------------------------------------------------------
 # 9. GALAXY_ORCHESTRATOR_CANONICAL_TASK_FACADE
 # ---------------------------------------------------------------------------
@@ -202,18 +178,6 @@ def test_09b_galaxy_orchestrator_facade_mentions_command_router():
 # ---------------------------------------------------------------------------
 # 10. UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY no regression
 # ---------------------------------------------------------------------------
-
-
-def test_10_unified_orchestrator_facade_authority_no_regression():
-    import warnings
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            from fusion.unified_orchestrator import UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
-    except (ImportError, AttributeError) as exc:
-        pytest.skip(f"unified_orchestrator import unavailable (missing dependency): {exc}")
-    assert "FACADE" in UNIFIED_ORCHESTRATOR_FACADE_AUTHORITY
 
 
 # ---------------------------------------------------------------------------
