@@ -22,6 +22,15 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from core.adapters.mesh_routing_adapter import MeshRoutingAdapter
+from core.unified.connection_manager import reset_unified_connection_manager
+
+
+@pytest.fixture(autouse=True)
+def nobody_discovered_yet():
+    """邻接会从局域网发现的记录里补:别的用例留下的记录不该算这里的邻居。"""
+    reset_unified_connection_manager()
+    yield
+    reset_unified_connection_manager()
 
 
 async def _make_chain() -> Tuple[MeshRoutingAdapter, MeshRoutingAdapter, MeshRoutingAdapter]:

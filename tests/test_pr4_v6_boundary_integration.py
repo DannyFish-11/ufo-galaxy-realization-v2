@@ -221,12 +221,14 @@ class TestHealthEndpointHelper:
 
         # Stub out heavy optional dependencies that are not installed in the
         # unit-test environment.  We only need the pure-Python helper function.
+        stubs = dict(sys.modules)
         for dep in ("httpx", "fastapi", "fastapi.middleware.cors", "fastapi.responses", "uvicorn"):
-            sys.modules.setdefault(dep, MagicMock())
-        sys.modules.setdefault("system_manager", MagicMock())
+            stubs.setdefault(dep, MagicMock())
+        stubs.setdefault("system_manager", MagicMock())
         spec = importlib.util.spec_from_file_location(name, str(PROJECT_ROOT / "health_monitor.py"))
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        with patch.dict(sys.modules, stubs):  # 用完还原:留下一个假的 uvicorn,后面真起服务的用例全起不来
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
         return mod
 
     def test_helper_function_exists_in_health_monitor(self):
@@ -553,12 +555,14 @@ class TestReadinessProbeEndpoint:
         import importlib.util
         import sys
 
+        stubs = dict(sys.modules)
         for dep in ("httpx", "fastapi", "fastapi.middleware.cors", "fastapi.responses", "uvicorn"):
-            sys.modules.setdefault(dep, MagicMock())
-        sys.modules.setdefault("system_manager", MagicMock())
+            stubs.setdefault(dep, MagicMock())
+        stubs.setdefault("system_manager", MagicMock())
         spec = importlib.util.spec_from_file_location(name, str(PROJECT_ROOT / "health_monitor.py"))
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        with patch.dict(sys.modules, stubs):  # 用完还原:留下一个假的 uvicorn,后面真起服务的用例全起不来
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
         return mod
 
     def test_health_ready_endpoint_exists_in_health_monitor(self):
