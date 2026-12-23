@@ -59,7 +59,7 @@ READ_ONLY_COMPONENTS: Tuple[str, ...] = ("model",)
 COMPONENT_CONTRACTS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "instructions": {
         "required": ("system_prompt",),
-        "non_empty": ("system_prompt", "agent_templates.*", "chat_prompt", "grounding"),
+        "non_empty": ("system_prompt", "agent_templates.*", "grounding"),
     },
     "model": {"required": ("routing_policy",), "non_empty": ("routing_policy",)},
 }
@@ -303,7 +303,7 @@ BUILTIN_SYSTEM_PROMPT = (
 def _grounded(prompt: str, genome: Optional[Genome]) -> str:
     """Genome 的 ``instructions.grounding``（有据回答的几条规矩，``config/genomes/grounded/``）接在提示词后面。
 
-    一份规矩、三处提示词（OpenClawd 主循环 / 内核的对话路 / Agent 模板）共用 —— 不各抄一份。
+    一份规矩、两处提示词（对着人说话的那一份 / Agent 模板）共用 —— 不各抄一份。
     默认 Genome 没有这一格，出来的提示词与原先逐字节相同（G9）。
     """
     value = genome.component("instructions").get("grounding") if genome else None
@@ -325,17 +325,6 @@ def system_prompt(builtin: str = BUILTIN_SYSTEM_PROMPT, *, explicit: Optional[st
     return _grounded(value if isinstance(value, str) and value.strip() else builtin, genome)
 
 
-#: 内核对话路（``AgentKernel._fallback_chat``，chat_only 意图）的人设句。与引入 Genome 之前硬编码的那句逐字节相同。
-BUILTIN_CHAT_PROMPT = "你是 Galaxy 智能助手，一个自然流畅的 AI 对话伙伴。"
-
-
-def chat_prompt(builtin: str = BUILTIN_CHAT_PROMPT) -> str:
-    """内核对话路的系统提示词：Genome 的 ``instructions.chat_prompt``，没有就用内置；再接上 ``grounding``。"""
-    genome = active_genome()
-    value = genome.component("instructions").get("chat_prompt") if genome else None
-    return _grounded(value if isinstance(value, str) and value.strip() else builtin, genome)
-
-
 def agent_template_prompt(template_name: str, builtin: str) -> str:
     """Agent Factory 模板的系统提示词：Genome 有就用 Genome，否则内置。显式覆盖由调用方在其后施加。"""
     genome = active_genome()
@@ -346,7 +335,6 @@ def agent_template_prompt(template_name: str, builtin: str) -> str:
 
 __all__ = [
     "ACTIVE_POINTER",
-    "BUILTIN_CHAT_PROMPT",
     "BUILTIN_SYSTEM_PROMPT",
     "DEFAULT_GENOME",
     "GENOMES_ROOT",
@@ -357,7 +345,6 @@ __all__ = [
     "active_genome",
     "active_genome_name",
     "agent_template_prompt",
-    "chat_prompt",
     "contract_violations",
     "genome_dir",
     "load_genome",

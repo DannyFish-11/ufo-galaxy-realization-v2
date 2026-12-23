@@ -35,7 +35,7 @@ Canonical NL path under test
             → OpenClawd.process()
                 → AgentKernel.handle_message()
                     → IntentRouter.route()  (rule-based for high-confidence NL)
-                    → _handle_chat() → _fallback_chat()
+                    → ExecutionPlanner → AgentFactory (one tool loop)
                         → LLMContractStub.chat()  ← stub leaf (no real API)
                             → KernelResponse
                 → result dict

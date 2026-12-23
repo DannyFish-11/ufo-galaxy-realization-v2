@@ -62,6 +62,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+_BACKGROUND_TASKS: set = set()  # 事件循环只弱引用任务,这里攥着免得半路被回收
 logger = logging.getLogger("Galaxy.Agent.CapabilityRegistry")
 
 # ---------------------------------------------------------------------------
@@ -596,6 +597,7 @@ class CapabilityRegistry:
 
     async def refresh(self, force: bool = False) -> None:
         """从所有来源重新加载能力列表（带间隔保护）。"""
+        force = await self._pick_up_what_was_added() or force
         now = time.monotonic()
         if not force and (now - self._last_refresh) < self._refresh_interval:
             return
@@ -641,6 +643,10 @@ class CapabilityRegistry:
             new_items.update(_preserved)
             self._items = new_items
             self._last_refresh = time.monotonic()
+            # 模型的工具表读的是 CapabilityResolver 的缓存:不让它重读,这次刷新出来的要等缓存过期才看得见
+            from core.unified.capability_resolver import get_capability_resolver
+
+            get_capability_resolver().invalidate_cache()
             logger.info(
                 "CapabilityRegistry: 刷新完成，共 %d 项能力 (mcp=%d skill=%d gateway=%d autonomous=%d)",
                 len(new_items),
@@ -653,6 +659,21 @@ class CapabilityRegistry:
     # ──────────────────────────────────────────────────────────────────
     # 分源加载
     # ──────────────────────────────────────────────────────────────────
+
+    async def _pick_up_what_was_added(self) -> bool:
+        """人往数据目录里新放的技能 / MCP 服务器,下一句话就能用,不用重启。没动过时只是看几个文件的改动时刻。"""
+        try:
+            from core.mcp_loader import mcp_loader
+            from core.skill_md_loader import skill_md_loader
+
+            # MCP 服务器起一个要几秒(npx 第一次还要下载),放后台;起来后它自己登记进能力表
+            task = asyncio.get_running_loop().create_task(mcp_loader.sync_user_config())
+            _BACKGROUND_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_TASKS.discard)
+            return bool(await skill_md_loader.discover())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("看有没有新加的技能 / MCP 时出错: %s", exc)
+            return False
 
     async def _load_mcp(self, target: Dict[str, CapabilityItem]) -> None:
         """从 MCPLoader 加载工具列表。"""
@@ -718,6 +739,18 @@ class CapabilityRegistry:
                     source="skill",
                     source_id=skill_id,
                     parameters=params,
+                    available=True,
+                )
+            # SKILL.md 的技能:一句介绍进工具表,全文等模型要用时再给
+            from core.skill_md_loader import skill_md_loader
+
+            for skill_id, skill in skill_md_loader.skills.items():
+                target[f"skill__{skill_id}"] = CapabilityItem(
+                    name=f"skill__{skill_id}",
+                    description=f"[Skill] {skill.description or skill.name}",
+                    source="skill",
+                    source_id=skill_id,
+                    parameters={"type": "object", "properties": {}},
                     available=True,
                 )
             logger.debug("Skill 能力加载: %d 项", sum(1 for i in target.values() if i.source == "skill"))

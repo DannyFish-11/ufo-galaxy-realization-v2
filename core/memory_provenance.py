@@ -82,6 +82,12 @@ def already_attributed(content: str) -> bool:
     return content.lstrip().startswith(ATTRIBUTION_MARK)
 
 
+def without_attribution(content: str) -> str:
+    """去掉归属前缀,还原成当初那句话(比对「是不是同一句」时用;给模型看的仍要带着前缀)。"""
+    text = content.lstrip()
+    return text.split("〕", 1)[-1] if text.startswith(ATTRIBUTION_MARK) else content
+
+
 def stamp(
     content: str,
     *,

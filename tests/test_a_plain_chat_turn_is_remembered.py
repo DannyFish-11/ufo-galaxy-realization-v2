@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -23,21 +23,22 @@ def _fresh_kernel():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("success, recorded", [(True, True), (False, False)])
 async def test_a_chat_turn_goes_into_the_session(success, recorded):
+    from core.agent.execution_planner import ExecutionResult
     from core.agent.intent_router import IntentMode
-    from core.agent.kernel import KernelResponse
 
     kernel = _fresh_kernel()
     seen = []
 
-    async def fake_handle_chat(message, session_id, context, user_policy, task_hint="", **kwargs):
-        reply = "你好,我在。" if success else "LLM 服务未配置,请在 Dashboard 中设置 API Key。"
-        return KernelResponse(success=success, mode=IntentMode.CHAT_ONLY, reply=reply)
+    kernel._ensure_components()
+    kernel._llm_router = object()
+    reply = "你好,我在。" if success else "任务执行失败：网断了"
+    done = ExecutionResult(success=success, mode="single_agent", reply=reply)
 
     async def fake_record(session_id, user_msg, assistant_msg, **kwargs):
         seen.append((session_id, user_msg, assistant_msg))
 
     with (
-        patch.object(kernel, "_handle_chat", side_effect=fake_handle_chat),
+        patch.object(kernel._planner, "execute", new_callable=AsyncMock, return_value=done),
         patch.object(kernel, "_record_session", side_effect=fake_record),
     ):
         result = await kernel.handle_message("你好呀", session_id="chat-remembered")
@@ -46,4 +47,4 @@ async def test_a_chat_turn_goes_into_the_session(success, recorded):
     if recorded:
         assert seen == [("chat-remembered", "你好呀", "你好,我在。")]
     else:
-        assert seen == [], "没成的那一轮(服务未配置)不是它说的话,不记进会话"
+        assert seen == [], "没成的那一轮(网断了)不是它说的话,不记进会话"

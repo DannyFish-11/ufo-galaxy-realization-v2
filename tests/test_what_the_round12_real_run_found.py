@@ -111,33 +111,18 @@ def test_a_user_typed_bracket_is_kept():
 
 
 @pytest.mark.parametrize("msg", ["用节点查时间", "客厅灯亮一点", "用节点调旧编排", "拼错一个工具名试试"])
-def test_a_short_message_without_signals_is_left_to_the_model(msg):
-    """剥掉注解之后才露出来的:以前每条消息末尾都挂着注解、从不短于 10 个字,没信号的短句实际上一直交给模型判。"""
-    from core.agent.intent_router import _classify_by_rules
-
-    assert _classify_by_rules(msg).confidence < 0.6, "低于复核线:让模型判"
-
-
-def test_the_router_asks_the_model_about_a_short_ambiguous_task():
+def test_a_short_message_without_signals_can_still_act(msg):
+    """规则说不准的短句标成什么都行,手里一样有工具(tests/test_one_loop_for_chat_and_tasks.py),不为它多问一次模型。"""
     import asyncio
 
-    from core.agent.intent_router import IntentMode, IntentResult, IntentRouter
+    from core.agent.intent_router import IntentRouter
 
-    class _Router:
-        pass
+    class _Untouchable:
+        def __getattr__(self, name):
+            raise AssertionError("打标签不该去问模型")
 
-    async def fake_llm(message, router):
-        return IntentResult(mode=IntentMode.TASK_EXECUTE, confidence=0.95, method="llm")
-
-    import core.agent.intent_router as ir
-
-    orig = ir._classify_by_llm
-    ir._classify_by_llm = fake_llm
-    try:
-        got = asyncio.run(IntentRouter(_Router()).route("用节点查时间\n\n[Multimodal context: device=unknown]"))
-    finally:
-        ir._classify_by_llm = orig
-    assert got.mode is IntentMode.TASK_EXECUTE and got.method == "rules+llm"
+    got = asyncio.run(IntentRouter(_Untouchable()).route(msg + "\n\n[Multimodal context: device=unknown]"))
+    assert got.method == "rules"
 
 
 # ── 换了数据目录,成本记录 / 任务记忆 / 任务账本照样写进源码树(第 12 轮真跑) ───────────────────

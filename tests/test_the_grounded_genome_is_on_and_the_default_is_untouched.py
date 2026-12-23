@@ -38,7 +38,7 @@ def test_the_repository_ships_with_the_grounded_genome_active():
 
 def test_the_default_genome_has_no_grounding_and_still_reproduces_the_old_prompt():
     default = gm.load_genome("default", root=GENOMES).component("instructions")
-    assert "grounding" not in default and "chat_prompt" not in default
+    assert "grounding" not in default
     assert default["system_prompt"] == gm.BUILTIN_SYSTEM_PROMPT
 
 
@@ -47,10 +47,9 @@ def test_the_grounded_genome_only_declares_the_rules():
     assert set(own) == {"grounding"}, "只声明多出来的那一格,其余继承 default(G1)"
 
 
-def test_all_three_prompts_carry_the_same_rules():
+def test_both_prompts_carry_the_same_rules():
     rules = _grounding()
     assert gm.system_prompt() == f"{gm.BUILTIN_SYSTEM_PROMPT}\n\n{rules}"
-    assert gm.chat_prompt() == f"{gm.BUILTIN_CHAT_PROMPT}\n\n{rules}"
     builtin = "你是一个写代码的 Agent。"
     assert gm.agent_template_prompt("no_such_template", builtin) == f"{builtin}\n\n{rules}"
 
@@ -74,7 +73,6 @@ def test_with_the_pointer_at_default_every_prompt_is_byte_identical(tmp_path, mo
     (root / gm.ACTIVE_POINTER).write_text('{"genome": "default"}', encoding="utf-8")
     monkeypatch.setattr(gm, "GENOMES_ROOT", root)
     assert gm.system_prompt() == gm.BUILTIN_SYSTEM_PROMPT
-    assert gm.chat_prompt() == gm.BUILTIN_CHAT_PROMPT
 
 
 def test_an_empty_grounding_is_rejected(tmp_path):
@@ -86,12 +84,10 @@ def test_an_empty_grounding_is_rejected(tmp_path):
         gm.load_genome("grounded", root=root)
 
 
-def test_the_kernel_chat_path_reads_its_prompt_from_the_genome():
-    from core.agent import kernel
+def test_every_turn_starts_with_the_genome_prompt():
+    from core.agent.turn import build_turn
 
-    src = inspect.getsource(kernel.AgentKernel._fallback_chat)
-    assert "chat_prompt()" in src
-    assert "自然流畅的 AI 对话伙伴" not in src, "提示词又被写回代码里了"
+    assert build_turn("你好")[0]["content"].startswith(gm.system_prompt())
 
 
 def test_harness_rsi_evolves_on_top_of_the_active_genome(tmp_path):

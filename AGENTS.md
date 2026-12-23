@@ -105,7 +105,10 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
 ### Agent 系统
 - `core/agent_factory.py` - Agent 工厂
 - `core/system_integration.py` - 系统集成层
-- `core/agent/execution_planner.py` - 执行规划器（策略选择的唯一决策点）
+- `core/agent/execution_planner.py` - 执行规划器（策略选择的唯一决策点；默认一个智能体一条循环，明说要团队才组队）
+- `core/agent/turn.py` - 每一轮发给模型的消息只在这里拼；会变的一律放在最后一条的末尾（前缀不变，云端缓存才命中）
+- `core/agent/toolbox.py` - 模型手里的工具：常用的一直在，少用的 `tools__find` 按需取，只追加不拿走
+- `core/memory/tools.py` · `core/memory/sqlite_backend.py` · `core/cognitive/long_term_memory.py` - 记忆：`MEMORY.md` 笔记 + `recall.db` 全文索引
 
 ### 策略选择的三层建议输入（都是 advisory，硬门禁永远优先）
 `ExecutionPlanner._pick_strategy()` 按优先级消费三份制导，任何一份都**不能**
@@ -152,7 +155,7 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
   （这一轮用过的厂商不当裁判；指不出搜索结果里的出处 = 没核）。驳倒的改会话文字、推 WS `revise`、岛上一张卡。后台任务用空上下文起（裁判的字不流进人的对话）。
   缺联网 / 缺第二个模型照实说：`GET /api/v1/agent/live-check`
 - `core/conjecture_ledger.py` - 说出口的猜想与它后来的结论（类型化、落数据目录），校准 `hit_rate` 没有结论时是 null。**只给人看，不进任何决策模块**（测试扫描守着）
-- 有据回答的几条规矩在 Genome 里：`config/genomes/grounded/` 只声明 `instructions.grounding`，`core.genome` 把它接在主循环 / 内核对话路（`chat_prompt()`）/ Agent 模板三处提示词后面；
+- 有据回答的几条规矩在 Genome 里：`config/genomes/grounded/` 只声明 `instructions.grounding`，`core.genome` 把它接在系统提示词 / Agent 模板两处后面；
   `config/genomes/active.json` 指向它。默认 Genome 不动（指到 default 时逐字节等于旧硬编码）；人给的提示词（`GALAXY_SYSTEM_PROMPT`）原样用、不接规矩
 
 ### 事件循环里不跑阻塞的事

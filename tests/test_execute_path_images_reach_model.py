@@ -1,13 +1,12 @@
 """执行路径（task_execute / hybrid）上的图像必须原生送达模型。
 
-背景：CHAT_ONLY 分支一路把 ``multimodal_context`` 带到 ``_fallback_chat``，图像能走
-OpenAI content 数组。但 ``task_execute`` / ``hybrid`` 组装 ``ExecutionPlan`` 时压根没有
+背景：原先聊天分支把 ``multimodal_context`` 一路带到模型，图像能走 OpenAI content 数组；但 ``task_execute`` / ``hybrid`` 组装 ``ExecutionPlan`` 时压根没有
 这个字段——恰恰是「看这张截图，帮我把这个设置改掉」这类最需要看图的请求，图像在组装
 计划的那一行就静默消失了。
 
 本文件按真实调用链验证（不是 mock 掉自己刚写的那层）：
-  kernel 组装 ExecutionPlan → _run_single_agent 塞进 task dict →
-  agent_factory._execute_single_task 摘出来 → build_user_message_content → LLM messages
+  kernel 组装 ExecutionPlan → _run_single_agent 组成这一轮的话 →
+  agent_factory._execute_single_task 原样交给循环 → build_user_message_content → LLM messages
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ import pytest
 from core.agent.execution_planner import ExecutionPlan
 from core.agent.intent_router import IntentResult
 from core.agent.multimodal_messages import MULTIMODAL_TASK_KEY, build_user_message_content
+from core.agent.turn import CONVERSATION_KEY
 from core.schemas.multimodal import MultiModalContext, MultiModalImage
 
 PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -66,11 +66,11 @@ def test_kernel_passes_multimodal_context_into_execution_plan():
     assert "multimodal_context=multimodal_context" in block, "kernel 组装 ExecutionPlan 时又把图像丢了"
 
 
-# ── 3. _run_single_agent 把图像放进 task dict 的约定键 ──────────────────
+# ── 3. _run_single_agent 把图像放进这一轮的话里 ──────────────────
 
 
 @pytest.mark.asyncio
-async def test_single_agent_puts_images_into_task_dict(monkeypatch):
+async def test_single_agent_puts_images_into_the_turn(monkeypatch, native_mm_on):
     from core.agent import execution_planner as ep
 
     captured: dict = {}
@@ -95,8 +95,9 @@ async def test_single_agent_puts_images_into_task_dict(monkeypatch):
     plan = ExecutionPlan(message="看这张截图", intent=IntentResult(), multimodal_context=_ctx())
     await planner._run_single_agent(plan, [], [])
 
-    assert MULTIMODAL_TASK_KEY in captured, "图像没被放进 task dict"
-    assert captured[MULTIMODAL_TASK_KEY].images[0].data == PNG_1PX
+    said = captured[CONVERSATION_KEY][-1]["content"]
+    assert [part["type"] for part in said] == ["text", "image_url"], "图像没跟着这一轮的话一起走"
+    assert said[1]["image_url"]["url"].endswith(PNG_1PX)
 
 
 @pytest.mark.asyncio

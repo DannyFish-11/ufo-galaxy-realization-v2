@@ -17,7 +17,6 @@ import pytest
 from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
 from core.agent.intent_router import IntentMode, IntentResult
 from core.agent.task_context import EARLIER_KEY, MAX_CHARS_PER_TURN, task_context
-from core.agent_factory import ANSWER_PEOPLE
 from core.session_memory_facade import record_session_turn
 
 
@@ -75,8 +74,8 @@ def test_a_single_agent_sees_the_earlier_turns_and_no_second_copy_of_the_tools(s
     assert "写条短信告诉小王" in seen and "会议改到下午三点了" in seen
     assert "tool_only_sent_as_tool" not in seen, "工具单独传给模型,提示词里不再抄一遍"
     assert result.auto_agent_template == "doer"
-    # 历史模板写着「返回 JSON 格式的任务分解方案」;没有代码解析它,最后一句要把它盖过去
-    assert router.asked[0][0]["content"].endswith(ANSWER_PEOPLE)
+    # 历史模板写着「返回 JSON 格式的任务分解方案」;对着人说话的这一个不用那份模板的提示词
+    assert "任务分解方案" not in router.asked[0][0]["content"]
 
 
 @pytest.mark.parametrize("strategy", ["parallel", "swarm", "pipeline"])

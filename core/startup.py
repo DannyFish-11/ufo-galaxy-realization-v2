@@ -36,6 +36,7 @@ from fastapi import FastAPI
 
 from core import upper_ports
 
+_BACKGROUND_TASKS: set = set()  # 事件循环只弱引用任务,这里攥着免得半路被回收
 logger = logging.getLogger("Galaxy.Startup")
 
 
@@ -688,6 +689,9 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
             _mcp_result = await mcp_loader.load_from_config(mcp_config_path)
             for _err in _mcp_result.get("errors", []):
                 logger.debug(f"MCP server 跳过: {_err}")
+        _user_mcp = asyncio.create_task(mcp_loader.sync_user_config())  # 人自己加的;起进程要几秒,不挡启动
+        _BACKGROUND_TASKS.add(_user_mcp)
+        _user_mcp.add_done_callback(_BACKGROUND_TASKS.discard)
         auto_started = sum(1 for _srv in mcp_loader.list_servers() if _srv.get("status") == "running")
 
         results["mcp_loader"] = {

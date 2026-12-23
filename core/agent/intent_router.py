@@ -3,9 +3,7 @@ core/agent/intent_router.py
 ============================
 意图路由器 — 判定"聊天 vs 任务执行"
 
-支持两级分类：
-  1. 规则引擎（快速、零延迟）
-  2. LLM 增强分类（可选，用于模糊边界）
+只按规则判（零延迟）。标签给界面和任务登记用，不决定模型手里有没有工具。
 
 输出标准化 IntentResult（Pydantic 模型）：
   - mode: "chat_only" | "task_execute" | "hybrid"
@@ -16,7 +14,6 @@ core/agent/intent_router.py
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
@@ -55,7 +52,7 @@ class IntentResult(BaseModel):
     """底层意图标签（来自 ai_intent.ParsedIntent.intent 或规则推断）"""
 
     method: str = "rules"
-    """分类方法：rules / llm / rules+llm"""
+    """分类方法：rules"""
 
     latency_ms: float = 0.0
     """分类耗时（毫秒）"""
@@ -344,83 +341,8 @@ def _classify_by_rules(message: str) -> IntentResult:
             raw_intent="task_execute",
             method="rules",
         )
-    # 4~9 个字、没有任何信号:规则说不准(「用节点查时间」「客厅灯亮一点」都只有六个字),交给模型复核(低于复核线);
-    # 没有模型时仍按聊天。以前末尾总挂着机器注解、消息从不短于 10 个字,这一档实际上一直是模型在判 —— 剥掉注解后照旧。
+    # 4~9 个字、没有任何信号:按聊天标。标签不影响能不能动手(「客厅灯亮一点」照样有工具可用)。
     return IntentResult(mode=IntentMode.CHAT_ONLY, confidence=0.55, method="rules")
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# LLM 增强分类（可选）
-# ──────────────────────────────────────────────────────────────────────────────
-
-_LLM_CLASSIFY_PROMPT = """\
-请判断下面这条用户消息的处理模式，只需返回 JSON，格式如下：
-{{"mode": "<chat_only|task_execute|hybrid>", "confidence": <0.0-1.0>, "task_hint": "<简短任务描述或空字符串>", "intent": "<意图标签>"}}
-
-规则：
-- chat_only：纯聊天、问答、闲聊，不需要调用任何工具或设备
-- task_execute：需要调用工具/设备/代码执行才能完成
-- hybrid：既包含聊天成分，又需要执行某个任务
-
-用户消息：
-{message}
-"""
-
-
-async def _classify_by_llm(
-    message: str,
-    llm_router: Any,
-    timeout: float = 8.0,
-) -> Optional[IntentResult]:
-    """使用 LLM 增强意图分类（返回 None 表示 LLM 不可用或超时）。"""
-    try:
-        import json as _json
-
-        prompt = _LLM_CLASSIFY_PROMPT.format(message=message)
-        messages = [
-            {"role": "system", "content": "你是一个意图分类助手，只输出 JSON。"},
-            {"role": "user", "content": prompt},
-        ]
-
-        # 兼容两种路由器接口
-        if hasattr(llm_router, "chat"):
-            raw = await asyncio.wait_for(
-                llm_router.chat(messages, temperature=0.0, max_tokens=128),
-                timeout=timeout,
-            )
-            # LLMResponse 或 dict
-            if hasattr(raw, "content"):
-                text = raw.content
-            elif isinstance(raw, dict):
-                text = raw.get("content") or raw.get("response") or ""
-            else:
-                text = str(raw)
-        else:
-            return None
-
-        # 提取 JSON
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if not match:
-            return None
-        data = _json.loads(match.group())
-
-        mode = data.get("mode", IntentMode.CHAT_ONLY)
-        if mode not in (IntentMode.CHAT_ONLY, IntentMode.TASK_EXECUTE, IntentMode.HYBRID):
-            mode = IntentMode.CHAT_ONLY
-
-        return IntentResult(
-            mode=mode,
-            confidence=float(data.get("confidence", 0.7)),
-            task_hint=str(data.get("task_hint", "")),
-            raw_intent=str(data.get("intent", "chat")),
-            method="llm",
-        )
-    except asyncio.TimeoutError:
-        logger.warning("LLM 意图分类超时 (%.1fs)", timeout)
-        return None
-    except Exception as exc:
-        logger.debug("LLM 意图分类异常: %s", exc)
-        return None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -429,54 +351,13 @@ async def _classify_by_llm(
 
 
 class IntentRouter:
-    """意图路由器：规则优先，LLM 增强低置信度场景。"""
+    """给一句话打标签。只看规则:聊天和办事走的是同一条路,标签判错了也不影响能不能办成,不值得为它多问一次模型。"""
 
     def __init__(self, llm_router: Optional[Any] = None) -> None:
         self._llm_router = llm_router
 
-    async def route(
-        self,
-        message: str,
-        context: Optional[List[Dict[str, str]]] = None,
-        use_llm: bool = True,
-        llm_confidence_threshold: float = 0.6,
-    ) -> IntentResult:
-        """
-        路由意图。
-
-        Args:
-            message: 用户输入
-            context: 对话历史（可选）
-            use_llm: 是否允许 LLM 增强（规则置信度不足时）
-            llm_confidence_threshold: 低于此置信度触发 LLM 复核
-
-        Returns:
-            IntentResult
-        """
+    async def route(self, message: str, context: Optional[List[Dict[str, str]]] = None) -> IntentResult:
         t0 = time.monotonic()
-
-        # 步骤 1：规则分类
-        rule_result = _classify_by_rules(message)
-        logger.debug(
-            "规则分类: mode=%s confidence=%.2f",
-            rule_result.mode,
-            rule_result.confidence,
-        )
-
-        # 步骤 2：若规则置信度不足 + LLM 可用 → LLM 增强
-        final = rule_result
-        if use_llm and self._llm_router is not None and rule_result.confidence < llm_confidence_threshold:
-            llm_result = await _classify_by_llm(message, self._llm_router)
-            if llm_result is not None:
-                # LLM 覆盖置信度较低的规则结果
-                if llm_result.confidence > rule_result.confidence:
-                    llm_result.method = "rules+llm"
-                    final = llm_result
-                    logger.debug(
-                        "LLM 分类覆盖规则: mode=%s confidence=%.2f",
-                        final.mode,
-                        final.confidence,
-                    )
-
-        final.latency_ms = (time.monotonic() - t0) * 1000
-        return final
+        result = _classify_by_rules(message)
+        result.latency_ms = (time.monotonic() - t0) * 1000
+        return result

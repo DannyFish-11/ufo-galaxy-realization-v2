@@ -65,10 +65,11 @@ def test_cloud_order_follows_score_not_the_static_table():
     assert ranked[0] == "anthropic", f"云端仍照表里写死的顺序: {ranked}"
 
 
-def test_local_stays_first_only_clouds_are_reranked():
+def test_local_stays_first_only_clouds_are_reranked(monkeypatch):
+    monkeypatch.setenv("GALAXY_LOCAL_BRAIN", "1")  # 这台机器上选了要用本地模型
     r = _router({"ollama": ("local", 0.0, 50.0), "openai": ("api", 0.020, 1000.0), "anthropic": ("api", 0.002, 1000.0)})
     ranked = r._order_cloud_by_fit(["ollama", "openai", "anthropic"], TaskType.GENERAL, 0.5, RoutingPurpose.DIALOGUE)
-    assert ranked[0] == "ollama", "本地优先是既有语义，不该被云端排序挤掉"
+    assert ranked[0] == "ollama", "选了本地就本地在前，不该被云端排序挤掉"
     assert ranked[1:] == ["anthropic", "openai"]
 
 

@@ -175,17 +175,23 @@ class AgentIdentityMemory:
         )
 
     def get_system_prompt_addition(self) -> str:
-        """Return text to append to the system prompt.
+        """人在身份里**改过或加过**的那几样;一样没改就是空串。
 
-        This tells the model who it is before every inference.
+        「你是谁」由系统提示词自己说(Genome + SOUL.md)。出厂的这几段英文套话不再附在每次调用后面 ——
+        同一件事说两遍、口径还不一样,每次还多付几百个 token。
         """
-        i = self._identity
-        return (
-            f"You are {i.name}, {i.role_description}\n"
-            f"Your values: {', '.join(i.values)}\n"
-            f"Your long-term goals: {'; '.join(i.long_term_goals)}\n"
-            f"Remember: {i.relationship_to_user}"
-        )
+        i, stock = self._identity, AgentIdentity()
+        lines = []
+        if i.name != stock.name:
+            lines.append(f"你的名字: {i.name}")
+        for label, attr in (("你的定位", "role_description"), ("和对方的关系", "relationship_to_user")):
+            if getattr(i, attr) != getattr(stock, attr):
+                lines.append(f"{label}: {getattr(i, attr)}")
+        for label, attr in (("你看重的", "values"), ("长期目标", "long_term_goals")):
+            added = [v for v in getattr(i, attr) if v not in getattr(stock, attr)]
+            if added:
+                lines.append(f"{label}: {'; '.join(added)}")
+        return "\n".join(lines)
 
     # ── Mutation ──
 

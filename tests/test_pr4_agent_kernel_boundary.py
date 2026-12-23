@@ -20,7 +20,7 @@ OpenClawd Ownership of Kernel Lifecycle
   9. OpenClawd process() metadata stamps ``kernel_delegation_hint``.
 
 No Circular Dependency / Peer Relationship
- 10. AgentKernel._handle_chat does NOT import or call OpenClawd.
+ 10. AgentKernel does NOT import or call OpenClawd.
  11. core/routes/chat.py does NOT directly import AgentKernel.
  12. AgentKernel is not imported from core/routes/chat.py.
 
@@ -260,30 +260,15 @@ class TestOpenClawdKernelOwnership:
 class TestNoPeerRelationship:
     """AgentKernel must not call back to OpenClawd (no circular dependency)."""
 
-    def test_handle_chat_does_not_import_openclawd(self):
-        """AgentKernel._handle_chat source must not import openclawd."""
-        kernel_file = _REPO_ROOT / "core" / "agent" / "kernel.py"
-        source = kernel_file.read_text(encoding="utf-8")
-
-        # Find the _handle_chat function source
-        tree = ast.parse(source)
-        handle_chat_source = ""
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
-                if node.name == "_handle_chat":
-                    # Extract lines for this function
-                    lines = source.splitlines()
-                    func_lines = lines[node.lineno - 1 : node.end_lineno]
-                    handle_chat_source = "\n".join(func_lines)
-                    break
-
-        assert handle_chat_source, "_handle_chat method must exist in AgentKernel."
-        # Must not contain import of openclawd or call to get_openclawd
-        assert "get_openclawd" not in handle_chat_source and "from core.openclawd" not in handle_chat_source, (
-            "AgentKernel._handle_chat must NOT import or call get_openclawd(). "
-            "This would create a circular dependency and make the two look like peers. "
-            "Use _fallback_chat (direct LLM) instead."
-        )
+    def test_no_kernel_method_calls_back_into_openclawd(self):
+        """The kernel hands every turn to the planner; none of its code reaches for get_openclawd()."""
+        source = (_REPO_ROOT / "core" / "agent" / "kernel.py").read_text(encoding="utf-8")
+        called = {
+            node.func.id
+            for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        assert "get_openclawd" not in called and "from core.openclawd" not in source
 
     def test_kernel_module_has_no_openclawd_import_at_module_level(self):
         """AgentKernel module must not import openclawd at module level."""

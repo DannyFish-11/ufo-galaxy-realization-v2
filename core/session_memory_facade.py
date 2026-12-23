@@ -9,16 +9,6 @@ from core.session_manager import get_session_manager
 logger = logging.getLogger("Galaxy.SessionMemoryFacade")
 
 
-# ── TaskMemory bridge (unified access) ──
-
-
-def _get_task_memory():
-    """Lazy import to avoid circular deps."""
-    from core.task_memory import get_task_memory
-
-    return get_task_memory()
-
-
 def _is_adjacent_duplicate(
     conversation_session_id: str,
     *,
@@ -164,6 +154,7 @@ async def record_session_turn(
                     content,
                     modality="text",
                     tags=[role],
+                    origin="user" if role == "user" else None,  # 他自己说的话;回答里可能转述了外部内容,按上下文下界记
                     metadata={"session_id": conversation_session_id, **merged_metadata},
                 )
         except Exception as exc:  # noqa: BLE001 — 记忆写入失败不影响主流程
@@ -291,76 +282,23 @@ def get_session_context(
     return []
 
 
-# ── Unified TaskMemory queries (NEW) ──
-# These expose TaskMemory capabilities through the single facade entry point.
-
-
-def get_adaptive_context(
-    session_id: str,
-    query: str,
-    depth: str = "auto",
-) -> str:
-    """Unified adaptive context — retrieves task history via TaskMemory.
-
-    depth: "shallow" | "standard" | "deep" | "auto"
-    """
-    if not session_id or not query:
-        return ""
-    try:
-        return _get_task_memory().adaptive_context(query, depth)
-    except Exception as e:
-        logger.debug("get_adaptive_context failed (non-fatal): %s", e)
-        return ""
-
-
-def get_event_chain(session_id: str) -> str:
-    """Unified event chain — all tasks in a session, sorted by time."""
-    if not session_id:
-        return ""
-    try:
-        records = _get_task_memory().get_event_chain(session_id)
-        if not records:
-            return ""
-        lines = [f"- [{r.timestamp:.0f}] {r.task} → {r.result_summary[:60]}" for r in records]
-        return "Session event chain:\n" + "\n".join(lines)
-    except Exception as e:
-        logger.debug("get_event_chain failed (non-fatal): %s", e)
-        return ""
-
-
-def get_task_lineage(keyword: str) -> str:
-    """Unified task lineage — similar tasks across sessions."""
-    if not keyword:
-        return ""
-    try:
-        records = _get_task_memory().get_task_lineage(keyword)
-        if not records:
-            return ""
-        lines = [f"- [{r.timestamp:.0f}] {r.task} → {r.result_summary[:60]}" for r in records]
-        return "Related task lineage:\n" + "\n".join(lines)
-    except Exception as e:
-        logger.debug("get_task_lineage failed (non-fatal): %s", e)
-        return ""
-
-
 # ── Unified memory query (single entry point for ALL memory) ──
 
 
 def get_unified_context(
     session_id: str,
     query: str = "",
-    depth: str = "auto",
-    max_turns: int = 10,
+    max_turns: int = 0,
 ) -> List[Dict[str, str]]:
     """THE single entry point for all memory queries.
 
-    Returns a list of system messages containing:
-    1. Long-term preferences
-    2. Short-term conversation context
-    3. Adaptive task history (cross-session)
-    4. Event chain (current session)
+    按这个顺序给出:
 
-    OpenClawd should call this instead of querying individual memory modules.
+    1. ``system`` —— 长期笔记(整份;没有就没有这一条);
+    2. 这段对话最近说过的话;
+    3. ``system`` —— 跟这句话有关、又不在眼前的:搁着的事、以前聊过的相关几条(没有就没有这一条)。
+
+    会变的都在最后一条里,前面的逐字不变(前缀缓存)。``max_turns`` 给了就只带最近这么多条。
 
     预判式上下文注入(ACI)
     ----------------------
@@ -383,14 +321,13 @@ def get_unified_context(
     except Exception as exc:  # noqa: BLE001 — ACI 失灵绝不能让记忆读不出来
         logger.debug("ACI 取用跳过(非致命): %s", exc)
 
-    return build_unified_context_uncached(session_id, query, depth, max_turns)
+    return build_unified_context_uncached(session_id, query, max_turns)
 
 
 def build_unified_context_uncached(
     session_id: str,
     query: str = "",
-    depth: str = "auto",
-    max_turns: int = 10,
+    max_turns: int = 0,
 ) -> List[Dict[str, str]]:
     """真正的组装体 —— 不查 ACI 缓存,永远现算。
 
@@ -399,109 +336,86 @@ def build_unified_context_uncached(
     自己上一次的预取结果,缓存永远填不满、命中率永远是零。
     """
     messages: List[Dict[str, str]] = []
-
-    # 1. Long-term preferences
     try:
         from core.cognitive.long_term_memory import get_long_term_memory
 
-        ltm = get_long_term_memory()
-        prefs = ltm.retrieve_all(namespace="preferences")
-        if prefs:
-            lines = [f"- {e['key']}: {e['value']}" for e in prefs[:10]]
-            messages.append(
-                {
-                    "role": "system",
-                    "content": "[Long-term memory — user preferences]\n" + "\n".join(lines),
-                }
-            )
-    except Exception as exc:
-        logger.warning("Exception suppressed: %s", exc)
+        notes = get_long_term_memory().as_prompt()
+        if notes:
+            messages.append({"role": "system", "content": f"{NOTES_HEADING}\n{notes}"})
+    except Exception as exc:  # noqa: BLE001 — 记忆读不出来也要能对话
+        logger.warning("长期笔记读不出来: %s", exc)
 
-    # 1b. Long-term memory — 按 query 的 BM25 相关召回（零依赖词法检索，无需 embedding）。
-    #     与上面「直接列 preferences」互补：这里跨 namespace 找与当前 query 最相关的条目。
-    if query:
-        try:
-            from core.cognitive.long_term_memory import get_long_term_memory
-
-            ltm = get_long_term_memory()
-            hits: List[Dict[str, Any]] = []
-            for ns in ("preferences", "facts", "skills", "global"):
-                hits.extend(ltm.search(query=query, namespace=ns, top_k=3))
-            hits.sort(key=lambda h: h.get("_score", 0.0), reverse=True)
-            if hits:
-                lines = [f"- {h['key']}: {h['value']}" for h in hits[:5]]
-                messages.append(
-                    {
-                        "role": "system",
-                        "content": "[Long-term memory — relevant to query]\n" + "\n".join(lines),
-                    }
-                )
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
-
-    # 1c. 焦点栈 —— 放在轮次历史**之前**。
-    #
-    # 轮次历史是扁平的时间流,读到"行了,继续"时,模型只能自己从十几轮里推断这是要
-    # 继续哪件事。焦点栈把结构显式化(当前在做什么、被搁下的还有哪些、各搁了多久),
-    # 先给结构再给流水,"继续"就有了确定的指代。
-    #
-    # 只有栈里真有结构可讲时才输出(见 as_context_message):栈里只有一件事的时候
-    # 把它复述一遍是纯噪声,轮次历史里已经有了。
     try:
+        turns = (
+            get_session_context(session_id, max_turns=max_turns)
+            if max_turns
+            else get_session_manager().get_window(session_id)
+        )
+        turns = [{"role": t["role"], "content": _clip(t["content"])} for t in turns]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("会话历史读不出来: %s", exc)
+        turns = []
+    messages.extend(turns)
+
+    tail: List[str] = []
+    # 焦点栈:被搁下的是哪几件、由近及远。说「行了,继续」时才用得上,或者那件事已经滚出眼前的历史了;
+    # 其余时候眼前的历史里都有,再列一遍是噪声。
+    try:
+        from core.anticipatory_context import is_continuation
         from core.focus_stack import get_focus_stack
 
-        _focus_msg = get_focus_stack(session_id).as_context_message()
-        if _focus_msg:
-            messages.append(_focus_msg)
+        stack = get_focus_stack(session_id)
+        in_view = "\n".join(t["content"] for t in turns)
+        gone = any(f.topic not in in_view for f in stack.suspended)
+        focus = stack.as_context_message() if gone or is_continuation(query) else None
+        if focus:
+            tail.append(focus["content"])
     except Exception as exc:  # noqa: BLE001
         logger.debug("焦点栈上下文跳过(非致命): %s", exc)
-
-    # 2. Short-term conversation context
-    try:
-        turns = get_session_context(session_id, max_turns=max_turns)
-        for turn in turns:
-            messages.append({"role": turn["role"], "content": turn["content"]})
-    except Exception as exc:
-        logger.warning("Exception suppressed: %s", exc)
-
-    # 3. Adaptive task history (cross-session, NEW)
-    if query:
-        try:
-            ctx = get_adaptive_context(session_id, query, depth)
-            if ctx:
-                messages.append({"role": "system", "content": ctx})
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
-
-    # 4. Event chain (current session, NEW)
-    try:
-        chain = get_event_chain(session_id)
-        if chain:
-            messages.append({"role": "system", "content": chain})
-    except Exception as exc:
-        logger.warning("Exception suppressed: %s", exc)
-
-    # 5. 统一记忆层语义召回（core/memory：向量 + 可选 Omni-SimpleMem 跨模态）
-    #    这是仓库里第一个真正接进 live 路径的语义/跨模态长程记忆召回点。
-    if query:
-        try:
-            from core.memory import get_unified_memory
-
-            _um = get_unified_memory()
-            if _um.enabled:
-                _hits = _um.recall(query, top_k=3)
-                _lines = [f"- {h.content[:300]}" for h in _hits if h.content]
-                if _lines:
-                    messages.append(
-                        {
-                            "role": "system",
-                            "content": "[Semantic long-term memory]\n" + "\n".join(_lines),
-                        }
-                    )
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
-
+    related = _related(query, {t["content"] for t in turns})
+    if related:
+        tail.append("以前聊过的相关几条(仅供参考,可能已过时):\n" + "\n".join(f"- {r}" for r in related))
+    if tail:
+        messages.append({"role": "system", "content": "\n\n".join(tail)})
     return messages
+
+
+#: 长期笔记那一条的开头。拼消息的地方靠它认出「不常变、放系统提示里」的那一条(core/agent/turn.py)
+NOTES_HEADING = "# 你记着的事"
+#: 历史里一条最多带多少字。截法只看这条自己,所以每轮截出来都一样。
+_TURN_CHARS = 4000
+#: 自动带上的旧记录至少命中问句里几成的词 —— 低于它多半是碰巧同一个字,模型要用可以自己查。
+_RELATED_MIN_SCORE = 0.34
+
+
+def _clip(text: str) -> str:
+    from core.context_trim import clip_tool_result
+
+    return clip_tool_result(text, _TURN_CHARS)
+
+
+def _related(query: str, in_view: set, *, limit: int = 3) -> List[str]:
+    """跟这句话有关的旧记录:眼前已经有的、跟问句一字不差的都不算。"""
+    if not query:
+        return []
+    try:
+        from core.memory import get_unified_memory
+        from core.memory_provenance import without_attribution
+
+        um = get_unified_memory()
+        hits = um.recall(query, top_k=limit + 5) if um.enabled else []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("旧记录检索失败: %s", exc)
+        return []
+    seen = {t.strip() for t in in_view} | {query.strip()}
+    out = []
+    for h in hits:
+        text = (h.content or "").strip()
+        words = without_attribution(text).strip()
+        if words and h.score >= _RELATED_MIN_SCORE and words not in seen:
+            seen.add(words)
+            out.append(text[:300])
+    return out[:limit]
 
 
 # ════════════════════════ 显式 recall → run → commit 生命周期 ════════════════════════
@@ -514,15 +428,14 @@ def recall(
     session_id: str,
     query: str = "",
     *,
-    depth: str = "auto",
-    max_turns: int = 10,
+    max_turns: int = 0,
 ) -> List[Dict[str, str]]:
     """【run 前】召回与本轮相关的记忆，返回可直接喂给 LLM 的 messages。
 
     它是 :func:`get_unified_context` 的语义化别名（统一入口），并在会话证据链上留一条
     recall 记录，便于事后回放「这次参考了哪些记忆」。best-effort。
     """
-    msgs = get_unified_context(session_id, query=query, depth=depth, max_turns=max_turns)
+    msgs = get_unified_context(session_id, query=query, max_turns=max_turns)
     try:
         from core.session_manager import EvidenceKind, record_evidence
 
@@ -583,15 +496,13 @@ class MemoryScope:
         user_id: str = "",
         device_id: str = "",
         trace_id: str = "",
-        depth: str = "auto",
-        max_turns: int = 10,
+        max_turns: int = 0,
     ) -> None:
         self.session_id = session_id
         self.query = query
         self.user_id = user_id
         self.device_id = device_id
         self.trace_id = trace_id
-        self._depth = depth
         self._max_turns = max_turns
         self.context: List[Dict[str, str]] = []
 
@@ -615,7 +526,6 @@ class MemoryScope:
             recall,
             self.session_id,
             self.query,
-            depth=self._depth,
             max_turns=self._max_turns,
         )
         return self

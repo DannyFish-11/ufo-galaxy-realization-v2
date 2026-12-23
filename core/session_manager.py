@@ -158,6 +158,7 @@ class Session:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    trimmed: int = 0  # 历史超限时从前面截掉过多少条(算「第几条」要用)
     # ── 血缘 / 证据链 ──
     parent_id: str = ""  # 由哪个会话 fork 而来（detach 后清空）
     root_id: str = ""  # 血缘根会话（detach 会成为新根）
@@ -181,6 +182,7 @@ class Session:
             "devices": self.devices,
             "active_device": self.active_device,
             "history": [m.to_dict() for m in self.history],
+            "trimmed": self.trimmed,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "metadata": self.metadata,
@@ -215,6 +217,7 @@ class Session:
             devices=d.get("devices", []),
             active_device=d.get("active_device", ""),
             history=[SessionMessage.from_dict(m) for m in d.get("history", [])],
+            trimmed=int(d.get("trimmed") or 0),
             created_at=d.get("created_at", time.time()),
             updated_at=d.get("updated_at", time.time()),
             metadata=d.get("metadata", {}),
@@ -601,6 +604,7 @@ class SessionManager:
 
             # 历史超限时截断
             if len(session.history) > self.MAX_HISTORY:
+                session.trimmed += len(session.history) - self.MAX_HISTORY
                 session.history = session.history[-self.MAX_HISTORY :]
 
             await self._persist_off_loop()
@@ -648,6 +652,22 @@ class SessionManager:
         if not session:
             return []
         messages = session.history[-max_turns:]
+        return [{"role": m.role, "content": m.content} for m in messages]
+
+    #: 带给模型的历史:至少最近这么多条,起点每满这么多条才往前挪一次
+    WINDOW = 20
+
+    def get_window(self, session_id: str) -> List[Dict]:
+        """带给模型的那一段历史(``WINDOW`` 到两倍 ``WINDOW`` 条)。
+
+        起点不是每轮挪一条,而是攒满一段才挪:每轮都挪,发给云端的前缀就每轮都变,前缀缓存一次都命中不了。
+        """
+        session = self._sessions.get(session_id)
+        if not session:
+            return []
+        total = session.trimmed + len(session.history)
+        start = max(0, (total - self.WINDOW) // self.WINDOW * self.WINDOW)
+        messages = session.history[max(0, start - session.trimmed) :]
         return [{"role": m.role, "content": m.content} for m in messages]
 
     def get_full_history(self, session_id: str) -> List[Dict]:

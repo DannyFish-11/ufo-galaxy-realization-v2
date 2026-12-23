@@ -14,19 +14,13 @@ AgentKernel **不是**独立的顶级主权，**不是**传输/运行时基底�
 
 完整流程：
   1. 接收自然语言请求（由 OpenClawd 调用，非外部直接入口）
-  2. 注入 USER / AGENTS 策略（通用）
-  3. 调用 IntentRouter 判定 chat_only / task_execute / hybrid
-  4. 若需执行（task_execute 或 hybrid 执行阶段）：
-       → 注入 SOUL 策略（仅此时）
-       → 调用 ExecutionPlanner → AgentFactory / Team / Swarm
-  5. 若纯聊天（chat_only）：
-       → 直接走 LLM 对话，不加载 SOUL
-  6. 统一返回 KernelResponse（Pydantic 认知产物）
+  2. 装入 SOUL / AGENTS / USER（聊天和办事同一份，提示词前缀不变，云端缓存才命中）
+  3. IntentRouter 按规则打个标签（chat_only / task_execute / hybrid），不为此多问一次模型
+  4. ExecutionPlanner → 一个 Agent 带着工具做到底；人明说要团队时才组队
+  5. 统一返回 KernelResponse（Pydantic 认知产物）
        → OpenClawd 负责解释 KernelResponse 并决定后续行动
 
 关键约束：
-  - SOUL.md 仅在 task_execute / hybrid 执行阶段由本模块注入
-  - 纯聊天路径完全不接触 SOUL
   - 任何异常均有超时/降级处理，不中断服务
   - AgentKernel 不主动调用 OpenClawd（避免循环依赖与角色模糊）
   - KernelResponse 是认知/规划产物，由 OpenClawd 拥有解释权
@@ -51,8 +45,12 @@ from core.agent.execution_planner import (
 )
 from core.agent.intent_router import IntentMode, IntentResult, IntentRouter
 from core.agent.policy_loader import get_agents, get_soul, get_user
+from core.human_wait import run_within
 
 logger = logging.getLogger("Galaxy.Agent.Kernel")
+
+#: 一轮最多花多少秒机器时间。操作屏幕的事一步就要几秒,原先的 90 秒(里面那层 60 秒)做十来步就被掐。
+TURN_TIMEOUT_S = 330.0
 
 # ──────────────────────────────────────────────────────────────────────────────
 # PR-507: Canonical task front-loading sentinel
@@ -75,14 +73,11 @@ AGENT_KERNEL_AUDIT_ADMITTED_INTEGRATED: str = (
     "front-load in task_execute/hybrid path (GAP-512-007)."
 )
 
-# PR-17: AgentKernel now threads IntentResult.task_hint into the text-only
-# chat path so MultiLLMRouter.chat() receives real task semantics instead of
-# falling back to generic keyword classification.
+# PR-17: the intent's task_hint travels with the plan (strategy pick, decision explanation).
 AGENT_KERNEL_TASK_HINT_THREADED_PR17: str = (
     "AGENT_KERNEL_TASK_HINT_THREADED_PR17: core/agent/kernel.py "
-    "_process() passes intent.task_hint to _handle_chat() / _fallback_chat(); "
-    "_fallback_chat() forwards it as task_type to llm_router.chat() "
-    "so model selection uses intent signal rather than generic fallback."
+    "_process() carries intent.task_hint on ExecutionPlan.intent; chat and task turns "
+    "share one loop, so the hint informs the plan and its explanation, not a separate chat path."
 )
 
 # PR-18: AgentKernel now derives a CognitiveExecutionHint and ActivationBudget
@@ -352,7 +347,7 @@ class AgentKernel:
         runtime_attachment_session_id: str = "",
         device_id: str = "",
         context: Optional[List[Dict[str, str]]] = None,
-        timeout: float = 90.0,
+        timeout: float = TURN_TIMEOUT_S,
         multimodal_context: Optional[Any] = None,
     ) -> KernelResponse:
         """
@@ -380,7 +375,8 @@ class AgentKernel:
         )
 
         try:
-            return await asyncio.wait_for(
+            # 等人点头、等设备做完不算进时限(core/human_wait.py)
+            return await run_within(
                 self._process(
                     message,
                     sid,
@@ -390,7 +386,7 @@ class AgentKernel:
                     ctx,
                     multimodal_context,
                 ),
-                timeout=timeout,
+                timeout,
             )
         except asyncio.TimeoutError:
             latency = (time.monotonic() - t0) * 1000
@@ -435,7 +431,7 @@ class AgentKernel:
         t0 = time.monotonic()
         self._ensure_components()
 
-        # ── 步骤 1: 加载通用策略（AGENTS + USER，不含 SOUL）──
+        # ── 步骤 1: 加载策略 ──
         agents_policy = _safe_load(get_agents, "AGENTS")
         user_policy = _safe_load(get_user, "USER")
 
@@ -504,81 +500,62 @@ class AgentKernel:
             intent.method,
         )
 
-        # ── 步骤 3: 根据意图分流处理 ──
-        if intent.mode == IntentMode.CHAT_ONLY:
-            # PR-17: thread task_hint into the chat path so model selection
-            # receives the intent signal rather than using generic fallback.
-            result = await self._handle_chat(
-                message,
-                session_id,
-                context,
-                user_policy,
-                task_hint=intent.task_hint,
-                multimodal_context=multimodal_context,
+        # ── 步骤 3: 聊天和办事走同一条路 ──
+        # 意图只是个标签(界面显示、任务登记),不再决定模型看见什么:提示词、工具表、历史两边完全一样。
+        # 分成两条路时,判成「聊天」的那句手里没有工具,说一句「把那个关了」就办不成;提示词换来换去,云端的前缀缓存也次次作废。
+        if self._llm_router is None and not intent.is_execution():
+            return KernelResponse(
+                success=False,
+                mode=IntentMode.CHAT_ONLY,
+                reply="LLM 服务未配置，请在 Dashboard 中设置 API Key。",
+                intent=intent,
+                session_id=session_id,
+                conversation_session_id=session_id,
+                control_session_id=control_session_id,
+                runtime_attachment_session_id=runtime_attachment_session_id,
+                error="llm_unavailable",
+                latency_ms=(time.monotonic() - t0) * 1000,
             )
-            result.intent = intent
-            result.latency_ms = (time.monotonic() - t0) * 1000
-            result.session_id = session_id
-            result.conversation_session_id = session_id
-            result.control_session_id = control_session_id
-            result.runtime_attachment_session_id = runtime_attachment_session_id
-            if result.success:
-                # 对话这一轮也进会话(与执行路同一个入口)。此前 chat_only 在这里直接返回、从不记:
-                # 第 8 轮真跑,纯聊天的会话历史一直是空的 —— 面板重开看不到、下一轮的上下文里也没有上一句。
-                # 没成的(「LLM 服务未配置」这类)不记:那不是它说的话。
-                await self._record_session(
-                    session_id,
-                    message,
-                    result.reply,
-                    control_session_id=control_session_id,
-                    runtime_attachment_session_id=runtime_attachment_session_id,
-                    device_id=device_id,
-                    multimodal_context=multimodal_context,
-                )
-            return result
 
-        # task_execute 或 hybrid：加载 SOUL（仅此时注入）
-        # 显式断言：确保此代码路径只在执行模式下被触发
-        assert intent.is_execution(), f"SOUL 只能在 task_execute/hybrid 模式加载，当前 mode={intent.mode}"
-        # PR-006: record the phase at which SOUL is injected so KernelResponse
-        # carries an auditable soul_injection_phase field (None for chat_only).
+        # PR-006: record the phase at which SOUL is injected so KernelResponse carries it.
         soul_injection_phase = intent.mode
-        logger.debug("SOUL 注入: 执行路径 mode=%s", intent.mode)
         soul_policy = _safe_load(get_soul, "SOUL")
 
         # PR-507: Front-load CanonicalTask — establish task ontology before
         # assembling ExecutionPlan so the canonical layer is always primary.
-        try:
-            from core.canonical_task import TaskOrigin as _KernelTaskOrigin
-            from core.task_adapter import adapt_to_canonical_task as _adapt_kernel
-
-            _kernel_canonical = _adapt_kernel(
-                {
-                    "goal": message,
-                    "tool_name": intent.task_hint or "kernel_execute",
-                    "args": {"message": message, "mode": intent.mode},
-                },
-                origin=_KernelTaskOrigin.AI_INTENT,
-                session_id=session_id,
-            )
-            logger.debug(
-                "AgentKernel._process: CanonicalTask front-loaded task_id=%s",
-                _kernel_canonical.identity.task_id,
-            )
-            # PR-513 / GAP-512-007: Emit audit_task_admitted so task admission
-            # is visible in the canonical audit trail.
+        # 只有要办的事才登记成任务;闲聊不进任务台账。
+        if intent.is_execution():
             try:
-                from core.audit_event_semantics import audit_task_admitted as _aud_admitted
+                from core.canonical_task import TaskOrigin as _KernelTaskOrigin
+                from core.task_adapter import adapt_to_canonical_task as _adapt_kernel
 
-                _aud_admitted(
-                    _kernel_canonical.identity.task_id,
-                    trace_id=_kernel_canonical.identity.trace_id or "",
-                    source="agent_kernel._process",
+                _kernel_canonical = _adapt_kernel(
+                    {
+                        "goal": message,
+                        "tool_name": intent.task_hint or "kernel_execute",
+                        "args": {"message": message, "mode": intent.mode},
+                    },
+                    origin=_KernelTaskOrigin.AI_INTENT,
+                    session_id=session_id,
                 )
-            except Exception as _aud_adm_err:
-                logger.debug("AgentKernel._process: audit_task_admitted skipped — %s", _aud_adm_err)
-        except Exception as _kt_err:
-            logger.debug("AgentKernel._process: CanonicalTask front-load skipped — %s", _kt_err)
+                logger.debug(
+                    "AgentKernel._process: CanonicalTask front-loaded task_id=%s",
+                    _kernel_canonical.identity.task_id,
+                )
+                # PR-513 / GAP-512-007: Emit audit_task_admitted so task admission
+                # is visible in the canonical audit trail.
+                try:
+                    from core.audit_event_semantics import audit_task_admitted as _aud_admitted
+
+                    _aud_admitted(
+                        _kernel_canonical.identity.task_id,
+                        trace_id=_kernel_canonical.identity.trace_id or "",
+                        source="agent_kernel._process",
+                    )
+                except Exception as _aud_adm_err:
+                    logger.debug("AgentKernel._process: audit_task_admitted skipped — %s", _aud_adm_err)
+            except Exception as _kt_err:
+                logger.debug("AgentKernel._process: CanonicalTask front-load skipped — %s", _kt_err)
 
         plan = ExecutionPlan(
             message=message,
@@ -589,10 +566,7 @@ class AgentKernel:
             session_id=session_id,
             device_id=device_id,
             context=context,
-            # 执行路径此前把 multimodal_context 整个丢在这里：CHAT_ONLY 分支一路带到
-            # _fallback_chat，而 task_execute / hybrid 组装 ExecutionPlan 时压根没这个字段。
-            # 结果是「看这张截图，帮我改掉这个设置」——恰恰是最需要看图的那类请求——
-            # 图像在这一行静默消失。
+            # 漏了它,「看这张截图，帮我改掉这个设置」里的图就在这一行静默消失。
             multimodal_context=multimodal_context,
         )
         # PR-18: pass activation budget to planner for breadth guidance.
@@ -661,158 +635,19 @@ class AgentKernel:
         )
 
         # ── 步骤 4: 记录会话 ──
-        await self._record_session(
-            session_id,
-            message,
-            resp.reply,
-            control_session_id=control_session_id,
-            runtime_attachment_session_id=runtime_attachment_session_id,
-            device_id=device_id,
-            multimodal_context=multimodal_context,
-        )
+        # 没聊成的(没配模型、网断了)不记:那不是它说的话,记下来下一轮会被当成它说过。没办成的事要记,人会接着问。
+        if resp.success or intent.is_execution():
+            await self._record_session(
+                session_id,
+                message,
+                resp.reply,
+                control_session_id=control_session_id,
+                runtime_attachment_session_id=runtime_attachment_session_id,
+                device_id=device_id,
+                multimodal_context=multimodal_context,
+            )
 
         return resp
-
-    # ──────────────────────────────────────────────────────────────────
-    # 聊天处理（不注入 SOUL）
-    # ──────────────────────────────────────────────────────────────────
-
-    async def _handle_chat(
-        self,
-        message: str,
-        session_id: str,
-        context: List[Dict[str, str]],
-        user_policy: str,
-        task_hint: str = "",
-        multimodal_context: Optional[Any] = None,
-    ) -> KernelResponse:
-        """纯聊天处理路径——完全不加载 SOUL。
-
-        设计约束：
-          此方法不回调 OpenClawd，以保持单向依赖关系（OpenClawd → AgentKernel）。
-          聊天响应通过 LLM Router 直接生成，OpenClawd 持有最终解释权。
-
-        Args:
-            task_hint: PR-17 — task semantic hint from IntentResult.task_hint.
-                When non-empty, forwarded to MultiLLMRouter.chat() so that
-                model selection is influenced by the actual task semantics
-                rather than defaulting to generic keyword classification.
-        """
-        # 直接调用 LLM Router 处理聊天（保持单向依赖，不回调 OpenClawd）
-        return await self._fallback_chat(
-            message,
-            session_id,
-            context,
-            user_policy,
-            task_hint=task_hint,
-            multimodal_context=multimodal_context,
-        )
-
-    async def _fallback_chat(
-        self,
-        message: str,
-        session_id: str,
-        context: List[Dict[str, str]],
-        user_policy: str,
-        task_hint: str = "",
-        multimodal_context: Optional[Any] = None,
-    ) -> KernelResponse:
-        """直接通过 LLM Router 处理聊天（最终降级路径）。
-
-        Args:
-            task_hint: PR-17 — task semantic hint forwarded to the router's
-                ``task_type`` parameter so model selection uses the intent
-                signal rather than defaulting to generic classification.
-                Falls back gracefully when empty or unrecognised.
-        """
-        if self._llm_router is None:
-            return KernelResponse(
-                success=False,
-                mode=IntentMode.CHAT_ONLY,
-                reply="LLM 服务未配置，请在 Dashboard 中设置 API Key。",
-                error="llm_unavailable",
-            )
-
-        try:
-            from core.genome import chat_prompt
-
-            system_content = chat_prompt()  # Genome 的 instructions 一格(config/genomes/);默认与原硬编码逐字节一致
-            if user_policy:
-                system_content += f"\n\n用户偏好：\n{user_policy}"
-
-            messages: List[Dict[str, str]] = [
-                {"role": "system", "content": system_content},
-            ]
-            for turn in context[-8:]:
-                messages.append(turn)
-            # 原生多模态：有图像且 GALAXY_NATIVE_MM_CHAT=1 时，user content 用 OpenAI
-            # content 数组(text+image_url)，让图像原生送达模型；否则纯文本(默认)。
-            from core.agent.multimodal_messages import build_user_message_content
-
-            messages.append({"role": "user", "content": build_user_message_content(message, multimodal_context)})
-
-            # PR-17: pass task_hint as task_type when available so the router
-            # uses real task semantics instead of generic keyword fallback.
-            _chat_kwargs: Dict[str, Any] = {"temperature": 0.7, "max_tokens": 2048}
-            if task_hint:
-                _chat_kwargs["task_type"] = task_hint
-                logger.debug(
-                    "PR-17 AgentKernel._fallback_chat: passing task_hint=%r to llm_router.chat",
-                    task_hint,
-                )
-
-            # 修复：UnifiedLLMRouter.chat() 只接收单个 LLMRequest（不接受 messages/
-            # temperature 关键字），而 _get_router() 默认返回的正是 UnifiedLLMRouter，
-            # 导致这里的 chat(messages, temperature=...) 抛 TypeError → 面板对话恒失败。
-            # chat_with_tools(messages, ...) 在 Unified 与 Multi 两种 router 上都是
-            # messages 兼容签名（handle_chat 已复用），改用它作为主路径。
-            # 真流式:请求上下文里挂了令牌流(面板对话流)就边生成边出字、边念,核对线跟着核;中途驳倒一句时
-            # 收住、带着更正接着说一次(core/live_check.py)。曾经这里不传 —— 面板上的「流式」是整段生成完再切成两字一帧。
-            from core.live_check import full_answer, take_correction
-            from core.llm_stream import current_stream
-
-            sink = current_stream()
-            if sink is not None:
-                _chat_kwargs["stream"] = sink
-            if hasattr(self._llm_router, "chat_with_tools"):
-                raw = await self._llm_router.chat_with_tools(messages=messages, **_chat_kwargs)
-                fix = take_correction(sink, getattr(raw, "content", "") or "")
-                if fix is not None:
-                    raw = await self._llm_router.chat_with_tools(messages=messages + fix, **_chat_kwargs)
-            elif hasattr(self._llm_router, "chat_completion"):
-                raw = await self._llm_router.chat_completion(messages=messages, **_chat_kwargs)
-            elif hasattr(self._llm_router, "chat"):
-                raw = await self._llm_router.chat(messages, **_chat_kwargs)
-            else:
-                raw = None
-
-            if raw is None:
-                reply = "LLM Router 接口不兼容。"
-                model = ""
-            else:
-                if hasattr(raw, "content"):
-                    reply = raw.content
-                elif isinstance(raw, dict):
-                    reply = raw.get("content") or raw.get("response") or str(raw)
-                else:
-                    reply = str(raw)
-                model = getattr(raw, "model", "") or (raw.get("model", "") if isinstance(raw, dict) else "")
-                reply = full_answer(sink, reply)
-
-            return KernelResponse(
-                success=True,
-                mode=IntentMode.CHAT_ONLY,
-                reply=reply,
-                model=model,
-            )
-        except Exception as exc:
-            logger.error("LLM 直接调用失败: %s", exc)
-            return KernelResponse(
-                success=False,
-                mode=IntentMode.CHAT_ONLY,
-                reply=f"对话处理失败：{exc}",
-                error=str(exc),
-            )
 
     # ──────────────────────────────────────────────────────────────────
     # 辅助方法
@@ -932,7 +767,7 @@ async def handle_message(
     runtime_attachment_session_id: str = "",
     device_id: str = "",
     context: Optional[List[Dict[str, str]]] = None,
-    timeout: float = 90.0,
+    timeout: float = TURN_TIMEOUT_S,
 ) -> KernelResponse:
     """模块级快捷函数：直接调用全局内核处理消息。
 

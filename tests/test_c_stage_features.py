@@ -356,25 +356,6 @@ class TestTaskMemory:
         tasks = [s.task for s in recent]
         assert "persistent task" in tasks
 
-    def test_inject_into_context_adds_hint(self):
-        mem = self._make_memory()
-        mem.record_task(task="上一次任务", result_summary="成功完成")
-        ctx = [{"role": "user", "content": "新任务"}]
-        new_ctx = mem.inject_into_context(ctx, n=1)
-        assert len(new_ctx) == 2  # hint + original
-        assert "[TaskMemory]" in new_ctx[0]["content"]
-
-    def test_inject_idempotent(self):
-        """重复调用 inject_into_context 不应重复注入。"""
-        mem = self._make_memory()
-        mem.record_task(task="test")
-        ctx = [{"role": "user", "content": "msg"}]
-        ctx2 = mem.inject_into_context(ctx, n=1)
-        ctx3 = mem.inject_into_context(ctx2, n=1)
-        # 第二次注入应跳过
-        marker_count = sum(1 for c in ctx3 if "[TaskMemory]" in c.get("content", ""))
-        assert marker_count == 1
-
     def test_get_stats(self):
         mem = self._make_memory()
         mem.record_task(task="t1", success=True, strategy="single")
@@ -384,13 +365,6 @@ class TestTaskMemory:
         assert stats["successful"] == 1
         assert stats["failed"] == 1
         assert "single" in stats["strategy_distribution"]
-
-    def test_empty_memory_inject_returns_original(self):
-        mem = self._make_memory()
-        ctx = [{"role": "user", "content": "hello"}]
-        result = mem.inject_into_context(ctx, n=5)
-        # 无记录时返回原始 context
-        assert result == ctx
 
 
 # =============================================================================

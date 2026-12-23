@@ -144,13 +144,17 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 
 ### 7. MCP 与技能
 
-- MCP 服务器：`/api/v1/protocols/mcp/*`（加载、列工具、调用、重载），实现在 `core/mcp_loader.py`。
-- 技能：`skill.json` 包（`core/skill_loader.py`，按 SkillPackageContract 校验）或 `SKILL.md`（`core/skill_md_loader.py`）；
-  以 `skill__<id>` 工具的形式交给智能体。
+加一样本事就是往数据目录里放一份文件，下一句话就能用，不改代码、不重启（写法见 `skills/README.md`）：
+
+- 技能：`<数据目录>/skills/<名字>/SKILL.md`。平时只有一句介绍在模型眼前，要用时才给全文（`core/skill_md_loader.py`）。
+- MCP 服务器：`<数据目录>/mcp.json`，与 Claude Desktop / Cursor 同格式（`core/mcp_loader.py`）；也可走 `/api/v1/protocols/mcp/*`。
+- 少用的内置工具不直接列给模型，它用 `tools__find` 按需取（`core/agent/toolbox.py`）。
+- 带 Python 处理函数的 `skill.json` 包仍可用（`core/skill_loader.py`）。
 
 ### 8. 记忆与语音
 
-- 记忆：`core/memory/` 统一记忆层；`Node_80_MemorySystem` 提供短期（Redis）/ 长期（Memos）/ 语义（ChromaDB）/ 画像（SQLite）四层。
+- 记忆两层，都在 `<数据目录>/memory/`：`MEMORY.md` 是智能体自己维护的笔记，整份在上下文里，人可以直接改；
+  `recall.db` 是聊过的话的全文索引（SQLite FTS5），模型用 `memory__recall` 去查。向量检索是可选的（`KB_VECTOR_BACKEND=chroma`）。
 - 说：`core/speech_output.py` 选引擎、失败降级；克隆音色默认打 AudioSeal 水印。听：`core/modality_bridge.py`
   （全模态模型在线时让它自己听，否则 Whisper / SenseVoice）。OpenAI 兼容端点 `/v1/audio/*`。
 
@@ -324,6 +328,7 @@ WebSocket：`/ws/desktop-presence`（桌面外壳）、`/ws/device/{id}`（所�
 | `core/version.py` | 版本号唯一来源 |
 | `core/desktop_presence_runtime.py` · `core/presence_line.py` | 桌面三态主体 · 入口分流 |
 | `core/openclawd.py` · `core/agent/execution_planner.py` | 智能体执行 · 策略选择 |
+| `core/agent/turn.py` · `core/agent/toolbox.py` | 每一轮发给模型的消息 · 手里的工具 |
 | `core/multi_llm_router.py` · `core/model_catalog.py` | 模型路由 · 模型与档位目录 |
 | `core/canonical_task.py` · `core/semantic_anchoring.py` | 任务本体 · 「决策走对象层」判据 |
 | `core/meta/` · `core/genome.py` · `config/genomes/` | 元层 · 提示词资产 |

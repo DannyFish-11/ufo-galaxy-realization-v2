@@ -19,7 +19,7 @@ bm25_rank("微信 消息", [("d1","打开微信发消息"), ("d2","查天气")],
 - `LongTermMemory.search(query=..., namespace=..., top_k=)` — 按相关度召回长期记忆条目。
 - `TaskMemory.retrieve_similar(query, k, min_score)` — 跨会话相似任务检索
   （**顺带修复**:旧实现引用了不存在的 `self._tokenize`/`self.jaccard`,调用即
-  `AttributeError`;现改用 BM25,`get_task_lineage` 等依赖它的 live 路径不再崩）。
+  `AttributeError`;现改用 BM25）。
 
 ## 显式生命周期 — `core/session_memory_facade.py`
 

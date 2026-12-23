@@ -281,20 +281,17 @@ class TestRegistry:
 
 class TestFacadeWiring:
     def test_focus_message_lands_in_unified_context(self, monkeypatch):
-        """端到端:焦点栈的结构确实进了喂给模型的 messages,且排在轮次历史之前。"""
+        """端到端:说「继续」时,被搁下的事确实进了喂给模型的 messages;排在历史之后(前缀不变,缓存才命中)。"""
         import core.session_memory_facade as facade
         from core.focus_stack import get_focus_stack
 
         get_focus_stack("s1").observe("帮我把季度报告整理一下")
         get_focus_stack("s1").observe("等一下,先看看老王刚发的那条消息")
 
-        monkeypatch.setattr(
-            facade,
-            "get_session_context",
-            lambda sid, max_turns=10: [{"role": "user", "content": "最近一轮"}],
-        )
+        window = type("_SM", (), {"get_window": lambda self, sid: [{"role": "user", "content": "最近一轮"}]})
+        monkeypatch.setattr(facade, "get_session_manager", window)
         messages = facade.build_unified_context_uncached("s1", "继续")
 
         focus_idx = next(i for i, m in enumerate(messages) if "[焦点栈]" in m.get("content", ""))
         turn_idx = next(i for i, m in enumerate(messages) if m.get("content") == "最近一轮")
-        assert focus_idx < turn_idx, "结构必须排在流水之前"
+        assert focus_idx > turn_idx

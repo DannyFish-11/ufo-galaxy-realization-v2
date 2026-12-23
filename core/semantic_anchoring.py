@@ -186,6 +186,10 @@ RETRIEVAL_MODULE_EXEMPTIONS: Dict[str, str] = {
         "Audited: recalled text is appended as a system message for the LLM to "
         "weigh — advisory, never re-parsed into control flow."
     ),
+    "core.memory.tools": (
+        "Audited: memory__recall hands the ranked text back to the LLM as a tool "
+        "result; memory__save / memory__forget address notes by key, never by rank."
+    ),
     "core.openclawd": (
         "Audited twice: the memory__recall tool returns text to the LLM, and the "
         "tool-exposure gate decides visibility without reading retrieved content."
@@ -210,17 +214,12 @@ was forced to look at it."""
 
 AUDITED_RETRIEVAL_CALL_SITES: Tuple[Dict[str, str], ...] = (
     {
-        "site": "core/agent/execution_planner.py — 经验召回注入 prompt",
-        "use": "advisory",
-        "verdict": "compliant — retrieved text goes into context, not into a decision",
-    },
-    {
         "site": "core/session_memory_facade.py — 语义长程记忆召回",
         "use": "advisory",
         "verdict": "compliant — appended as a system message",
     },
     {
-        "site": "core/openclawd.py — memory__recall 工具实现",
+        "site": "core/memory/tools.py — memory__recall 工具实现",
         "use": "advisory",
         "verdict": "compliant — tool output returned to the LLM",
     },

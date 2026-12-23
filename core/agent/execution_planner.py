@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Union
@@ -29,8 +30,8 @@ from pydantic import BaseModel, Field
 from core import upper_ports
 from core.agent.agent_receipt import read_agent_receipt
 from core.agent.intent_router import IntentResult
-from core.agent.multimodal_messages import MULTIMODAL_TASK_KEY
 from core.agent.task_context import task_context
+from core.agent.turn import CONVERSATION_KEY, build_turn
 from core.anticipatory_context import strip_appended_annotations
 from core.human_wait import run_within
 
@@ -142,7 +143,7 @@ class ExecutionPlan(BaseModel):
     tool_schemas: List[Dict[str, Any]] = Field(default_factory=list)
     """OpenAI function calling 格式的工具 schema 列表，由 ExecutionPlanner 从 CapabilityRegistry 注入"""
 
-    timeout: float = 60.0
+    timeout: float = 300.0
     """任务执行超时（秒）"""
 
     multimodal_context: Optional[Any] = None
@@ -274,6 +275,18 @@ _FRACTAL_KEYWORDS: tuple = ("fractal", "分型", "递归", "分形", "多层", "
 _SPECIALIZED_KEYWORDS: tuple = ("team", "团队", "并行", "多个", "分工", "异构")
 
 
+#: 人明说要多个 Agent 一起做时才组队。「多个」「大量」「同时」说的多半是事情本身,不是要一队人。
+_TEAM_REQUEST_RE = re.compile(
+    r"swarm|fractal|(?<![a-z])team(?![a-z])|multi-?agent|团队|组队|群体|多智能体|多个?\s*(?:agent|智能体)"
+    r"|分型|分形|递归|深度拆解|并行|分工|异构|高并发",
+    re.IGNORECASE,
+)
+
+
+def wants_a_team(message: str) -> bool:
+    return bool(_TEAM_REQUEST_RE.search(strip_appended_annotations(message or "")))
+
+
 def _estimate_complexity(message: str) -> float:
     """粗略估算任务复杂度 0~1。"""
     message = strip_appended_annotations(message)  # 机器注解有两百多字,不算用户说得长
@@ -362,11 +375,6 @@ class ExecutionPlanner:
     """执行规划器（无状态，每次调用独立）。"""
 
     _DEFAULT_STRATEGY_NAME = "single"
-
-    # PR86: 工具摘要中展示的最大工具数（避免 prompt 过长）
-    _MAX_TOOL_SUMMARY_COUNT = 20
-    # PR86: 能力注入标记（用于防止重复注入）
-    _CAPABILITY_HINT_MARKER = "[CapabilityRegistry]"
 
     # Auto-agent template selection mapping: (keywords, template_name)
     # Type: List[Tuple[List[str], str]]
@@ -526,35 +534,35 @@ class ExecutionPlanner:
                 _mem_guidance_err,
             )
 
-        strategy = self._pick_strategy(
-            plan.message,
-            complexity,
-            task_type=intent_task_type,
-            breadth_guidance=_breadth_guidance,
-            memory_guidance=_memory_guidance,
-        )
-        if _breadth_guidance is not None and _breadth_guidance.influenced_by_budget:
-            _budget_influenced_strategy = True
-        if _memory_guidance is not None and _memory_guidance.influenced_by_memory:
-            _memory_influenced_strategy = True
-
-        # 经验制导需要"当前策略"作对比基准,故在首次选择之后派生,再用同一个纯函数
-        # 重跑一次选择——_pick_strategy 是微秒级纯逻辑,重跑无代价,且保证应用规则只有
-        # 一处实现。派生内部是 BM25(同步 CPU),async 里必须 offload,否则占住事件循环。
-        _experience_guidance = await asyncio.to_thread(
-            self._derive_experience_guidance, plan.message, strategy, intent_task_type
-        )
-        if _experience_guidance is not None:
+        # 默认就是一个 Agent 带着工具做到底。组队要多花几倍的调用,互相交接还更容易丢信息(MAST 量过七个框架,
+        # 失败率 41%–87%),所以只有人明说要团队 / 并行 / 递归拆解时才组,不按字数和「多个」「大量」这类词去猜。
+        strategy = "single"
+        if wants_a_team(plan.message):
             strategy = self._pick_strategy(
                 plan.message,
                 complexity,
                 task_type=intent_task_type,
                 breadth_guidance=_breadth_guidance,
                 memory_guidance=_memory_guidance,
-                experience_guidance=_experience_guidance,
             )
-            if getattr(_experience_guidance, "influenced_by_experience", False):
-                _experience_influenced_strategy = True
+            _budget_influenced_strategy = bool(getattr(_breadth_guidance, "influenced_by_budget", False))
+            _memory_influenced_strategy = bool(getattr(_memory_guidance, "influenced_by_memory", False))
+
+            # 经验制导需要"当前策略"作对比基准,故在首次选择之后派生,再用同一个纯函数重跑一次选择。
+            # 派生内部是 BM25(同步 CPU),async 里必须 offload,否则占住事件循环。
+            _experience_guidance = await asyncio.to_thread(
+                self._derive_experience_guidance, plan.message, strategy, intent_task_type
+            )
+            if _experience_guidance is not None:
+                strategy = self._pick_strategy(
+                    plan.message,
+                    complexity,
+                    task_type=intent_task_type,
+                    breadth_guidance=_breadth_guidance,
+                    memory_guidance=_memory_guidance,
+                    experience_guidance=_experience_guidance,
+                )
+                _experience_influenced_strategy = bool(getattr(_experience_guidance, "influenced_by_experience", False))
 
         # 协作模式细化(Octo 六模式)：当本就要组队(specialized/parallel/swarm)时，
         # 用 collaboration_mode_policy 进一步判断是否该用 critic(做/审分离) / pipeline
@@ -591,14 +599,12 @@ class ExecutionPlanner:
         )
 
         # PR86 强制要求：从 CapabilityRegistry 拉取工具（禁止旁路）
-        available_tools: List[Any] = []
         cap_stats: Dict[str, Any] = {}
         try:
             from core.agent.capability_registry import get_capability_registry
 
             registry = get_capability_registry()
             await registry.refresh()  # 确保最新
-            available_tools = registry.list_tools()
             cap_stats = registry.stats()
             tool_schemas = registry.to_tool_schemas()
             logger.info(
@@ -611,64 +617,8 @@ class ExecutionPlanner:
             )
             # 将工具 schema 存储到 plan，供 LLM function calling 使用
             plan.tool_schemas = tool_schemas
-            # 将工具 schema 注入到执行计划上下文，供 Agent 使用
-            if available_tools and not plan.context:
-                plan.context = []
-            # 提供工具信息给 plan（通过 context 传递工具摘要）
-            tool_summary = ", ".join(t.name for t in available_tools[: self._MAX_TOOL_SUMMARY_COUNT])
-            if available_tools:
-                plan.context = plan.context or []
-                # 在上下文中注入工具列表提示（不覆盖已有对话历史）
-                _tool_hint = {
-                    "role": "system",
-                    "content": f"{self._CAPABILITY_HINT_MARKER} 可用工具: {tool_summary}"
-                    + (
-                        f"... 共 {len(available_tools)} 项"
-                        if len(available_tools) > self._MAX_TOOL_SUMMARY_COUNT
-                        else ""
-                    ),
-                }
-                # 只在没有同类 hint 时才插入
-                if not any(self._CAPABILITY_HINT_MARKER in c.get("content", "") for c in plan.context):
-                    plan.context = [_tool_hint] + plan.context
         except Exception as e:
             logger.warning("ExecutionPlanner: CapabilityRegistry 刷新失败（继续执行）: %s", e)
-
-        # C阶段 4B: 注入最近任务记忆摘要（可选，默认 3 条）
-        if _TASK_MEMORY_AVAILABLE:
-            try:
-                _mem = _get_task_memory()
-                plan.context = _mem.inject_into_context(plan.context or [], n=3)
-            except Exception as _mem_err:
-                logger.debug("ExecutionPlanner: 任务记忆注入失败（跳过）: %s", _mem_err)
-
-        # 经验复用（READ）：从统一记忆层语义召回与本任务相关的历史经验，注入上下文。
-        # 与 ReAct 反思形成闭环：做→反思→沉淀(见下方 WRITE)→下次规划时召回。失败即跳过。
-        try:
-            import asyncio as _aio
-
-            from core.memory import get_unified_memory
-
-            _um = await _aio.to_thread(get_unified_memory)  # 第一次要载向量模型
-            if _um.enabled and plan.message:
-                # _um.recall 对 Chroma 后端要先把 query 编码成向量(CPU 密集的同步
-                # 调用);execute() 是 async 方法,直接调用会占住共享事件循环——
-                # offload 到线程。
-                _exp_hits = await _aio.to_thread(_um.recall, plan.message, top_k=3)
-                _exp_lines = [
-                    f"- {h.content[:240]}"
-                    for h in _exp_hits
-                    if h.content and "experience" in (h.metadata.get("tags") or [])
-                ]
-                if _exp_lines:
-                    plan.context = (plan.context or []) + [
-                        {
-                            "role": "system",
-                            "content": "[相关历史经验 — 供参考，避免重蹈覆辙]\n" + "\n".join(_exp_lines),
-                        }
-                    ]
-        except Exception as _exp_err:  # noqa: BLE001
-            logger.debug("ExecutionPlanner: 经验召回跳过: %s", _exp_err)
 
         try:
             # ── 外层重规划（有界、可关、按结果触发）────────────────────────
@@ -756,7 +706,7 @@ class ExecutionPlanner:
             except Exception as _ct_err:
                 logger.debug("ExecutionPlanner: 获取 cost 信息失败（跳过）: %s", _ct_err)
             # C阶段 4B: 记录任务摘要到长期记忆
-            if _TASK_MEMORY_AVAILABLE:
+            if _TASK_MEMORY_AVAILABLE and plan.intent.is_execution():
                 try:
                     _get_task_memory().record_task(
                         task=plan.message,
@@ -769,31 +719,6 @@ class ExecutionPlanner:
                 except Exception as _rec_err:
                     logger.debug("ExecutionPlanner: 任务记忆记录失败（跳过）: %s", _rec_err)
 
-            # 经验复用（WRITE）：把本次执行沉淀成一条"经验"写入统一记忆层，
-            # 供未来语义召回（见上方 READ）。tags 含 "experience" 以便召回时筛选。
-            # 这条散文**只**服务于上方 READ 的 prompt 上下文注入(供 LLM 参考的建议性
-            # 文本,向量检索的正当用法)。策略选择不再读它,改读 TaskSummary 的类型化字段;
-            # 结构化事实由上方 record_task() 落库,勿再从本文本反解结构。
-            try:
-                from core.memory import get_unified_memory
-
-                _um_w = await asyncio.to_thread(get_unified_memory)
-                if _um_w.enabled and plan.message:
-                    _outcome = "成功" if result.success else "失败"
-                    _lesson = (result.reply or result.error or "")[:200]
-                    _exp_text = (
-                        f"经验: 任务[{plan.message[:160]}] 策略[{result.chosen_strategy or strategy}] "
-                        f"结果[{_outcome}] 要点[{_lesson}]"
-                    )
-                    await asyncio.to_thread(  # 写之前要先编码成向量,不占事件循环
-                        _um_w.remember,
-                        _exp_text,
-                        modality="text",
-                        tags=["experience", "success" if result.success else "failure"],
-                        metadata={"session_id": plan.session_id, "kind": "experience"},
-                    )
-            except Exception as _exp_w_err:  # noqa: BLE001
-                logger.debug("ExecutionPlanner: 经验写入跳过: %s", _exp_w_err)
             return result
 
         except asyncio.TimeoutError:
@@ -1061,8 +986,6 @@ class ExecutionPlanner:
 
         直接用现成的 ``doer`` 模板:先请模型写一份 Agent 配置再开工,要多等一整次生成,而写出来的角色描述
         不改变它能用的工具,也不改变它看到的任务。它的回答就是给人的那一句,边生成边流出(``speaks``)。
-
-        同时为主控 Agent 自动创建数字孪生（默认 LOOSE 耦合模式）。
         """
         step = StepRecord(name="创建 Agent", tool="agent_factory")
         t0 = time.monotonic()
@@ -1082,44 +1005,27 @@ class ExecutionPlanner:
             }
             steps.append(step)
 
-            # ── 创建数字孪生（默认 LOOSE 耦合）────────────────────────────
-            twin_id: Optional[str] = None
-            twin_coupling: Optional[str] = None
-            try:
-                _CM = upper_ports.resolve("enhancements.agent_factory.twin_model.CouplingMode")
-                _tm = upper_ports.resolve("enhancements.agent_factory.twin_model.twin_manager")
-
-                if _tm is not None:
-                    twin = _tm.create_twin(
-                        source_id=agent.id,
-                        name=f"twin_{agent.config.name}",
-                        coupling_mode=_CM.LOOSE,
-                    )
-                    twin_id = twin.twin_id
-                    twin_coupling = twin.coupling_mode.value
-                    logger.info(
-                        "ExecutionPlanner: 孪生 Agent 已创建 twin_id=%s coupling=%s",
-                        twin_id,
-                        twin_coupling,
-                    )
-            except Exception as twin_err:
-                logger.debug("孪生 Agent 创建失败（非致命）: %s", twin_err)
-
             # 执行任务
             exec_step = StepRecord(name="Agent 执行", tool="agent_execute")
             t1 = time.monotonic()
+            context = plan.context
+            if not context and plan.session_id:  # 调用方没带上下文(编排器派下来的):自己去取,别失忆
+                from core.session_memory_facade import get_unified_context
+
+                context = await asyncio.to_thread(get_unified_context, plan.session_id, plan.message)
             task_dict = {
                 "description": plan.message,
-                "context": task_context(
-                    soul=plan.soul_policy, agents_policy=plan.agents_policy, session_id=plan.session_id
-                ),
                 "session_id": plan.session_id,
-                "tools": plan.tool_schemas,
+                CONVERSATION_KEY: build_turn(
+                    plan.message,
+                    context,
+                    multimodal_context=plan.multimodal_context,
+                    device_id=plan.device_id,
+                    soul=plan.soul_policy,
+                    agents_policy=plan.agents_policy,
+                    user_policy=plan.user_policy,
+                ),
             }
-            # 单独的键：task_dict 会被 json.dumps 成 user 消息，base64 进 JSON 只烧 token，
-            # 没有模型会把它当图看。消费端摘出来改走 content 数组。
-            if plan.multimodal_context is not None:
-                task_dict[MULTIMODAL_TASK_KEY] = plan.multimodal_context
             exec_result = await factory.execute_agent_task(agent.id, task_dict)
             receipt = read_agent_receipt(exec_result)  # 回答、成败、工具调用、厂商都在 results[*] 里,不在顶层
             exec_step.duration_ms = (time.monotonic() - t1) * 1000
@@ -1148,8 +1054,6 @@ class ExecutionPlanner:
                 auto_agent_template=SINGLE_AGENT_TEMPLATE,
                 chosen_strategy="single_agent",
                 chosen_providers=chosen_providers,
-                twin_id=twin_id,
-                twin_coupling=twin_coupling,
                 soul_enforced=bool(plan.soul_policy),
             )
 

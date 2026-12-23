@@ -31,6 +31,8 @@ import asyncio
 import json
 import logging
 import os
+import re
+import shutil
 import subprocess
 import uuid
 from dataclasses import dataclass, field
@@ -249,6 +251,8 @@ class MCPLoader:
     _instance = None
 
     def __init__(self):
+        self._user_stamp = 0
+        self._user_servers: Dict[str, tuple] = {}  # 名字 → (id, 起它时的那份配置)
         self.servers: Dict[str, MCPServerInstance] = {}
         self._request_id = 0
 
@@ -346,8 +350,7 @@ class MCPLoader:
         Returns:
             加载结果
         """
-        # 生成唯一 ID
-        server_id = str(uuid.uuid4())[:8]
+        server_id = self._id_for(name)
 
         # 解析命令
         if isinstance(command, str):
@@ -380,6 +383,68 @@ class MCPLoader:
             "name": name,
             "status": server.status.value,
         }
+
+    def _id_for(self, name: str) -> str:
+        """服务器 id = 它的名字(重名或名字里没有可用字符时才用随机的)。
+
+        工具名是 ``mcp__<id>__<工具>``:随机 id 每次启动都变,模型看不出这是谁家的工具,
+        工具清单的钉住比对(core/mcp_tool_pins.py)也永远对不上上一次那份。
+        """
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24]
+        return slug if slug and slug not in self.servers else uuid.uuid4().hex[:8]
+
+    #: 人自己加的 MCP 服务器写在这份文件里,格式与 Claude Desktop / Cursor 的 ``mcpServers`` 相同
+    USER_CONFIG = "mcp.json"
+
+    async def sync_user_config(self) -> Dict[str, Any]:
+        """让在跑的服务器与 ``<数据目录>/mcp.json`` 一致:新写的起来,改过的重起,删掉的停掉。没改过就什么都不做。
+
+        启动时叫一次,之后能力表每次刷新时顺手看一眼文件有没有变 —— 加一个工具只要存盘,不用重启。
+        """
+        from core.data_paths import data_path
+
+        path = Path(data_path(self.USER_CONFIG))
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        if stamp == self._user_stamp:
+            return {"changed": False}
+        self._user_stamp = stamp
+        errors: List[str] = []
+        wanted: Dict[str, Dict[str, Any]] = {}
+        if stamp:
+            try:
+                spec = json.loads(path.read_text(encoding="utf-8")).get("mcpServers") or {}
+                wanted = {n: s for n, s in spec.items() if isinstance(s, dict) and not s.get("disabled")}
+            except (OSError, ValueError, AttributeError) as exc:
+                logger.error("%s 读不出来,已在跑的不动: %s", path, exc)
+                return {"changed": False, "errors": [str(exc)]}
+        for name, (server_id, spec) in list(self._user_servers.items()):
+            if wanted.get(name) != spec:
+                await self.unload(server_id)
+                del self._user_servers[name]
+
+        async def _bring_up(name: str, spec: Dict[str, Any]) -> None:
+            if not spec.get("command"):
+                errors.append(f"{name}: 没有 command(只写了网址的远程 MCP 服务器还不支持)")
+                return
+            res = await self.load(
+                name=name,
+                command=[spec["command"]],
+                args=[str(a) for a in spec.get("args") or []],
+                env=_resolve_env_refs(spec.get("env")),
+                cwd=spec.get("cwd") or "",
+            )
+            if res.get("server_id"):
+                self._user_servers[name] = (res["server_id"], spec)
+            if not res.get("success"):
+                errors.append(f"{name}: {res.get('error')}")
+
+        await asyncio.gather(*(_bring_up(n, s) for n, s in wanted.items() if n not in self._user_servers))
+        for err in errors:
+            logger.error("MCP 服务器没起来 —— %s", err)
+        return {"changed": True, "servers": sorted(self._user_servers), "errors": errors}
 
     async def unload(self, server_id: str) -> Dict[str, Any]:
         """
@@ -478,9 +543,11 @@ class MCPLoader:
             if server.process is not None:  # 重启 / 重载:先停掉、收掉上一个,不留孤儿与僵尸
                 await asyncio.to_thread(stop_and_close, server.process)
             # 起进程不在事件循环上;自成一组,停的时候连它拉起的子进程(npm exec 拉起的 node)一起停
+            # Windows 上 npx / uvx 是 .cmd,只给名字起不来,先找到完整路径
+            argv = [shutil.which(server.command[0], path=env.get("PATH")) or server.command[0], *server.command[1:]]
             server.process = await asyncio.to_thread(
                 subprocess.Popen,
-                server.command + server.args,
+                argv + server.args,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

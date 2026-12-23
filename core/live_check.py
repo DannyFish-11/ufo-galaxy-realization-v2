@@ -355,6 +355,12 @@ def close_turn(token: Optional["contextvars.Token"]) -> None:
             _TURN.reset(token)
 
 
+def tools_used_this_turn() -> Optional[List[str]]:
+    """这一轮到现在用过哪些工具;不在一轮里(说不出来)返回 None。"""
+    ledger = _TURN.get()
+    return None if ledger is None else [o.name for o in ledger.outcomes()]
+
+
 def note_tool_outcome(name: str, success: bool, error: str = "") -> None:
     """工具循环每调一次工具记一笔。不在一轮里就什么都不做。永不抛出。"""
     ledger = _TURN.get()

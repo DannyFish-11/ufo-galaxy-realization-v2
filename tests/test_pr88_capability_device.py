@@ -486,8 +486,8 @@ class TestCapabilityRegistryMandatoryUsage:
     """ExecutionPlanner 必须使用 CapabilityRegistry，禁止绕过。"""
 
     @pytest.mark.asyncio
-    async def test_execution_planner_injects_tool_schema_into_context(self):
-        """ExecutionPlanner 应在执行前将工具 schema 注入到 plan.context。"""
+    async def test_execution_planner_refreshes_the_capability_table_before_running(self):
+        """ExecutionPlanner 执行前刷新能力表(新装的工具这一句就能用)。"""
         from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
         from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
         from core.agent.intent_router import IntentResult
@@ -539,9 +539,8 @@ class TestCapabilityRegistryMandatoryUsage:
         # refresh 必须被调用（强制刷新能力列表）
         assert refresh_called, "ExecutionPlanner 必须调用 CapabilityRegistry.refresh()"
 
-        # plan.context 必须包含工具提示
-        capability_hints = [c for c in plan.context if "[CapabilityRegistry]" in c.get("content", "")]
-        assert capability_hints, "ExecutionPlanner 必须将工具提示注入到 plan.context"
+        # 工具单独传给模型,上下文里不再抄一遍名单
+        assert not [c for c in plan.context if "tool_x" in c.get("content", "")]
 
         # 清理
         reg._items.pop("test__capability_planner_check", None)
@@ -605,8 +604,8 @@ class TestCapabilityRegistryMandatoryUsage:
             "registry.refresh" in src or "reg.refresh" in src
         ), "ExecutionPlanner 必须在执行前调用 CapabilityRegistry.refresh()"
 
-        # 必须有 list_tools() 调用（获取工具列表）
-        assert "list_tools" in src, "ExecutionPlanner 必须通过 CapabilityRegistry.list_tools() 获取工具列表"
+        # 工具表只从能力表取
+        assert "to_tool_schemas" in src, "ExecutionPlanner 必须通过 CapabilityRegistry.to_tool_schemas() 获取工具"
 
     def test_capability_registry_to_tool_schemas_format(self):
         """to_tool_schemas 输出必须符合 OpenAI function calling 格式。"""

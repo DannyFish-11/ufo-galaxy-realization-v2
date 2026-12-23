@@ -70,7 +70,7 @@ class PermissionCheckResult(BaseModel):
 
 #: 智能体自家只读的工具(查记忆 / 知识 / 文献 / 资源 / 工程状态 / 插件清单 / 家里有什么 / 可调参数)。
 _AGENT_READS = (
-    "memory__*",
+    "memory__recall",
     "knowledge__*",
     "context__*",
     "resource__*",
@@ -102,6 +102,8 @@ _AGENT_WRITES = (
     "home__control",
     "home__scene",
     "computer_use__run",
+    "memory__save",
+    "memory__forget",
     "tuning__set",
     "tuning__reset",
     "nodes__invoke",

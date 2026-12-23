@@ -461,8 +461,9 @@ context assembly remained scattered.  Different features attach prompt prefixes,
 memory blocks, tool manifests, runtime state, user metadata, continuity context,
 or execution hints in slightly different ways:
 
-- `AgentKernel._fallback_chat` assembles system prompt + user policy + history
-  + user message locally.
+- `AgentKernel._fallback_chat` assembled system prompt + user policy + history
+  + user message locally (since removed: every turn is assembled in
+  `core/agent/turn.py`).
 - `OpenCodeEngine.generate_code_async` assembles its own system prompt + user
   content + context dict independently.
 - `AgentFactory._build_agent_generation_prompt` constructs a prompt string with

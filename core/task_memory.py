@@ -8,7 +8,6 @@ G6 增强: TTL / 冷热分层 / 漂移检测
   - 持久化任务摘要到本地文件（JSON Lines，data/task_memory.jsonl）
   - 提供 record_task() 写入一条任务摘要（支持 task_type 字段，向后兼容）
   - 提供 get_recent_summaries(n, task_type) 读取最近 N 条摘要（可按类型过滤）
-  - 提供 inject_into_context() 将最近 N 条摘要注入执行上下文
   - TTL 支持：热区记录超时后自动排除（ttl_seconds=0 禁用，向后兼容）
   - 冷热分层：热区（最近 hot_limit 条）驻内存；超出部分为冷区，可通过
     query_cold_storage(n, task_type) 按需查询
@@ -30,10 +29,6 @@ G6 增强: TTL / 冷热分层 / 漂移检测
         task_type="search",
     )
 
-    # 在执行上下文中注入最近 3 条摘要
-    context = []
-    context = mem.inject_into_context(context, n=3)
-
     # 查询冷区历史（按类型）
     cold = mem.query_cold_storage(n=20, task_type="search")
 
@@ -50,7 +45,6 @@ G6 增强: TTL / 冷热分层 / 漂移检测
 import json
 import logging
 import os
-import re  # auto: missing import
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -387,23 +381,6 @@ class TaskMemory:
         self._records = [r for r in self._records if (now - r.timestamp) <= self._ttl_seconds]
         return before - len(self._records)
 
-    # ── 语义压缩 (SimpleMem-inspired) ──
-
-    def compress_turn(self, raw_text: str) -> List[str]:
-        """将原始对话压缩为原子事实列表。"""
-        if not raw_text or not raw_text.strip():
-            return []
-        sentences = re.split(r"[。\.\n]+", raw_text.strip())
-        sentences = [s.strip() for s in sentences if s.strip()]
-        stop_words = {"的", "了", "在", "是", "和", "或", "the", "a", "is", "to", "of"}
-        facts = []
-        for sent in sentences:
-            words = sent.split() if sent.isascii() else list(sent)
-            filtered = [w for w in words if w.lower() not in stop_words]
-            if len(filtered) >= 3:
-                facts.append("".join(filtered) if not sent.isascii() else " ".join(filtered))
-        return facts if facts else [raw_text[:200]]
-
     # ── 跨会话相似度检索 ──
 
     def retrieve_similar(self, query: str, k: int = 5, min_score: float = 0.3) -> List[TaskSummary]:
@@ -438,73 +415,6 @@ class TaskMemory:
                         scored.append((sim, rec))
             scored.sort(key=lambda x: x[0], reverse=True)
             return [rec for _, rec in scored[:k]]
-
-    # ── 意图感知检索深度 ──
-
-    def adaptive_context(self, task_query: str, depth: str = "auto") -> str:
-        """根据查询意图动态选择检索深度。"""
-        if depth == "auto":
-            depth = "shallow" if len(task_query) < 20 else "standard" if len(task_query) < 100 else "deep"
-        parts = []
-        if depth == "shallow":
-            parts.append(self._fmt(self.get_recent_summaries(3), "Recent"))
-        elif depth == "standard":
-            parts.append(self._fmt(self.get_recent_summaries(5), "Recent"))
-            parts.append(self._fmt(self.retrieve_similar(task_query, 3), "Related"))
-        elif depth == "deep":
-            parts.append(self._fmt(self.get_recent_summaries(10), "Recent"))
-            parts.append(self._fmt(self.retrieve_similar(task_query, 5), "Related"))
-            facts = self.compress_turn(task_query)
-            if facts:
-                parts.append("Facts: " + "; ".join(facts[:5]))
-        ctx = "\n".join(filter(None, parts))
-        return f"\n{_CONTEXT_MARKER}\n{ctx}\n{_CONTEXT_MARKER}\n" if ctx else ""
-
-    def _fmt(self, records, label):
-        if not records:
-            return ""
-        lines = [f"- {r.task} → {r.result_summary[:60]}" for r in records]
-        return f"{label}:\n" + "\n".join(lines)
-
-    # ── 完整事件链 ──
-
-    def get_event_chain(self, session_id: str) -> List[TaskSummary]:
-        """获取一个会话的完整事件链。"""
-        return [r for r in self._records if r.session_id == session_id]
-
-    def get_task_lineage(self, keyword: str) -> List[TaskSummary]:
-        """获取包含关键字的任务家族。"""
-        return sorted(self.retrieve_similar(keyword, 10), key=lambda r: r.timestamp)
-
-    # ── 上下文注入 (G6) ──
-
-    def inject_into_context(
-        self,
-        context: List[Dict[str, str]],
-        n: int = 3,
-    ) -> List[Dict[str, str]]:
-        """将最近 n 条任务摘要注入到 context（对话历史）中。
-
-        若 context 中已有 [TaskMemory] 标记，则跳过注入（幂等）。
-
-        Returns:
-            注入后的 context（原始 context 不被修改）
-        """
-        # 幂等检查
-        if any(_CONTEXT_MARKER in c.get("content", "") for c in context):
-            return context
-
-        summaries = self.get_recent_summaries(n)
-        if not summaries:
-            return context
-
-        lines = [s.to_text() for s in summaries]
-        hint_content = f"{_CONTEXT_MARKER} 最近 {len(lines)} 条任务记忆（供参考）:\n" + "\n".join(
-            f"  {i+1}. {line}" for i, line in enumerate(lines)
-        )
-        hint = {"role": "system", "content": hint_content}
-        # 在历史最前面插入（不覆盖用户消息）
-        return [hint] + list(context)
 
     # ── 漂移检测 (G6) ──
 

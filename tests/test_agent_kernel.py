@@ -8,7 +8,7 @@ Covers:
   - CapabilityRegistry  — 能力注册表
   - ExecutionPlanner    — 执行规划
   - AgentKernel         — 统一内核入口
-  - SOUL 注入约束        — 仅在执行链路，聊天路径不得接触 SOUL
+  - SOUL 注入            — 聊天和办事同一份提示词
 """
 
 import asyncio
@@ -184,14 +184,13 @@ class TestIntentRouter:
         assert task_result.is_execution()
 
     @pytest.mark.asyncio
-    async def test_llm_not_called_for_high_confidence(self, router):
-        """高置信度规则分类时不应调用 LLM。"""
+    async def test_labelling_never_asks_the_model(self, router):
+        """打标签从不调用 LLM:聊天和办事走同一条路,标签判错了也不影响能不能办成。"""
         mock_llm = AsyncMock()
         router._llm_router = mock_llm
-        # 明确的任务指令，规则置信度应 >= 0.6
-        result = await router.route("帮我截屏", use_llm=True, llm_confidence_threshold=0.6)
+        result = await router.route("帮我截屏")
         assert result.mode == "task_execute"
-        # LLM 不应被调用（规则已足够）
+        await router.route("用节点查时间")  # 规则说不准的短句也一样
         mock_llm.chat.assert_not_called()
 
 
@@ -314,43 +313,6 @@ class TestAgentKernel:
         assert a is b
 
     @pytest.mark.asyncio
-    async def test_chat_message_does_not_load_soul(self):
-        """纯聊天消息不应加载 SOUL 策略。"""
-        from core.agent import kernel as kernel_mod
-        from core.agent.policy_loader import PolicyLoader
-
-        # 重置内核单例
-        kernel_mod._kernel = None
-        kernel_mod.AgentKernel._instance = None
-
-        soul_calls = []
-        original_soul = PolicyLoader.get_soul
-
-        def tracking_soul(self):
-            soul_calls.append(1)
-            return original_soul(self)
-
-        kernel = kernel_mod.get_kernel()
-
-        # Mock _handle_chat 以避免需要真实 LLM
-        async def fake_handle_chat(message, session_id, context, user_policy, task_hint="", **kwargs):
-            from core.agent.intent_router import IntentMode
-            from core.agent.kernel import KernelResponse
-
-            return KernelResponse(success=True, mode=IntentMode.CHAT_ONLY, reply="你好！")
-
-        with (
-            patch.object(kernel, "_handle_chat", side_effect=fake_handle_chat),
-            patch.object(PolicyLoader, "get_soul", tracking_soul),
-        ):
-            result = await kernel.handle_message("你好，今天天气怎么样？")
-
-        # 聊天路径不应调用 get_soul
-        assert len(soul_calls) == 0, "纯聊天路径不得加载 SOUL"
-        assert result.mode == "chat_only"
-        assert result.success is True
-
-    @pytest.mark.asyncio
     async def test_task_message_loads_soul(self):
         """任务执行消息必须加载 SOUL 策略。"""
         from core.agent import kernel as kernel_mod
@@ -394,17 +356,16 @@ class TestAgentKernel:
     async def test_kernel_response_has_required_fields(self):
         """KernelResponse 必须包含所有规定字段。"""
         from core.agent import kernel as kernel_mod
-        from core.agent.intent_router import IntentMode
-        from core.agent.kernel import KernelResponse
+        from core.agent.execution_planner import ExecutionResult
 
         kernel_mod._kernel = None
         kernel_mod.AgentKernel._instance = None
         kernel = kernel_mod.get_kernel()
 
-        async def fake_handle_chat(message, session_id, context, user_policy, task_hint="", **kwargs):
-            return KernelResponse(success=True, mode=IntentMode.CHAT_ONLY, reply="测试回复")
-
-        with patch.object(kernel, "_handle_chat", side_effect=fake_handle_chat):
+        kernel._ensure_components()
+        kernel._llm_router = MagicMock()
+        done = ExecutionResult(success=True, mode="single_agent", reply="测试回复")
+        with patch.object(kernel._planner, "execute", new_callable=AsyncMock, return_value=done):
             result = await kernel.handle_message("你好")
 
         assert hasattr(result, "success")
@@ -469,48 +430,42 @@ class TestAgentKernel:
 # ─────────────────────────── SOUL 注入约束 ───────────────────────────
 
 
-class TestSoulInjectionConstraint:
-    """验证 SOUL 仅在执行链路注入的核心约束。"""
+class TestOnePromptForEverything:
+    """聊天和办事拿到的是同一份提示词:换来换去,云端的前缀缓存次次作废,聊天那边还没有工具。"""
 
     @pytest.mark.asyncio
-    async def test_soul_not_in_chat_plan(self):
-        """chat_only 意图构建的执行计划不应包含 SOUL 内容。"""
+    async def test_chat_and_task_plans_carry_the_same_policies(self):
+        from core.agent.execution_planner import ExecutionResult
         from core.agent.intent_router import IntentMode, IntentResult
         from core.agent.kernel import AgentKernel
 
         AgentKernel._instance = None
         kernel = AgentKernel()
-        kernel._ensure_components()  # 确保 _intent_router 已初始化
+        kernel._ensure_components()
+        kernel._llm_router = MagicMock()
+        plans = []
 
-        # 构造 chat_only 意图
-        chat_intent = IntentResult(mode=IntentMode.CHAT_ONLY, confidence=0.9)
-
-        # 验证：chat_only 路径 _process 调用 get_soul 次数为 0
-        soul_loaded = []
-
-        from core.agent import policy_loader
-
-        original_get_soul = policy_loader.get_soul
-
-        def spy_soul():
-            soul_loaded.append(True)
-            return original_get_soul()
-
-        async def fake_chat(message, session_id, context, user_policy, task_hint="", **kwargs):
-            from core.agent.kernel import KernelResponse
-
-            return KernelResponse(success=True, mode="chat_only", reply="ok")
+        async def capture_plan(plan, **kwargs):
+            plans.append(plan)
+            return ExecutionResult(success=True, mode="single_agent", reply="ok")
 
         with (
-            patch("core.agent.kernel.get_soul", spy_soul),
-            patch.object(kernel, "_handle_chat", side_effect=fake_chat),
-            patch("core.agent.kernel.get_agents", return_value="agents"),
-            patch("core.agent.kernel.get_user", return_value="user"),
-            patch.object(kernel._intent_router, "route", new_callable=AsyncMock, return_value=chat_intent),
+            patch.object(kernel._planner, "execute", side_effect=capture_plan),
+            patch.object(kernel, "_record_session", new_callable=AsyncMock),
         ):
-            await kernel._process("你好", "s1", "", "", "", [])
+            for mode in (IntentMode.CHAT_ONLY, IntentMode.TASK_EXECUTE):
+                intent = IntentResult(mode=mode, confidence=0.9)
+                with patch.object(kernel._intent_router, "route", new_callable=AsyncMock, return_value=intent):
+                    result = await kernel._process("你好", "s1", "", "", "", [])
+                assert result.mode == mode
 
-        assert len(soul_loaded) == 0, "chat_only 路径中 get_soul 不应被调用"
+        chat, task = plans
+        assert chat.soul_policy and chat.agents_policy and chat.user_policy
+        assert (chat.soul_policy, chat.agents_policy, chat.user_policy) == (
+            task.soul_policy,
+            task.agents_policy,
+            task.user_policy,
+        )
 
     @pytest.mark.asyncio
     async def test_soul_in_task_execution_plan(self):

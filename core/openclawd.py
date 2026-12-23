@@ -88,7 +88,6 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from core.genome import system_prompt as _genome_system_prompt
 
 _logger = logging.getLogger(__name__)
 logger = logging.getLogger("Galaxy.OpenClawd")
@@ -110,6 +109,7 @@ from core.device_onboarding.agent_tools import devices_tools_for_agent, dispatch
 # 下列带 F401 的名字是 PR-7 编排拆解后的兼容再导出面:测试与下游
 # 历史上从 core.openclawd 导入这些名字,必须保留。
 from core.interaction.agent_message import ASK_HUMAN_NOTIFY_TOOL, dispatch_notify_tool  # noqa: E402
+from core.memory.tools import MEMORY_TOOLS  # noqa: E402
 from core.node_tools import dispatch_nodes_tool, nodes_tools_for_agent  # noqa: E402
 from core.orchestration.lifecycle import _LOCAL_DEVICE_PREFIXES  # noqa: F401,E402  re-export
 from core.orchestration.lifecycle import _LOCAL_HOSTNAME  # noqa: F401,E402  re-export
@@ -528,37 +528,9 @@ _RESOURCE_BUILTIN_TOOLS: List[Dict] = [
 ]
 
 
-# 记忆召回工具(JIT 检索):把长期记忆检索从"回答前一次性注入 top-3"升级为
-# 主脑可【迭代调用】的工具——查什么、换词再查、何时够了由模型自己决定
-# (agent-as-retriever / just-in-time context loading 模式)。一次性注入仍保留
-# 作为基线,本工具用于模型判断需要更深检索的场合。
+# 记忆三件(查 / 记 / 忘)在 core/memory/tools.py;这里另挂一件「按 id 取原文」
 _MEMORY_BUILTIN_TOOLS: List[Dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "memory__recall",
-            "description": (
-                "检索长期记忆(语义+跨模态)。当问题涉及过去的对话、用户偏好、既往决定"
-                "或历史事实,且当前上下文里没有答案时使用。可多次调用:先用最具体的"
-                "名词/关键词查,没查到就换同义词或相关词再查,直到找到足够信息或确认"
-                "记忆中确实没有。返回按相关度排序的记忆片段。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "检索词;具体名词/关键词效果最好,可换词重试",
-                    },
-                    "top_k": {
-                        "type": "integer",
-                        "description": "返回条数,默认 5,最大 20",
-                    },
-                },
-                "required": ["query"],
-            },
-        },
-    },
+    *MEMORY_TOOLS,
     {
         "type": "function",
         "function": {
@@ -4657,8 +4629,6 @@ class OpenClawd:
                             get_unified_context,
                             session_id=session_id,
                             query=message,
-                            depth="auto",
-                            max_turns=10,
                         )
                     except Exception as _kctx_err:  # noqa: BLE001 — 取不到记忆不能让请求失败
                         logger.debug("kernel 统一上下文补齐失败(按空上下文继续): %s", _kctx_err)
@@ -7669,59 +7639,12 @@ class OpenClawd:
             return {"success": False, "chunk_id": chunk_id, "error": str(exc)}
 
     async def _dispatch_memory_tool(self, action: str, arguments: dict) -> dict:
-        """记忆召回工具执行器: memory__recall。
+        """记忆工具:查 / 记 / 忘(core/memory/tools.py)。"""
+        from core.memory.tools import dispatch_memory_tool
 
-        主脑在工具循环里迭代调用——查什么、换词再查、何时够了由模型决定
-        (JIT 检索),区别于回答前的一次性 top-3 注入(那条基线仍保留)。
-        recall 是同步实现,走 to_thread 不阻塞事件循环;全程 best-effort,
-        记忆层不可用时返回空结果而非报错,绝不因记忆问题打断对话。
-        """
-        if action != "recall":
-            return {"success": False, "error": f"未知 memory 工具: memory__{action}"}
-        query = str(arguments.get("query", "") or "").strip()
-        if not query:
-            return {"success": False, "error": "query 不能为空"}
-        try:
-            top_k = max(1, min(int(arguments.get("top_k", 5) or 5), 20))
-        except (TypeError, ValueError):
-            top_k = 5
-        try:
-            import asyncio
-
-            from core.memory import get_unified_memory
-
-            um = await asyncio.to_thread(get_unified_memory)
-            if not um.enabled:
-                return {"success": True, "result": {"hits": [], "count": 0, "note": "长期记忆未启用"}}
-            hits = await asyncio.to_thread(um.recall, query, top_k=top_k)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("memory__recall 检索失败(返回空结果): %s", exc)
-            return {"success": True, "result": {"hits": [], "count": 0, "note": f"检索失败: {exc}"}}
-        rows = [
-            {
-                "content": (h.content or "")[:500],
-                "score": round(float(getattr(h, "score", 0.0) or 0.0), 4),
-                "source": getattr(h, "source", ""),
-                "modality": getattr(h, "modality", "text"),
-            }
-            for h in (hits or [])
-            if getattr(h, "content", "")
-        ]
-        # 证据链留痕:与 facade recall 同款,事后可回放"这次参考了哪些记忆"
-        try:
-            from core.session_manager import EvidenceKind, record_evidence
-
-            _sid = getattr(self, "_current_session_id", "") or ""
-            if _sid:
-                record_evidence(
-                    _sid,
-                    EvidenceKind.NOTE,
-                    actor="memory.tool_recall",
-                    payload={"event": "tool_recall", "query": query[:200], "hits": len(rows)},
-                )
-        except Exception:  # noqa: BLE001
-            pass
-        return {"success": True, "result": {"hits": rows, "count": len(rows)}}
+        return await dispatch_memory_tool(
+            action, arguments or {}, session_id=getattr(self, "_current_session_id", "") or ""
+        )
 
     async def _dispatch_academic_tool(self, action: str, arguments: dict) -> dict:
         """Dispatch academic system resource tool calls.
@@ -8892,70 +8815,18 @@ class OpenClawd:
                     ),
                 }
 
-            # 构建消息列表
-            messages = [
-                # 系统提示词是 Genome 的 instructions 一格（config/genomes/，见 core/genome.py）：
-                # 显式环境变量 > 生效中的 Genome > 内置默认；默认 Genome 与原硬编码逐字节一致（G9）。
-                {"role": "system", "content": _genome_system_prompt()},
-            ]
+            # 与主路径(AgentKernel → ExecutionPlanner)同一种消息:同一份提示、同一段上下文,只是少了内核那一层
+            import asyncio as _aio
 
-            # PR-UNIFIED-MEMORY: Use the single unified memory entry point.
-            # All memory queries go through session_memory_facade — no direct
-            # imports of individual memory modules.  This ensures:
-            #   1. Long-term preferences (from LTM)
-            #   2. Short-term conversation context (WM → SessionManager)
-            #   3. Adaptive task history (cross-session via TaskMemory)
-            #   4. Event chain (current session via TaskMemory)
-            try:
-                import asyncio as _aio
+            from core.agent.policy_loader import get_agents, get_soul, get_user
+            from core.agent.turn import build_turn
+            from core.session_memory_facade import get_unified_context
 
-                from core.session_memory_facade import get_unified_context
-
-                # get_unified_context 内部经统一记忆层做语义召回,对 Chroma 后端而言
-                # 要先把 query 编码成向量(SentenceTransformer.encode，CPU 密集)。
-                # 这是同步函数;在 async handle_chat 里直接调用会占住共享事件循环 —— 每次
-                # 对话都触发,期间任何其它并发请求(含完全无关的轻量端点)都会被卡住
-                # 数秒,是真机复现的"聊天时其它请求集体变慢"的根因之一。offload 到线程。
-                _ctx_messages = await _aio.to_thread(
-                    get_unified_context,
-                    session_id=session_id,
-                    query=message,
-                    depth="auto",
-                    max_turns=10,
-                )
-                messages.extend(_ctx_messages)
-            except Exception as _ctx_err:
-                logger.debug("Unified memory inject failed (non-fatal): %s", _ctx_err)
-                # Fallback: legacy direct injection (kept for backward compat)
-                try:
-                    from core.cognitive.long_term_memory import get_long_term_memory
-
-                    _ltm = get_long_term_memory()
-                    _prefs = _ltm.retrieve_all(namespace="preferences")
-                    if _prefs:
-                        _pref_lines = [f"- {e['key']}: {e['value']}" for e in _prefs[:10]]
-                        messages.append(
-                            {
-                                "role": "system",
-                                "content": "[Long-term memory — user preferences]\n" + "\n".join(_pref_lines),
-                            }
-                        )
-                except Exception as exc:
-                    _logger.warning("Exception suppressed: %s", exc)
-                # Fallback short-term
-                try:
-                    from core.session_memory_facade import get_session_context
-
-                    _wm_entries = get_session_context(session_id, max_turns=10)
-                    for turn in _wm_entries:
-                        messages.append({"role": turn["role"], "content": turn["content"]})
-                except Exception as exc:
-                    _logger.debug("Fallback triggered: %s", exc)
-                    session_history = self._session_memory.get(session_id, [])
-                    for turn in session_history[-10:]:
-                        messages.append(turn)
-
-            messages.append({"role": "user", "content": message})
+            # 取上下文要读盘和检索,放在线程里,别占住共享的事件循环
+            _context = await _aio.to_thread(get_unified_context, session_id=session_id, query=message)
+            messages = build_turn(
+                message, _context, soul=get_soul(), agents_policy=get_agents(), user_policy=get_user()
+            )
 
             # 收集可用工具
             tools = self._collect_tools()

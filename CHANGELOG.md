@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed (2026-12-23)
+
+- One loop for chat and tasks: no model call to classify the message, no generated agent config, no self-review
+  by default (`GALAXY_AGENT_REFLECTION=1` turns it back on). Teams run only when asked for.
+- What is sent to the model is assembled in one place (`core/agent/turn.py`); anything that changes per turn goes
+  last, so the provider's prefix cache hits. Rarely used tools are fetched on demand with `tools__find`.
+- Memory is on disk by default: notes in `<data>/memory/MEMORY.md`, past conversation in `<data>/memory/recall.db`
+  (SQLite FTS5). An existing chroma library is carried over once and left untouched.
+- Dropping `<data>/skills/<name>/SKILL.md` or editing `<data>/mcp.json` takes effect on the next sentence.
+- Startup starts only what is used: node processes, local models, containers and port 8766 are on demand.
+
 ### Removed (2026-12-23)
 
 - Microsoft UFO: the vendored source (`external/microsoft_ufo`, incomplete, never loadable), its desktop backend,

@@ -137,7 +137,7 @@ def test_openclawd_handle_chat_offloads_unified_context():
 
 
 def test_execution_planner_execute_offloads_recall_calls():
-    """静态核实:execute() 里对 recall/_derive_experience_guidance 的调用经由 asyncio.to_thread。"""
+    """静态核实:execute() 里的 BM25 与取上下文都经由 asyncio.to_thread。"""
     import inspect
 
     from core.agent.execution_planner import ExecutionPlanner
@@ -147,4 +147,5 @@ def test_execution_planner_execute_offloads_recall_calls():
     assert _is_offloaded_to_thread(
         src, "_derive_experience_guidance"
     ), "execute() 应通过 asyncio.to_thread 调用 _derive_experience_guidance"
-    assert _is_offloaded_to_thread(src, "recall"), "execute() 应通过 asyncio.to_thread 调用 _um.recall"
+    single = inspect.getsource(ExecutionPlanner._run_single_agent)
+    assert _is_offloaded_to_thread(single, "get_unified_context"), "取上下文(含检索)不能占住事件循环"

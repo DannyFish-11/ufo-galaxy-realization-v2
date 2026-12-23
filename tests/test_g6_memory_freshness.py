@@ -453,15 +453,6 @@ class TestBackwardCompatibility:
         result = mem.get_recent_summaries()
         assert len(result) == 5
 
-    def test_inject_into_context_unchanged(self):
-        """inject_into_context 行为与旧版一致。"""
-        mem = _make_memory()
-        mem.record_task(task="legacy task", result_summary="done")
-        ctx = [{"role": "user", "content": "hello"}]
-        new_ctx = mem.inject_into_context(ctx, n=1)
-        assert len(new_ctx) == 2
-        assert "[TaskMemory]" in new_ctx[0]["content"]
-
     def test_default_hot_limit_backward_compat(self):
         """默认 hot_limit=200 与旧版 _MAX_IN_MEMORY 一致。"""
         from core.task_memory import _MAX_IN_MEMORY, TaskMemory

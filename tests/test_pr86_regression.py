@@ -396,53 +396,7 @@ class TestModelFallback:
 
 
 class TestSOULInjectionRules:
-    """验证 SOUL 注入规则：chat_only 不注入，task_execute/hybrid 强制注入。"""
-
-    @pytest.mark.asyncio
-    async def test_chat_only_no_soul_injection(self):
-        """chat_only 模式的 Kernel 处理不应注入 SOUL 策略。"""
-        from core.agent.intent_router import IntentMode
-        from core.agent.kernel import AgentKernel
-
-        kernel = AgentKernel()
-        kernel._initialized = True
-
-        # Mock IntentRouter 返回 chat_only
-        mock_intent_router = MagicMock()
-        from core.agent.intent_router import IntentResult
-
-        mock_intent_router.route = AsyncMock(
-            return_value=IntentResult(
-                mode=IntentMode.CHAT_ONLY,
-                raw_intent="chat_only",
-                confidence=0.95,
-            )
-        )
-        kernel._intent_router = mock_intent_router
-
-        # Mock LLM router
-        mock_router = MagicMock()
-        mock_response = MagicMock()
-        mock_response.content = "纯聊天回复"
-        mock_response.model = "gpt-4o"
-        mock_response.provider = "openai"
-        mock_response.tool_calls = None
-        mock_router.chat = AsyncMock(return_value=mock_response)
-        kernel._llm_router = mock_router
-
-        # Mock policy_loader (SOUL should NOT be loaded)
-        with patch("core.agent.kernel.get_soul") as mock_soul:
-            mock_soul.return_value = "SOUL content"
-            with patch("core.agent.kernel.get_agents") as mock_agents:
-                mock_agents.return_value = "AGENTS content"
-                with patch("core.agent.kernel.get_user") as mock_user:
-                    mock_user.return_value = "USER content"
-                    result = await kernel.handle_message("你好", session_id="test")
-
-        # chat_only 下 SOUL 不应被加载到执行上下文中
-        assert result.mode == IntentMode.CHAT_ONLY
-        # 在 chat_only 路径中 get_soul 不应被调用
-        mock_soul.assert_not_called(), "chat_only 路径禁止调用 get_soul()"
+    """验证 SOUL 进了执行计划（聊天与办事同一份，见 tests/test_one_loop_for_chat_and_tasks.py）。"""
 
     @pytest.mark.asyncio
     async def test_task_execute_injects_soul(self):

@@ -446,6 +446,11 @@ class SkillLoader:
             执行结果
         """
         if skill_id not in self.skills:
+            from core.skill_md_loader import skill_md_loader
+
+            doc = skill_md_loader.instructions(skill_id)  # SKILL.md 的技能:给说明,由模型照着做
+            if doc is not None:
+                return {"success": True, **doc}
             return {
                 "success": False,
                 "error": "技能不存在",

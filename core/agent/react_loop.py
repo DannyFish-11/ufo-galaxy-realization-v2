@@ -50,8 +50,9 @@ class ReactConfig:
     team_member_max_iterations: int = 12
     manifest_max_turns: int = 10
 
-    # 反思自检（Reflexion 式）
-    reflection_enabled: bool = True
+    # 答完再请模型审一遍自己。默认关:没有外部证据时模型审不出自己的错(arXiv 2310.01798),每次还要多等一整轮;
+    # 有证据的核对由边说边核做(core/live_check.py,拿工具结果对)。
+    reflection_enabled: bool = False
     max_reflection_rounds: int = 1
 
     # 环路检测：连续重复相同 tool-call 签名达到该次数即提前终止
@@ -64,7 +65,7 @@ class ReactConfig:
             single_agent_max_iterations=_env_int("GALAXY_AGENT_MAX_ITERATIONS", 20),
             team_member_max_iterations=_env_int("GALAXY_TEAM_MAX_ITERATIONS", 12),
             manifest_max_turns=_env_int("GALAXY_MANIFEST_MAX_TURNS", 10),
-            reflection_enabled=_env_bool("GALAXY_AGENT_REFLECTION", True),
+            reflection_enabled=_env_bool("GALAXY_AGENT_REFLECTION", False),
             max_reflection_rounds=_env_int("GALAXY_AGENT_MAX_REFLECTION", 1),
             loop_detection_window=_env_int("GALAXY_AGENT_LOOP_WINDOW", 3),
         )
@@ -232,6 +233,7 @@ async def run_react_tool_loop(
                 except Exception as exc:  # noqa: BLE001 — 记录副作用不应中断循环
                     logger.debug("on_tool_result hook failed: %s", exc)
 
+            from core.context_trim import clip_tool_result
             from core.tool_result_text import tool_result_text
 
             result_str = tool_result_text(result)  # 与主循环同一个说法:结果不在 result 键里的也交得过去
@@ -239,7 +241,8 @@ async def run_react_tool_loop(
                 {
                     "role": "tool",
                     "tool_call_id": tc_id,
-                    "content": result_str[:4000],
+                    # 技能说明是给模型照着做的,截掉半份等于没给;其余头尾各留一截(结论常在末尾)
+                    "content": clip_tool_result(result_str, 24000 if tc_name.startswith("skill__") else 0),
                 }
             )
 

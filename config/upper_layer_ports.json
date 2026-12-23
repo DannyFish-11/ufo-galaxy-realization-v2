@@ -4,7 +4,6 @@
     "enhancements.agent_factory.twin_model.CouplingMode": "enhancements.agent_factory.twin_model:CouplingMode",
     "enhancements.agent_factory.twin_model.TwinModelManager": "enhancements.agent_factory.twin_model:TwinModelManager",
     "enhancements.agent_factory.twin_model.TwinState": "enhancements.agent_factory.twin_model:TwinState",
-    "enhancements.agent_factory.twin_model.twin_manager": "enhancements.agent_factory.twin_model:twin_manager",
     "enhancements.execution.action_executor.ActionExecutor": "enhancements.execution.action_executor:ActionExecutor",
     "enhancements.execution.action_executor.ExecutionStatus": "enhancements.execution.action_executor:ExecutionStatus",
     "enhancements.learning.learning_optimizer.LearningOptimizer": "enhancements.learning.learning_optimizer:LearningOptimizer",

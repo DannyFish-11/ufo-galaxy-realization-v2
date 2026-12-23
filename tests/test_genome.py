@@ -96,9 +96,11 @@ def test_default_genome_reproduces_every_agent_template_prompt():
     assert templates["planner"] == HISTORICAL_PLANNER_PROMPT
 
 
-def test_openclawd_reads_the_prompt_through_the_genome():
+def test_what_the_model_is_sent_starts_with_the_genome_prompt():
+    from core.agent.turn import build_turn
+
+    assert build_turn("你好")[0]["content"].startswith(gm.system_prompt())
     source = (REPO_ROOT / "core" / "openclawd.py").read_text(encoding="utf-8")
-    assert '{"role": "system", "content": _genome_system_prompt()}' in source
     assert "你是 Galaxy 智能助手 (OpenClawd)" not in source, "提示词又被写回代码里了"
 
 

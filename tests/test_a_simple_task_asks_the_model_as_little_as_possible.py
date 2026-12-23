@@ -83,7 +83,15 @@ def test_one_tool_then_the_answer_is_two_calls_and_the_answer_streams():
     assert shown == "明天晴。", "动手之前的过场话要作废,只留最终回答"
 
 
-def test_a_failed_step_is_looked_over_again_and_the_first_wording_is_withdrawn():
+def test_nobody_reviews_the_answer_unless_asked_to():
+    router = _Router(("tool", "weather"), "没查到,没有权限。")
+    result, _ = _run(router, ok=False)
+    assert router.kinds == ["work", "work"], "默认不再多问一次「你答得对不对」"
+    assert result.reply == "没查到,没有权限。"
+
+
+def test_with_review_on_a_failed_step_is_looked_over_and_the_first_wording_is_withdrawn(monkeypatch):
+    monkeypatch.setenv("GALAXY_AGENT_REFLECTION", "1")
     router = _Router(
         ("tool", "weather"), "明天晴。", {"sufficient": False, "critique": "没查到就别说"}, "没查到,没有权限。"
     )

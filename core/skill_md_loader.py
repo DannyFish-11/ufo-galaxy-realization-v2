@@ -155,6 +155,7 @@ class SkillMDLoader:
 
     def __init__(self):
         self.skills: Dict[str, SkillMD] = {}
+        self._found: Dict[str, tuple] = {}  # SKILL.md 路径 → (skill_id, 改动时刻);只记自动发现的
         logger.info("SKILL.md 加载器初始化")
 
     async def _refresh_capability_registry(self, skill_id: str, event: str) -> None:
@@ -258,7 +259,15 @@ class SkillMDLoader:
             return None
 
     def _parse_yaml(self, yaml_content: str) -> Dict:
-        """简单解析 YAML frontmatter"""
+        """解析 YAML frontmatter;不合规矩的(值里带冒号没加引号)退回逐行解析。"""
+        try:
+            import yaml
+
+            parsed = yaml.safe_load(yaml_content)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("SKILL.md 的 frontmatter 不是规矩的 YAML,逐行解析: %s", exc)
         result = {}
 
         for line in yaml_content.split("\n"):
@@ -349,7 +358,7 @@ class SkillMDLoader:
 
         try:
             # 读取文件
-            content = skill_file.read_text()
+            content = skill_file.read_text(encoding="utf-8")
 
             # 解析
             skill = self.parse(content, str(skill_dir))
@@ -386,6 +395,51 @@ class SkillMDLoader:
 
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    #: 放进来就算装好:``<数据目录>/skills/<名字>/SKILL.md``
+    FOLDER = "skills"
+
+    async def discover(self) -> List[str]:
+        """让技能表与技能文件夹一致:新放的载入,改过的重读,删掉的拿走。返回动过的 id。"""
+        from core.data_paths import data_path
+
+        seen: Dict[str, int] = {}
+        for file in sorted(Path(data_path(self.FOLDER)).glob("*/SKILL.md")):
+            with contextlib.suppress(OSError):
+                seen[str(file)] = file.stat().st_mtime_ns
+        touched = []
+        for file, (skill_id, stamp) in list(self._found.items()):
+            if seen.get(file) != stamp:
+                self.unload(skill_id)
+                del self._found[file]
+                touched.append(skill_id)
+        for file, stamp in seen.items():
+            if file in self._found:
+                continue
+            res = await self.load(file)
+            if res.get("success"):
+                self._found[file] = (res["skill_id"], stamp)
+                touched.append(res["skill_id"])
+            else:
+                logger.error("技能没载入 %s: %s", file, res.get("error"))
+        return touched
+
+    def instructions(self, skill_id: str) -> Optional[Dict[str, Any]]:
+        """模型叫这个技能时拿到的:整份说明和它的文件夹,由模型读懂了、用自己手里的工具照着做。
+
+        不在这里替它跑:文档里的代码块是**示例**(「查伦敦天气」),逐条全跑一遍既不是对方要的那件事,
+        又绕过了执行命令那一处的确认(节点 122)。
+        """
+        skill = self.skills.get(skill_id)
+        if skill is None:
+            return None
+        return {
+            "skill": skill.name,
+            "instructions": skill.content,
+            "folder": str(Path(skill.source_path).resolve()) if skill.source_path else "",
+            "how": "按上面的说明用你手里的工具去做;要跑命令,用 nodes__list 找到 shell 节点再 nodes__invoke。"
+            "说明里的命令是示例,按对方这次要的改参数。",
+        }
 
     async def execute(
         self,

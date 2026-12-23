@@ -292,7 +292,7 @@ def test_planner_passes_the_field_to_both_team_and_fractal():
 
     src = inspect.getsource(execution_planner)
     assert "multimodal_context=plan.multimodal_context" in src
-    assert src.count("multimodal_context=plan.multimodal_context") == 2, "team 与 fractal 两处都要传"
+    assert src.count("multimodal_context=plan.multimodal_context") == 3, "单个、team、fractal 三处都要传"
     # context 字典里不许出现它
     for block in ("_run_team", "_run_fractal"):
         body = src[src.index(f"async def {block}") :][:4000]

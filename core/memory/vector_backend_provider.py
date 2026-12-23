@@ -1,8 +1,7 @@
-"""core/memory/vector_backend_provider.py — 路 A：复用已有 core/vector_backend。
+"""聊过的话:写进检索索引、按需查回来。
 
-把仓库里已经写好但 dormant 的向量后端(Chroma/Qdrant，自动降级本地关键词)接成
-统一记忆 provider。文本语义记忆；本地后端零依赖、永远可用，因此本 provider 始终
-available。非文本模态在此后端只存其文本描述（真正跨模态走 OmniSimpleMemProvider）。
+默认是落盘的全文索引(``core/memory/sqlite_backend.py``);``KB_VECTOR_BACKEND=chroma|qdrant`` 时用向量库。
+非文本模态在这里只存它的文字说明,真正跨模态走 OmniSimpleMemProvider。
 """
 
 from __future__ import annotations
@@ -25,22 +24,16 @@ class VectorBackendProvider(MemoryProvider):
 
     def _get(self):
         if self._backend is None:
-            from core.vector_backend import create_vector_backend, get_shared_backend
-
             pref = os.getenv("KB_VECTOR_BACKEND", "auto").strip().lower()
-            if pref == "auto":
-                # 优先 chroma(真嵌入语义检索)；chromadb 未装则内部自动降级到 local
-                # 关键词后端(零依赖)。即"装了 chromadb 就是语义、没装就退化关键词"，
-                # 不会因此报错、也不会偷偷下载(未装 chromadb 直接走 local)。
-                self._backend = create_vector_backend(backend="chroma")
-                _cls = type(self._backend).__name__
-                if _cls == "_LocalKeywordBackend":
-                    logger.info(
-                        "UnifiedMemory[vector]: chromadb 不可用，使用本地关键词后端"
-                        "(非语义)。装 chromadb 或设 KB_VECTOR_BACKEND=qdrant 可启用语义。"
-                    )
-            else:
-                self._backend = get_shared_backend()
+            if pref in ("chroma", "qdrant"):  # 明说要向量库的,照办
+                from core.vector_backend import create_vector_backend
+
+                self._backend = create_vector_backend(backend=pref)
+            if self._backend is None or type(self._backend).__name__ == "_LocalKeywordBackend":
+                # auto / local,或向量库起不来:落盘的全文索引。不退到只在内存里的那个 —— 重启就忘光
+                from core.memory.sqlite_backend import SqliteRecallBackend
+
+                self._backend = SqliteRecallBackend()
         return self._backend
 
     def available(self) -> bool:

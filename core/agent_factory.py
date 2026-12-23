@@ -67,7 +67,10 @@ def _task_echo(task: Any) -> Any:
     既撑爆响应，也让 ``json.dumps`` 当场抛 TypeError —— 回显只需标一下有没有图。
     """
     from core.agent.multimodal_messages import MULTIMODAL_TASK_KEY
+    from core.agent.turn import CONVERSATION_KEY
 
+    if isinstance(task, dict) and CONVERSATION_KEY in task:  # 整段对话(可能带图)不回显
+        task = {k: v for k, v in task.items() if k != CONVERSATION_KEY}
     if not isinstance(task, dict) or MULTIMODAL_TASK_KEY not in task:
         return task
     echo = {k: v for k, v in task.items() if k != MULTIMODAL_TASK_KEY}
@@ -1091,31 +1094,31 @@ class AgentFactory:
             # 局部 import：模块级引用 core.agent.* 会触发 __init__ → kernel →
             # execution_planner → 本文件的循环导入。
             from core.agent.multimodal_messages import MULTIMODAL_TASK_KEY, build_user_message_content
+            from core.agent.toolbox import FIND_TOOL, Toolbox
+            from core.agent.turn import CONVERSATION_KEY
 
             # 图像不进 json.dumps：MultiModalContext 不可序列化，且 base64 当文本发过去
             # 只烧 token，模型不会当图看。摘出来走 OpenAI content 数组。
             mm_ctx = task.get(MULTIMODAL_TASK_KEY)
             # 工具表也摘掉:工具单独传给模型,在这段文字里再抄一遍白占一万五千字
-            serializable_task = {k: v for k, v in task.items() if k not in (MULTIMODAL_TASK_KEY, "tools")}
+            kept_apart = (MULTIMODAL_TASK_KEY, CONVERSATION_KEY, "tools")
+            serializable_task = {k: v for k, v in task.items() if k not in kept_apart}
             task_text = json.dumps(serializable_task, ensure_ascii=False)
-            messages = [
+            # 对着人说话的那一个拿到的是整段对话(core/agent/turn.py);派出去的子任务才是一份任务说明
+            messages = list(task.get(CONVERSATION_KEY) or []) or [
                 {"role": "system", "content": f"{agent.config.system_prompt}\n\n{ANSWER_PEOPLE}"},
                 {"role": "user", "content": build_user_message_content(task_text, mm_ctx)},
             ]
 
-            # 收集可用工具
+            # 工具:常用的直接给,少用的经 tools__find 现拿(core/agent/toolbox.py)
             tools = []
+            box = None
             try:
                 from core.openclawd import get_openclawd
 
                 clawd = get_openclawd()
-                # 全带上有一百四十多个:OpenAI 一次最多收 128 个,超了整个请求被拒;其余几家也越多越挑错。
-                # 核心的(设备、节点、问人……)永远在,节点还能经 nodes__list 查到再调。
-                from core.context_trim import TASK_TOOLS_MAX, slim_tools
-
-                tools = slim_tools(
-                    clawd._collect_tools(), str(task.get("description") or task_text), max_tools=TASK_TOOLS_MAX
-                )
+                box = Toolbox(clawd._collect_tools(), str(task.get("session_id") or ""))
+                tools = box.tools
             except Exception as e:
                 logger.debug(f"Agent 工具收集失败（降级为无工具模式）: {e}")
 
@@ -1154,6 +1157,8 @@ class AgentFactory:
 
             async def _dispatch(name, args):
                 logger.info(f"Agent {agent.id} 调用工具: {name}")
+                if name == FIND_TOOL and box is not None:
+                    return box.find(str(args.get("query") or ""))
                 t0 = _time.time()
                 try:
                     res = await clawd._dispatch_tool_call(name, args)

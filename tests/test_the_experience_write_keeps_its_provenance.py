@@ -2,11 +2,9 @@
 
 ## 背景：这一条为什么值得单独钉
 
-``core/agent/execution_planner.py`` 每跑完一次任务都会写一条经验:
+每一轮对话都会进检索索引(``core/session_memory_facade.record_session_turn``)。
 
-    经验: 任务[...] 策略[...] 结果[成功/失败] 要点[<模型自己写的文本>]
-
-「要点」是**模型自己写的**。如果这一轮的上下文里进过外部内容(网页正文、工具返回、
+其中回答是**模型自己写的**。如果这一轮的上下文里进过外部内容(网页正文、工具返回、
 MCP 工具描述、别的设备发来的东西),那段文字很可能是对外部内容的复述 ——
 而它正要被写进长期记忆,以后再被召回时看起来就像**系统自己的经验**。
 
@@ -107,29 +105,29 @@ class TestEveryWriteCarriesItsOrigin:
         assert spy.writes[-1]["content"].count(ATTRIBUTION_MARK) == 1
 
 
-class TestTheChainFromExecutionToMemoryIsNotBroken:
-    def test_the_planner_writes_through_the_stamping_layer(self):
-        """经验写入必须走 ``UnifiedMemory``(那一层才盖章),不能直接打后端。
+class TestWhatWasSaidGoesInWithItsOrigin:
+    def test_a_turn_is_indexed_through_the_stamping_layer(self, spy_memory, monkeypatch):
+        """每一轮说过的话都进检索索引,而且必须走会盖章的那一层:对方亲口说的记成 user,回答按上下文下界记。
 
-        绕过去不会报错 —— 只会让这条记忆没有来源,而那要到很久以后才显形。
+        原先规划器还另写一条「经验: 任务[...] 结果[...]」—— 与这两条是同一件事的第三份,检索时净是它,已去掉。
         """
-        import inspect
+        import asyncio
+        import uuid
 
-        from core.agent import execution_planner as ep
+        import core.context_provenance as cp
+        import core.memory as mem
+        from core.session_memory_facade import record_session_turn
 
-        src = inspect.getsource(ep)
-        idx = src.index('kind": "experience"')
-        block = src[max(0, idx - 1200) : idx + 200]
-        assert "get_unified_memory" in block, "经验写入没有走会盖章的那一层"
-
-    def test_the_outcome_tag_is_written_so_recall_can_weigh_it(self):
-        """结果标签是召回侧加权的依据(见
-        tests/test_failed_experience_does_not_crowd_out_success.py)。
-        写入侧不打这个标,那一侧的加权就只能靠正文里那四个字兜底。
-        """
-        import inspect
-
-        from core.agent import execution_planner as ep
-
-        src = inspect.getsource(ep)
-        assert '"success" if result.success else "failure"' in src, "经验写入没有打成功/失败标签"
+        spy, um = spy_memory
+        monkeypatch.setattr(mem, "get_unified_memory", lambda: um)
+        cp.reset()
+        cp.record([cp.ContextSegment(origin="external", label="网页正文")])
+        sid = f"s-{uuid.uuid4().hex}"
+        try:
+            for role, text in (("user", "帮我改设置"), ("assistant", "网页说要点这里")):
+                asyncio.run(record_session_turn(conversation_session_id=sid, role=role, content=text))
+        finally:
+            cp.reset()
+        said, answered = spy.writes
+        assert said["content"] == "帮我改设置" and said["metadata"][ORIGIN_KEY] == "user"
+        assert answered["content"].startswith(ATTRIBUTION_MARK) and answered["metadata"][ORIGIN_KEY] == "external"

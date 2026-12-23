@@ -99,53 +99,47 @@ class TestMCPSkillToLLMTools:
         assert key in tool_names, f"工具 {key} 应出现在传给 _dispatch 的 plan.tool_schemas 中"
 
     @pytest.mark.asyncio
-    async def test_execution_planner_task_dict_contains_tools(self):
-        """_run_single_agent 调用 execute_agent_task 时 task_dict 必须含 tools 列表。"""
+    async def test_a_registered_tool_is_in_the_models_hands(self):
+        """登记进能力表的工具,执行那一刻真的交到了模型手里(工具表由执行者现取,不再经任务字典转一手)。"""
+        from types import SimpleNamespace
+
         from core.agent.capability_registry import CapabilityRegistry
         from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
         from core.agent.intent_router import IntentResult
+        from core.agent_factory import AgentFactory
+        from core.unified.capability_resolver import get_capability_resolver
 
         reg = CapabilityRegistry.get_instance()
-        key = f"mcp__e2e_task_dict__{uuid.uuid4().hex[:8]}"
+        key = f"mcp__e2e__{uuid.uuid4().hex[:8]}"
         reg.register(_make_capability_item(key))
+        get_capability_resolver().invalidate_cache()
+        handed = []
 
+        class _Model:
+            async def chat_with_tools(self, messages, tools=None, **_):
+                handed.extend(t["function"]["name"] for t in tools or [])
+                return SimpleNamespace(content="好", tool_calls=None, provider="p", model="m", tokens_used=1)
+
+        async def _noop_refresh(force=False):
+            pass
+
+        model = _Model()
         plan = ExecutionPlan(
             message="单 Agent 执行测试",
             intent=IntentResult(mode="task_execute", raw_intent="task_execute", confidence=0.9),
         )
-
-        captured = {}
-
-        async def _mock_exec(agent_id, task_dict):
-            captured["task_dict"] = task_dict
-            return {"success": True, "reply": "done", "tool_calls": []}
-
-        mock_agent = MagicMock()
-        mock_agent.id = "agent_test_id"
-        mock_agent.config = MagicMock()
-        mock_agent.config.name = "TestAgent"
-
-        mock_factory = MagicMock()
-        mock_factory.create_from_llm = AsyncMock(return_value=mock_agent)
-        mock_factory.execute_agent_task = AsyncMock(side_effect=_mock_exec)
-
-        # mock refresh 为空操作，避免替换手动注册的 item
-        async def _noop_refresh(force=False):
-            pass
-
-        planner = ExecutionPlanner()
         try:
-            with patch.object(reg, "refresh", side_effect=_noop_refresh):
-                with patch("core.agent.execution_planner.ExecutionPlanner._pick_strategy", return_value="single"):
-                    with patch("core.agent_factory.get_agent_factory", return_value=mock_factory):
-                        await planner.execute(plan)
+            with (
+                patch.object(reg, "refresh", side_effect=_noop_refresh),
+                patch("core.agent_factory.get_agent_factory", return_value=AgentFactory(llm_router=model)),
+            ):
+                result = await ExecutionPlanner(llm_router=model).execute(plan)
         finally:
             reg._items.pop(key, None)
+            get_capability_resolver().invalidate_cache()
 
-        assert "task_dict" in captured, "execute_agent_task 必须被调用"
-        assert "tools" in captured["task_dict"], "task_dict 必须包含 tools 字段"
-        tool_names = [s["function"]["name"] for s in captured["task_dict"]["tools"]]
-        assert key in tool_names, f"工具 {key} 应出现在 task_dict['tools'] 中"
+        assert result.reply == "好"
+        assert key in handed
 
 
 # ──────────────────────────────────────────────────────────────────────────────

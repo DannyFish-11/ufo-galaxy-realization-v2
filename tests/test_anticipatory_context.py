@@ -242,7 +242,7 @@ class TestFacadeWiring:
 
         called: list = []
 
-        def _expensive(session_id, query="", depth="auto", max_turns=10):
+        def _expensive(session_id, query="", max_turns=0):
             called.append(query)
             return [{"role": "system", "content": "EXPENSIVE"}]
 
@@ -261,7 +261,7 @@ class TestFacadeWiring:
         monkeypatch.setattr(
             facade,
             "build_unified_context_uncached",
-            lambda session_id, query="", depth="auto", max_turns=10: [{"role": "system", "content": "EXPENSIVE"}],
+            lambda session_id, query="", max_turns=0: [{"role": "system", "content": "EXPENSIVE"}],
         )
 
         got = facade.get_unified_context("s-never-prefetched", "随便问点什么")
@@ -287,7 +287,7 @@ class TestFacadeWiring:
         monkeypatch.setattr(
             facade,
             "build_unified_context_uncached",
-            lambda session_id, query="", depth="auto", max_turns=10: [{"role": "system", "content": "UNCACHED"}],
+            lambda session_id, query="", max_turns=0: [{"role": "system", "content": "UNCACHED"}],
         )
 
         assert AnticipatoryContext._load_context("s1", "q") == [{"role": "system", "content": "UNCACHED"}]

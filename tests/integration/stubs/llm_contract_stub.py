@@ -17,7 +17,7 @@ level (below AgentKernel) so the entire canonical chain runs for real:
                 → AgentKernel.handle_message()  (intent routing, chat handling)
                     → IntentRouter.route()  (rule-based, LLM stub not called for
                                              high-confidence rule matches)
-                    → _handle_chat() / _fallback_chat()
+                    → ExecutionPlanner → AgentFactory (one tool loop)
                         → LLMContractStub.chat()  ← stub leaf
                             → KernelResponse (structured contract result)
         → result dict (ingress_carrier_context, runtime_session_id, ...)

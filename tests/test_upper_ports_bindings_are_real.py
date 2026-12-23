@@ -51,7 +51,6 @@ KNOWN_UNRESOLVABLE = {
     "enhancements.agent_factory.twin_model.CouplingMode": "enhancements/agent_factory/__init__.py 引用了不存在的 dynamic_factory 与 llm_provider,整个包导不进来",
     "enhancements.agent_factory.twin_model.TwinModelManager": "同上",
     "enhancements.agent_factory.twin_model.TwinState": "同上",
-    "enhancements.agent_factory.twin_model.twin_manager": "同上",
 }
 
 

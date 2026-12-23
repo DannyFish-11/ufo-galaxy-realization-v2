@@ -170,13 +170,13 @@ class TestIntentRouter:
     @pytest.mark.asyncio
     async def test_router_route_task(self, router_no_llm):
         """IntentRouter.route() classifies task messages correctly."""
-        result = await router_no_llm.route("帮我写一个排序算法", use_llm=False)
+        result = await router_no_llm.route("帮我写一个排序算法")
         assert result.is_execution()
 
     @pytest.mark.asyncio
     async def test_router_route_chat(self, router_no_llm):
         """IntentRouter.route() classifies chat messages correctly."""
-        result = await router_no_llm.route("你好，今天怎么样？", use_llm=False)
+        result = await router_no_llm.route("你好，今天怎么样？")
         assert result.mode == IntentMode.CHAT_ONLY
 
 
@@ -279,7 +279,7 @@ async def test_e2e_intent_routing_to_auto_agent():
 
     # Step 1: Route the message
     message = "帮我分析一下这段数据"
-    intent_result = await router.route(message, use_llm=False)
+    intent_result = await router.route(message)
     assert intent_result.is_execution(), f"Expected execution mode, got {intent_result.mode}"
 
     # Step 2: Build plan and execute
@@ -324,7 +324,7 @@ async def test_e2e_chat_message_no_agent_creation():
 
     chat_messages = ["你好", "hi", "告诉我一个故事"]
     for msg in chat_messages:
-        result = await router.route(msg, use_llm=False)
+        result = await router.route(msg)
         assert not result.is_execution(), (
             f"Chat message '{msg}' should not be classified as execution, " f"got mode={result.mode}"
         )
