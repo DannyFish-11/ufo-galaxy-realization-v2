@@ -15,6 +15,7 @@ import core.multimodal.audio_capture_service as acs
 def _run_watchdog(caplog, monkeypatch, **counters):
     monkeypatch.setenv("GALAXY_VOICE_DIAG_S", "0.01")
     svc = acs.AudioCaptureService()
+    svc._has_asr = counters.get("has_asr", True)
     svc._chunks_seen = counters.get("chunks_seen", 0)
     svc._speech_chunks = counters.get("speech_chunks", 0)
     svc._transcripts = counters.get("transcripts", 0)
@@ -57,3 +58,18 @@ def test_disabled(caplog, monkeypatch):
     with caplog.at_level(logging.WARNING):
         asyncio.run(svc._voice_input_watchdog())
     assert "语音输入" not in caplog.text  # 关掉 → 不打诊断
+
+
+def test_realtime_voice_does_not_transcribe_here_and_is_not_a_dead_microphone(caplog, monkeypatch):
+    """实时语音把声音直接送出去,不经转写:块照样要数到,否则每次开机都说「一个音频块都没收到」。"""
+    import types
+
+    import numpy as np
+
+    svc = acs.AudioCaptureService()
+    heard = []
+    svc.add_asr_callback(lambda state, quality: heard.append(state))
+    state = types.SimpleNamespace(samples=np.zeros(512, dtype=np.float32), is_speaking=False)
+    svc._on_audio_chunk(state, types.SimpleNamespace(freshness_ms=0.0, is_usable=True, flag=None))
+    assert heard and svc._chunks_seen == 1
+    assert _run_watchdog(caplog, monkeypatch, chunks_seen=svc._chunks_seen, has_asr=False) == ""

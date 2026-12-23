@@ -20,7 +20,6 @@ OpenAI SDK,端点形式也一样)。同构却各写一份,得到的是两份会�
 import pytest
 
 from core.voice_duplex_session import (
-    _ADAPTERS,
     DuplexSessionConfig,
     GeminiLiveAdapter,
     OpenAIRealtimeAdapter,

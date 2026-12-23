@@ -20,6 +20,7 @@ import core.multimodal.audio_capture_service as acs
 
 def _service(monkeypatch, *, chunks, loud):
     svc = acs.AudioCaptureService.__new__(acs.AudioCaptureService)
+    svc._has_asr = True
     svc._chunks_seen, svc._speech_chunks, svc._transcripts, svc._loud_unspoken = chunks, 0, 0, loud
     monkeypatch.setenv("GALAXY_VOICE_DIAG_S", "0.01")
     return svc

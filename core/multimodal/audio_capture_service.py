@@ -131,6 +131,7 @@ class AudioCaptureService:
         # 语音输入链路诊断计数(供可见的一次性诊断看门狗判断"死在哪一步"):
         #   收到音频块 / 其中被 VAD 判为"说话"的块 / 成功转写出文字的次数。
         self._chunks_seen: int = 0
+        self._has_asr = False  # 在这台机器上转写;实时语音不转写,直接把声音送出去
         self._speech_chunks: int = 0
         self._transcripts: int = 0
         #: 有人声那么响、VAD 却没判成「说话」的块 —— 区分「这 20 秒没人说话」和「说了没听见」。
@@ -197,6 +198,7 @@ class AudioCaptureService:
             asr = WhisperASR(model_size="small")
             service.add_whisper_callback(asr, language="zh")
         """
+        self._has_asr = True
         buffer: List[np.ndarray] = []
         buffer_duration: float = 0.0  # accumulated audio duration in seconds
         asr_buffer_s = self.config.asr_buffer_duration_s
@@ -208,7 +210,6 @@ class AudioCaptureService:
             if not quality.is_usable or len(state.samples) == 0:
                 return
 
-            self._chunks_seen += 1  # 诊断:确有音频块流进来(麦克风采集在工作)
             if not state.is_speaking and _rms(state.samples) >= _VOICE_LEVEL_RMS:
                 self._loud_unspoken += 1  # 诊断:有人声那么响,VAD 却没判成说话
 
@@ -379,6 +380,8 @@ class AudioCaptureService:
                 "或授予麦克风权限后重启。",
                 delay,
             )
+        elif not self._has_asr:
+            logger.info("🎙️ 麦克风在收音(%.0fs 内 %d 块),直接送给实时语音。", delay, self._chunks_seen)
         elif self._speech_chunks == 0 and self._loud_unspoken < _LOUD_CHUNKS_TO_WARN:
             # 一直很安静 —— 这 20 秒没人说话,是正常的,不在控制台上念一遍(所有者真机日志里每次开机一条 WARNING)。
             logger.info("🎙️ 麦克风在收音,%.0fs 内(%d 块)都很安静,没人说话。", delay, self._chunks_seen)
@@ -468,6 +471,8 @@ class AudioCaptureService:
             )
 
         # Forward to registered ASR / agent consumers
+        if len(state.samples):
+            self._chunks_seen += 1  # 诊断:确有音频块流进来(麦克风采集在工作)
         for cb in list(self._asr_callbacks):
             try:
                 cb(state, quality)

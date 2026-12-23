@@ -956,9 +956,9 @@ UplinkHook = Callable[[bytes], Any]
 
 # 下行播放器（本机扬声器）拆在 core/voice_duplex_player.py；这里再导出，既有的 import 不用改。
 from core.voice_duplex_player import (  # noqa: E402,F401
-    _Resampler,
     _DUCK_RAMP_MS,
     _PLAYER_BUFFER_SEC,
     PcmPlayer,
+    _Resampler,
     float_from_pcm16,
 )

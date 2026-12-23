@@ -342,3 +342,48 @@ async def test_it_sees_the_screen_while_being_talked_to(talk):
         assert await talk.look() == 0, "按了隐私暂停就什么都看不到"
     finally:
         store.resume()
+
+
+async def test_it_looks_like_it_is_speaking_exactly_while_the_speaker_sounds(talk, monkeypatch):
+    """岛上的声波、桌宠和第三态跟着喇叭:一段回答只张一次嘴,被打断就闭上。"""
+    seen = []
+    monkeypatch.setattr(bridge_mod, "set_ai_speaking", lambda on: seen.append((on, talk.player.speaking)))
+    t = talk.test
+    await t.server.answer("一二三四", level=0.5)
+    await until(lambda: len(seen) == 2)
+    assert seen == [(True, True), (False, False)]
+
+    await t.server.answer("甲乙丙丁戊己庚辛壬癸" * 3, level=0.5)
+    await until(lambda: len(seen) == 3)
+    await talk.stop_speaking()
+    asked = time.monotonic()
+    await until(lambda: len(seen) == 4)
+    assert seen[3] == (False, False) and time.monotonic() - asked < 1.0
+
+
+async def test_talking_on_and_on_stops_it_without_waiting_for_the_end(talk):
+    """插话说个不停:一秒就闭嘴,不等人说完、更不等文字。"""
+    t = talk.test
+    await t.server.answer("甲乙丙丁戊己庚辛壬癸" * 3, level=0.5)
+    await until(lambda: t.out.loud(0.5) > RATE)
+    await t.server.say({"type": "input_audio_buffer.speech_started"})
+    await until(lambda: not talk.player.speaking, timeout=2.0)
+
+
+async def test_a_moving_clock_is_not_a_new_picture():
+    Image = pytest.importorskip("PIL.Image")
+    from PIL import ImageDraw
+
+    def jpeg(*boxes):
+        import io
+
+        img, out = Image.new("RGB", (1920, 1080), "white"), io.BytesIO()
+        for box in boxes:
+            ImageDraw.Draw(img).rectangle(box, fill="black")
+        img.save(out, "JPEG")
+        return dialog_mod._tiny(base64.b64encode(out.getvalue()).decode())
+
+    same = dialog_mod._same_picture
+    assert not same(None, jpeg())
+    assert same(jpeg(), jpeg((900, 4, 960, 24))), "岛上的声波在动"
+    assert not same(jpeg(), jpeg((300, 300, 800, 600))), "弹出一个窗口"

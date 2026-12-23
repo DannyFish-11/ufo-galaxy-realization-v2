@@ -70,9 +70,11 @@ class _Model(BaseHTTPRequestHandler):
             type(self).tools_seen.append([t["function"]["name"] for t in body["tools"]])
             results = [m["content"] for m in body["messages"] if m.get("role") == "tool"]
             if len(results) < len(self.steps):
-                args = json.dumps(self.steps[len(results)], ensure_ascii=False)
+                args = dict(self.steps[len(results)])
+                tool = args.pop("tool", "devices__invoke")
+                args = json.dumps(args, ensure_ascii=False)
                 call = {"id": f"c{len(results)}", "type": "function"}
-                call["function"] = {"name": "devices__invoke", "arguments": args}
+                call["function"] = {"name": tool, "arguments": args}
                 message = {"role": "assistant", "content": None, "tool_calls": [call]}
             else:
                 message["content"] = "办完了:" + " / ".join(results)
@@ -420,7 +422,7 @@ class _BridgedPhone:
         await self.take("agent_dispatch")
         await self.say("agent_installed", {"runtime": "android", "bridge_version": "bridge/1"})
 
-    async def take(self, kind: str, timeout: float = 30) -> dict:
+    async def take(self, kind: str, timeout: float = 30, *, whole: bool = False):
         from core import a2a_link as a2a
 
         async with asyncio.timeout(timeout):
@@ -432,7 +434,7 @@ class _BridgedPhone:
                 if ack:
                     await self.sock.ws.send(json.dumps(ack.to_aip_frame(self.sock.device_id)))
                 if env.kind == kind and not env.body.get("progress"):
-                    return env.body
+                    return env if whole else env.body
 
     async def say(self, kind: str, body: dict) -> None:
         frame = self.link.make(kind, body).to_aip_frame(self.sock.device_id)
@@ -510,6 +512,110 @@ def test_two_windows_talking_at_once_take_turns(backend):
 
     _on_socket(backend, device_id, body)
     assert any("刚才手机上问的是什么" in said and "晚饭吃什么" in said for said in _Model.asked)
+
+
+def test_one_whole_loop_from_the_computer_through_the_phone_and_the_watch(backend):
+    """跨设备的最小总操作循环,一气走完:
+
+    电脑上说一句 → 中心看有哪些设备 → 定计划 → 手机做一个动作 → 手机自己的本地循环接下一整段目标
+    → **做到一半手机断网、又连回来**交结果 → 手表弹提醒 → 电脑上得到答复 → 手机上接着问,知道刚才办了什么。
+    """
+    from tests.device_self_frames import phone_self, watch_self
+
+    phone_id, phone_token = _pair(backend)
+    watch_id, watch_token = _pair(backend, "wearos_watch")
+    goal = "看看微信有没有未读"
+    _Model.steps = [
+        {"tool": "devices__list"},
+        {
+            "tool": "devices__plan",
+            "goal": "出门前确认一遍",
+            "steps": [
+                {"id": "where", "device_id": phone_id, "action": "location"},
+                {"id": "unread", "device_id": phone_id, "goal": goal, "depends_on": ["where"]},
+                {
+                    "id": "remind",
+                    "device_id": watch_id,
+                    "action": "notify",
+                    "params": {"title": "出门", "text": "带伞"},
+                    "depends_on": ["unread"],
+                },
+            ],
+        },
+    ]
+    phone, trail = _BridgedPhone(None), []
+
+    def socket_to(device_id: str):
+        return _ws_connect(backend.replace("http", "ws", 1) + f"/ws/device/{device_id}", proxy=None)
+
+    async def introduce(sock, token, kind, desc, **extra) -> None:
+        assert (await sock.log_in(token))["type"] == "auth_ok"
+        await sock.send("device_register", device_type=kind, platform="android", capabilities=[])
+        await sock.until("device_register_ack")
+        acts = [a["name"] for a in desc["actions"]]
+        about = {"platform": "android", "device_type": kind, "supported_actions": acts, "self_description": desc}
+        await sock.send("capability_report", **about, **extra)
+        await sock.until("capability_report_ack")
+
+    async def do(sock, note: str) -> None:
+        cmd = await sock.until("command")
+        trail.append(cmd["command"])
+        ids = {"command_id": cmd["command_id"], "correlation_id": cmd["command_id"]}
+        await sock.send("command_result", success=True, payload={"success": True, "note": note}, **ids)
+
+    async def on_the_phone(ready):
+        me = phone_self(["location"])
+        async with socket_to(phone_id) as ws:
+            phone.sock = _Socket(ws, phone_id)
+            await introduce(phone.sock, phone_token, "Android_Agent", me, bridge_agent="bridge/1")
+            await phone.take("agent_dispatch")
+            await phone.say("agent_installed", {"runtime": "android", "bridge_version": "bridge/1"})
+            ready.set()
+            await do(phone.sock, "人在公司")
+            env = await phone.take("delegate_goal", whole=True)
+            assert env.body["goal"] == goal
+            trail.append("goal")
+        await asyncio.sleep(1)  # 断网:手机的本地循环照做,做完了连不上
+        done = {"success": True, "status": "success", "steps": 4, "summary": "有 2 条未读"}
+        result = phone.link.make("delegate_result", done, task_id=env.task_id)
+        async with socket_to(phone_id) as ws:
+            phone.sock = _Socket(ws, phone_id)
+            await introduce(phone.sock, phone_token, "Android_Agent", me, bridge_agent="bridge/1")
+            await ws.send(json.dumps(result.to_aip_frame(phone_id), ensure_ascii=False))
+            trail.append("back")
+            await answered.wait()
+            before, _Model.steps = len(_Model.asked), []
+            await phone.ask("刚才那件事办成了吗")
+            return "\n".join(_Model.asked[before:])
+
+    async def on_the_watch(ready):
+        async with socket_to(watch_id) as ws:
+            sock = _Socket(ws, watch_id)
+            await introduce(sock, watch_token, "wearos", watch_self(["notify"]))
+            ready.set()
+            await do(sock, "表上已弹出")
+            await answered.wait()
+
+    async def on_the_computer(*ready):
+        for r in ready:
+            await r.wait()
+        async with httpx.AsyncClient(trust_env=False, timeout=120) as client:
+            said = {"message": "PHONETASK 出门前帮我确认一遍", "client_surface": "desktop_shell"}
+            reply = (await client.post(f"{backend}/api/v1/chat", json=said, headers=_owner())).json()
+        answered.set()
+        return reply["response"]
+
+    async def all_three():
+        nonlocal answered
+        answered, p, w = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        return await asyncio.gather(on_the_phone(p), on_the_watch(w), on_the_computer(p, w))
+
+    answered = None
+    heard, _, answer = asyncio.run(asyncio.wait_for(all_three(), 60))
+    assert trail == ["location", "goal", "back", "notify"], (trail, answer)
+    for note in ("人在公司", "有 2 条未读", "表上已弹出"):
+        assert note in answer, answer
+    assert "出门前帮我确认一遍" in heard, "电脑上办的事,手机上接着问时知道"
 
 
 # ── 令牌:续期、移除 ──────────────────────────────────────────────────────────────

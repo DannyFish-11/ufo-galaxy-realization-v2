@@ -1260,7 +1260,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                 # 本次请求结束 ≠ 主体无事。若有常驻在场(如双工语音会话开着),
                 # 主体仍然在场,不能把外壳按回静默 —— 否则每次穿插的文字问答
                 # 结束都会把语音在场"顺手关掉"。
-                task_active=bool(self._ambient_registry()),
+                task_active=self._ambient_in_talk(),
                 sensing_active=self._has_active_stream_source(),
                 execution_active=False,
                 user_interaction=source in {"chat", "voice", "operator"},
@@ -1762,6 +1762,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         *,
         reason: str = "",
         on_halt: Optional[Any] = None,
+        quiet: bool = False,
     ) -> str:
         """开启一段常驻在场,返回句柄(即 ``runtime_session_id``)。
 
@@ -1772,6 +1773,8 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             on_halt: 可选的叫停钩子(同步或协程均可)。中心调用
                 :meth:`halt_ambient_presence` 时会执行它。**强烈建议传** ——
                 不传等于在中心背后开了一条它管不着的常驻通路。
+            quiet: 先登记着、不进阈限,等真有人说话再由 :meth:`ambient_talking` 进。
+                开机就一直开着的实时语音用这个:登记着是为了叫得停,不是为了让桌面一直压暗。
 
         Returns:
             句柄字符串。重复调用会开出彼此独立的多段在场(例如桌面双工 + 手机双工)。
@@ -1784,6 +1787,9 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             "on_halt": on_halt,
             "opened_at": time.time(),
         }
+        if quiet:
+            logger.info("常驻在场登记 | handle=%s source=%s(没人说话,留在静默)", session.runtime_session_id, source)
+            return session.runtime_session_id
         # 一次性进入阈限,并**保持**。这里不会反复 advance —— 常驻在场的整个
         # 意义就是不翻转。
         session.advance(TriState.LIMINAL)
@@ -1801,6 +1807,32 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             reason or "-",
         )
         return session.runtime_session_id
+
+    def _ambient_in_talk(self) -> bool:
+        """有没有哪一段常驻在场正聊着(登记着但没人说话的不算)。"""
+        return any(e["session"].tristate is not TriState.SILENT for e in self._ambient_registry().values())
+
+    def ambient_talking(self, handle: str, talking: bool) -> bool:
+        """这段常驻在场里开始 / 不再有人说话:进阈限 / 回静默。登记(与叫停)一直在。
+
+        已经是那个样子就什么都不做 —— 一来一回聊着的时候不翻转。返回有没有变。
+        """
+        entry = self._ambient_registry().get(handle)
+        if entry is None:
+            return False
+        session: RuntimeSession = entry["session"]
+        target = TriState.LIMINAL if talking else TriState.SILENT
+        if session.tristate is target:
+            return False
+        session.advance(target)
+        self._update_presence_mode(
+            tri_state=target.value,
+            task_active=talking or any(s.tristate is not TriState.SILENT for s in self._active_sessions.values()),
+            sensing_active=talking or self._has_active_stream_source(),
+            execution_active=False,
+            user_interaction=talking,
+        )
+        return True
 
     def close_ambient_presence(self, handle: str) -> bool:
         """关闭一段常驻在场:回到 SILENT 并注销。幂等 —— 未知句柄返回 False。"""

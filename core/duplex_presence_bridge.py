@@ -41,6 +41,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any, Optional
@@ -51,6 +52,10 @@ logger = logging.getLogger("Galaxy.DuplexPresenceBridge")
 #: 流把内存吃掉,正常情况永远碰不到。
 _ASSISTANT_BUFFER_MAX = 32_768
 
+#: 这么久(秒)没人说话,这段对话就算歇了,桌面回到静默。实时语音常常一开就是一整天,
+#: 不能一直占着第二态 —— 那一态会把桌面压暗。
+_TALK_OVER_S = 12.0
+
 
 class DuplexPresenceBridge:
     """一条双工会话与统一主体之间的接线。
@@ -58,8 +63,9 @@ class DuplexPresenceBridge:
     生命周期与被桥接的 ``DuplexSession`` 一一对应::
 
         bridge = DuplexPresenceBridge(session, conversation_session_id=sid)
-        await bridge.open()          # 主体进入并保持 LIMINAL
-        ...                          # note_user_turn / note_assistant_* 随事件调用
+        await bridge.open()          # 登记在场(中心叫得停),没人说话时外壳留在 SILENT
+        ...                          # note_user_turn / note_assistant_* 随事件调用:说着话就在 LIMINAL,
+                                     # 一来一回不翻转,歇了 _TALK_OVER_S 才回 SILENT
         await bridge.close()         # 主体回到 SILENT
 
     幂等:``open`` / ``close`` 重复调用安全。
@@ -87,6 +93,7 @@ class DuplexPresenceBridge:
         self._handle: Optional[str] = None
         self._assistant_buffer: list = []
         self._closed = False
+        self._quiet_at: Optional[asyncio.TimerHandle] = None
 
     # ── 属性 ────────────────────────────────────────────────────────────────
 
@@ -117,6 +124,7 @@ class DuplexPresenceBridge:
                 self._source,
                 reason="realtime duplex voice session",
                 on_halt=self._halt,
+                quiet=True,
             )
             # 人按「停」时只打断正在说的这一句（会话留着），见 core.presence_stop。
             if self._on_interrupt is not None:
@@ -150,6 +158,8 @@ class DuplexPresenceBridge:
     async def close(self) -> None:
         """持有方自己收摊:注销常驻在场,主体回到 SILENT。幂等、永不抛出。"""
         handle, self._handle = self._handle, None
+        if self._quiet_at is not None:
+            self._quiet_at.cancel()
         if handle is None:
             return
         # 收尾时把还没落地的助手增量补写掉,否则最后一段回复会因为没等到
@@ -165,6 +175,28 @@ class DuplexPresenceBridge:
         except Exception as exc:  # noqa: BLE001
             logger.warning("双工常驻在场关闭失败: %s", exc)
 
+    def _talking(self) -> None:
+        """有人在说话(人或它):外壳进第二态;歇够了自己回去。"""
+        if self._handle is None:
+            return
+        if self._quiet_at is not None:
+            self._quiet_at.cancel()
+        try:
+            self._quiet_at = asyncio.get_running_loop().call_later(_TALK_OVER_S, self._show_talking, False)
+        except RuntimeError:  # 没有事件循环就定不了「歇了回去」的时:别进去了出不来
+            return
+        self._show_talking(True)
+
+    def _show_talking(self, talking: bool) -> None:
+        if self._handle is None:
+            return
+        try:
+            from core.desktop_presence_runtime import get_desktop_presence_runtime
+
+            get_desktop_presence_runtime().ambient_talking(self._handle, talking)
+        except Exception as exc:  # noqa: BLE001 — 外壳不跟,对话照常
+            logger.debug("双工在场更新跳过(非致命): %s", exc)
+
     # ── A3:意图回流中心 ────────────────────────────────────────────────────
 
     async def note_user_turn(self, text: str) -> None:
@@ -176,6 +208,7 @@ class DuplexPresenceBridge:
         text = (text or "").strip()
         if not text:
             return
+        self._talking()
         await self._record_turn("user", text)
         # 让持续认知场知道"人正在跟我说话"。没有这一下,双工期间认知场的激活度
         # 恒在自然衰减,外壳的呼吸强度会越说越弱 —— 与实际情形完全相反。
@@ -190,6 +223,7 @@ class DuplexPresenceBridge:
         """累积助手侧的增量文本。同步方法 —— 它在下行热路径上,不该有 await。"""
         if not text:
             return
+        self._talking()
         if sum(len(s) for s in self._assistant_buffer) < _ASSISTANT_BUFFER_MAX:
             self._assistant_buffer.append(text)
 

@@ -19,6 +19,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   consent dialog now says where the pictures go.
 - Startup starts only what is used: node processes, local models, containers and port 8766 are on demand.
 
+- Computer use looks at the screen itself after each step has settled, converts coordinates to the real screen, asks
+  once per task, and the overlay folds away while the mouse and keyboard are moving.
+- Realtime voice speaks the current OpenAI, Gemini Live and StepFun protocols, plays at the provider's sample rate,
+  shows words as they are heard, reconnects, stops within a second of being talked over, and moves the island and the
+  pet. The desktop follows the talk, not the connection: it no longer stays dimmed while nobody is speaking.
+
 ### Removed (2026-12-23)
 
 - Microsoft UFO: the vendored source (`external/microsoft_ufo`, incomplete, never loadable), its desktop backend,

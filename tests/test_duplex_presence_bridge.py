@@ -246,16 +246,38 @@ class TestBridgeWiring:
         session.close = AsyncMock()
         return DuplexPresenceBridge(session, conversation_session_id="sess-1"), session
 
-    def test_open_and_close_drive_tristate(self, monkeypatch, runtime):
+    def test_the_desktop_follows_the_talk_not_the_connection(self, monkeypatch, runtime):
+        """实时语音一开就是一整天:没人说话时桌面留在静默;聊起来进阈限、一来一回不翻转;歇了回静默。
+
+        此前连上就进阈限、挂断才出来 —— 配了实时模型的人,开机之后桌面一直压暗。
+        """
         from core.desktop_presence_runtime import TriState
 
+        monkeypatch.setattr("core.duplex_presence_bridge._TALK_OVER_S", 0.3)
         bridge, _ = self._bridge(monkeypatch, runtime, [])
 
-        handle = asyncio.run(bridge.open())
-        assert handle is not None
-        assert runtime._active_sessions[handle].tristate is TriState.LIMINAL
+        async def run():
+            handle = await bridge.open()
+            session = runtime._active_sessions[handle]
+            assert session.tristate is TriState.SILENT and runtime.ambient_presence_snapshot()["active"] == 1
+            assert runtime.presence_summary()["dominant_tristate"] != "liminal"
 
-        asyncio.run(bridge.close())
+            for _ in range(3):
+                await bridge.note_user_turn("今天做什么")
+                bridge.note_assistant_delta("先做这个。")
+                await bridge.note_assistant_done()
+                await asyncio.sleep(0.1)
+            assert [s for s, _ in session.transitions] == [TriState.LIMINAL], "一来一回不翻转"
+
+            await asyncio.sleep(0.4)
+            assert session.tristate is TriState.SILENT, "歇了就回静默"
+            assert runtime.ambient_presence_snapshot()["active"] == 1, "叫停的能力还在"
+
+            await bridge.note_user_turn("对了")
+            assert session.tristate is TriState.LIMINAL
+            await bridge.close()
+
+        asyncio.run(run())
         assert runtime.ambient_presence_snapshot()["active"] == 0
 
     def test_centre_halt_closes_the_websocket(self, monkeypatch, runtime):
