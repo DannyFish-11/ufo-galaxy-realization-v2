@@ -167,7 +167,7 @@ async def test_nothing_is_recorded_for_an_empty_utterance(monkeypatch):
 
 @pytest.fixture
 def voice(monkeypatch):
-    from core.voice_loop import VoiceLoop
+    from tests._duplex_dialog import FakePlayer, FakeSession, make_dialog
 
     emitted = []
     monkeypatch.setattr(
@@ -175,54 +175,36 @@ def voice(monkeypatch):
         "emit_conversation",
         lambda role, text, **kw: emitted.append((role, text, kw.get("final"), kw.get("source"))),
     )
-    loop = VoiceLoop.__new__(VoiceLoop)
-    loop._duplex_ai_open = False
-    loop._duplex = None
-    loop._duplex_player = None
-    return loop, emitted
+    return make_dialog(FakeSession(answers=1, responding=True), FakePlayer()), emitted
 
 
-def test_a_duplex_delta_is_streamed_to_the_panel(voice):
-    loop, emitted = voice
-    loop._emit_panel("ai", "我看", final=False)
+async def test_a_duplex_delta_is_streamed_to_the_panel(voice):
+    dialog, emitted = voice
+    dialog._caption(1, "我看")
+    await dialog.show_captions()
     assert emitted == [("ai", "我看", False, "voice")]
 
 
 def test_closing_a_reply_sends_exactly_one_final_frame(voice):
-    loop, emitted = voice
-    loop._close_panel_ai_turn()
+    dialog, emitted = voice
+    dialog._close_panel()
     assert emitted == [], "没有在流的那一句，就没有可合上的"
 
-    loop._duplex_ai_open = True
-    loop._close_panel_ai_turn()
-    loop._close_panel_ai_turn()
+    dialog._panel_open = True
+    dialog._close_panel()
+    dialog._close_panel()
     assert emitted == [("ai", "", True, "voice")]
 
 
 async def test_stopping_duplex_cuts_the_sentence_but_keeps_the_session(voice):
-    loop, emitted = voice
-    calls = []
-
-    class _Session:
-        async def interrupt(self):
-            calls.append("interrupt")
-
-    class _Player:
-        def flush(self):
-            calls.append("flush")
-
-        def unduck(self):
-            calls.append("unduck")
-
-        def stop(self):  # 不该被调到：住手不是收摊
-            calls.append("stop")
-
-    loop._duplex = _Session()
-    loop._duplex_player = _Player()
-    loop._duplex_ai_open = True
-    await loop._duplex_stop_current()
-    assert calls == ["interrupt", "flush", "unduck"], "缓冲里已经下行的半句不丢掉，停了之后它还会念完"
-    assert emitted == [("ai", "", True, "voice")]
+    dialog, emitted = voice
+    dialog._panel_open = True
+    dialog._caption(1, "还没说出口的")
+    await dialog.stop_speaking()
+    assert dialog.session.interrupts == 1 and dialog.player.calls == ["flush", "unduck"]
+    assert not dialog.session.closed_by_us, "住手不是收摊"
+    await dialog.show_captions()
+    assert emitted == [("ai", "", True, "voice")], "没说出口的字也不再出现"
 
 
 def test_duplex_turns_are_recorded_into_the_mainline():

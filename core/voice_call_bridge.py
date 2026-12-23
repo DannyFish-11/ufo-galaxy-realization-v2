@@ -53,9 +53,9 @@ FRAME_MS = 20
 #: (provider 给什么我们只做一次上采样),少一次转换就少一处失真与延迟。
 OUTBOUND_RATE = 48000
 
-#: 下行缓冲上限(秒)。满了丢**最旧**的:过期音频没有价值,而阻塞写入会把整个事件
-#: 循环连带上行一起卡住。
-_DOWNLINK_BUFFER_SEC = 1.5
+#: 下行缓冲上限(秒)。模型生成得比说得快,一段长回答几秒就全到了:装不下丢掉的是**还没说出口的话**。
+#: 人插话时由 ``clear()`` 清空。
+_DOWNLINK_BUFFER_SEC = 180.0
 
 
 def webrtc_available() -> Optional[str]:
@@ -424,7 +424,7 @@ class VoiceCall:
         不引入 numpy:这条路径在网关进程里每 20ms 跑一次,而 numpy 在本仓是可选依赖 ——
         为一次上采样把它变成必需,不划算。
         """
-        src = self._resampler.target_rate
+        src = int(getattr(self.session, "output_rate", 0) or self._resampler.target_rate)
         dst = self.downlink_track.sample_rate
         if src == dst or not pcm:
             return pcm

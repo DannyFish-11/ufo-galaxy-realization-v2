@@ -87,16 +87,10 @@ class VoiceLoop:
         self._turn_seq: int = 0
         # 委托模式:后台任务句柄(防 GC;stop 时取消)。
         self._bg_tasks: set = set()
-        # 双工模式状态(未启用时全为 None)
+        # 双工模式(未启用时为 None):一场实时对话,见 core.voice_duplex_dialog
         self._duplex: Optional[Any] = None
-        self._duplex_player: Optional[Any] = None
+        self._ending: Optional[asyncio.Future] = None  # 实时对话自己结束后的善后
         self._duplex_loop: Optional[asyncio.AbstractEventLoop] = None
-        # 双工↔统一主体的接线(见 core.duplex_presence_bridge);未启用双工时为 None
-        self._duplex_bridge: Optional[Any] = None
-        # 实时语音里「边说边做」(core.voice_call_agent.CallAgent):智能体旁听,要做的事接过去做
-        self._duplex_agent: Optional[Any] = None
-        # 面板上有没有一句 AI 回复正在流(双工里模型边说边出字)。收尾/被打断时合上。
-        self._duplex_ai_open: bool = False
 
     async def start(self) -> None:
         """启动语音闭环。
@@ -109,12 +103,12 @@ class VoiceLoop:
 
         # Lazy imports to avoid hard dependencies at module load time
         try:
-            from core.asr import WhisperASR
+            from core.asr import WhisperASR  # noqa: F401 — 回合制要用,先确认装了
             from core.multimodal.audio_capture_service import (
                 AudioCaptureConfig,
                 AudioCaptureService,
             )
-            from core.tts import EdgeTTSEngine
+            from core.tts import EdgeTTSEngine  # noqa: F401
         except ImportError as exc:
             # 语音(麦克风)是可选功能；依赖缺失时明确记录错误并给出修复命令
             err_msg = str(exc)
@@ -140,6 +134,13 @@ class VoiceLoop:
         #    open_duplex_session 里记过日志。
         if await self._try_start_duplex(AudioCaptureConfig, AudioCaptureService):
             return
+        await self._start_turn_based()
+
+    async def _start_turn_based(self) -> None:
+        """回合制:听完一句 → 转写 → 处理 → 念出来。"""
+        from core.asr import WhisperASR
+        from core.multimodal.audio_capture_service import AudioCaptureConfig, AudioCaptureService
+        from core.tts import EdgeTTSEngine
 
         # 1. 初始化 ASR —— 在工作线程里。它要探下载源、import torch、首次还要下 145MB 的模型再载入:
         #    放在事件循环里做的话,这几秒到几十秒里所有接口一起停住(所有者真机日志:一批请求同时
@@ -185,9 +186,7 @@ class VoiceLoop:
         try:
             from core.voice_call_agent import CallAgent, call_agent_enabled, configure_call_session
             from core.voice_duplex_session import (
-                DuplexEventType,
                 DuplexSessionConfig,
-                PcmPlayer,
                 duplex_enabled,
                 open_duplex_session,
                 pcm16_from_float,
@@ -207,28 +206,35 @@ class VoiceLoop:
         if session is None:
             return False
 
-        self._duplex = session
-        self._duplex_player = PcmPlayer(sample_rate=self.sample_rate)
-        self._duplex_player.start()
-
         # 把这条实时通路接回统一主体:三态持续在场(A1)、中心可叫停(A2)、
         # 轮次进同一份会话记忆(A3)。接线失败不影响双工本身 —— 见
         # core.duplex_presence_bridge 的模块说明。
         from core.conversation_mainline import mainline_session_id
         from core.duplex_presence_bridge import DuplexPresenceBridge
+        from core.voice_duplex_dialog import DuplexDialog
+
+        async def _reopen(old: Any) -> Any:
+            """断了接回来:说明里带上刚聊过的(见 configure_call_session),对方给了句柄就接着那条说。"""
+            fresh = DuplexSessionConfig.from_env()
+            if fresh is None:
+                return None
+            fresh.resume_handle = old.adapter.resume_handle
+            configure_call_session(fresh, device_id="")
+            return await open_duplex_session(fresh)
 
         # 轮次记进**当前对话主线** —— 面板读的就是这一条,面板关了再开,双工里说过的
         # 话也在。此前缺省是每开一次自建一条 duplex-<时间戳>:话记下了,但记在一个
         # 面板永远不会去读的地方。没有主线(还没聊过)时留空,走原来那条自建的路。
-        self._duplex_bridge = DuplexPresenceBridge(
+        bridge = DuplexPresenceBridge(
             session,
             source="voice_duplex",
             conversation_session_id=mainline_session_id(),
             on_interrupt=self._duplex_stop_current,
         )
-        await self._duplex_bridge.open()
-        if call_agent_enabled():
-            self._duplex_agent = CallAgent("", "desktop", session, source="voice_duplex")
+        agent = CallAgent("", "desktop", session, source="voice_duplex") if call_agent_enabled() else None
+        dialog = DuplexDialog(session, reopen=_reopen, on_end=self._duplex_ended, bridge=bridge, agent=agent)
+        self._duplex = dialog
+        await dialog.start()
 
         # 上行:复用采集服务(因此复用 AEC),把每块样本转成 PCM16 发上去
         capture = AudioCaptureService(
@@ -247,7 +253,7 @@ class VoiceLoop:
                 if loop is None:
                     return
                 # 采集回调跑在采集线程/事件循环回调里,发送是 async → 跨线程安全调度
-                asyncio.run_coroutine_threadsafe(session.send_audio(pcm), loop)
+                asyncio.run_coroutine_threadsafe(dialog.send_audio(pcm), loop)
             except Exception as exc:  # noqa: BLE001 — 上行单块失败不能影响采集
                 logger.debug("双工上行单块失败(跳过): %s", exc)
 
@@ -256,139 +262,28 @@ class VoiceLoop:
         self.capture = capture
         await capture.start()
 
-        task = asyncio.ensure_future(self._duplex_downlink(session, DuplexEventType))
-        self._bg_tasks.add(task)
-        task.add_done_callback(self._bg_tasks.discard)
-
         self._running = True
         logger.info("VoiceLoop 已以【双工】模式启动(持续上行 + 持续下行)")
         return True
-
-    async def _duplex_downlink(self, session, DuplexEventType) -> None:  # noqa: N803
-        """消费下行事件:播音频、推面板、按"先压音后决定"处理用户开口。
-
-        为什么不是"一听见用户出声就 cancel"
-        -----------------------------------
-        最初就是那么写的,但那把回合制那边刚修好的毛病又犯了一遍:用户"嗯"一声也会把
-        模型的回复整个取消掉。服务端 VAD 只告诉你"有人在出声",它分不出这是抢话还是
-        积极倾听 —— 那是 ``classify_barge_in`` 的活。
-
-        改成两段式,与人的实际反应一致:
-
-        1. ``USER_SPEECH_STARTED`` → **压音**(ducking)。低延迟、听感自然,而且是
-           **非承诺性**的:压低不等于放弃,还能回来。
-        2. ``FINAL_TRANSCRIPT`` → 这时才知道用户到底说了什么:
-           - 应答("嗯""对")→ **恢复音量继续说**,不打扰模型;
-           - 真打断 → 让服务端 ``response.cancel``(只停本地播放没用,模型那边还在
-             继续生成、token 照烧)。
-
-        没有 ducking(播放器不可用/开关关掉)时退回原行为:开口即 cancel。
-        """
-        from core.voice_dialog_policy import (
-            BARGE_IN_BACKCHANNEL,
-            backchannel_tolerance_enabled,
-            get_dialog_policy,
-        )
-        from core.voice_duplex_session import ducking_enabled
-
-        try:
-            async for ev in session.events():
-                if self._duplex_agent is not None:
-                    await self._duplex_agent.on_event(ev)
-                if ev.type is DuplexEventType.ASSISTANT_AUDIO_DELTA and ev.audio_b64:
-                    import base64
-
-                    self._duplex_player.play(base64.b64decode(ev.audio_b64))
-                elif ev.type is DuplexEventType.ASSISTANT_TEXT_DELTA and ev.text:
-                    # A3:助手侧文本按增量累积,回合结束时整段落进会话记忆。
-                    # 这里只累积不落盘 —— 它在下行热路径上。
-                    if self._duplex_bridge is not None:
-                        self._duplex_bridge.note_assistant_delta(ev.text)
-                    # 声字同文:模型一边说,字一边进面板那份上下文。此前这一路只进了
-                    # 记忆 —— 双工里它说的每一句话,面板上一个字都没有。
-                    self._emit_panel("ai", ev.text, final=False)
-                    self._duplex_ai_open = True
-                elif ev.type is DuplexEventType.USER_SPEECH_STARTED:
-                    if ducking_enabled() and self._duplex_player is not None:
-                        self._duplex_player.duck()
-                    else:
-                        await session.interrupt()
-                elif ev.type is DuplexEventType.FINAL_TRANSCRIPT and ev.text:
-                    self._emit_panel("user", ev.text)
-                    kind = (
-                        get_dialog_policy().classify_barge_in(ev.text)
-                        if backchannel_tolerance_enabled()
-                        else "interrupt"
-                    )
-                    if kind == BARGE_IN_BACKCHANNEL:
-                        logger.info("双工:应答(非打断),恢复音量继续说: %s", ev.text[:20])
-                        if self._duplex_player is not None:
-                            self._duplex_player.unduck()
-                    else:
-                        await session.interrupt()
-                        if self._duplex_player is not None:
-                            self._duplex_player.unduck()
-                        # 被打断的那句到此为止 —— 面板上那一段合上,下一句另起。
-                        self._close_panel_ai_turn()
-                        # A3:只有**真正的发言**才进记忆。应答("嗯""对")在上面那个
-                        # 分支里,它们不是内容——把它们也记下来会污染上下文,让主体
-                        # 以为用户说了一堆没有信息量的话。
-                        if self._duplex_bridge is not None:
-                            await self._duplex_bridge.note_user_turn(ev.text)
-                elif ev.type is DuplexEventType.RESPONSE_DONE:
-                    # 一个回合结束,音量必须回到正常 —— 否则下一段回复会一直是压着的
-                    if self._duplex_player is not None:
-                        self._duplex_player.unduck()
-                    if self._duplex_bridge is not None:
-                        await self._duplex_bridge.note_assistant_done()
-                    self._close_panel_ai_turn()
-                    logger.debug("双工:一个回复回合结束")
-                elif ev.type is DuplexEventType.SESSION_CLOSED:
-                    # 会话可能是**对端**断的(网络掉线/服务端超时),不一定走 stop()。
-                    # 那种情况下若不在这里收在场,主体就永远停在 LIMINAL —— 实时通路
-                    # 早断了,外壳还在呼吸。bridge.close() 幂等,与 stop() 的调用不冲突。
-                    if self._duplex_bridge is not None:
-                        await self._duplex_bridge.close()
-                    if self._duplex_agent is not None:
-                        self._duplex_agent.on_call_closed()
-                    return
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("双工下行消费异常结束: %s", exc)
-
-    @staticmethod
-    def _emit_panel(role: str, text: str, *, final: bool = True) -> None:
-        try:
-            from core.lumiv_websocket_bridge import emit_conversation
-
-            emit_conversation(role, text, source="voice", final=final)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("emit_conversation 跳过(非致命): %s", exc)
-
-    def _close_panel_ai_turn(self) -> None:
-        """把面板上正在流的那一句 AI 回复合上(发一帧空的收尾帧)。没开着就什么都不做。"""
-        if getattr(self, "_duplex_ai_open", False):
-            self._duplex_ai_open = False
-            self._emit_panel("ai", "", final=True)
 
     async def _duplex_stop_current(self) -> None:
         """人按了「停」:让正在说的这一句停下,会话留着。
 
         由 ``DesktopPresenceRuntime.stop_current_activity`` 经常驻在场的打断钩子调来。
-        三件事缺一不可:服务端停止生成(``interrupt``)、本地缓冲里已经下行的那半句
-        丢掉(``flush``,否则"停了"之后它还会把这半句念完)、面板上那一段合上。
         """
-        session = self._duplex
-        if session is not None:
-            try:
-                await session.interrupt()
-            except Exception as exc:  # noqa: BLE001 — 服务端没收到也要把本地停干净
-                logger.debug("双工:停止时让服务端停下失败: %s", exc)
-        if self._duplex_player is not None:
-            self._duplex_player.flush()
-            self._duplex_player.unduck()
-        self._close_panel_ai_turn()
+        if self._duplex is not None:
+            await self._duplex.stop_speaking()
+
+    def _duplex_ended(self, halted: bool) -> None:
+        """实时对话自己结束了:被中心叫停就整个收摊(麦克风也关);接不回去就换回合制接着听。"""
+        self._ending = asyncio.ensure_future(self.stop() if halted else self._fall_back())
+
+    async def _fall_back(self) -> None:
+        await self.stop()
+        try:
+            await self._start_turn_based()
+        except Exception as exc:  # noqa: BLE001 — 没人在等这个任务,不记下来就没人知道
+            logger.error("实时语音断了,回合制语音也没起来: %s", exc)
 
     async def _on_voice_input(self, text: str) -> None:
         """处理语音识别结果。
@@ -634,33 +529,12 @@ class VoiceLoop:
 
         # 双工资源的生命周期必须与回路对称:漏掉这里会留一条活着的 WebSocket 连接和
         # 一条打开的音频输出流 —— 前者继续计费/占额度,后者占着音频设备不放。
-        player, self._duplex_player = self._duplex_player, None
-        if player is not None:
+        dialog, self._duplex = self._duplex, None
+        if dialog is not None:
             try:
-                player.stop()
+                await dialog.close()
             except Exception as exc:  # noqa: BLE001
-                logger.debug("关闭双工播放器失败(忽略): %s", exc)
-
-        agent, self._duplex_agent = self._duplex_agent, None
-        if agent is not None:
-            agent.on_call_closed()
-
-        session, self._duplex = self._duplex, None
-        if session is not None:
-            try:
-                await session.close()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("关闭双工会话失败(忽略): %s", exc)
-
-        # 常驻在场的生命周期必须与双工会话对称。漏掉这里的后果是主体**永远停在
-        # LIMINAL**:语音早就停了,外壳还在呼吸,200ms 的 continuum tick 也一直在跑。
-        # 放在 session.close() 之后:先断实时通路,再宣告主体回到静默。
-        bridge, self._duplex_bridge = self._duplex_bridge, None
-        if bridge is not None:
-            try:
-                await bridge.close()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("关闭双工接线失败(忽略): %s", exc)
+                logger.debug("关闭双工对话失败(忽略): %s", exc)
 
         self._duplex_loop = None
         logger.info("VoiceLoop stopped")

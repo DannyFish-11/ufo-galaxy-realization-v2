@@ -45,9 +45,12 @@ logger = logging.getLogger("Galaxy.VoiceDuplex")
 
 _BACKGROUND_TASKS: set = set()
 
-#: 下行事件队列上限。满了丢**最旧**的:双工场景里过期的音频块没有价值,
-#: 而阻塞上行会直接毁掉实时性。
-_EVENT_QUEUE_MAX = 256
+#: 下行事件队列上限。满了丢**最旧**的,阻塞上行会直接毁掉实时性。模型生成得比说得快 ——
+#: 一段长回答的几百块声音会一下子全到,上限要装得下,不然话说到一半就缺字。
+_EVENT_QUEUE_MAX = 8192
+
+#: 建连后等对方确认会话配置的时长(秒)。
+_OPEN_CONFIRM_S = 3.0
 
 
 # 统一走 core.config_flags —— 这里原先是 5 份逐字相同的本地 _flag 副本,
@@ -341,6 +344,15 @@ class DuplexSessionConfig:
     #: 只有手表通话、且接口会调工具时才填(见 ``core.voice_call_agent``);其余由智能体旁听。
     tools: List[Dict[str, Any]] = field(default_factory=list)
 
+    #: 断线重连时带上,接着上次说(见 ``ProtocolAdapter.resume_handle``)。
+    resume_handle: str = ""
+    #: 对面是自建的兼容服务(说的是平铺的旧形状),不是 OpenAI 官方。None = 看地址是不是本机 / 内网。
+    self_hosted: Optional[bool] = None
+
+    def __post_init__(self) -> None:
+        if self.self_hosted is None:
+            self.self_hosted = is_local_endpoint(self.url)
+
     @classmethod
     def from_env(cls, *, probe: bool = False) -> Optional["DuplexSessionConfig"]:
         """从配置构造;缺 key 或缺 url 时返回 None 并**说明缺什么**。
@@ -561,11 +573,35 @@ class DuplexSession:
         #: "发了多少字节"回答不了"画面到底有没有在送"。
         self.frames_uplinked = 0
         self.last_error = ""
+        self._resample = _Resampler(config.sample_rate, self.input_rate)
+        self._answered = asyncio.Event()  # 对方认了配置 / 报错 / 断开,三者先到的那个
+        self._refused = False  # 配置没被接受
+        #: 对方正在生成一段回答。没在生成时发「停下」只会换回一条报错。
+        self.responding = False
+        self.answers = 0  # 对方开始过几段回答
+        self._dropped = 0  # 叫停的是第几段:它已经在路上的剩余部分不要了
+
+    @property
+    def input_rate(self) -> int:
+        return int(self.adapter.input_rate)
+
+    @property
+    def output_rate(self) -> int:
+        """下行音频的采样率 —— 播放器要按它开,不是按麦克风的。"""
+        return int(self.adapter.output_rate)
+
+    @property
+    def closed_by_us(self) -> bool:
+        return self._closing
 
     # ── 生命周期 ──────────────────────────────────────────────────────────
 
     async def connect(self) -> bool:
-        """建连并下发会话配置。返回是否成功;失败时如实记录原因,不抛出。"""
+        """建连、下发会话配置、等对方认。返回是否成功;失败时如实记录原因,不抛出。
+
+        「连上了」不等于「能用」:key 没额度、型号不对、协议过期,都是连上之后才回一条报错再断开。
+        那时已经按双工启动了,回合制就没机会接手 —— 对它说话从此没有反应。所以等到对方确认才算成功。
+        """
         if self._connected:
             return True
         try:
@@ -592,6 +628,14 @@ class DuplexSession:
         self._reader = asyncio.ensure_future(self._read_loop())
         _BACKGROUND_TASKS.add(self._reader)
         self._reader.add_done_callback(_BACKGROUND_TASKS.discard)
+        try:
+            await asyncio.wait_for(self._answered.wait(), timeout=_OPEN_CONFIRM_S)
+        except asyncio.TimeoutError:  # 有的自建服务不回确认:连接还在就照用
+            logger.info("双工:%s 没有回会话确认,连接还在,照用", self.adapter.name)
+        if not self._connected or self._refused:
+            logger.warning("双工会话没谈成,退回回合制语音: %s", self.last_error or "对方断开")
+            await self.close()
+            return False
         logger.info("双工语音会话已建立(%s, model=%s)", self.adapter.name, self.config.model)
         return True
 
@@ -645,7 +689,7 @@ class DuplexSession:
         """
         if not pcm16 or not self._connected:
             return False
-        ok = await self._send_json(self.adapter.audio_frame(pcm16))
+        ok = await self._send_json(self.adapter.audio_frame(self._resample(pcm16)))
         if ok:
             self.bytes_uplinked += len(pcm16)
         return ok
@@ -664,11 +708,8 @@ class DuplexSession:
 
         返回 False 有**两种**原因,都会写进 ``last_error``,不会静默:
 
-        * ``video_unsupported_by_<provider>`` —— 这家双工接口不收视频。当前只有
-          Gemini Live 收(``realtimeInput.mediaChunks`` 里塞 ``image/jpeg``)。
-          OpenAI Realtime 与阶跃 realtime 这边我没有可依据的视频上行帧格式,
-          所以**不接**:凭猜测拼一个帧发出去,得到的要么是 session 被拒、要么是被静默
-          丢弃,两种都比"明确说这家不支持"更难排查。
+        * ``video_unsupported_by_<provider>`` —— 这家双工接口不收画面。Gemini Live 收
+          (``realtimeInput.video``),OpenAI Realtime 收(对话里的 ``input_image``);阶跃的文档里没有。
         * 会话没连上 / 发送失败 —— 与 ``send_audio`` 同路。
 
         帧率、分辨率、编码由调用方决定。这里只管把一帧送出去。
@@ -718,15 +759,46 @@ class DuplexSession:
             ok = await self._send_json(frame) and ok
         return ok
 
-    async def interrupt(self) -> bool:
-        """barge-in:让**服务端**停止当前回复。
+    async def interrupt(self, answer: Optional[int] = None) -> bool:
+        """barge-in:让**服务端**停止当前回复(给了 ``answer`` 就只停那一段;它已经换成新的回答了就不动)。
 
         与回合制的 ``interrupt_speech()`` 有本质区别:那个只停本地播放器,模型那边还在
         继续生成(token 照烧、上下文照涨)。双工下必须让服务端也停。
         """
-        if not self._connected:
+        if not self._connected or not self.is_answering(self.answers if answer is None else answer):
             return False
-        return await self._send_json(self.adapter.interrupt_frame())
+        self._dropped = self.answers
+        frame = self.adapter.interrupt_frame()
+        return await self._send_json(frame) if frame is not None else True
+
+    def is_answering(self, answer: int) -> bool:
+        """第 ``answer`` 段回答是不是还在生成。"""
+        return self.responding and self.answers == answer
+
+    def _begin(self) -> None:
+        if not self.responding:
+            self.responding = True
+            self.answers += 1
+
+    def _keep(self, ev: DuplexEvent) -> bool:
+        """跟踪「对方在不在回答」;叫停之后那一句剩下的部分返回 False(不要了)。"""
+        kind = ev.type
+        if kind in (DuplexEventType.ASSISTANT_AUDIO_DELTA, DuplexEventType.ASSISTANT_TEXT_DELTA):
+            self._begin()
+            ev.answer = self.answers
+            return self.answers != self._dropped
+        ev.answer = self.answers
+        if kind is DuplexEventType.RESPONSE_STARTED:
+            self._begin()
+            return False
+        if kind is DuplexEventType.RESPONSE_DONE or ev.interrupted:
+            self.responding = False
+        elif kind is DuplexEventType.ERROR:
+            self._refused = self._refused or not self._answered.is_set()
+            self._answered.set()
+        elif kind is DuplexEventType.SESSION_OPEN and (ev.raw or {}).get("type") != "session.created":
+            self._answered.set()  # session.created 是一连上就有的,不代表配置被接受
+        return True
 
     # ── 下行 ──────────────────────────────────────────────────────────────
 
@@ -761,6 +833,8 @@ class DuplexSession:
                 if not isinstance(msg, dict):
                     continue
                 for ev in self.adapter.decode_all(msg):
+                    if not self._keep(ev):
+                        continue
                     if ev.type is DuplexEventType.ERROR:
                         self.last_error = ev.error
                         logger.warning("双工会话服务端报错: %s", ev.error)
@@ -777,6 +851,7 @@ class DuplexSession:
                 logger.warning("双工下行读循环异常结束: %s", exc)
         finally:
             self._connected = False
+            self._answered.set()
             if not self._closing:
                 # 服务端**正常**关闭连接时,上面的 async for 会安静地结束、不抛异常。
                 # 若这里什么都不做,后果是完全静默的:上行的 send_audio 从此每次返回
@@ -881,6 +956,7 @@ UplinkHook = Callable[[bytes], Any]
 
 # 下行播放器（本机扬声器）拆在 core/voice_duplex_player.py；这里再导出，既有的 import 不用改。
 from core.voice_duplex_player import (  # noqa: E402,F401
+    _Resampler,
     _DUCK_RAMP_MS,
     _PLAYER_BUFFER_SEC,
     PcmPlayer,

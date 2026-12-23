@@ -185,8 +185,13 @@ PROVIDER_REGISTRY: List[Dict[str, Any]] = [
         # 2026-09-04 换成 gemini-3.1-flash-live-preview:官方描述为低延迟
         # audio-to-audio、面向实时对话与语音优先应用,带声学细节侦测与数值精度 ——
         # 比原来钉的 2.5-flash-native-audio-preview-12-2025 新一代。旧串保留兜底。
-        "realtime_models": ["gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-preview-12-2025"],
-        "default_realtime_model": "gemini-3.1-flash-live-preview",
+        # 2026-12-23:官方型号页把 gemini-3.8-live 列为正式版,并要求从 3.1 预览版迁过来。
+        "realtime_models": [
+            "gemini-3.8-live",
+            "gemini-3.1-flash-live-preview",
+            "gemini-2.5-flash-native-audio-preview-12-2025",
+        ],
+        "default_realtime_model": "gemini-3.8-live",
         # Live API 的 WebSocket 接口版本。官方文档现给 v1beta;v1alpha 仅用于
         # affective dialog / proactive audio 等尚未升级的特性。做成字段而非写死,
         # 是因为这个版本号历史上换过,写死在 URL 里会再次悄悄过期。

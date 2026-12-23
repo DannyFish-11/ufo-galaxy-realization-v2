@@ -29,6 +29,7 @@ import json
 import pytest
 
 from core.voice_duplex_session import (
+    DuplexEvent,
     DuplexEventType,
     DuplexSession,
     DuplexSessionConfig,
@@ -56,15 +57,23 @@ class TestUplinkFrames:
         延迟就又回到回合制水平了 —— 那是这一层存在的理由被抽掉。"""
         frame = self.a.session_update(self.cfg)
         assert frame["type"] == "session.update"
-        td = frame["session"]["turn_detection"]
+        td = frame["session"]["audio"]["input"]["turn_detection"]
         assert td["type"] == "server_vad"
         assert td["silence_duration_ms"] == self.cfg.silence_ms
 
-    def test_session_update_asks_for_both_modalities(self):
+    def test_openai_gets_the_current_shape_and_not_the_retired_beta_one(self):
+        """测试版形状 2026-05 停用:再发会被回 beta_api_shape_disabled 并断开。"""
         s = self.a.session_update(self.cfg)["session"]
+        assert s["type"] == "realtime" and s["output_modalities"] == ["audio"]
+        assert s["audio"]["input"]["format"] == s["audio"]["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
+        assert not {"modalities", "input_audio_format", "voice", "turn_detection"} & set(s)
+
+    def test_a_self_hosted_server_still_gets_the_flat_shape(self):
+        """自建的兼容服务照的是旧形状。"""
+        cfg = DuplexSessionConfig(url="ws://127.0.0.1:9/v1/realtime", api_key="k")
+        s = self.a.session_update(cfg)["session"]
         assert set(s["modalities"]) == {"text", "audio"}
-        assert s["input_audio_format"] == "pcm16"
-        assert s["output_audio_format"] == "pcm16"
+        assert s["input_audio_format"] == s["output_audio_format"] == "pcm16"
 
     def test_instructions_omitted_when_empty(self):
         """空 instructions 不该作为空字符串发上去 —— 有 provider 会用它覆盖掉默认人设。"""
@@ -89,9 +98,7 @@ class TestUplinkFrames:
         assert self.a.interrupt_frame()["type"] == "response.cancel"
 
     def test_headers_carry_auth(self):
-        h = self.a.headers(self.cfg)
-        assert h["Authorization"] == "Bearer sk-test"
-        assert "realtime" in h["OpenAI-Beta"]
+        assert self.a.headers(self.cfg) == {"Authorization": "Bearer sk-test"}, "旧的测试版标记会让对方直接断开"
 
 
 class TestDownlinkDecoding:
@@ -111,12 +118,21 @@ class TestDownlinkDecoding:
     def test_control_events(self, raw, expected):
         assert self.a.decode(raw).type is expected
 
-    def test_audio_delta_carries_base64(self):
-        ev = self.a.decode({"type": "response.audio.delta", "delta": "QUJD"})
+    @pytest.mark.parametrize("t", ["response.output_audio.delta", "response.audio.delta"])
+    def test_audio_delta_carries_base64(self, t):
+        ev = self.a.decode({"type": t, "delta": "QUJD"})
         assert ev.type is DuplexEventType.ASSISTANT_AUDIO_DELTA
         assert base64.b64decode(ev.audio_b64) == b"ABC"
 
-    @pytest.mark.parametrize("t", ["response.text.delta", "response.audio_transcript.delta"])
+    @pytest.mark.parametrize(
+        "t",
+        [
+            "response.output_audio_transcript.delta",
+            "response.output_text.delta",
+            "response.text.delta",
+            "response.audio_transcript.delta",
+        ],
+    )
     def test_assistant_text_deltas(self, t):
         ev = self.a.decode({"type": t, "delta": "在的"})
         assert ev.type is DuplexEventType.ASSISTANT_TEXT_DELTA
@@ -226,7 +242,9 @@ class _FakeRealtimeServer:
                 msg = json.loads(raw)
                 self.received.append(msg)
                 t = msg.get("type")
-                if t == "input_audio_buffer.append":
+                if t == "session.update":
+                    await ws.send(json.dumps({"type": "session.updated"}))
+                elif t == "input_audio_buffer.append":
                     # 收到音频 → 模拟服务端 VAD + 转写 + 开始应答
                     await ws.send(json.dumps({"type": "input_audio_buffer.speech_started"}))
                     await ws.send(
@@ -247,6 +265,8 @@ class _FakeRealtimeServer:
                         )
                     )
                     await ws.send(json.dumps({"type": "response.done"}))
+                elif t == "response.create":
+                    await ws.send(json.dumps({"type": "response.audio_transcript.delta", "delta": "在"}))
                 elif t == "response.cancel":
                     await ws.send(json.dumps({"type": "response.done"}))
 
@@ -337,6 +357,9 @@ class TestFullSessionOverRealWebSocket:
             sess = DuplexSession(DuplexSessionConfig(url=server.url, api_key="k"))
             assert await sess.connect() is True
             try:
+                assert await sess.interrupt() is False, "它没在回答:发「停下」只会换回一条报错"
+                await sess.send_text("你好")
+                await _drain(sess, DuplexEventType.ASSISTANT_TEXT_DELTA)
                 assert await sess.interrupt() is True
                 await _drain(sess, DuplexEventType.RESPONSE_DONE)
                 assert "response.cancel" in server.types()
@@ -520,7 +543,6 @@ class TestVoiceLoopWiring:
                 await loop.stop()
             # 生命周期对称:停完之后连接与播放器都要被释放
             assert loop._duplex is None
-            assert loop._duplex_player is None
             assert loop._duplex_loop is None
 
     @pytest.mark.asyncio
@@ -646,8 +668,8 @@ class TestUnexpectedDisconnectIsNotSilent:
     @staticmethod
     async def _session_that_gets_closed():
         async def handler(ws):
-            await ws.send(json.dumps({"type": "session.created"}))
-            await asyncio.sleep(0.05)
+            await ws.send(json.dumps({"type": "session.updated"}))
+            await asyncio.sleep(0.1)
             await ws.close()  # 服务端正常关闭
 
         server = await websockets.serve(handler, "127.0.0.1", 0)
@@ -842,51 +864,18 @@ class TestDuplexBargeInUsesTheClassifier:
     的活。改成两段式:开口先压音(非承诺),最终转写到了再决定继续还是取消。
     """
 
-    @staticmethod
-    def _loop_with_fakes():
-        from core.voice_loop import VoiceLoop
+    def _run(self, transcript, **kw):
+        from tests._duplex_dialog import FakePlayer, FakeSession, make_dialog
 
-        loop = VoiceLoop(object(), speak_responses=False)
+        session, player = FakeSession(answers=1, responding=True), FakePlayer(queued=100, played=10)
 
-        class _FakePlayer:
-            def __init__(self):
-                self.ducked_calls = 0
-                self.unducked_calls = 0
+        async def go():
+            dialog = make_dialog(session, player)
+            await dialog.on_event(DuplexEvent(DuplexEventType.USER_SPEECH_STARTED, answer=1))
+            await dialog.on_event(DuplexEvent(DuplexEventType.FINAL_TRANSCRIPT, text=transcript, answer=1))
 
-            def duck(self):
-                self.ducked_calls += 1
-
-            def unduck(self):
-                self.unducked_calls += 1
-
-        class _FakeSession:
-            def __init__(self, events):
-                self._events = events
-                self.interrupts = 0
-
-            async def interrupt(self):
-                self.interrupts += 1
-
-            async def events(self):
-                for e in self._events:
-                    yield e
-
-        loop._duplex_player = _FakePlayer()
-        return loop, _FakePlayer, _FakeSession
-
-    def _run(self, transcript):
-        from core.voice_duplex_session import DuplexEvent, DuplexEventType
-
-        loop, _FP, _FS = self._loop_with_fakes()
-        session = _FS(
-            [
-                DuplexEvent(DuplexEventType.USER_SPEECH_STARTED),
-                DuplexEvent(DuplexEventType.FINAL_TRANSCRIPT, text=transcript),
-                DuplexEvent(DuplexEventType.SESSION_CLOSED),
-            ]
-        )
-        asyncio.run(loop._duplex_downlink(session, DuplexEventType))
-        return loop._duplex_player, session
+        asyncio.run(go())
+        return player, session
 
     def test_speech_start_ducks_instead_of_cancelling(self):
         player, session = self._run("嗯")
@@ -901,6 +890,7 @@ class TestDuplexBargeInUsesTheClassifier:
     def test_real_interruption_cancels_on_the_server(self):
         player, session = self._run("不是这个我要另一个")
         assert session.interrupts == 1, "真打断必须让服务端停止生成"
+        assert player.dropped_until == 100, "已经下行、还没说出口的也不能再念"
 
     def test_falls_back_to_cancel_when_ducking_is_off(self, monkeypatch):
         monkeypatch.setenv("GALAXY_VOICE_DUCKING", "0")
@@ -916,7 +906,7 @@ class TestGeminiLiveFrames:
     """补上第二个 provider,双工层不再只绑一家。
 
     两家不只是字段名不同,是**结构不同**:配置帧的位置与时机(setup 必须是连接后第一帧)、
-    音频上行的载体(realtimeInput.mediaChunks,采样率写在 mimeType 里)、下行 parts 的
+    音频上行的载体(realtimeInput.audio,采样率写在 mimeType 里)、下行 parts 的
     **混合数组**(同一个 parts 里既可能是音频也可能是文本)、回合边界的表达
     (turnComplete/interrupted 标志而非独立事件)、鉴权方式(key 在 URL query,没有
     Authorization 头)。所以是两份实现,不是参数化的一份。
@@ -943,23 +933,22 @@ class TestGeminiLiveFrames:
     def test_audio_frame_carries_rate_in_mimetype(self):
         """采样率写在 mimeType 里 —— Gemini 没有像 OpenAI 那样在 session 里统一声明格式。"""
         f = self.a.audio_frame(b"\x01\x02")
-        chunk = f["realtimeInput"]["mediaChunks"][0]
+        chunk = f["realtimeInput"]["audio"]
         assert "rate=16000" in chunk["mimeType"]
         assert base64.b64decode(chunk["data"]) == b"\x01\x02"
 
-    def test_text_frame_is_a_single_turn_complete(self):
-        """Gemini 一帧即可(turnComplete 就等于"说完了该你了"),
-        不需要 OpenAI 那种 create item + response.create 两步。"""
-        frames = self.a.text_frame("你好")
-        assert len(frames) == 1
-        assert frames[0]["clientContent"]["turnComplete"] is True
+    def test_text_frame_is_a_single_frame(self):
+        """一帧即可,不需要 OpenAI 那种 create item + response.create 两步。"""
+        assert self.a.text_frame("你好") == [{"realtimeInput": {"text": "你好"}}]
 
-    def test_interrupt_is_an_empty_completed_turn(self):
-        """Gemini 没有显式 cancel 帧,靠新的用户输入打断 —— 机制不同,不能照抄
-        OpenAI 的 response.cancel。"""
-        f = self.a.interrupt_frame()
-        assert f["clientContent"]["turns"] == []
-        assert f["clientContent"]["turnComplete"] is True
+    def test_there_is_no_cancel_frame(self):
+        """Gemini 没有「停下」这种帧:人开口它自己停;按「停」由会话把剩下的丢掉。"""
+        assert self.a.interrupt_frame() is None
+
+    def test_both_sides_come_with_words(self):
+        """不开这两项,原生语音型号只给声音:面板没字、智能体听不到人说了什么。"""
+        setup = self.a.session_update(self.cfg)["setup"]
+        assert setup["inputAudioTranscription"] == setup["outputAudioTranscription"] == {}
 
     def test_no_auth_header(self):
         """Gemini 的 key 在 URL query 里。若照抄 OpenAI 加 Authorization 头,握手会被拒。"""
@@ -988,16 +977,31 @@ class TestGeminiLiveFrames:
         ev = self.a.decode({"serverContent": {"modelTurn": {"parts": [{"text": "你好"}]}}})
         assert ev.type is DuplexEventType.ASSISTANT_TEXT_DELTA and ev.text == "你好"
 
-    def test_mixed_parts_prefer_audio(self):
-        """parts 是混合数组。音频要优先 —— 它才是必须立刻播出去的那个。"""
-        ev = self.a.decode(
-            {"serverContent": {"modelTurn": {"parts": [{"text": "旁白"}, {"inlineData": {"data": "QUJD"}}]}}}
+    def test_everything_in_one_frame_is_kept(self):
+        """声音、字幕、「说完了」常常在同一帧里。只取一样的话,后两样就没了。"""
+        parts = {"parts": [{"inlineData": {"data": "QUJD"}}]}
+        evs = self.a.decode_all(
+            {"serverContent": {"modelTurn": parts, "outputTranscription": {"text": "好"}, "turnComplete": True}}
         )
-        assert ev.type is DuplexEventType.ASSISTANT_AUDIO_DELTA
+        assert [e.type for e in evs] == [
+            DuplexEventType.ASSISTANT_AUDIO_DELTA,
+            DuplexEventType.ASSISTANT_TEXT_DELTA,
+            DuplexEventType.RESPONSE_DONE,
+        ]
 
-    def test_input_transcription_becomes_final_transcript(self):
-        ev = self.a.decode({"serverContent": {"inputTranscription": {"text": "帮我订机票"}}})
-        assert ev.type is DuplexEventType.FINAL_TRANSCRIPT and ev.text == "帮我订机票"
+    def test_what_was_heard_is_one_sentence_not_one_per_fragment(self):
+        """人说的话分片到:攒着,等模型开口再当一句给出去 —— 每片都当一句的话,智能体会被叫醒好几次。"""
+        kinds = []
+        for text in ("帮我", "订机票"):
+            kinds += self.a.decode_all({"serverContent": {"inputTranscription": {"text": text}}})
+        assert {e.type for e in kinds} == {DuplexEventType.PARTIAL_TRANSCRIPT}
+        evs = self.a.decode_all({"serverContent": {"outputTranscription": {"text": "好"}}})
+        assert evs[0].type is DuplexEventType.FINAL_TRANSCRIPT and evs[0].text == "帮我订机票"
+
+    def test_the_resume_handle_is_kept_for_the_next_connection(self):
+        assert self.a.decode_all({"sessionResumptionUpdate": {"newHandle": "h1", "resumable": True}}) == []
+        self.cfg.resume_handle = self.a.resume_handle
+        assert self.a.session_update(self.cfg)["setup"]["sessionResumption"] == {"handle": "h1"}
 
     def test_unknown_frames_ignored(self):
         assert self.a.decode({"weird": 1}) is None

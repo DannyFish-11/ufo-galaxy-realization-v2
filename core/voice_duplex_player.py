@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections import deque
 from typing import Any, Dict, Optional
 
 # 与拆出之前同一个 logger 名：日志里的来源不因为搬了文件而变。
@@ -27,9 +28,32 @@ def float_from_pcm16(data: bytes) -> Any:
     return (np.frombuffer(data, dtype="<i2").astype(np.float32) / 32767.0).astype(np.float32)
 
 
-#: 下行播放缓冲上限(秒)。满了丢**最旧**的:过期音频没有价值,而让 play() 等待
-#: 会把事件循环连带上行一起卡住。
-_PLAYER_BUFFER_SEC = 2.0
+class _Resampler:
+    """连续的 PCM16 流换采样率(线性插值,跨块不断)。麦克风采 16k,而 OpenAI / 阶跃只收 24k。"""
+
+    def __init__(self, src: int, dst: int) -> None:
+        self.src, self.dst = int(src), int(dst)
+        self._tail: Any = None  # 上一块的最后一个样本:块与块之间要接得上
+        self._pos = 0.0  # 下一个输出样本落在哪儿(以输入样本计,0 = 上一块最后一个)
+
+    def __call__(self, pcm16: bytes) -> bytes:
+        if self.src == self.dst or not pcm16:
+            return pcm16
+        import numpy as np
+
+        x = np.frombuffer(pcm16, dtype="<i2").astype(np.float32)
+        if self._tail is None:
+            self._tail = x[:1]
+        x = np.concatenate((self._tail, x))
+        step = self.src / self.dst
+        at = np.arange(self._pos, x.size - 1, step)
+        self._tail, self._pos = x[-1:], float((at[-1] + step if at.size else self._pos) - (x.size - 1))
+        return np.interp(at, np.arange(x.size), x).round().astype("<i2").tobytes()
+
+
+#: 下行播放缓冲上限(秒)。模型生成得比说得快:一分钟的回答几秒就全到了,缓冲要装得下整段,
+#: 装不下丢掉的就是**还没说出口的话**(原来是 2 秒,长一点的回答会缺头)。人插话时由 flush() 清空。
+_PLAYER_BUFFER_SEC = 180.0
 
 #: ducking 的增益爬坡时长(毫秒)。瞬间切换会有爆音,50ms 是听感上"干净且够快"的常用值。
 _DUCK_RAMP_MS = 50.0
@@ -61,7 +85,11 @@ class PcmPlayer:
         self._stream: Any = None
         self._unavailable_reason = ""
         self._lock = threading.Lock()
-        self._buf: Any = None  # numpy 1-D 待播样本
+        self._buf: Any = None  # numpy 1-D 待播样本(正在放的那一块起)
+        self._later: Any = deque()  # 后面排着的块;不拼成一整条,缓冲长了每来一块都要整个复制一遍
+        self._later_size = 0
+        self.queued = 0  # 累计排进来的样本数
+        self.played = 0  # 累计放完(或被清掉)的样本数;字幕靠这两个数对着声音走
         self._np: Any = None
         self.blocks_played = 0
         self.blocks_dropped = 0
@@ -142,7 +170,12 @@ class PcmPlayer:
         """
         np = self._np
         with self._lock:
+            while self._buf.size < frames and self._later:
+                block = self._later.popleft()
+                self._later_size -= block.size
+                self._buf = np.concatenate((self._buf, block))
             have = min(frames, self._buf.size)
+            self.played += have
             if have:
                 outdata[:have, 0] = self._buf[:have]
                 self._buf = self._buf[have:]
@@ -171,11 +204,15 @@ class PcmPlayer:
             np = self._np
             samples = float_from_pcm16(pcm16)
             with self._lock:
-                self._buf = np.concatenate((self._buf, samples))
-                # 有界:生产快于消费时丢最旧的,而不是让 play() 等下去
-                extra = self._buf.size - self._max_samples
-                if extra > 0:
-                    self._buf = self._buf[extra:]
+                self._later.append(samples)
+                self._later_size += samples.size
+                self.queued += samples.size
+                # 有界:丢最旧的,而不是让 play() 等下去
+                while self._buf.size + self._later_size > self._max_samples:
+                    gone = self._buf.size
+                    self._buf = self._later.popleft()
+                    self._later_size -= self._buf.size
+                    self.played += gone
                     self.blocks_dropped += 1
             self.blocks_played += 1
             return True
@@ -188,18 +225,44 @@ class PcmPlayer:
         """丢掉还没播的那一截，播放器本身不停。
 
         人按「停」时用：服务端那边已经 ``interrupt()`` 了，但本地缓冲里还攒着
-        最多 ``_PLAYER_BUFFER_SEC`` 秒已经下行的声音 —— 不清掉的话，它会在"停了"
+        已经下行、还没说出口的声音 —— 不清掉的话，它会在"停了"
         之后接着把这半句念完。
         """
         with self._lock:
-            if self._np is not None:
-                self._buf = self._np.zeros(0, dtype=self._np.float32)
+            self._clear_locked()
+
+    def drop_until(self, mark: int) -> None:
+        """丢掉第 ``mark`` 个样本之前还没放的(``queued`` 的某个旧值);之后排进来的照放。"""
+        with self._lock:
+            while self._np is not None and self.played < mark and (self._buf.size or self._later):
+                if not self._buf.size:
+                    self._buf = self._later.popleft()
+                    self._later_size -= self._buf.size
+                n = min(mark - self.played, self._buf.size)
+                self._buf = self._buf[n:]
+                self.played += n
+
+    def _clear_locked(self) -> None:
+        if self._np is not None:
+            self._buf = self._np.zeros(0, dtype=self._np.float32)
+        self._later.clear()
+        self._later_size = 0
+        self.played = self.queued
+
+    @property
+    def available(self) -> bool:
+        return self._stream is not None
+
+    @property
+    def speaking(self) -> bool:
+        """喇叭里还有没说完的话。"""
+        with self._lock:
+            return self._stream is not None and self.played < self.queued
 
     def stop(self) -> None:
         stream, self._stream = self._stream, None
         with self._lock:
-            if self._np is not None:
-                self._buf = self._np.zeros(0, dtype=self._np.float32)
+            self._clear_locked()
         if stream is None:
             return
         try:
@@ -210,7 +273,7 @@ class PcmPlayer:
 
     def status(self) -> Dict[str, Any]:
         with self._lock:
-            buffered = int(self._buf.size) if self._buf is not None else 0
+            buffered = self._later_size + (int(self._buf.size) if self._buf is not None else 0)
             gain = round(self._gain, 4)
             target = round(self._target_gain, 4)
         return {

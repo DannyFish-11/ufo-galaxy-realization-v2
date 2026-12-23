@@ -104,6 +104,7 @@ MODEL_MODALITIES: Dict[str, Tuple[str, ...]] = {
     "gpt-realtime-2": (TEXT, AUDIO),
     "gpt-realtime-2.1": (TEXT, AUDIO),
     "gemini-2.5-flash-native-audio-preview-12-2025": (TEXT, AUDIO),
+    "gemini-3.8-live": (TEXT, AUDIO),
     "gemini-3.1-flash-live-preview": (TEXT, AUDIO),
 }
 

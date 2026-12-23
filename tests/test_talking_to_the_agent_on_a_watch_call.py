@@ -104,7 +104,7 @@ def test_gemini_declares_functions_and_decodes_several_calls_in_one_frame():
     (resp,) = a.tool_result_frames("g1", "agent_do", {"ok": True})
     assert resp == {"toolResponse": {"functionResponses": [{"id": "g1", "name": "agent_do", "response": {"ok": True}}]}}
     (note,) = a.note_frames("【回报】做完了")
-    assert note["clientContent"]["turnComplete"] is True
+    assert note == {"realtimeInput": {"text": "【回报】做完了"}}
 
 
 def test_step_never_declares_tools():
@@ -866,7 +866,7 @@ async def test_the_desktops_own_realtime_voice_acts_too(monkeypatch):
         assert req["message"] == "帮我打开浏览器" and req["source"] == "voice_duplex"
         assert req["session_id"] == "voice_duplex:desktop"
         assert (
-            req["session_id"] != loop._duplex_bridge.conversation_session_id
+            req["session_id"] != loop._duplex.bridge.conversation_session_id
         ), "人说的话旁录已经记进对话主线;智能体做事会把这一轮再记一遍,用主线就成了两句"
         runtime.release.set()
         # 旁录那一路落会话记忆时可能同步加载嵌入模型、卡住事件循环几秒 —— 多等一会儿

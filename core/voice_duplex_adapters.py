@@ -65,6 +65,7 @@ class DuplexEventType(str, Enum):
     FINAL_TRANSCRIPT = "final_transcript"
     ASSISTANT_TEXT_DELTA = "assistant_text_delta"
     ASSISTANT_AUDIO_DELTA = "assistant_audio_delta"
+    RESPONSE_STARTED = "response_started"  # 只在会话内部用,不往外给
     RESPONSE_DONE = "response_done"
     #: 模型要调一个工具(通话里「把这件事交给智能体」之类)。``tool_*`` 三个字段有值。
     TOOL_CALL = "tool_call"
@@ -83,6 +84,10 @@ class DuplexEvent:
     tool_call_id: str = ""
     tool_name: str = ""
     tool_args: Dict[str, Any] = field(default_factory=dict)
+    #: 到这条事件为止,对方开始过几段回答(会话在读到时填)。人插话时靠它分清「被打断的那句」和「新的回答」。
+    answer: int = 0
+    #: 只在 ``USER_SPEECH_STARTED`` 上有意义:对方已经判定为打断、那一句不再继续(Gemini)。
+    interrupted: bool = False
     ts: float = field(default_factory=time.time)
     raw: Optional[Dict[str, Any]] = field(default=None, repr=False)
 
@@ -100,7 +105,7 @@ def _tool_args(raw: Any) -> Dict[str, Any]:
     return {}
 
 
-# ── 协议适配:全部是纯函数,不碰网络,可完整单测 ────────────────────────────
+# ── 协议适配:不碰网络,可完整单测 ────────────────────────────
 
 
 class ProtocolAdapter:
@@ -112,6 +117,13 @@ class ProtocolAdapter:
     """
 
     name = "abstract"
+    #: 这家收、发的 PCM16 采样率。**各家不同,也常常收发不同** —— 按错的率送上去,对方听到的是变速变调的人声。
+    input_rate = 24000
+    output_rate = 24000
+    #: 画面最长边。
+    image_edge = 1568
+    #: 断线重连时接着上次说(Gemini 会下发句柄);没有就是空串。
+    resume_handle = ""
     #: 这家的会话能不能声明工具、调工具。不能的话通话照样能聊,只是没法把事交给智能体去做。
     supports_tools = False
 
@@ -147,7 +159,8 @@ class ProtocolAdapter:
     def text_frame(self, text: str) -> List[Dict[str, Any]]:
         raise NotImplementedError
 
-    def interrupt_frame(self) -> Dict[str, Any]:
+    def interrupt_frame(self) -> Optional[Dict[str, Any]]:
+        """让服务端停下当前回答。返回 None = 这家没有这种帧。"""
         raise NotImplementedError
 
     def decode(self, msg: Dict[str, Any]) -> Optional[DuplexEvent]:
@@ -158,18 +171,40 @@ class ProtocolAdapter:
 
 
 class OpenAIRealtimeAdapter(ProtocolAdapter):
-    """OpenAI Realtime(``wss://api.openai.com/v1/realtime``)的帧格式。"""
+    """OpenAI Realtime(``wss://api.openai.com/v1/realtime``)的帧格式(正式版)。
+
+    测试版(``OpenAI-Beta: realtime=v1`` 头 + 平铺的 ``session``)2026-05 已停用:再发那个头,对方回
+    ``beta_api_shape_disabled`` 并断开。字段以官方 SDK 的 ``openai/types/realtime`` 为准。
+
+    平铺的旧形状还有别家在用(阶跃、多数自建的兼容服务),所以留在 :meth:`_flat_session`;下行两套事件名都认。
+    """
 
     name = "openai_realtime"
     supports_tools = True
 
     def headers(self, cfg: DuplexSessionConfig) -> Dict[str, str]:
-        return {
-            "Authorization": f"Bearer {cfg.api_key}",
-            "OpenAI-Beta": "realtime=v1",
-        }
+        return {"Authorization": f"Bearer {cfg.api_key}"}
 
     def session_update(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
+        if cfg.self_hosted:
+            return self._flat_session(cfg)
+        pcm = {"type": "audio/pcm", "rate": 24000}
+        session: Dict[str, Any] = {
+            "type": "realtime",
+            "output_modalities": ["audio"],  # 声音自带文字稿;正式版不能同时要 text 和 audio
+            "audio": {
+                "input": {
+                    "format": pcm,
+                    "transcription": {"model": "whisper-1"},
+                    # 回合边界由服务端判,本地不攒够几秒再发
+                    "turn_detection": {"type": "server_vad", "silence_duration_ms": int(cfg.silence_ms)},
+                },
+                "output": {"format": pcm, "voice": cfg.voice},
+            },
+        }
+        return self._with_words_and_tools(session, cfg)
+
+    def _flat_session(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
         session: Dict[str, Any] = {
             "modalities": ["text", "audio"],
             "voice": cfg.voice,
@@ -183,6 +218,10 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
                 "silence_duration_ms": int(cfg.silence_ms),
             },
         }
+        return self._with_words_and_tools(session, cfg)
+
+    @staticmethod
+    def _with_words_and_tools(session: Dict[str, Any], cfg: DuplexSessionConfig) -> Dict[str, Any]:
         if cfg.instructions:
             session["instructions"] = cfg.instructions
         if cfg.tools:
@@ -227,6 +266,14 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
             "audio": base64.b64encode(pcm16).decode("ascii"),
         }
 
+    def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
+        """一张画面 = 对话里的一条图片消息(正式版的 ``input_image``)。不带 ``response.create``:画面是陪着话一起来的。"""
+        url = f"data:{mime};base64,{base64.b64encode(jpeg).decode('ascii')}"
+        return {
+            "type": "conversation.item.create",
+            "item": {"type": "message", "role": "user", "content": [{"type": "input_image", "image_url": url}]},
+        }
+
     def text_frame(self, text: str) -> List[Dict[str, Any]]:
         return [
             {
@@ -253,9 +300,19 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
         "session.updated": DuplexEventType.SESSION_OPEN,
         "input_audio_buffer.speech_started": DuplexEventType.USER_SPEECH_STARTED,
         "input_audio_buffer.speech_stopped": DuplexEventType.USER_SPEECH_STOPPED,
+        "response.created": DuplexEventType.RESPONSE_STARTED,
         "response.done": DuplexEventType.RESPONSE_DONE,
-        "error": DuplexEventType.ERROR,
+        # 没听清 = 那一声没有文字;不给出去的话,等着这句话的一方会一直等
+        "conversation.item.input_audio_transcription.failed": DuplexEventType.FINAL_TRANSCRIPT,
     }
+
+    #: 正式版与旧形状的两套名字
+    _TEXT_DELTAS = (
+        "response.output_audio_transcript.delta",
+        "response.output_text.delta",
+        "response.audio_transcript.delta",
+        "response.text.delta",
+    )
 
     def decode(self, msg: Dict[str, Any]) -> Optional[DuplexEvent]:
         """把一帧服务端消息翻成 ``DuplexEvent``;不认识的帧返回 None(而不是报错)。
@@ -267,10 +324,12 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
         if not t:
             return None
 
-        if t == "response.audio.delta":
-            return DuplexEvent(DuplexEventType.ASSISTANT_AUDIO_DELTA, audio_b64=str(msg.get("delta") or ""), raw=msg)
-        if t in ("response.text.delta", "response.audio_transcript.delta"):
-            return DuplexEvent(DuplexEventType.ASSISTANT_TEXT_DELTA, text=str(msg.get("delta") or ""), raw=msg)
+        if t in ("response.output_audio.delta", "response.audio.delta"):
+            delta = str(msg.get("delta") or "")
+            return DuplexEvent(DuplexEventType.ASSISTANT_AUDIO_DELTA, audio_b64=delta, raw=msg)
+        if t in self._TEXT_DELTAS:
+            delta = str(msg.get("delta") or "")
+            return DuplexEvent(DuplexEventType.ASSISTANT_TEXT_DELTA, text=delta, raw=msg)
         if t == "conversation.item.input_audio_transcription.delta":
             return DuplexEvent(DuplexEventType.PARTIAL_TRANSCRIPT, text=str(msg.get("delta") or ""), raw=msg)
         if t == "conversation.item.input_audio_transcription.completed":
@@ -322,8 +381,10 @@ class GeminiLiveAdapter(ProtocolAdapter):
 
     - 配置不叫 ``session.update`` 而是连接后的**第一帧** ``setup``,且必须先发完它再发
       任何音频 —— 顺序错了服务端会直接断开;
-    - 音频上行走 ``realtimeInput.mediaChunks[]``,每块带自己的 ``mimeType``(采样率写在
-      mime 里,如 ``audio/pcm;rate=16000``),不是像 OpenAI 那样在 session 里统一声明;
+    - 音频、画面、文字上行分别走 ``realtimeInput.audio`` / ``.video`` / ``.text``,采样率写在 mime 里
+      (``audio/pcm;rate=16000``);原来共用的 ``mediaChunks[]`` 官方已标弃用;
+    - 人说的话分片下发、没有「这句完了」的标志(``inputTranscription``):攒到模型开口再当一句给出去,
+      否则每一片都会被当成一句新的话。所以这个适配器**有状态**,一条会话一个;
     - 下行是 ``serverContent.modelTurn.parts[]`` 的**混合数组** —— 同一个 parts 里既可能
       是 ``inlineData``(音频)也可能是 ``text``,得逐个 part 分派,而不是一个 part 一种事件;
     - 回合边界由 ``serverContent.turnComplete`` / ``interrupted`` 标志给出,不是独立的
@@ -334,6 +395,11 @@ class GeminiLiveAdapter(ProtocolAdapter):
 
     name = "gemini_live"
     supports_tools = True
+    input_rate = 16000
+    image_edge = 1024
+
+    def __init__(self) -> None:
+        self._heard = ""
 
     def headers(self, cfg: DuplexSessionConfig) -> Dict[str, str]:
         # key 在 URL query 里(见 from_env 组 URL 的地方),不走请求头
@@ -347,12 +413,15 @@ class GeminiLiveAdapter(ProtocolAdapter):
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": cfg.voice}}},
             },
         }
+        # 两边说的话都要文字:人说的给智能体旁听、进对话记录,它说的做字幕。原生语音型号不开就只有声音
+        setup["inputAudioTranscription"] = {}
+        setup["outputAudioTranscription"] = {}
+        # 不压缩上下文的话一条会话只有十几分钟;断了重连时带上句柄接着说
+        setup["contextWindowCompression"] = {"slidingWindow": {}}
+        setup["sessionResumption"] = {"handle": cfg.resume_handle} if cfg.resume_handle else {}
         if cfg.instructions:
             setup["systemInstruction"] = {"parts": [{"text": cfg.instructions}]}
         if cfg.tools:
-            # 通话里要知道人说了什么(交给智能体时带上原话做上下文;手表上也显示字幕):
-            # 不开这一项,Gemini 不发 serverContent.inputTranscription,decode 那一支永远收不到
-            setup["inputAudioTranscription"] = {}
             setup["tools"] = [
                 {
                     "functionDeclarations": [
@@ -373,12 +442,18 @@ class GeminiLiveAdapter(ProtocolAdapter):
         return [{"toolResponse": {"functionResponses": [{"id": call_id, "name": name, "response": dict(output)}]}}]
 
     def note_frames(self, text: str) -> List[Dict[str, Any]]:
-        return [{"clientContent": {"turns": [{"role": "user", "parts": [{"text": text}]}], "turnComplete": True}}]
+        return self.text_frame(text)
 
     def decode_all(self, msg: Dict[str, Any]) -> List[DuplexEvent]:
+        """一帧里能同时有人说的话、声音、字幕和「说完了」—— 每一样都要,按先后给出去。"""
+        resume = msg.get("sessionResumptionUpdate")
+        if isinstance(resume, dict):
+            if resume.get("resumable") and resume.get("newHandle"):
+                self.resume_handle = str(resume["newHandle"])
+            return []
         tc = msg.get("toolCall")
         if isinstance(tc, dict):
-            return [
+            return self._heard_whole() + [
                 DuplexEvent(
                     DuplexEventType.TOOL_CALL,
                     tool_call_id=str(call.get("id") or ""),
@@ -393,103 +468,73 @@ class GeminiLiveAdapter(ProtocolAdapter):
             # 我们对每次调用都立刻回了结果,真正的活在智能体那边跑,不跟着这一路取消
             logger.debug("Gemini Live:工具调用被服务端取消(已忽略): %s", msg["toolCallCancellation"])
             return []
-        return super().decode_all(msg)
+        sc = msg.get("serverContent")
+        if not isinstance(sc, dict):
+            ev = self._control(msg)
+            return [ev] if ev is not None else []
+        return self._content(sc, msg)
+
+    def _heard_whole(self) -> List[DuplexEvent]:
+        text, self._heard = self._heard.strip(), ""
+        return [DuplexEvent(DuplexEventType.FINAL_TRANSCRIPT, text=text)] if text else []
+
+    def _content(self, sc: Dict[str, Any], msg: Dict[str, Any]) -> List[DuplexEvent]:
+        out: List[DuplexEvent] = []
+        said = (sc.get("inputTranscription") or {}).get("text")
+        if said:
+            self._heard += str(said)
+            out.append(DuplexEvent(DuplexEventType.PARTIAL_TRANSCRIPT, text=str(said), raw=msg))
+        if sc.get("interrupted"):
+            out.append(DuplexEvent(DuplexEventType.USER_SPEECH_STARTED, interrupted=True, raw=msg))
+        reply: List[DuplexEvent] = []
+        for part in (sc.get("modelTurn") or {}).get("parts") or []:
+            if not isinstance(part, dict) or part.get("thought"):
+                continue  # 思考过程不是说给人听的
+            data = (part.get("inlineData") or {}).get("data")
+            if data:
+                reply.append(DuplexEvent(DuplexEventType.ASSISTANT_AUDIO_DELTA, audio_b64=str(data), raw=msg))
+            elif part.get("text"):
+                reply.append(DuplexEvent(DuplexEventType.ASSISTANT_TEXT_DELTA, text=str(part["text"]), raw=msg))
+        caption = (sc.get("outputTranscription") or {}).get("text")
+        if caption:
+            reply.append(DuplexEvent(DuplexEventType.ASSISTANT_TEXT_DELTA, text=str(caption), raw=msg))
+        if sc.get("turnComplete"):
+            reply.append(DuplexEvent(DuplexEventType.RESPONSE_DONE, raw=msg))
+        if reply:
+            out += self._heard_whole()  # 它开口了 = 人那句说完了
+        return out + reply
+
+    @staticmethod
+    def _live(kind: str, data: bytes, mime: str) -> Dict[str, Any]:
+        return {"realtimeInput": {kind: {"mimeType": mime, "data": base64.b64encode(data).decode("ascii")}}}
 
     def audio_frame(self, pcm16: bytes) -> Dict[str, Any]:
-        return {
-            "realtimeInput": {
-                "mediaChunks": [
-                    {
-                        "mimeType": "audio/pcm;rate=16000",
-                        "data": base64.b64encode(pcm16).decode("ascii"),
-                    }
-                ]
-            }
-        }
+        return self._live("audio", pcm16, f"audio/pcm;rate={self.input_rate}")
 
     def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
-        """视频上行:和音频走**同一条** ``realtimeInput.mediaChunks[]``,只是 mime 不同。
-
-        这正是 Gemini Live 那套"每块自带 mimeType"的设计换来的好处 —— 视频不需要另开
-        通道、也不需要改 setup,塞一块 ``image/jpeg`` 进去就行。
-
-        帧率由**调用方**控制。这里不做节流:节流要看的是采集侧的实际负载与配额,
-        在协议适配器里拍一个数字,等于把一个产品决定藏进帧格式层。
-        """
-        return {
-            "realtimeInput": {
-                "mediaChunks": [
-                    {
-                        "mimeType": mime,
-                        "data": base64.b64encode(jpeg).decode("ascii"),
-                    }
-                ]
-            }
-        }
+        """帧率由**调用方**控制:节流要看采集侧的负载与配额,不在帧格式层拍一个数字。"""
+        return self._live("video", jpeg, mime)
 
     def text_frame(self, text: str) -> List[Dict[str, Any]]:
-        # Gemini 一帧即可:clientContent 带 turnComplete 就等于"说完了,该你了",
-        # 不需要 OpenAI 那种 create item + response.create 的两步。
-        return [
-            {
-                "clientContent": {
-                    "turns": [{"role": "user", "parts": [{"text": text}]}],
-                    "turnComplete": True,
-                }
-            }
-        ]
+        # 对话中途的文字走 realtimeInput.text;clientContent 在 3.x 的型号上只用来放开场前的历史
+        return [{"realtimeInput": {"text": text}}]
 
-    def interrupt_frame(self) -> Dict[str, Any]:
-        """Gemini 没有显式的 cancel 帧 —— 它靠**新的用户输入**打断当前回合。
-
-        发一个 ``turnComplete`` 的空 turn 即表示"我要说话了",服务端据此中止当前生成。
-        这与 OpenAI 的 ``response.cancel`` 语义等价,但机制不同,不能照抄。
-        """
-        return {"clientContent": {"turns": [], "turnComplete": True}}
+    def interrupt_frame(self) -> Optional[Dict[str, Any]]:
+        """没有「停下」这种帧:人一开口它自己就停。按「停」时由会话把这一句剩下的丢掉。"""
+        return None
 
     def decode(self, msg: Dict[str, Any]) -> Optional[DuplexEvent]:
+        events = self.decode_all(msg)
+        return events[0] if events else None
+
+    def _control(self, msg: Dict[str, Any]) -> Optional[DuplexEvent]:
         if msg.get("setupComplete") is not None:
             return DuplexEvent(DuplexEventType.SESSION_OPEN, raw=msg)
-
         err = msg.get("error")
         if err:
             detail = err.get("message") if isinstance(err, dict) else str(err)
             return DuplexEvent(DuplexEventType.ERROR, error=str(detail or "unknown"), raw=msg)
-
-        sc = msg.get("serverContent")
-        if not isinstance(sc, dict):
-            logger.debug("Gemini Live:未识别的服务端帧(已忽略): %s", list(msg)[:3])
-            return None
-
-        # 被用户打断 —— 对齐成"用户开口"
-        if sc.get("interrupted"):
-            return DuplexEvent(DuplexEventType.USER_SPEECH_STARTED, raw=msg)
-        if sc.get("turnComplete"):
-            return DuplexEvent(DuplexEventType.RESPONSE_DONE, raw=msg)
-
-        turn = sc.get("modelTurn")
-        if isinstance(turn, dict):
-            # parts 是混合数组:音频优先(它才是要立刻播的),其次文本
-            for part in turn.get("parts") or []:
-                if not isinstance(part, dict):
-                    continue
-                inline = part.get("inlineData")
-                if isinstance(inline, dict) and inline.get("data"):
-                    return DuplexEvent(
-                        DuplexEventType.ASSISTANT_AUDIO_DELTA,
-                        audio_b64=str(inline.get("data")),
-                        raw=msg,
-                    )
-            for part in turn.get("parts") or []:
-                if isinstance(part, dict) and part.get("text"):
-                    return DuplexEvent(DuplexEventType.ASSISTANT_TEXT_DELTA, text=str(part["text"]), raw=msg)
-
-        # 用户语音的转写(Gemini 把它放在 inputTranscription 里)
-        it = sc.get("inputTranscription")
-        if isinstance(it, dict) and it.get("text"):
-            return DuplexEvent(DuplexEventType.FINAL_TRANSCRIPT, text=str(it["text"]), raw=msg)
-
-        logger.debug("Gemini Live:serverContent 里没有可识别的内容(已忽略)")
+        logger.debug("Gemini Live:未识别的服务端帧(已忽略): %s", list(msg)[:3])
         return None
 
 
@@ -502,7 +547,7 @@ class StepRealtimeAdapter(OpenAIRealtimeAdapter):
     ``session.update`` / ``input_audio_buffer.append`` / ``response.audio.delta``
     的映射,得到的是两份会各自漂移的实现。真正不同的只有下面这三处,就只改这三处。
 
-    一、鉴权头没有 ``OpenAI-Beta``。那个头是 OpenAI 自家的 beta 标记,发给别家没有意义。
+    一、``session`` 用**平铺的旧形状**(官方文档的示例至今如此),OpenAI 自己已换成嵌套的正式版。
 
     二、``voice`` **必填**。官方文档把它列为必需参数(示例值 ``qingchunshaonv``、
     ``wenrounansheng``)。默认值从 registry 的 ``default_realtime_voice`` 取,
@@ -534,11 +579,11 @@ class StepRealtimeAdapter(OpenAIRealtimeAdapter):
     #: 所以阶跃上的通话照样能聊,只是不能把事交给智能体去做(通话那边会照实这么说)。
     supports_tools = False
 
-    def headers(self, cfg: DuplexSessionConfig) -> Dict[str, str]:
-        return {"Authorization": f"Bearer {cfg.api_key}"}
+    def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
+        return None  # 官方文档里没有画面上行
 
     def session_update(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
-        frame = super().session_update(cfg)
+        frame = self._flat_session(cfg)
         session = frame["session"]
         session.pop("input_audio_transcription", None)  # 见类 docstring 第三条
         session.pop("tools", None)  # 见 supports_tools 那条

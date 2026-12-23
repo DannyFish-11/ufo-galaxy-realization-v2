@@ -139,11 +139,14 @@ async def test_downlink_track_emits_silence_rather_than_stalling():
 
 
 async def test_downlink_buffer_drops_oldest_when_full():
-    """过期音频没有价值;阻塞写入会把上行一起卡住。所以满了丢最旧的。"""
+    """缓冲有上限,满了丢最旧的,不让写入等着(那会把上行一起卡住)。"""
     call = VoiceCall("watch_01", FakeDuplexSession())
     track = call.downlink_track
-    await track.push_pcm16(tone_pcm16(OUTBOUND_RATE, 4000))  # 远超 1.5s 上限
-    assert track.dropped_bytes > 0
+    await track.push_pcm16(tone_pcm16(OUTBOUND_RATE, 60_000))
+    assert track.dropped_bytes == 0, "模型生成得比说得快:一分钟的回答一次全到,丢掉的就是没说出口的话"
+    track._max_bytes = 1000
+    await track.push_pcm16(tone_pcm16(OUTBOUND_RATE, 100))
+    assert track.dropped_bytes > 0 and len(track._buf) == 1000
 
 
 # ---------------------------------------------------------------------------

@@ -60,20 +60,19 @@ class TestOnlyThreeThingsDifferFromOpenAI:
     def test_the_auth_header_drops_the_openai_beta_marker(self):
         h = StepRealtimeAdapter().headers(_cfg())
         assert h == {"Authorization": "Bearer sk-step-test"}
-        assert "OpenAI-Beta" in OpenAIRealtimeAdapter().headers(_cfg()), "对照组:OpenAI 那边确实有这个头"
 
     def test_it_does_not_send_openais_whisper_transcription_model(self):
         """whisper-1 是 OpenAI 自己的模型名,往别家 session 里塞一个没核实过的名字,
         失败方向是坏的(整帧被拒 / 被静默忽略)。而上行转写本来就不是双工的必需品。"""
         step = StepRealtimeAdapter().session_update(_cfg())["session"]
-        openai = OpenAIRealtimeAdapter().session_update(_cfg())["session"]
+        openai = OpenAIRealtimeAdapter()._flat_session(_cfg())["session"]
         assert "input_audio_transcription" not in step
         assert openai["input_audio_transcription"] == {"model": "whisper-1"}, "对照组"
 
     def test_everything_else_is_byte_for_byte_the_same_shape(self):
-        """同构的部分必须**真的**相同 —— 这条正是"继承而非另写"的意义所在。"""
+        """同构的部分必须**真的**相同 —— 这条正是"继承而非另写"的意义所在。(平铺的旧形状:阶跃至今用它)"""
         step = StepRealtimeAdapter().session_update(_cfg())["session"]
-        openai = OpenAIRealtimeAdapter().session_update(_cfg())["session"]
+        openai = OpenAIRealtimeAdapter()._flat_session(_cfg())["session"]
         openai.pop("input_audio_transcription")
         assert step == openai
 
@@ -154,22 +153,29 @@ class TestTheRegistryEntryItself:
 class TestVideoUplink:
     """新加的一条路:把画面帧送进双工会话。"""
 
-    def test_gemini_live_accepts_video_on_the_same_media_channel(self):
+    def test_gemini_live_accepts_video(self):
         frame = GeminiLiveAdapter().video_frame(b"\xff\xd8\xff")
         assert frame is not None
-        chunk = frame["realtimeInput"]["mediaChunks"][0]
+        chunk = frame["realtimeInput"]["video"]
         assert chunk["mimeType"] == "image/jpeg"
         assert chunk["data"], "帧要 base64 进去,不是原样塞二进制"
 
-    def test_video_and_audio_share_one_channel_on_gemini(self):
-        """这正是 Gemini「每块自带 mimeType」换来的:视频不必另开通道、也不改 setup。"""
+    def test_openai_takes_a_picture_as_part_of_the_conversation(self):
+        """正式版收图片(input_image)。不带 response.create:画面是陪着话一起来的,不是一句话。"""
+        frame = get_adapter("openai_realtime").video_frame(b"\xff\xd8\xff")
+        assert frame["type"] == "conversation.item.create"
+        (part,) = frame["item"]["content"]
+        assert part["type"] == "input_image" and part["image_url"].startswith("data:image/jpeg;base64,")
+
+    def test_video_and_audio_are_separate_fields_on_gemini(self):
+        """原来共用的 mediaChunks 官方已标弃用。"""
         a = GeminiLiveAdapter().audio_frame(b"\x00\x01")
         v = GeminiLiveAdapter().video_frame(b"\xff\xd8")
         assert set(a) == set(v) == {"realtimeInput"}
-        assert a["realtimeInput"]["mediaChunks"][0]["mimeType"].startswith("audio/")
-        assert v["realtimeInput"]["mediaChunks"][0]["mimeType"].startswith("image/")
+        assert a["realtimeInput"]["audio"]["mimeType"].startswith("audio/")
+        assert v["realtimeInput"]["video"]["mimeType"].startswith("image/")
 
-    @pytest.mark.parametrize("name", ["openai_realtime", "step_realtime"])
+    @pytest.mark.parametrize("name", ["step_realtime"])
     def test_providers_without_a_verified_video_format_say_so_instead_of_guessing(self, name):
         """**返回 None = 这家没有视频上行**,不是"出错了"。
 
