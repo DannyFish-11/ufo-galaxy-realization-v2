@@ -124,6 +124,7 @@ from core.orchestration.lifecycle import (  # noqa: E402
 )
 from core.schedule import SCHEDULE_TOOLS, dispatch_schedule_tool  # noqa: E402
 from core.smart_home_tools import HOME_BUILTIN_TOOLS, dispatch_home_tool, home_tools_enabled  # noqa: E402
+from core.team_tool import TEAM_TOOLS, dispatch_team_tool  # noqa: E402
 from core.tuning import dispatch_tuning_tool, tuning_tools_for_agent  # noqa: E402
 
 # 当能力总线和直接加载路径均无法提供 Skill 参数 schema 时使用的默认值
@@ -7159,13 +7160,13 @@ class OpenClawd:
         # ── Governed system resource layer tools (始终收集, PR-7) ─────────
         tools.extend(_RESOURCE_BUILTIN_TOOLS)
 
-        # ── Agent-callable human-decision tool (PR-HITL) ─────────────────────
         tools.extend(_ASK_HUMAN_BUILTIN_TOOLS)
         if home_tools_enabled():  # 智能家居:配了 Home Assistant 才出现 —— 见 core/smart_home_tools.py
             tools.extend(HOME_BUILTIN_TOOLS)
         tools.extend(devices_tools_for_agent())  # 设备:看、接入、调用(不分模式,只看设备接入开关)—— 见 agent_tools.py
         tools.extend(tuning_tools_for_agent())  # 按人的话调「调数据方式」的参数(不上面板)—— 见 core/tuning.py
         tools.extend(SCHEDULE_TOOLS)  # 到点提醒、到点做事 —— 见 core/schedule.py
+        tools.extend(TEAM_TOOLS)  # 叫几个 Agent 一起做 —— 见 core/team_tool.py
         tools.extend(nodes_tools_for_agent())  # 节点:查、调(危险的先问人)—— 见 core/node_tools.py
 
         # ── computer use 闭环工具(仅开关开启时暴露,避免广告死工具) ────────
@@ -7217,8 +7218,7 @@ class OpenClawd:
         """
         # openclawd 原生内置工具族直接走 inline 处理器,不委派 CanonicalDispatcher:
         # dispatcher 按设计只认 mcp/skill/node/device/github 前缀,未知前缀一律判
-        # "未知工具前缀"错误——此前 academic/engineer/resource/ask_human 一经委派
-        # 即死(inline 处理器永远轮不到),memory 是新加入的同族。
+        # "未知工具前缀"错误——此前 academic/engineer/resource/ask_human 一经委派即死。
         _INLINE_ONLY_PREFIXES = (
             "memory__",
             "knowledge__",
@@ -7233,6 +7233,7 @@ class OpenClawd:
             "tuning__",
             "nodes__",
             "schedule__",
+            "team__",
         )
         _is_inline_only = tool_name.startswith(_INLINE_ONLY_PREFIXES)
         from core.approval_gate import mark_interactive
@@ -7257,7 +7258,6 @@ class OpenClawd:
                     tool_name,
                     _exc,
                 )
-                # Fall through to the compatibility inline path below.
 
         # PR-001: Compatibility/fallback inline path.
         # This block remains authoritative only when the canonical dispatcher
@@ -7467,13 +7467,12 @@ class OpenClawd:
                 return await self._dispatch_resource_tool(action, arguments)
 
             elif tool_name.startswith("ask_human__"):
-                # Agent-callable human-decision tool (PR-HITL): ask_human__request
                 action = tool_name[len("ask_human__") :]
                 return await self._dispatch_ask_human_tool(action, arguments)
 
             elif tool_name.startswith(
-                ("devices__", "tuning__", "home__", "nodes__", "schedule__")
-            ):  # 同形的五族：(动作, 参数, 会话)
+                ("devices__", "tuning__", "home__", "nodes__", "schedule__", "team__")
+            ):  # 同形的六族：(动作, 参数, 会话)
                 _family, _, _action = tool_name.partition("__")
                 _fam = {
                     "devices": dispatch_devices_tool,
@@ -7481,6 +7480,7 @@ class OpenClawd:
                     "home": dispatch_home_tool,
                     "nodes": dispatch_nodes_tool,
                     "schedule": dispatch_schedule_tool,
+                    "team": dispatch_team_tool,
                 }
                 return await _fam[_family](
                     _action, arguments, session_id=getattr(self, "_current_session_id", "") or ""

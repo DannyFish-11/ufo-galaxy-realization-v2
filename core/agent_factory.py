@@ -29,6 +29,7 @@ from core.agent_supply import (
 from core.atomic_json import atomic_write_json
 from core.data_paths import data_path
 from core.genome import agent_template_prompt
+from core.human_wait import run_within
 from core.tool_result_text import tool_result_text
 
 try:
@@ -937,10 +938,8 @@ class AgentFactory:
             t0 = time.monotonic()
 
             try:
-                result = await asyncio.wait_for(
-                    self._execute_single_task(agent, task),
-                    timeout=self.TASK_TIMEOUT_SECONDS,
-                )
+                # 等人点头、等设备、等叫来的那一队做完,各有自己的期限,不算进这 300 秒
+                result = await run_within(self._execute_single_task(agent, task), self.TASK_TIMEOUT_SECONDS)
 
                 latency = (time.monotonic() - t0) * 1000
                 result["latency_ms"] = latency

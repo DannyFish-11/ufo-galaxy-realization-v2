@@ -92,6 +92,11 @@ def waiting_on_device():
     return _waiting_elsewhere()
 
 
+def waiting_on_team():
+    """包住「等叫来的那一队做完」的那一段 await:那一队有自己的期限(core/team_tool.py)。"""
+    return _waiting_elsewhere()
+
+
 async def run_within(aw: Awaitable[T], timeout: float) -> T:
     """像 ``asyncio.wait_for(aw, timeout)``,只是等别人的时间不计时。超时抛 ``asyncio.TimeoutError``,并取消 ``aw``。"""
     clock = _TurnClock(started=time.monotonic(), parent=_CLOCK.get())
@@ -127,4 +132,4 @@ async def run_within(aw: Awaitable[T], timeout: float) -> T:
         raise
 
 
-__all__ = ["run_within", "waiting_for_human", "waiting_on_device"]
+__all__ = ["run_within", "waiting_for_human", "waiting_on_device", "waiting_on_team"]

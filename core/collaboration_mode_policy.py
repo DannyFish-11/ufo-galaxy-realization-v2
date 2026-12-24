@@ -14,7 +14,7 @@ core/collaboration_mode_policy.py — 协作模式自动选择策略
 
 决策优先级（高 → 低）：
   1. 显式覆盖（context["collaboration_mode"] 或 GALAXY_FORCE_COLLAB_MODE）
-  2. 关键词信号（质量/多步/创意/分头）
+  2. 点了名的方式（特种小队 / 流水线 / swarm …），再看关键词信号（质量/多步/创意/分头）
   3. 复杂度兜底
 
 设计原则：纯函数式、零外部 IO、输入按不可信处理（用户消息），便于单测。
@@ -31,14 +31,39 @@ from core.anticipatory_context import strip_appended_annotations
 
 logger = logging.getLogger("Galaxy.CollabMode")
 
-# 合法团队模式（与 TeamStrategy 对齐）
-VALID_TEAM_MODES = {"parallel", "specialized", "swarm", "critic", "pipeline", "moa"}
 
+#: 每种方式叫什么、什么时候用。智能体自己挑的时候看的就是这几句(``core/team_tool.py``)。
+TEAM_MODES: Dict[str, str] = {
+    "specialized": "特种小队。能拆成几份互不相同的活:各派合适的专家同时做,途中能互相发消息",
+    "pipeline": "流水线。前一步的成果是后一步的原料:一个接一个往下交",
+    "critic": "做审分离。对错要紧:一个做,另一个挑毛病,不过关就打回重做",
+    "swarm": "群体(swarm)。要点子、名字、文案:几个人各出一版,挑好的合起来",
+    "parallel": "圆桌。要多个视角、怕一家看走眼:几个不同的模型各自独立回答再综合",
+    "moa": "多层推敲。要极严谨:几轮互相精炼后由最强的模型定稿。最慢最贵",
+}
 
-#: 人明说要多个 Agent 一起做时才组队。「多个」「大量」「同时」说的多半是事情本身,不是要一队人。
+#: 点了名的方式,照点的来。
+_NAMED = (
+    ("specialized", re.compile(r"特种(?:小队|部队|兵|作战)|小队(?!长)|专家(?:组|团|小组)")),
+    ("swarm", re.compile(r"swarm|蜂群|群体智能", re.IGNORECASE)),
+    ("critic", re.compile(r"做审分离|一个做.{0,4}一个(?:审|查|挑)")),
+    ("pipeline", re.compile(r"流水线|pipeline", re.IGNORECASE)),
+    ("parallel", re.compile(r"圆桌|round.?table", re.IGNORECASE)),
+    ("moa", re.compile(r"(?<![a-z])moa(?![a-z])|多层推敲", re.IGNORECASE)),
+)
+
+#: 明说要叫一队人来做的,直达组队。只是提到「团队」「递归」「并行」(给团队写邮件、写个递归函数)的不算;
+#: 换了别的说法的也不在这里猜 —— 都交给主智能体,它看得懂意思,手里有 ``team__work``。
+_CREW = r"(?:团队|小队|特种部队|专家组|专家团|蜂群|智能体|agents?(?![a-z]))(?!建设|活动|成员|的)"
+_STYLE = r"(?:swarm|fractal|multi-?agent|多智能体|分形|分型|群体智能)"
 _TEAM_REQUEST_RE = re.compile(
-    r"swarm|fractal|(?<![a-z])team(?![a-z])|multi-?agent|团队|组队|群体|多智能体|多个?\s*(?:agent|智能体)"
-    r"|分型|分形|递归|深度拆解|并行|分工|异构|高并发",
+    # 组个团队 / 派三个 agent / 用一个团队 …:动词 + 数量 + 一队人
+    r"(?:组|派|叫|找|拉|搞|建|用|让|来|开|请)(?:织|建|成|上|出)?\s*[一二两三四五六七八九十几多\d]*\s*(?:个|支|组|群|队|名)\s*.{0,4}?"
+    + _CREW
+    + r"|组队|组(?:建|织|成)?(?:团队|小队)|(?:派|用|叫|上)(?:出|上)?(?:特种|专家|蜂群)(?:小队|部队|组|团)?"
+    + rf"|(?:用|以|走)\s*{_STYLE}|{_STYLE}\s*(?:模式|方式|协作|来做|拆)"
+    + r"|(?:并行|分工|高并发)地?(?:调研|分析|处理|研究|比较|对比|完成|执行|合作|协作|推进|做|查|写|搜)"
+    + r"|递归(?:地|式)?(?:拆|分解)|深度拆解|(?<![a-z])team (?:of|up)(?![a-z])",
     re.IGNORECASE,
 )
 
@@ -184,7 +209,7 @@ def _norm_mode(mode: Optional[str]) -> Optional[str]:
     if not mode:
         return None
     m = str(mode).strip().lower()
-    return m if m in VALID_TEAM_MODES else None
+    return m if m in TEAM_MODES else None
 
 
 def select_collaboration_mode(
@@ -206,6 +231,10 @@ def select_collaboration_mode(
     override = _norm_mode(context.get("collaboration_mode")) or _norm_mode(os.environ.get("GALAXY_FORCE_COLLAB_MODE"))
     if override:
         return {"mode": override, "reason": f"显式指定模式={override}", "source": "override"}
+
+    for named, how in _NAMED:
+        if how.search(message or ""):
+            return {"mode": named, "reason": f"点名要 {named}", "source": "keyword"}
 
     msg = (message or "").lower()
 

@@ -31,7 +31,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.agent_bus import Crew
-from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
+from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, HAND_OVER, _rank_cloud_brains
 
 logger = logging.getLogger("Galaxy.AgentTeam")
 
@@ -48,6 +48,13 @@ def _background(context: Optional[Dict]) -> str:
     said = (context or {}).get(EARLIER_KEY) or []
     earlier = "【这段对话前面说过的】\n" + "\n".join(said) + "\n\n" if said else ""
     return _soul_prefix((context or {}).get("soul", "")) + earlier
+
+
+#: 综合时怎么掂量。只数谁说的人多,会把只有一个人查到的关键事实丢掉
+_WEIGH = (
+    "先看每个人独有的事实:只有一个人提到的也可能是关键。说法冲突时看谁的依据硬,不看谁人多,并说明分歧。"
+    "依据不足、没人查到的照实说没把握,不要补。"
+)
 
 
 def _must_be_answered(resp: Any) -> None:
@@ -202,6 +209,8 @@ class AgentTeam:
         self.members = members
         #: 建队时估出的任务复杂度（特种部队按它给子任务选脑；create_team 会覆盖）
         self.complexity_score: float = 0.5
+        #: 叫人的那个已经分好的几份活(core/team_tool.py);空着就由 _decompose_task 拆
+        self.parts: List[Dict] = []
         self.status = TeamStatus.IDLE
         self._factory = agent_factory
         self._router = llm_router
@@ -472,7 +481,7 @@ class AgentTeam:
         soul_pfx = _background(context)
 
         # Step 1: 用 LLM 分解任务（同时标出每个子任务该派的角色）
-        subtasks = await self._decompose_task(task, context, mm)
+        subtasks = self.parts or await self._decompose_task(task, context, mm)
 
         if not subtasks:
             # 分解失败，退回 parallel（mm 必须带上：回退路径丢图 = 只有分解失败时才看不见屏幕）
@@ -510,8 +519,9 @@ class AgentTeam:
                 if agent_prompt
                 else f"你是 {member.agent_name}。你的任务是: {title}"
             )
+            whole = f"\n\n【整件事】\n{task[:3000]}\n你只做自己那一份,别的有人在做。{HAND_OVER}"
             messages = [
-                {"role": "system", "content": soul_pfx + role_line + desk.intro()},
+                {"role": "system", "content": soul_pfx + role_line + whole + desk.intro()},
                 # 子任务是原始任务的一部分，面对的是同一块屏幕 —— 照样要看得见
                 {"role": "user", "content": _seeing(subtask["description"], mm)},
             ]
@@ -930,7 +940,7 @@ class AgentTeam:
         后面每个成员再拿着通用步骤各自去猜。它是整条链路的第一步，且只调一次。
         """
         try:
-            prompt = f"""将以下任务分解为 2-5 个独立的子任务。
+            prompt = f"""{_background({**(context or {}), "soul": ""})}将以下任务分解为 2-5 个独立的子任务。
 
 任务: {task}
 
@@ -959,8 +969,9 @@ class AgentTeam:
                     text = match.group(1).strip()
 
             subtasks = json.loads(text)
-            if isinstance(subtasks, list) and len(subtasks) >= 2:
-                return subtasks
+            from core.team_tool import usable_parts
+
+            return usable_parts(subtasks)
         except Exception as e:
             logger.warning(f"任务分解失败: {e}")
         return []
@@ -984,7 +995,7 @@ class AgentTeam:
         try:
             response = await self._router.chat(
                 messages=[
-                    {"role": "system", "content": "你是一个综合分析专家。"},
+                    {"role": "system", "content": f"你是一个综合分析专家。{_WEIGH}"},
                     {"role": "user", "content": f"原始任务: {task}\n\n各方回答:\n{results_text}\n\n{instruction}"},
                 ],
                 task_type="reasoning",

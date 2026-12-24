@@ -91,6 +91,7 @@ _AGENT_READS = (
     "tuning__list",
     "nodes__list",
     "schedule__list",
+    "team__work",  # 叫人本身不动东西;队员动手时各走各的门
 )
 #: 智能体自家会改东西的工具(各自另有门,见下面的说明)。
 _AGENT_WRITES = (
