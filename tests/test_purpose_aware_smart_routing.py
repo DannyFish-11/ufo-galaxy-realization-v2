@@ -167,7 +167,8 @@ class _FakeRouter:
     async def chat(self, messages, **kw):
         provider = kw.get("provider")
         system = next((m["content"] for m in messages if m["role"] == "system"), "")
-        user = " ".join(str(m["content"]) for m in messages if m["role"] == "user")
+        # 第一句是派给他的那份活;后面的可能是同事做完送来的结论(core/agent_bus.py)
+        user = next(str(m["content"]) for m in messages if m["role"] == "user")
         if provider in self.fail:
             raise RuntimeError(f"{provider} 挂了")
         self.calls.append({"provider": provider, "model": kw.get("model"), "system": system, "user": user})
