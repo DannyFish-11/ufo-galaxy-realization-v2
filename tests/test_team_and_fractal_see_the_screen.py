@@ -4,12 +4,11 @@
 `ExecutionPlanner` 里 —— 而一旦意图路由判成需要多成员协作（复杂任务恰恰更容易被
 判成这类），「看这张截图帮我把设置改掉」就又回到"截图静默消失"。
 
-这里同时钉住**两半**：
-  - 送图的点：成员第一次面对用户原始任务（独立作答 / 子任务 / critic 执行者 /
-    流水线第一站 / MoA 第一层 / 任务分解）；
-  - **不送**的点：综合、聚合、复审、路由分类 —— 它们读的是别的 agent 产出的文本，
-    跟画面上有什么无关。少了后半边，这个特性就退化成"给每一层都塞图"，成本乘以层数
-    而信息不增加。
+凡是要照着用户的任务做事或下判断的都要看得到原图，包括复审、流水线后几站、综合。原先这几步
+只给文字，理由是"信息不增加"；用真的看图模型一测，不给图的复审把错的产出全部放行，
+综合时图里的关键事实也没了（数字见 docs/eval/team_handover.md）。
+
+不送的只有给子任务选模型的那次分类：它读的只是一句描述。
 """
 
 from __future__ import annotations
@@ -106,7 +105,6 @@ def _text_of(msg) -> str:
 
 
 def _is_synthesis(msg) -> bool:
-    """综合那一步也是一条 user 消息，但它读的是各成员的文字产出，按设计不附图。"""
     return "各方回答" in _text_of(msg)
 
 
@@ -120,43 +118,38 @@ def _is_synthesis(msg) -> bool:
 async def test_every_member_sees_the_screen(native_mm_on, strategy):
     r = _RecordingRouter()
     await _team(strategy, r).execute("看这张截图，把这个设置改掉", {}, multimodal_context=_ctx())
-    members = [m for m in _user_msgs(r.calls) if not _is_synthesis(m)]
-    assert members, "一次成员调用都没发生"
-    assert all(_has_image(m) for m in members), f"{strategy} 有成员没拿到画面"
-    # 反面同样要钉住：综合那一步读的是文本，不该附图
-    synth = [m for m in _user_msgs(r.calls) if _is_synthesis(m)]
-    assert synth and not any(_has_image(m) for m in synth), "综合步骤不该附图"
+    users = _user_msgs(r.calls)
+    assert any(_is_synthesis(m) for m in users) and not all(_is_synthesis(m) for m in users)
+    assert all(_has_image(m) for m in users), f"{strategy} 有人没拿到画面"
 
 
-async def test_pipeline_first_stage_sees_it_and_later_stages_do_not(native_mm_on):
+async def test_every_station_sees_it(native_mm_on):
     r = _RecordingRouter()
     await _team(TeamStrategy.PIPELINE, r).execute("看这张截图改设置", {}, multimodal_context=_ctx())
     users = _user_msgs(r.calls)
     assert len(users) >= 2, "流水线至少要跑两站才能验这条"
-    assert _has_image(users[0]), "第一站没看见屏幕"
-    assert not any(_has_image(m) for m in users[1:]), "后续站读的是上一站文本，不该再附图"
+    assert all(_has_image(m) for m in users), "有一站只能听上一站转述"
 
 
-async def test_critic_executor_sees_it_but_the_reviewer_does_not(native_mm_on):
+async def test_the_reviewer_sees_what_it_is_checking_against(native_mm_on):
     r = _RecordingRouter()
     members = [_member("E", "executor"), _member("C", "critic")]
     await _team(TeamStrategy.CRITIC, r, members).execute("看截图改设置", {}, multimodal_context=_ctx())
     users = _user_msgs(r.calls)
     assert _has_image(users[0]), "执行者没看见屏幕"
-    # 复审者读的是执行者的文字产出
     reviewer_msgs = [m for m in users if "待审产出" in str(m.get("content"))]
     assert reviewer_msgs, "没有触发复审"
-    assert not any(_has_image(m) for m in reviewer_msgs), "复审读的是文本，不该附图"
+    assert all(_has_image(m) for m in reviewer_msgs), "看不到图就没法核对，只能放行"
 
 
-async def test_moa_first_layer_sees_it_and_later_layers_do_not(native_mm_on):
+async def test_every_layer_sees_it(native_mm_on, monkeypatch):
+    monkeypatch.setenv("GALAXY_MOA_LAYERS", "3")
     r = _RecordingRouter()
-    await _team(TeamStrategy.MOA, r).execute("看截图改设置", {}, multimodal_context=_ctx())
+    members = [_member("A", "worker"), _member("B", "worker"), _member("Z", "aggregator")]
+    await _team(TeamStrategy.MOA, r, members).execute("看截图改设置", {}, multimodal_context=_ctx())
     users = _user_msgs(r.calls)
-    first = [m for m in users if not str(m.get("content")).startswith("原始任务")]
-    later = [m for m in users if "上一层候选回答" in str(m.get("content"))]
-    assert any(_has_image(m) for m in first), "第一层没看见屏幕"
-    assert not any(_has_image(m) for m in later), "后续层读的是上一层候选文本，不该附图"
+    assert any("上一层候选回答" in _text_of(m) for m in users) and "候选回答" in _text_of(users[-1])
+    assert all(_has_image(m) for m in users)
 
 
 async def test_specialized_decomposition_and_subtasks_both_see_it(native_mm_on):
@@ -297,3 +290,42 @@ def test_planner_passes_the_field_to_both_team_and_fractal():
     for block in ("_run_team", "_run_fractal"):
         body = src[src.index(f"async def {block}") :][:4000]
         assert '"multimodal' not in body, f"{block} 把图像塞进了会被 json.dumps 的 context"
+
+
+# ── 6. 带图的活不交给看不了图的型号 ────────────────────────────────────
+
+
+class _TwoModels(_RecordingRouter):
+    """blind 登记过、确实看不了图；eyes 看得了。"""
+
+    def __init__(self, eyes=True):
+        super().__init__()
+        from types import SimpleNamespace as NS
+
+        self.providers = {"blind": NS(supports_audio=True), "eyes": NS(supports_vision=True), "mine": NS()}
+        self._eyes, self.by = eyes, []
+
+    async def chat(self, messages, **kw):
+        self.by.append(kw.get("provider"))
+        return await super().chat(messages, **kw)
+
+    def select_brain_for_task(self, _t, has_multimodal=False, **_kw):
+        from core.multi_llm_router import RoutingDecision
+
+        return RoutingDecision(provider="eyes" if has_multimodal and self._eyes else "blind", model="x", reason="")
+
+
+@pytest.mark.parametrize(
+    "given, picture, eyes, used",
+    [
+        ("blind", True, True, "eyes"),
+        ("blind", False, True, "blind"),  # 没图就不换
+        ("blind", True, False, "blind"),  # 一个能看的都没有:照旧,图会被摘掉并写明
+        ("mine", True, True, "mine"),  # 不知道看不看得了的照旧用
+    ],
+)
+async def test_a_picture_goes_to_a_model_that_can_see(native_mm_on, given, picture, eyes, used):
+    r = _TwoModels(eyes)
+    who = [TeamMember(agent_id="a", agent_name="A", provider=given, model="x", role_in_team="worker")]
+    done = await _team(TeamStrategy.SWARM, r, who).execute("看图", {}, multimodal_context=_ctx() if picture else None)
+    assert r.by == [used] and done.member_results[0].member.provider == used

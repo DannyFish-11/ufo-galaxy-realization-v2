@@ -53,6 +53,7 @@ class Unfinished:
         self._lock = threading.Lock()
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="unfinished")
         self._now: Dict[str, Dict[str, Any]] = {}
+        self._seen: Dict[str, Any] = {}  # 随话发来的图 / 声音:只放内存,不写盘
         try:
             with open(self._path, "r", encoding="utf-8") as fh:
                 self.left: List[Dict[str, Any]] = [e for e in json.load(fh)["items"] if e.get("message")]
@@ -77,14 +78,17 @@ class Unfinished:
         except OSError as exc:
             logger.debug("没做完的事没写进盘: %s", exc)
 
-    def add(self, entry: Dict[str, Any]) -> str:
+    def add(self, entry: Dict[str, Any], seen: Any = None) -> str:
         with self._lock:
+            if seen is not None:
+                self._seen[entry["id"]] = seen
             self._now[entry["id"]] = entry
             self._save()
         return entry["id"]
 
     def drop(self, entry_id: str) -> None:
         with self._lock:
+            self._seen.pop(entry_id, None)
             if self._now.pop(entry_id, None) is not None:
                 self._save()
 
@@ -118,6 +122,10 @@ class Unfinished:
         with self._lock:
             return (self._now.get(entry_id) or {}).get("message", "")
 
+    def seen(self, entry_id: Optional[str]) -> Any:
+        with self._lock:
+            return self._seen.get(entry_id)
+
     def saved(self) -> None:
         """等写盘那条线程把手上的写完。"""
         self._writer.submit(lambda: None).result()
@@ -145,8 +153,8 @@ def reset_unfinished() -> None:
 # ── 做的时候记 ───────────────────────────────────────────────────────────────
 
 
-def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "", seen: bool = False) -> Any:
-    """一件事开始。返回交给 :func:`end` 的凭据;不用记的返回 ``None``。``seen``:这件事还带着图片 / 声音。"""
+def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "", seen: Any = None) -> Any:
+    """一件事开始。返回交给 :func:`end` 的凭据;不用记的返回 ``None``。``seen``:随这句话发来的图片 / 声音。"""
     from core.presence_line import BACKGROUND_SOURCES
 
     if not isinstance(message, str) or not message.strip() or get_unfinished().has(_current.get()):
@@ -159,16 +167,21 @@ def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "
         "source": source,
         "device_id": device_id or "",
         "session_id": session_id or "",
-        "seen": seen,
+        "seen": bool(seen),
         "at": time.time(),
         "steps": [],
     }
-    return _current.set(get_unfinished().add(entry))
+    return _current.set(get_unfinished().add(entry, seen))
 
 
 def words_now() -> str:
     """此刻在做的这件事,用户原来是怎么说的(一字不改)。不在一件事里、或不是人说的(到点自己来做的)为空。"""
     return get_unfinished().words(_current.get())
+
+
+def seen_now() -> Any:
+    """此刻在做的这件事,用户随话发来的图片 / 声音(MultiModalContext);没有为 ``None``。"""
+    return get_unfinished().seen(_current.get())
 
 
 def end(token: Any) -> None:

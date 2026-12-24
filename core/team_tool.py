@@ -15,9 +15,10 @@ import logging
 from contextvars import ContextVar
 from typing import Any, Dict, List
 
+from core.agent.multimodal_messages import MAX_IMAGES
 from core.agent_handover import SPEAK
 from core.agent_specialists import SPECIALIST_ROLE_NAMES
-from core.carry_on import words_now
+from core.carry_on import seen_now, words_now
 from core.collaboration_mode_policy import TEAM_MODES
 from core.human_wait import run_within, waiting_on_team
 
@@ -56,6 +57,10 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
                         "type": "string",
                         "description": "交底:你查到的事实和出处、文件或链接在哪、图里看到的。只写用户说过的和你真查到的,没有就不写,"
                         "不要替用户编数字和要求。用户这次的原话会自动带给每个人,不用重复。" + SPEAK,
+                    },
+                    "screen": {
+                        "type": "boolean",
+                        "description": "要看着电脑屏幕此刻的画面才做得了时给 true,画面会发给每个人。用户自己发来的图会自动带上,不用管",
                     },
                     "parts": {
                         "type": "array",
@@ -115,6 +120,12 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
     if parts and mode in _SAME_QUESTION:
         mode = "specialized"  # 活已经分好了:照「每人答同一题」去做,分工就白分了
 
+    pictures = seen_now()
+    if arguments.get("screen"):
+        pictures = with_the_screen(pictures)
+        if pictures is None:
+            return {"success": False, "error": "此刻拿不到电脑屏幕的画面(可能暂停了)。把你看到的写进 known 再叫"}
+
     from core.agent.task_context import task_context
     from core.agent_factory import get_agent_factory
     from core.agent_team import TeamManager
@@ -129,7 +140,9 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
         team.parts = parts
         brief = briefing(goal, str(arguments.get("known") or ""), words_now())
         async with waiting_on_team():
-            done = await run_within(team.execute(brief, task_context(session_id=session_id)), TEAM_LIMIT_S)
+            done = await run_within(
+                team.execute(brief, task_context(session_id=session_id), multimodal_context=pictures), TEAM_LIMIT_S
+            )
     except asyncio.TimeoutError:
         return {
             "success": False,
@@ -159,6 +172,22 @@ def briefing(goal: str, known: str = "", said: str = "") -> str:
     return "\n\n".join(out)
 
 
+def with_the_screen(sent: Any) -> Any:
+    """用户发来的图,后面加上电脑屏幕此刻的画面。拿不到画面为 ``None``。
+
+    屏幕不像用户自己发的图那样自动带上:一队人可能用着好几家的模型,多半的事又跟屏幕无关。
+    """
+    from core.perception.desktop_perception_store import get_desktop_perception_store
+    from core.schemas.multimodal import MultiModalContext
+
+    now = get_desktop_perception_store().build_multimodal_context()
+    screen = [im for im in getattr(now, "images", None) or [] if im.source == "desktop_screen"]
+    if not screen:
+        return None
+    sent = sent or MultiModalContext()
+    return sent.model_copy(update={"images": [*sent.images[: MAX_IMAGES - 1], *screen]})
+
+
 def usable_parts(parts: Any) -> List[Dict[str, str]]:
     """主智能体分好的几份;少于两份就当没分,由队里自己拆。"""
     out = [
@@ -169,4 +198,4 @@ def usable_parts(parts: Any) -> List[Dict[str, str]]:
     return out if len(out) >= 2 else []
 
 
-__all__ = ["TEAM_TOOLS", "TOOL", "dispatch_team_tool", "give_tools", "in_a_team", "usable_parts"]
+__all__ = ["TEAM_TOOLS", "TOOL", "dispatch_team_tool", "give_tools", "in_a_team", "usable_parts", "with_the_screen"]

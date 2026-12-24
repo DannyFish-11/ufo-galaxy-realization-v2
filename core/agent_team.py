@@ -42,7 +42,7 @@ from core.agent_handover import (
     review_again,
     split_facts,
 )
-from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
+from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains, with_eyes
 from core.tool_result_text import tool_result_text
 
 logger = logging.getLogger("Galaxy.AgentTeam")
@@ -78,9 +78,8 @@ def _other_context(context: Optional[Dict]) -> Dict:
 def _seeing(text: str, mm: Any) -> Any:
     """把用户消息构造成【能带图】的形态；``mm`` 为 None 或开关未开时原样返回字符串。
 
-    只用在**成员第一次面对用户原始任务**的那些点。综合/聚合/复审/路由分类读的是别的
-    agent 产出的文本，跟画面无关，附图只是把成本乘以层数 —— 本文件"哪几处调 _seeing"
-    就是这条界线的全部体现。
+    凡是要照着用户的任务做事或下判断的都看得到原图，复审、后面几站、综合也一样：图和工具查到的
+    原文是一回事，只读别人转述，图里的事实错了、漏了没人看得出来。给子任务选模型的分类不带。
     图像绝不进 ``context``：``_execute_parallel`` 与 MoA 第 1 层会对它做 ``json.dumps``，
     pydantic 对象进去当场抛。局部 import 是为了避开 core.agent 的循环导入。
     """
@@ -255,20 +254,7 @@ class AgentTeam:
         t0 = time.monotonic()
 
         try:
-            if self.strategy == TeamStrategy.PARALLEL:
-                result = await self._execute_parallel(task, context, multimodal_context)
-            elif self.strategy == TeamStrategy.SPECIALIZED:
-                result = await self._execute_specialized(task, context, multimodal_context)
-            elif self.strategy == TeamStrategy.SWARM:
-                result = await self._execute_swarm(task, context, multimodal_context)
-            elif self.strategy == TeamStrategy.CRITIC:
-                result = await self._execute_critic(task, context, multimodal_context)
-            elif self.strategy == TeamStrategy.PIPELINE:
-                result = await self._execute_pipeline(task, context, multimodal_context)
-            elif self.strategy == TeamStrategy.MOA:
-                result = await self._execute_moa(task, context, multimodal_context)
-            else:
-                raise ValueError(f"未知策略: {self.strategy}")
+            result = await getattr(self, f"_execute_{self.strategy.value}")(task, context, multimodal_context)
 
             result.total_latency_ms = (time.monotonic() - t0) * 1000
             result.total_tokens = sum(mr.tokens for mr in result.member_results)
@@ -304,6 +290,7 @@ class AgentTeam:
         ReAct 循环复用统一执行器 core.agent.react_loop（与 agent_factory 同构），
         上限/环路检测由 ReactConfig 集中配置。max_iterations 为 None 时取配置默认。
         """
+        member = with_eyes(self._router, member, messages)
         t0 = time.monotonic()
         total_tokens = 0
         crew_tools = desk.tools if desk is not None else []
@@ -441,7 +428,9 @@ class AgentTeam:
                 member_results.append(r)
 
         # 综合所有结果
-        synthesized = await self._synthesize_results(task, member_results, "综合以上各方回答，给出最全面准确的回答。")
+        synthesized = await self._synthesize_results(
+            task, member_results, "综合以上各方回答，给出最全面准确的回答。", mm=mm
+        )
 
         return TeamResult(
             team_id=self.team_id,
@@ -560,6 +549,7 @@ class AgentTeam:
                 member_results,
                 "整合以上各专家团队的子任务结果，给出完整的综合回答。",
                 brain=top[0] if top else None,
+                mm=mm,
             )
         finally:
             # 这次现场生成的 Agent 用完即收：不留在单例工厂里占名额
@@ -597,7 +587,10 @@ class AgentTeam:
 
         # 综合合并
         synthesized = await self._synthesize_results(
-            task, member_results, "以上是多个独立 Agent 的回答。综合所有观点，给出最佳回答。如有分歧，指出不同观点。"
+            task,
+            member_results,
+            "以上是多个独立 Agent 的回答。综合所有观点，给出最佳回答。如有分歧，指出不同观点。",
+            mm=mm,
         )
 
         return TeamResult(
@@ -659,12 +652,11 @@ class AgentTeam:
                 exec_sys = soul_pfx + f"你是 {executor.agent_name}（执行者）。请根据审核意见修订你的产出。"
             exec_msgs = [
                 {"role": "system", "content": exec_sys},
-                # 执行者每轮都在对着屏幕干活；下面的复审者读的是文字产出，不附图。
                 {"role": "user", "content": _seeing(exec_user, mm)},
             ]
             exec_res = await self._call_member_with_tools(executor, exec_msgs)
             # 用副本标注轮次，避免就地改写共享的 TeamMember（多轮会互相覆盖）
-            exec_res.member = _dc_replace(executor, role_in_team=f"executor(r{rounds_used})")
+            exec_res.member = _dc_replace(exec_res.member, role_in_team=f"executor(r{rounds_used})")
             member_results.append(exec_res)
             if not exec_res.success or not exec_res.result:
                 break
@@ -681,10 +673,10 @@ class AgentTeam:
             )
             review_msgs = [
                 {"role": "system", "content": review_sys},
-                {"role": "user", "content": review_user},
+                {"role": "user", "content": _seeing(review_user, mm)},
             ]
             review_res = await self._call_member_with_tools(critic, review_msgs)
-            review_res.member = _dc_replace(critic, role_in_team=f"critic(r{rounds_used})")
+            review_res.member = _dc_replace(review_res.member, role_in_team=f"critic(r{rounds_used})")
             member_results.append(review_res)
 
             verdict, feedback = self._parse_critic_verdict(review_res.result)
@@ -763,7 +755,7 @@ class AgentTeam:
                     f"你是流水线第 {stage_no} 站 {member.agent_name}（{member.role_in_team}）。"
                     f"这是多步协作的第一步，请完成你这一环节并产出供下一站继续。" + ("" if is_last else PASS_ON)
                 )
-                stage_user_content: Any = _seeing(task, mm)
+                stage_user = task
             else:
                 stage_sys = soul_pfx + (
                     f"你是流水线第 {stage_no} 站 {member.agent_name}（{member.role_in_team}）。"
@@ -773,18 +765,15 @@ class AgentTeam:
                         else f"请在上一站产出的基础上继续推进你这一环节。{PASS_ON}"
                     )
                 )
-                # 后续站读的是上一站的文字产出，不附图
                 earlier = originals([(r.member.agent_name, r.found) for r in member_results])
                 earlier += facts_so_far([(r.member.agent_name, r.result) for r in member_results[:-1]])
-                stage_user_content = (
-                    f"原始任务:\n{task}\n\n{earlier}上一站产出:\n{prev_output}\n\n请完成你这一站的工作。"
-                )
+                stage_user = f"原始任务:\n{task}\n\n{earlier}上一站产出:\n{prev_output}\n\n请完成你这一站的工作。"
             msgs = [
                 {"role": "system", "content": stage_sys},
-                {"role": "user", "content": stage_user_content},
+                {"role": "user", "content": _seeing(stage_user, mm)},
             ]
             res = await self._call_member_with_tools(member, msgs)
-            res.member = _dc_replace(member, role_in_team=f"stage{stage_no}:{member.role_in_team}")
+            res.member = _dc_replace(res.member, role_in_team=f"stage{stage_no}:{member.role_in_team}")
             member_results.append(res)
             if res.success and res.result:
                 prev_output = res.result
@@ -855,16 +844,15 @@ class AgentTeam:
                         f"你是 {member.agent_name}({member.role_in_team})。"
                         f"请以你的独特视角【独立】完成任务,给出完整回答。{HAND_OVER}"
                     )
-                    user_content: Any = _seeing(task, mm)
+                    user_text = task
                 else:
                     sys = soul_pfx + (
                         f"你是 {member.agent_name}({member.role_in_team}),现在是多层协作的第 {_layer} 层。"
                         f"请仔细阅读上一层全部候选回答:指出其中的共识、冲突与错误,"
                         f"在其基础上产出一份【更准确、更完整】的改进版回答。{WEIGH}{HAND_OVER}"
                     )
-                    # 第 2 层起读的是上一层候选文本，不附图
-                    user_content = f"原始任务:\n{task}\n\n上一层候选回答:\n{_candidates_text(prev_outputs)}"
-                msgs = [{"role": "system", "content": sys}, {"role": "user", "content": user_content}]
+                    user_text = f"原始任务:\n{task}\n\n上一层候选回答:\n{_candidates_text(prev_outputs)}"
+                msgs = [{"role": "system", "content": sys}, {"role": "user", "content": _seeing(user_text, mm)}]
                 if _layer == 1 and context:
                     msgs[0]["content"] += f"\n\n上下文:\n{json.dumps(_other_context(context), ensure_ascii=False)}"
                 try:
@@ -915,7 +903,7 @@ class AgentTeam:
                 },
                 {
                     "role": "user",
-                    "content": f"原始任务:\n{task}\n\n候选回答:\n{_candidates_text(prev_outputs)}",
+                    "content": _seeing(f"原始任务:\n{task}\n\n候选回答:\n{_candidates_text(prev_outputs)}", mm),
                 },
             ]
             try:
@@ -924,16 +912,20 @@ class AgentTeam:
                 agg_res = MemberResult(
                     member=aggregator, result="", latency_ms=120000, success=False, error="聚合器超时 (120s)"
                 )
-            agg_res.member = _dc_replace(aggregator, role_in_team=f"L{n_layers}:aggregator")
+            agg_res.member = _dc_replace(agg_res.member, role_in_team=f"L{n_layers}:aggregator")
             member_results.append(agg_res)
             # 聚合器失败 → 退回既有综合逻辑兜底,绝不因最后一步丢掉全部产出
             synthesized = (
                 agg_res.result
                 if agg_res.success and agg_res.result
-                else await self._synthesize_results(task, prev_outputs, "综合以上各方回答，给出最全面准确的回答。")
+                else await self._synthesize_results(
+                    task, prev_outputs, "综合以上各方回答，给出最全面准确的回答。", mm=mm
+                )
             )
         else:
-            synthesized = await self._synthesize_results(task, prev_outputs, "综合以上各方回答，给出最全面准确的回答。")
+            synthesized = await self._synthesize_results(
+                task, prev_outputs, "综合以上各方回答，给出最全面准确的回答。", mm=mm
+            )
 
         return TeamResult(
             team_id=self.team_id,
@@ -996,7 +988,7 @@ class AgentTeam:
         return []
 
     async def _synthesize_results(
-        self, task: str, member_results: List[MemberResult], instruction: str, brain: Any = None
+        self, task: str, member_results: List[MemberResult], instruction: str, brain: Any = None, mm: Any = None
     ) -> str:
         """用 coordinator LLM 综合所有成员结果"""
         successful = [mr for mr in member_results if mr.success and mr.result]
@@ -1008,11 +1000,13 @@ class AgentTeam:
             return successful[0].result
 
         async def ask(system: str, user: str) -> str:
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": _seeing(user, mm)}]
+            by = brain and with_eyes(self._router, brain, messages)
             response = await self._router.chat(
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                messages=messages,
                 task_type="reasoning",
                 max_tokens=4096,
-                **({"provider": brain.provider, "model": brain.model} if brain is not None else {}),
+                **({"provider": by.provider, "model": by.model} if by else {}),
             )
             _must_be_answered(response)
             return response.content or ""

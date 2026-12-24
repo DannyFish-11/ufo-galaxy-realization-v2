@@ -12,12 +12,14 @@ from types import SimpleNamespace
 import pytest
 
 from core import carry_on, team_tool
+from core.agent.multimodal_messages import build_user_message_content
 from core.agent.toolbox import Toolbox
 from core.agent_factory import AgentFactory
 from core.agent_team import TeamStrategy
 from core.collaboration_mode_policy import TEAM_MODES, select_collaboration_mode, wants_a_team
 from core.human_wait import run_within
 from core.openclawd import get_openclawd
+from core.schemas.multimodal import MultiModalContext, MultiModalImage
 
 PARTS = [
     {"title": "查端口", "description": "查清默认端口", "role": "researcher"},
@@ -149,6 +151,70 @@ async def test_everyone_hears_the_users_own_words(team_with, monkeypatch, tmp_pa
         carry_on.reset_unfinished()
     for heard in map(text_of, router.seen):
         assert "千万别动生产库" in heard and "以这里为准" in heard and "先核实" in heard
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def pictures_in(messages):
+    return [
+        p["image_url"]["url"].rsplit(",", 1)[1]
+        for m in messages
+        if isinstance(m.get("content"), list)
+        for p in m["content"]
+        if p.get("type") == "image_url"
+    ]
+
+
+@pytest.fixture
+def screen(monkeypatch):
+    """电脑此刻的屏幕画面;返回开关:False 就是拿不到。"""
+    from core.perception import desktop_perception_store as store
+
+    now = store.DesktopPerceptionStore()
+    monkeypatch.setattr(store, "get_desktop_perception_store", lambda: now)
+    now.update_frame("U0NSRUVO", source="desktop_screen")
+    now.update_frame("Q0FNRVJB", source="desktop_camera")
+    return now
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", list(TEAM_MODES))
+async def test_the_picture_the_user_sent_reaches_everyone(team_with, monkeypatch, tmp_path, screen, mode):
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    carry_on.reset_unfinished()
+    split = json.dumps(PARTS, ensure_ascii=False)
+    router = team_with(Router(lambda x: split if "分解为" in x else '{"verdict": "pass", "feedback": ""}'))
+    sent = MultiModalContext(images=[MultiModalImage(mime="image/png", data=PNG)])
+    token = carry_on.begin("照这张图做", source="panel", seen=sent)
+    try:
+        await team_tool.dispatch_team_tool("work", {"goal": "g", "mode": mode})
+        carry_on.get_unfinished().saved()
+        kept = open(carry_on.get_unfinished()._path, encoding="utf-8").read()
+        assert "照这张图做" in kept and PNG not in kept, "图只放内存,不写盘"
+    finally:
+        carry_on.end(token)
+    assert carry_on.seen_now() is None, "事情做完图就不留了"
+    carry_on.reset_unfinished()
+    assert router.seen and all(pictures_in(m) == [PNG] for m in router.seen), "屏幕没要就不发"
+
+
+@pytest.mark.asyncio
+async def test_the_screen_goes_along_only_when_asked_for(team_with, screen):
+    router = team_with(Router())
+    work = {"goal": "看看屏幕上这个报错", "mode": "swarm", "screen": True}
+    assert (await team_tool.dispatch_team_tool("work", work))["success"]
+    assert router.seen and all(pictures_in(m) == ["U0NSRUVO"] for m in router.seen), "只带屏幕,不带摄像头"
+
+    screen.pause()
+    out = await team_tool.dispatch_team_tool("work", work)
+    assert not out["success"] and "拿不到" in out["error"], "暂停了就不发,也不装作看过"
+
+
+def test_the_screen_is_never_crowded_out_by_what_was_sent(screen):
+    many = MultiModalContext(images=[MultiModalImage(mime="image/png", data=PNG)] * 6)
+    shown = build_user_message_content("x", team_tool.with_the_screen(many))
+    assert len(shown) == 5 and shown[-1]["image_url"]["url"].endswith("U0NSRUVO")
 
 
 def test_a_briefing_says_only_what_there_is():

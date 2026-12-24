@@ -1094,7 +1094,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             source=source,
             device_id="" if rsession.desktop_originated else rsession.origin_device_id,
             session_id=conversation_session_id,
-            seen=bool(multimodal_context),
+            seen=multimodal_context,
         )
         try:
             lane_manager = get_session_execution_lane_manager()
