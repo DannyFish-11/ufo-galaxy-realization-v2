@@ -43,11 +43,25 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-async def _with_transports(body, message_handler=None):
+@pytest.fixture
+def ingress(monkeypatch):
+    """规范入口(WebSocket 用的那一个)收到了哪些帧。"""
+    from galaxy_gateway.android_bridge import android_bridge
+
+    seen = []
+
+    async def handle_message(link, message):
+        seen.append((message.get("device_id"), message.get("type")))
+
+    monkeypatch.setattr(android_bridge, "handle_message", handle_message)
+    return seen
+
+
+async def _with_transports(body):
     from galaxy_gateway.bootstrap.transports import close_transport_adapters, register_transport_adapters
 
     try:
-        status = await register_transport_adapters(message_handler)
+        status = await register_transport_adapters()
         return await body(status)
     finally:
         await close_transport_adapters()
@@ -100,14 +114,9 @@ def test_the_websocket_transport_reaches_devices_on_the_canonical_ingress(ports)
     assert not any(k.startswith("_") for k in sock.sent[-1]), "选路用的内部标记不出现在发给设备的帧里"
 
 
-def test_a_tcp_frame_reaches_the_gateways_message_handler(ports):
-    """TCP 直连真的在听,收到的 AIP 帧交给网关的消息处理器(桌面版此前根本没有这个监听)。"""
-    seen = []
-
-    class _Handler:
-        async def handle_message(self, device_id, message):
-            seen.append((device_id, getattr(message, "type", None)))
-            return None
+def test_a_tcp_frame_reaches_the_canonical_ingress(ports, ingress):
+    """TCP 直连真的在听,收到的 AIP 帧交给和 WebSocket 同一个入口(桌面版此前根本没有这个监听)。"""
+    seen = ingress
 
     async def body(status):
         reader, writer = await asyncio.open_connection("127.0.0.1", ports["GALAXY_AIP_TCP_PORT"])
@@ -123,19 +132,13 @@ def test_a_tcp_frame_reaches_the_gateways_message_handler(ports):
         writer.close()
         return seen
 
-    got = _run(_with_transports(body, _Handler()))
+    got = _run(_with_transports(body))
     assert got and got[0][0] == "pc-tcp-1", got
 
 
-def test_a_stranger_on_the_lan_cannot_use_the_tcp_or_mesh_ports(ports):
-    """这两个端口听在 0.0.0.0 上:没凭证的不受理,也不能靠自报 device_id 顶成那台设备的直连对端(那样发给它的活会送过来)。"""
+def test_a_stranger_on_the_lan_cannot_use_the_direct_ports(ports, ingress):
+    """这几个端口听在 0.0.0.0 上:没凭证的不受理,也不能靠自报 device_id 顶成那台设备的直连对端(那样发给它的活会送过来)。"""
     from core.aip_transport import get_aip_transport
-
-    seen = []
-
-    class _Handler:
-        async def handle_message(self, device_id, message):
-            seen.append(device_id)
 
     async def ask(port, obj):
         reader, writer = await asyncio.open_connection("127.0.0.1", ports[port])
@@ -162,9 +165,14 @@ def test_a_stranger_on_the_lan_cannot_use_the_tcp_or_mesh_ports(ports):
         for port in ("GALAXY_AIP_TCP_PORT", "GALAXY_MESH_PORT"):  # tcp 端口也收 mesh 信封
             answer, _r, _w = await ask(port, envelope)
             assert answer["payload"]["success"] is False and "not_authenticated" in answer["payload"]["error"]
+        raw = json.dumps(frame).encode()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.sendto(b"GA3\x00" + len(raw).to_bytes(4, "big") + raw, ("127.0.0.1", ports["GALAXY_AIP_UDP_PORT"]))
+        await asyncio.sleep(0.3)
+        assert not await get_aip_transport().get_adapter("udp").is_available("my-phone"), "没认过人就记下了地址"
 
-    _run(_with_transports(body, _Handler()))
-    assert seen == []
+    _run(_with_transports(body))
+    assert ingress == []
 
 
 def test_a_busy_port_leaves_that_transport_send_only_and_the_rest_comes_up(ports):

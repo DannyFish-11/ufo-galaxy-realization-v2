@@ -7,18 +7,15 @@ Galaxy - 性能优化层
 模块内容：
   1. ResponseCompressor  - gzip/br 响应压缩中间件
   2. RateLimiter          - 滑动窗口限流器
-  3. CachingMiddleware    - API 响应缓存中间件
-  4. RequestTimer         - 请求耗时追踪中间件
-  5. PerformanceMonitor   - 性能指标收集器
+  3. RequestTimer         - 请求耗时追踪中间件
+  4. PerformanceMonitor   - 性能指标收集器
 
-目标：
-  请求 → Redis 缓存 (1ms) → 返回 (<100ms)
+这里没有「整个响应按网址缓存」那一层：鉴权在路由里做，那样的缓存排在鉴权前面，主人看过一次，之后十几秒里
+没带令牌的人也拿得到同一份；设备断开了面板还显示在线。这些接口本来就只要几毫秒，要缓存就在处理器里缓存数据。
 """
 
 import asyncio
 import gzip
-import hashlib
-import json
 import logging
 import os
 import time
@@ -417,116 +414,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 
 # ============================================================================
-# 3. API 响应缓存中间件
-# ============================================================================
-
-
-class CachingMiddleware(BaseHTTPMiddleware):
-    """
-    API 响应缓存中间件
-
-    - 仅缓存 GET 请求
-    - 基于 URL + Query 生成缓存 key
-    - 支持 Cache-Control 头
-    - 自动失效
-    """
-
-    def __init__(self, app: ASGIApp, cache_backend=None, default_ttl: int = 30):
-        super().__init__(app)
-        self._cache = cache_backend
-        self.default_ttl = default_ttl
-        # 可缓存的路径前缀
-        self._cacheable = {
-            "/api/v1/system/status": 10,
-            "/api/v1/devices": 15,
-            "/api/v1/nodes": 60,
-            "/api/v1/tasks": 5,
-        }
-
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if not self._cache or request.method != "GET":
-            return await call_next(request)
-
-        # 检查是否可缓存
-        path = request.url.path
-        ttl = None
-        for prefix, cache_ttl in self._cacheable.items():
-            if path.startswith(prefix):
-                ttl = cache_ttl
-                break
-
-        if ttl is None:
-            return await call_next(request)
-
-        # 检查 no-cache
-        cache_control = request.headers.get("cache-control", "")
-        if "no-cache" in cache_control:
-            return await call_next(request)
-
-        # 生成缓存 key
-        cache_key = f"http_cache:{hashlib.md5(str(request.url).encode()).hexdigest()}"
-
-        # 尝试缓存命中
-        try:
-            cached = await self._cache.get(cache_key)
-            if cached:
-                data = json.loads(cached)
-                headers = data.get("headers", {})
-                headers["X-Cache"] = "HIT"
-                return Response(
-                    content=data["body"].encode() if isinstance(data["body"], str) else data["body"],
-                    status_code=data.get("status", 200),
-                    headers=headers,
-                    media_type=data.get("media_type", "application/json"),
-                )
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
-
-        # 缓存未命中，执行请求
-        response = await call_next(request)
-
-        # 流式响应(SSE)绝不缓存 —— 读干 body_iterator 会破坏流式(防御性:当前只
-        # GET 且白名单路径无 SSE,但白名单一旦扩展就可能踩到,提前豁免)。
-        if _is_streaming_response(response):
-            return response
-
-        # 仅缓存成功响应
-        if 200 <= response.status_code < 300:
-            body = b""
-            async for chunk in response.body_iterator:
-                if isinstance(chunk, str):
-                    body += chunk.encode()
-                else:
-                    body += chunk
-
-            # 写入缓存
-            try:
-                cache_data = json.dumps(
-                    {
-                        "body": body.decode("utf-8", errors="replace"),
-                        "status": response.status_code,
-                        "headers": dict(response.headers),
-                        "media_type": response.media_type,
-                    }
-                )
-                await self._cache.set(cache_key, cache_data, ttl)
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
-
-            headers = dict(response.headers)
-            headers["X-Cache"] = "MISS"
-            return Response(
-                content=body,
-                status_code=response.status_code,
-                headers=headers,
-                media_type=response.media_type,
-            )
-
-        return response
-
-
-# ============================================================================
-# 4. 请求耗时追踪中间件
+# 3. 请求耗时追踪中间件
 # ============================================================================
 
 
@@ -580,20 +468,15 @@ class RequestTimerMiddleware:
             raise
 
 
-def install_performance_middlewares(app, cache=None) -> None:
-    """装性能中间件链（``core/startup.py`` 的启动引导调它）。
+def install_performance_middlewares(app) -> int:
+    """装性能中间件链（``core/startup.py`` 的启动引导调它）；返回装了几层。
 
     中间件按添加的逆序执行（最后添加的最先执行）：
-    ``DisconnectGuard → IngestAdmission → Timer → RateLimit → Compress → Cache → Handler``。
+    ``DisconnectGuard → IngestAdmission → Timer → RateLimit → Compress → Handler``。
 
     压缩 / 限流两层是 ``BaseHTTPMiddleware``，每层给每个请求多搬一遍请求体 / 响应体 —— 本机自己的流量不需要它们
     （同机压缩只烧 CPU、回环限流默认放行），用 :class:`LoopbackBypass` 让本机请求不进这两层。
     """
-    if cache:
-        default_ttl = int(os.environ.get("REDIS_HTTP_CACHE_TTL", "30"))
-        app.add_middleware(CachingMiddleware, cache_backend=cache, default_ttl=default_ttl)
-        logger.info("API 缓存中间件已加载")
-
     min_size = int(os.environ.get("GZIP_MIN_SIZE", "1024"))
     app.add_middleware(LoopbackBypass, middleware_cls=ResponseCompressor, min_size=min_size)
     logger.info("gzip 压缩中间件已加载")
@@ -618,10 +501,11 @@ def install_performance_middlewares(app, cache=None) -> None:
     # "Cannot call write() when UVStream is closing" 会作为未处理异常刷屏（详见 ClientDisconnectGuardMiddleware）。
     app.add_middleware(ClientDisconnectGuardMiddleware)
     logger.info("客户端断开写保护中间件已加载(最外层)")
+    return 5
 
 
 # ============================================================================
-# 5. 性能指标收集器
+# 4. 性能指标收集器
 # ============================================================================
 
 

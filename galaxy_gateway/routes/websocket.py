@@ -104,6 +104,7 @@ async def _handle_android_ws(
     from galaxy_gateway.android.ingress_trust import connection_identities
     from galaxy_gateway.android_bridge import android_bridge
     from galaxy_gateway.device_turns import runs_an_agent_turn
+    from galaxy_gateway.direct_ingress import resume
 
     await websocket.accept()
     logger.info(
@@ -187,6 +188,7 @@ async def _handle_android_ws(
             if not gone:
                 continue
             try:
+                await resume(gone, dropped=websocket)  # 局域网直连 / MQTT 等还通着就换过去,换成了下面这步就不算断开
                 await android_bridge.disconnect_device(gone, websocket=websocket)
             except Exception as exc:
                 logger.debug("device ws disconnect cleanup failed: %s", exc)

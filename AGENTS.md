@@ -78,6 +78,9 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
   报能力时声明 `bridge_agent` 才算能接 Agent。载体的模型经中心（`tool_call` `llm.chat`），载体上不放钥匙；代码只在 Docker 沙箱里跑，文件只在它的工作目录里。
   路由在没有模型时回的是一句说明（`provider == "none"`），别把它当答案。委派前先 `_settle`：刚登记还没报能力、或装过还没重新装上的设备要等一下再判。
 - **传输适配器只在一处装**：`galaxy_gateway/bootstrap/transports.register_transport_adapters`（独立网关 lifespan 与桌面版 `core/startup.py` 共用，同一进程只装一次）。
+  **设备说哪种协议都进同一个入口**：TCP / Tailscale 直连 / MQTT / mesh / UDP 收到的帧一律经 `galaxy_gateway/direct_ingress.py` 交给规范设备入口（认令牌、登记、收结果与 WebSocket 同一套），
+  那条线就是这台设备在 UCM 里的连接；WebSocket 断了由还活着的直连顶上，重新连上再换回来。加一种会收信的传输 = 写适配器（`_sender` 认人、`_deliver` 交信）+ 在 `register_transport_adapters` 里过一遍 `_receives()`，别另接处理器。
+  MQTT 设备发 `galaxy/<设备号>/up`、收 `galaxy/<设备号>/down`。多种协议并存是为了适配各种设备，不是冗余，别合并删掉。
   「websocket」传输走规范入口的 `UnifiedConnectionManager`。`get_aip_transport().send` 失败是**返回** `{"success": False}`、不抛异常 —— 调用方要看返回值再兜底；
   处理器的返回值已经由设备入口写回，别再经 AIPTransport 另推一份同样的帧。
   规范设备入口把连接自己的凭证（握手 Bearer / 回过 `auth_ok` 的令牌）带给不带令牌的帧 —— 安卓的 `device_register` 就不带令牌（`tests/test_phone_joins_through_its_bridge_agent.py` 守着）。

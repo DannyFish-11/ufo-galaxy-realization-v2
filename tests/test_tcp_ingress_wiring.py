@@ -151,22 +151,28 @@ def test_envelope_frames_bridge_to_mesh_over_plain_port() -> None:
     assert resp.get("message_type") == "data_response" and resp["payload"].get("success") is True, f"应答不对:{resp}"
 
 
-def test_lifecycle_wires_tcp_ingress() -> None:
-    """融入点 AST 钉：传输适配器注册(独立网关与桌面版共用 bootstrap/transports.py)必须真实调用
-    tcp.set_message_handler(…)。"""
-    import ast
-    import inspect
+def test_registration_wires_every_receiving_transport(monkeypatch) -> None:
+    """注册传输适配器时,会收信的每一种都接上了收信口和认人 —— 少接一种,那种协议上来的消息就无声地丢。"""
+    import socket
 
-    import galaxy_gateway.bootstrap.transports as tr
+    from core.aip_transport import get_aip_transport
+    from galaxy_gateway.bootstrap.transports import close_transport_adapters, register_transport_adapters
 
-    tree = ast.parse(inspect.getsource(tr))
-    calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "set_message_handler"
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "tcp"
-    ]
-    assert calls, "传输适配器注册不再把 TCP 入站接到 ingress 汇聚点（真实调用消失，注释不算）"
+    for name in ("GALAXY_AIP_TCP_PORT", "GALAXY_AIP_UDP_PORT", "GALAXY_MESH_PORT"):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            monkeypatch.setenv(name, str(s.getsockname()[1]))
+    monkeypatch.setenv("MQTT_BROKER", "127.0.0.1")
+    monkeypatch.setenv("MQTT_PORT", "9")
+
+    async def _run() -> None:
+        try:
+            await register_transport_adapters()
+            for name in ("tcp", "udp", "mqtt", "mesh"):
+                adapter = get_aip_transport().get_adapter(name)
+                assert adapter._message_handler is not None, f"{name} 收到的消息没有去处"
+                assert name == "mesh" or adapter._authenticator is not None, f"{name} 不认人"
+        finally:
+            await close_transport_adapters()
+
+    asyncio.run(_run())

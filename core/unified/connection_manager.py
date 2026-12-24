@@ -174,8 +174,12 @@ class UnifiedConnectionManager:
         return self._connections.get(device_id)
 
     def is_device_connected(self, device_id: str) -> bool:
-        """判断设备是否有活跃 WebSocket 连接。"""
+        """这台设备此刻有没有一条能直接下发的连接（WebSocket，或 WebSocket 断了时顶上的直连）。"""
         return device_id in self._websockets
+
+    def get_socket(self, device_id: str) -> Any:
+        """这台设备此刻用的连接：WebSocket，或顶上来的直连（``galaxy_gateway/direct_ingress.py``）；没有返回 None。"""
+        return self._websockets.get(device_id)
 
     # ------------------------------------------------------------------
     # Presence backbone: heartbeat / routable / reconnect / offline
@@ -349,7 +353,8 @@ class UnifiedConnectionManager:
         out: Dict[str, Dict[str, Any]] = {}
         info = self._connections.get(device_id)
         if info is not None:
-            out["websocket"] = {
+            transport = getattr(self._websockets.get(device_id), "transport", None)
+            out[transport if isinstance(transport, str) else "websocket"] = {
                 "online": device_id in self._websockets and bool(info.routable),
                 "routable": bool(info.routable),
                 "last_seen": info.last_seen,
@@ -423,8 +428,8 @@ class UnifiedConnectionManager:
         """
         向指定设备发送消息。
 
-        优先使用直连 WebSocket；若设备不在本地注册表，尝试通过
-        gateway 的 device_router 或 websocket_manager 发送（HTTP fallback）。
+        优先使用此刻登记的连接（通常是 WebSocket）；它断了而设备还有直连（TCP / UDP / MQTT / mesh …），换到直连上发；
+        都没有再尝试 gateway 的 device_router 或 websocket_manager（HTTP fallback）。
 
         Returns:
             True 表示发送成功，False 表示发送失败。
@@ -435,7 +440,15 @@ class UnifiedConnectionManager:
             success = await self._send_with_retry(ws, device_id, message, retries, timeout)
             if success:
                 return True
-            # 直连失败，清理
+        # 这条发不出去（或本来就没有）：设备在别的协议上还通着就换过去
+        try:
+            resumed = await upper_ports.resolve("gateway.direct_ingress.resume")(device_id, dropped=ws)
+        except Exception as exc:  # noqa: BLE001 — 没有网关那一层时照旧
+            logger.debug("direct link unavailable for %s: %s", device_id, exc)
+            resumed = False
+        if resumed:
+            return await self._send_with_retry(self._websockets[device_id], device_id, message, retries, timeout)
+        if ws is not None:
             await self.unregister_connection(device_id)
 
         # 2. 尝试通过 gateway websocket_manager 发送

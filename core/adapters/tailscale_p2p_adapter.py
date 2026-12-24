@@ -33,6 +33,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from typing import Any, Dict, Optional, Tuple
 
 from core.aip_transport import TransportAdapter
@@ -43,12 +44,13 @@ logger = logging.getLogger("Galaxy.Adapter.TailscaleP2P")
 
 _DEFAULT_P2P_PORT = 19721  # Tailscale P2P direct port
 _CONNECT_TIMEOUT = 5.0  # seconds
-_READ_TIMEOUT = 10.0  # seconds for inbound read
+_READ_TIMEOUT = 10.0  # seconds: 一帧的正文(长度已经到了)要在这么久内到齐
 _PEER_CACHE_TTL = 60.0  # seconds: peer cache freshness
 _HEALTH_CHECK_INTERVAL = 60.0  # seconds: connection pool health check
 _MAX_MSG_SIZE = 10 * 1024 * 1024  # 10MB max message
 _MAX_CONNECTIONS = 50  # max pooled connections (LRU eviction)
 _CONN_IDLE_TIMEOUT = 300.0  # seconds: idle connection eviction
+_NOT_LISTENING_TTL = 60.0  # seconds: 探过没人听的地址,这么久之后再探
 
 
 class _ConnectionEntry:
@@ -68,10 +70,21 @@ class _ConnectionEntry:
         self.created_at = time.time()
         self.last_used = time.time()
         self.msg_count = 0
+        self.token = ""  # 对端在这条连接上认证时带的凭证
+        self.acks: Dict[str, asyncio.Future] = {}  # message_id → 等对端说「收到了」
+        self.reading: Optional[asyncio.Task] = None
+        self.order = asyncio.Lock()  # 收到的帧一帧一帧处理,按到达顺序
 
     @property
     def is_alive(self) -> bool:
-        return not self.writer.is_closing()
+        return not self.writer.is_closing() and (self.reading is None or not self.reading.done())
+
+    async def write(self, frame: Dict[str, Any]) -> None:
+        payload = json.dumps(frame, ensure_ascii=False, default=str).encode("utf-8")
+        if len(payload) > _MAX_MSG_SIZE:
+            raise ValueError("Message too large")
+        self.writer.write(len(payload).to_bytes(4, "big") + payload)  # Frame: 4-byte length prefix + JSON
+        await self.writer.drain()
 
     def touch(self) -> None:
         self.last_used = time.time()
@@ -109,6 +122,9 @@ class TailscaleP2PAdapter(TransportAdapter):
         # Health check task
         self._health_task: Optional[asyncio.Task] = None
         self._running = False
+        self._server: Optional[asyncio.Server] = None
+        self._tasks: set = set()
+        self._not_listening: Dict[str, float] = {}  # ts_ip → 在这之前不再探
         # peer 缓存刷新是否正处于连续失败状态(用于日志去重,避免周期循环刷屏)
         self._peer_refresh_failing = False
 
@@ -149,15 +165,14 @@ class TailscaleP2PAdapter(TransportAdapter):
             return {"success": False, "error": f"Target {target} not in tailnet registry"}
 
         start = time.time()
+        entry: Optional[_ConnectionEntry] = None
+        ack_id = str(message.get("message_id") or message.get("id") or uuid.uuid4())
         try:
             entry = await self._acquire_connection(target, ts_ip)
-            payload = json.dumps(message, default=str).encode("utf-8")
-            if len(payload) > _MAX_MSG_SIZE:
-                return {"success": False, "error": "Message too large"}
-            # Frame: 4-byte length prefix + JSON payload
-            frame = len(payload).to_bytes(4, "big") + payload
-            entry.writer.write(frame)
-            await entry.writer.drain()
+            # 对端说「收到了」才算送到:写进一条对面早已关掉的连接,第一次写是不报错的
+            ack = entry.acks[ack_id] = asyncio.get_running_loop().create_future()
+            await entry.write({**message, "message_id": ack_id})
+            await asyncio.wait_for(ack, timeout=_CONNECT_TIMEOUT)
             entry.touch()
 
             rtt = (time.time() - start) * 1000
@@ -165,9 +180,14 @@ class TailscaleP2PAdapter(TransportAdapter):
         except Exception as exc:
             # Remove broken connection
             async with self._conn_lock:
-                self._connections.pop(target, None)
-            logger.debug("Tailscale P2P send to %s (%s) failed: %s", target, ts_ip, exc)
-            return {"success": False, "error": f"Tailscale P2P failed: {exc}"}
+                if entry is not None and self._connections.get(target) is entry:
+                    self._connections.pop(target, None)
+                    entry.writer.close()
+            logger.debug("Tailscale P2P send to %s (%s) failed: %r", target, ts_ip, exc)
+            return {"success": False, "error": f"Tailscale P2P failed: {exc or type(exc).__name__}"}
+        finally:
+            if entry is not None:
+                entry.acks.pop(ack_id, None)
 
     async def is_available(self, target: str) -> bool:
         """Check if target is reachable via Tailscale P2P."""
@@ -175,6 +195,11 @@ class TailscaleP2PAdapter(TransportAdapter):
             return False
         ts_ip = self._resolve_target(target)
         if not ts_ip:
+            return False
+        entry = self._connections.get(target)
+        if entry is not None and entry.is_alive:
+            return True
+        if time.monotonic() < self._not_listening.get(ts_ip, 0.0):
             return False
         # Quick TCP probe
         try:
@@ -185,6 +210,8 @@ class TailscaleP2PAdapter(TransportAdapter):
             writer.close()
             return True
         except Exception:
+            # 大多数设备(手机、手表)不听这个端口:记一会儿,别让每条消息都为它等上 1.5 秒
+            self._not_listening[ts_ip] = time.monotonic() + _NOT_LISTENING_TTL
             return False
 
     async def broadcast(self, message: Dict[str, Any]) -> Dict[str, Any]:
@@ -220,6 +247,9 @@ class TailscaleP2PAdapter(TransportAdapter):
     async def close(self) -> None:
         """Close all persistent connections and stop health check."""
         self._running = False
+        if self._server is not None:
+            self._server.close()
+            self._server = None
         if self._health_task and not self._health_task.done():
             self._health_task.cancel()
             try:
@@ -324,6 +354,7 @@ class TailscaleP2PAdapter(TransportAdapter):
             )
             entry = _ConnectionEntry(reader, writer, device_id, ts_ip)
             self._connections[device_id] = entry
+            entry.reading = asyncio.create_task(self._read(entry), name="tailscale_p2p_read")
             logger.debug("New P2P connection: %s → %s:%d", device_id, ts_ip, self._p2p_port)
             return entry
 
@@ -473,7 +504,7 @@ class TailscaleP2PAdapter(TransportAdapter):
         bind_host = host or self._my_ts_ip or "0.0.0.0"
         bind_port = port or self._p2p_port
 
-        server = await asyncio.start_server(
+        server = self._server = await asyncio.start_server(
             self._handle_inbound,
             host=bind_host,
             port=bind_port,
@@ -487,78 +518,87 @@ class TailscaleP2PAdapter(TransportAdapter):
         writer: asyncio.StreamWriter,
     ) -> None:
         """Handle inbound P2P connection."""
-        peer_addr = writer.get_extra_info("peername")
+        peer_addr = writer.get_extra_info("peername") or ("", 0)
         logger.debug("Inbound P2P from %s", peer_addr)
+        await self._read(_ConnectionEntry(reader, writer, "", str(peer_addr[0])))
 
+    async def _read(self, entry: _ConnectionEntry) -> None:
+        """读一条连接(别人连进来的、自己连出去的都一样)直到断开。
+
+        空闲不断:对端把连接留着复用(``_CONN_IDLE_TIMEOUT``),这边十秒没消息就关,它下一条就写进了一条死连接。
+        """
         try:
             while True:
-                # 修复:StreamReader.read(n) 只保证【至多】n 字节——大消息跨 TCP 分段
-                # 时返回不足 n,原代码把"半包"当成断连,消息被静默丢弃。readexactly
-                # 才是长度前缀帧协议的正确读法(不足时抛 IncompleteReadError=真断连)。
-                try:
-                    len_bytes = await asyncio.wait_for(reader.readexactly(4), timeout=_READ_TIMEOUT)
-                except asyncio.IncompleteReadError:
+                # readexactly 才是长度前缀帧协议的正确读法(不足时抛 IncompleteReadError = 真断连)
+                size = int.from_bytes(await entry.reader.readexactly(4), "big")
+                if size > _MAX_MSG_SIZE:
+                    logger.warning("Oversized message from %s: %d bytes", entry.ts_ip, size)
                     break
-
-                msg_len = int.from_bytes(len_bytes, "big")
-                if msg_len > _MAX_MSG_SIZE:
-                    logger.warning("Oversized message from %s: %d bytes", peer_addr, msg_len)
+                raw = await asyncio.wait_for(entry.reader.readexactly(size), timeout=_READ_TIMEOUT)
+                message = json.loads(raw.decode("utf-8"))
+                if message.get("type") == "ack" and message.get("received_via") == self.transport_type:
+                    waiting = entry.acks.get(str(message.get("ack_for") or ""))
+                    if waiting is not None and not waiting.done():
+                        waiting.set_result(True)
+                    continue
+                if not await self._accept(entry, message):
                     break
-
-                try:
-                    payload_bytes = await asyncio.wait_for(reader.readexactly(msg_len), timeout=_READ_TIMEOUT)
-                except asyncio.IncompleteReadError:
-                    break
-
-                message = json.loads(payload_bytes.decode("utf-8"))
-                msg_type = message.get("type", "unknown")
-                logger.debug("P2P msg from %s: type=%s", peer_addr, msg_type)
-
-                # PR-28: Reply ACK so sender knows delivery succeeded
-                try:
-                    ack = json.dumps(
-                        {
-                            "type": "ack",
-                            "ack_for": message.get("id", message.get("message_id", "")),
-                            "received_via": "tailscale_p2p",
-                            "timestamp": time.time(),
-                        },
-                        default=str,
-                    ).encode("utf-8")
-                    writer.write(len(ack).to_bytes(4, "big") + ack)
-                    await writer.drain()
-                except Exception as ack_err:
-                    logger.debug("P2P ACK failed to %s: %s", peer_addr, ack_err)
-
-                await self._dispatch_inbound(message, peer_addr)
-
-        except asyncio.TimeoutError:
+        except asyncio.IncompleteReadError:
             pass
-        except Exception as exc:
-            logger.debug("P2P inbound from %s error: %s", peer_addr, exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("P2P connection with %s error: %r", entry.ts_ip, exc)
         finally:
-            writer.close()
+            entry.writer.close()
+            if entry.device_id and self._connections.get(entry.device_id) is entry:
+                self._connections.pop(entry.device_id, None)
+                if self._peer_lost is not None and self._running:
+                    await self._peer_lost(entry.device_id, self.transport_type)
+
+    async def _accept(self, entry: _ConnectionEntry, message: Dict[str, Any]) -> bool:
+        """收下一帧:认人 → 说「收到了」→ 交给收信口 → 回话从原路回。没认出来的返回 False(断开)。"""
+        from core.participant_admission import extract_ingress_token
+
+        token = extract_ingress_token(message)[0]
+        if token:
+            entry.token = token
+        elif entry.token:
+            message["_ingress_transport_token"] = entry.token
+        if entry.device_id and entry.token:
+            message["device_id"] = entry.device_id  # 认证成谁就是谁,后面的帧改口也不算
+        device_id = self._sender(message)
+        if device_id is None:
+            logger.warning("Tailscale 点对点来的帧没带有效凭证,断开: %s 自称 %s", entry.ts_ip, message.get("device_id"))
+            await entry.write({"type": "auth_failed", "reason": "not_authenticated", "auth_enforced": True})
+            return False
+        if self._connections.get(device_id) is not entry:
+            entry.device_id = device_id
+            self._connections[device_id] = entry  # 发给它的就从这条走,它自己不必听端口
+            self._device_registry[device_id] = entry.ts_ip
+        await entry.write(
+            {
+                "type": "ack",
+                "ack_for": message.get("message_id") or message.get("id") or "",
+                "received_via": self.transport_type,
+                "timestamp": time.time(),
+            }
+        )
+        # 处理放到读循环外面:处理途中要是得发东西给这台设备,等的「收到了」正要靠读循环读
+        task = asyncio.create_task(self._answer(entry, device_id, message))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return True
+
+    async def _answer(self, entry: _ConnectionEntry, device_id: str, message: Dict[str, Any]) -> None:
+        async with entry.order:
+            response = await self._deliver(device_id, message)
+            if response is None:
+                return
             try:
-                await writer.wait_closed()
-            except Exception:
-                pass
+                await entry.write(response)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("P2P reply not delivered to %s: %s", device_id, exc)
 
-    async def _dispatch_inbound(
-        self,
-        message: Dict[str, Any],
-        peer_addr: tuple,
-    ) -> None:
-        """Dispatch inbound AIP v3 message received via P2P."""
-        try:
-            message["_received_via"] = "tailscale_p2p"
-            message["_peer_addr"] = f"{peer_addr[0]}:{peer_addr[1]}"
-
-            from core.state_event_bus import get_state_event_bus
-
-            get_state_event_bus().publish(
-                "aip.tailscale_p2p.received",
-                source="tailscale_p2p_adapter",
-                payload=message,
-            )
-        except Exception as exc:
-            logger.debug("Inbound dispatch error: %s", exc)
+    async def drop_peer(self, device_id: str) -> None:
+        entry = self._connections.get(device_id)
+        if entry is not None:
+            entry.writer.close()  # 读循环随之结束、收尾

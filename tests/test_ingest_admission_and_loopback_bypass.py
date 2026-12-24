@@ -225,7 +225,7 @@ class TestTimerIsPureAsgiAndKeepsItsContract:
 
 def test_the_installed_chain_has_the_expected_order():
     app = FastAPI()
-    install_performance_middlewares(app, cache=None)
+    install_performance_middlewares(app)
     names = [m.cls.__name__ for m in app.user_middleware]  # 最外层在前
     assert names[:2] == ["ClientDisconnectGuardMiddleware", "IngestAdmissionMiddleware"]
     assert "RequestTimerMiddleware" in names and names.count("LoopbackBypass") == 2

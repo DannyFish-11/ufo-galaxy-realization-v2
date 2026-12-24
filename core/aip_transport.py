@@ -39,7 +39,7 @@ import logging
 import os
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("Galaxy.AIPTransport")
 
@@ -91,7 +91,48 @@ def _bulk_threshold_bytes() -> int:
 
 
 class TransportAdapter(ABC):
-    """传输适配器抽象基类。所有传输协议必须实现此接口。"""
+    """传输适配器抽象基类。所有传输协议必须实现此接口。
+
+    会收信的适配器只管收发字节，收到的帧一律先认人、再交给同一个收信口（网关装上，见
+    ``galaxy_gateway/direct_ingress.py``），自己不处理、不丢：
+
+    * ``_authenticator(frame) -> device_id | None``：这一帧是谁发的，凭证不过返回 None。**认过人才能记住「这台设备在哪」**
+      —— 端口听在局域网上，谁自报一个 device_id 就记成那台设备，发给它的活就会送到别人手里；
+    * ``_message_handler(device_id, frame) -> frame | None``：处理，返回要从原路回去的帧；
+    * ``_peer_lost(device_id, transport)``：这台设备在本协议上的连接没了。
+    """
+
+    _authenticator: Optional[Callable[[Dict[str, Any]], Optional[str]]] = None
+    _message_handler: Optional[Callable[[str, Dict[str, Any]], Awaitable[Optional[Dict[str, Any]]]]] = None
+    _peer_lost: Optional[Callable[[str, str], Awaitable[None]]] = None
+
+    def set_authenticator(self, authenticator) -> None:
+        self._authenticator = authenticator
+
+    def set_message_handler(self, handler) -> None:
+        self._message_handler = handler
+
+    def set_peer_lost(self, callback) -> None:
+        self._peer_lost = callback
+
+    async def drop_peer(self, device_id: str) -> None:
+        """由中心断开 / 忘掉这台设备在本协议上的对端（没有对端表的不用管）。"""
+
+    def _sender(self, message: Dict[str, Any]) -> Optional[str]:
+        """这一帧认成哪台设备；没装认人的（单独用适配器时）信它自报的。"""
+        if self._authenticator is not None:
+            return self._authenticator(message)
+        return str(message.get("device_id") or "") or None
+
+    async def _deliver(self, device_id: str, message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """交给收信口；一条坏消息不该影响这条链路上后面的。"""
+        if self._message_handler is None:
+            return None
+        try:
+            return await self._message_handler(device_id, message)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("%s 入站消息处理失败(链路保持): %s", self.transport_type, exc)
+            return None
 
     @property
     @abstractmethod

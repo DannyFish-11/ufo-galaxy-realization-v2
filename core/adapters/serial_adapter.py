@@ -4,6 +4,7 @@ core/adapters/serial_adapter.py — Serial 传输适配器
 Migrated from nodes/Node_48_Serial/main.py
 """
 
+import json
 import logging
 import os
 from typing import Any, Dict
@@ -47,7 +48,7 @@ class SerialAdapter(TransportAdapter):
                 port = serial.Serial(target, self._default_baudrate, timeout=1)
                 self._ports[target] = port
 
-            data = str(message).encode()
+            data = (json.dumps(message, ensure_ascii=False, default=str) + "\n").encode("utf-8")  # 一行一条
             port.write(data)
             return {"success": True, "via": "serial"}
         except Exception as e:

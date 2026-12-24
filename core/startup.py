@@ -50,7 +50,7 @@ _SUBSYSTEM_DEPS: Dict[str, List[str]] = {
     "concurrency_manager": [],
     "config_hot_reload": [],
     "security_middleware": [],
-    "performance": ["cache"],  # 缓存中间件需要 cache
+    "performance": [],
     "command_router": ["cache"],
     "ai_intent": ["cache"],
     "qdrant": [],
@@ -483,8 +483,8 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
     try:
         from core.performance import install_performance_middlewares
 
-        install_performance_middlewares(app, cache)  # 链的顺序与每层为什么这样放见该函数
-        results["performance"] = {"status": "ok", "middlewares": 5 if cache else 4}
+        # 链的顺序与每层为什么这样放见该函数
+        results["performance"] = {"status": "ok", "middlewares": install_performance_middlewares(app)}
     except Exception as e:
         logger.debug("Fallback triggered: %s", e)
         results["performance"] = {"status": "degraded", "error": str(e)}
@@ -926,7 +926,7 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
                 _gw_to,
             ) = await init_gateway_core_services(gateway_app)
             try:  # 跨设备整体方案阶段 6:桌面版此前一个传输适配器都没有
-                await upper_ports.resolve("gateway.bootstrap.transports.register_transport_adapters")(_gw_mh)
+                await upper_ports.resolve("gateway.bootstrap.transports.register_transport_adapters")()
             except Exception as _te:  # noqa: BLE001 — 装不上不影响核心服务;设备照样经 WebSocket 连
                 logger.warning("传输适配器没装上: %s", _te)
 

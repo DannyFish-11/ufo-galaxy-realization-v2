@@ -49,6 +49,7 @@ class UDPAdapter(TransportAdapter):
         self._protocol: Optional[asyncio.DatagramProtocol] = None
         self._peers: Dict[str, Tuple[str, int]] = {}  # device_id → (host, port)
         self._running = False
+        self._tasks: set = set()
 
     # -- TransportAdapter 接口 ---------------------------------------------
 
@@ -180,22 +181,35 @@ class UDPAdapter(TransportAdapter):
             payload = data[8 : 8 + payload_len]
             message = json.loads(payload.decode("utf-8"))
 
-            device_id = message.get("device_id", "")
-            if device_id:
-                # 更新 peer 地址
-                self._peers[device_id] = addr
+            if not isinstance(message, dict):
+                return
+            device_id = self._sender(message)
+            if not device_id:  # 不回话:对没认出来的人回包,等于替人放大流量
+                logger.debug("UDP frame without a valid credential ignored: %s", addr)
+                return
+            self._peers[device_id] = addr  # 认过人才记地址
 
             logger.debug("UDP RX from %s:%d: %s", addr[0], addr[1], message.get("type", "unknown"))
-            # TODO: 分发到消息处理器
+            task = asyncio.get_running_loop().create_task(self._answer(device_id, message))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
         except Exception as e:
             logger.debug("UDP RX parse error from %s:%d: %s", addr[0], addr[1], e)
+
+    async def _answer(self, device_id: str, message: Dict[str, Any]) -> None:
+        response = await self._deliver(device_id, message)
+        if response is not None:
+            await self.send(response, device_id)
 
     # -- Peer 注册 ---------------------------------------------------------
 
     def register_peer(self, device_id: str, host: str, port: Optional[int] = None) -> None:
         """注册已知 peer 的地址。"""
         self._peers[device_id] = (host, port or self._local_port)
+
+    async def drop_peer(self, device_id: str) -> None:
+        self.unregister_peer(device_id)
 
     def unregister_peer(self, device_id: str) -> None:
         self._peers.pop(device_id, None)

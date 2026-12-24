@@ -19,15 +19,17 @@ NATS 不在这里:它是任务分发总线,和传输并列,不是一个传输。
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger("Galaxy.Gateway.Transports")
 
 #: 本进程装好的结果(适配器 → 状态);装过就不再装。
 _status: Dict[str, str] = {}
+_tasks: set = set()
 
 
 class CanonicalSockets:
@@ -46,7 +48,11 @@ class CanonicalSockets:
         return bool(await self._ucm().send_to_device(device_id, frame))
 
     def is_device_connected(self, device_id: str) -> bool:
-        return bool(self._ucm().is_device_connected(device_id))
+        """只认真的 WebSocket。直连顶上来的那条归它自己的适配器,不在这里冒充。"""
+        from galaxy_gateway.direct_ingress import DirectLink
+
+        connection = self._ucm().get_socket(device_id)
+        return connection is not None and not isinstance(connection, DirectLink)
 
 
 def _port(name: str, default: str) -> int:
@@ -73,10 +79,19 @@ async def _listen(status: Dict[str, str], name: str, start: Any, port: int, env:
     return True
 
 
-async def register_transport_adapters(message_handler: Optional[Any] = None) -> Dict[str, str]:
+def _receives(adapter: Any) -> None:
+    """这种协议上收到的帧:认人、处理、断开,都接到同一个收信口。"""
+    from galaxy_gateway import direct_ingress
+
+    adapter.set_authenticator(direct_ingress.authenticated_sender)
+    adapter.set_message_handler(direct_ingress.handler(adapter.transport_type, adapter))
+    adapter.set_peer_lost(direct_ingress.lost)
+
+
+async def register_transport_adapters() -> Dict[str, str]:
     """给本进程的 AIPTransport 装上全部传输适配器;返回每个适配器的状态。同一进程第二次调用直接返回上次的结果。
 
-    ``message_handler``:网关的 ``MessageHandler``;TCP 直连与 mesh 终点收到的 AIP 帧交给它(没有就只发不收)。
+    收得到信的(TCP / UDP / MQTT / Tailscale 点对点 / mesh)都接到 ``galaxy_gateway/direct_ingress.py``,与 WebSocket 同一个入口。
     """
     if _status:
         return dict(_status)
@@ -91,6 +106,7 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         WebSocketAdapter,
     )
     from core.aip_transport import get_aip_transport
+    from galaxy_gateway import direct_ingress
 
     transport = get_aip_transport()
     status: Dict[str, str] = {}
@@ -103,6 +119,7 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         from core.adapters.tailscale_p2p_adapter import TailscaleP2PAdapter
 
         ts = TailscaleP2PAdapter()
+        _receives(ts)
         if await ts.initialize():
             transport.register_adapter(ts)
             status["tailscale_p2p"] = "registered"
@@ -117,7 +134,9 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         status["tailscale_p2p"] = f"skipped: {exc}"
 
     if os.environ.get("MQTT_BROKER", "").strip():
-        transport.register_adapter(MQTTAdapter())
+        mqtt = MQTTAdapter()
+        _receives(mqtt)
+        transport.register_adapter(mqtt)
         status["mqtt"] = "registered"
     else:
         status["mqtt"] = "skipped: MQTT_BROKER not set"
@@ -130,13 +149,12 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         transport.register_adapter(adapter)
         status[adapter.transport_type] = "registered"
 
-    tcp.set_authenticator(_authenticated_sender)
+    _receives(tcp)
+    _receives(udp)
     if await _listen(status, "tcp", tcp.start_server, tcp_port, "GALAXY_AIP_TCP_PORT"):
         # 在局域网里广播这个 TCP 入口(lan_discovery 按 _galaxy-aip3 找对端)。zeroconf 注册是阻塞的、
         # 这里要好几秒:放到后台线程,不卡住启动、也不卡住事件循环
         threading.Thread(target=tcp.register_local_service, args=("local",), daemon=True).start()
-        if message_handler is not None:
-            tcp.set_message_handler(_tcp_inbound(message_handler))
     await _listen(status, "udp", udp.start, udp_port, "GALAXY_AIP_UDP_PORT")
 
     # AODV 多跳 mesh:peers 来自局域网发现镜像进 UDM 的 mDNS 记录;没有 peers 时它不可用,单机部署下沉默
@@ -147,66 +165,58 @@ async def register_transport_adapters(message_handler: Optional[Any] = None) -> 
         mesh = MeshRoutingAdapter(node_id=os.getenv("GALAXY_MESH_NODE_ID", "gateway"), local_port=mesh_port)
         if await _listen(status, "mesh", mesh.start_server, mesh_port, "GALAXY_MESH_PORT"):
             mesh.refresh_neighbors_from_discovery()
-            if message_handler is not None:
-                mesh.set_message_handler(_mesh_inbound(message_handler))
+            mesh.set_message_handler(_mesh_inbound(direct_ingress.handler("mesh", mesh), mesh))
             # 信封桥:发现型邻接指向对端普通 tcp 端口,mesh 信封帧会打到 tcp 适配器
             tcp.set_envelope_handler(mesh.handle_envelope)
         transport.register_adapter(mesh)
     except Exception as exc:  # noqa: BLE001
         status["mesh"] = f"skipped: {exc}"
 
+    sweeper = asyncio.get_running_loop().create_task(_sweep_forever())
+    _tasks.add(sweeper)
     _status.update(status)
     logger.info("AIPTransport 传输适配器: %s(选路候选:%s)", status, transport.list_adapters())
     return dict(status)
 
 
-def _authenticated_sender(message: dict) -> Optional[str]:
-    """直连 / mesh 上来的一帧是谁发的:和 WebSocket 入口认同一套凭证(配对令牌只认签给的那台设备);不过返回 None。"""
-    from core.participant_admission import evaluate_ingress_authentication
+def _mesh_inbound(receive: Any, mesh: Any) -> Any:
+    from galaxy_gateway.direct_ingress import authenticated_sender
 
-    verdict = evaluate_ingress_authentication(message)
-    if verdict.get("token_valid") or verdict.get("state") == "not_enforced_no_token":
-        return str(message.get("device_id") or "").strip() or "tcp_unknown"
-    return None
-
-
-def _tcp_inbound(message_handler: Any) -> Any:
-    async def on_tcp_message(device_id: str, message: dict) -> Optional[dict]:
-        from galaxy_gateway.protocol import parse_message
-
-        if not str(message.get("type", "") or ""):
-            return None  # 无类型帧(如探测)不进处理器
-        try:
-            parsed = parse_message(message)
-        except Exception as exc:  # noqa: BLE001
-            # 任何客户端都能对这个端口发垃圾 —— 每条刷一次 warning 等于把日志交给对端
-            logger.debug("TCP 入站帧不符合 AIP v3,丢弃: %s", exc)
-            return None
-        response = await message_handler.handle_message(device_id or "tcp_unknown", parsed)
-        if response is None:
-            return None
-        return response.model_dump(mode="json") if hasattr(response, "model_dump") else response
-
-    return on_tcp_message
-
-
-def _mesh_inbound(message_handler: Any) -> Any:
     async def on_mesh_message(aip: dict, meta: dict) -> None:
-        from galaxy_gateway.protocol import parse_message
-
         # 信封里的 src 谁都能填:认帧里的凭证。抛出去,对端会在回执里看到没被受理,不会以为送到了。
-        sender = _authenticated_sender(aip)
+        sender = authenticated_sender(aip)
         if sender is None:
             logger.warning("mesh 上来的帧没带有效凭证,不受理: src=%s type=%s", meta.get("src"), aip.get("type"))
             raise PermissionError("not_authenticated")
-        await message_handler.handle_message(sender, parse_message(aip))
+
+        async def handle() -> None:
+            response = await receive(sender, aip)
+            if response is not None:
+                await mesh.send(response, sender)
+
+        # 先让回执原路回去(中继的每一跳都开着连接等它),处理与回话另走一帧
+        task = asyncio.get_running_loop().create_task(handle())
+        _tasks.add(task)
+        task.add_done_callback(_tasks.discard)
 
     return on_mesh_message
+
+
+async def _sweep_forever() -> None:
+    from galaxy_gateway.direct_ingress import sweep
+
+    while True:
+        await asyncio.sleep(30)
+        try:
+            await sweep()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("清理没声音的直连失败: %s", exc)
 
 
 async def close_transport_adapters() -> None:
     """关掉本进程装的适配器的监听(测试与进程退出用);之后可以再装一次。"""
     from core.aip_transport import get_aip_transport
+    from galaxy_gateway import direct_ingress
 
     transport = get_aip_transport()
     for name in list(_status):
@@ -219,3 +229,7 @@ async def close_transport_adapters() -> None:
                 logger.debug("关传输 %s 失败: %s", name, exc)
         transport.unregister_adapter(name)
     _status.clear()
+    for task in list(_tasks):
+        task.cancel()
+    _tasks.clear()
+    direct_ingress.reset()

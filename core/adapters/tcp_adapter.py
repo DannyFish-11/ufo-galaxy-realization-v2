@@ -14,8 +14,9 @@ import asyncio
 import json
 import logging
 import os
+import socket
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from core.aip_transport import TransportAdapter
 
@@ -50,29 +51,13 @@ class TCPAdapter(TransportAdapter):
 
     def __init__(self, local_port: int = DEFAULT_PORT) -> None:
         self._local_port = local_port
-        self._peers: Dict[str, "PeerConnection"] = {}  # device_id → PeerConnection
+        self._peers: Dict[str, "PeerConnection"] = {}  # device_id → 此刻用哪条连接(最近说话的那条)
+        self._connections: Dict[str, List["PeerConnection"]] = {}  # device_id → 还开着的全部连接
         self._server: Optional[asyncio.Server] = None
         self._heartbeat_task: Optional[asyncio.Task] = None
         self._running = False
-        # 入站消息处理器:async handler(device_id, message_dict) -> Optional[dict]。
-        # 返回非 None 时按同一线协议把响应帧写回连接。未设置时仅登记 peer(旧行为)。
-        self._message_handler = None
         # mesh 信封处理器:async handler(message_dict) -> Optional[dict](应答帧)。
         self._envelope_handler = None
-        # 认人:frame -> 这条连接是哪台设备(凭证不过返回 None)。网关装上;不装就谁说自己是谁都信。
-        self._authenticator = None
-
-    def set_authenticator(self, authenticator) -> None:
-        """装上之后,一条连接的第一帧必须带有效凭证;没过就回一句 ``auth_failed`` 断开。
-
-        端口听在局域网上,而连上来的人只要自报一个 device_id 就会被记成那台设备的直连对端 —— 之后**发给**那台
-        设备的活也会送到这条连接上。所以要在登记对端之前认人,不能只靠后面的处理器。
-        """
-        self._authenticator = authenticator
-
-    def set_message_handler(self, handler) -> None:
-        """接入入站消费方(网关侧 lifecycle 把它接到 message_handler.handle_message)。"""
-        self._message_handler = handler
 
     def set_envelope_handler(self, handler) -> None:
         """接入 mesh 信封消费方(带 message_type 的帧,lifecycle 接 mesh 适配器)。
@@ -108,12 +93,45 @@ class TCPAdapter(TransportAdapter):
             return {"success": True, "via": "tcp", "bytes": len(payload)}
         except (ConnectionError, TimeoutError, OSError) as e:
             logger.warning("TCP send to '%s' failed: %s", target, e)
-            peer.connected = False
+            await self._drop(peer)
             return {"success": False, "error": str(e)}
         except Exception as e:
             logger.error("TCP send to '%s' unexpected error: %s", target, e)
-            peer.connected = False
+            await self._drop(peer)
             raise
+
+    def _note(self, conn: "PeerConnection", device_id: str) -> None:
+        """这台设备刚在这条连接上说了话:发给它的走这条(断线重连后是一条新连接,旧的那条不算数了)。"""
+        if self._peers.get(device_id) is conn:
+            return
+        conn.device_id = device_id
+        conn.connected = True
+        opened = self._connections.setdefault(device_id, [])
+        if conn not in opened:
+            opened.append(conn)
+        self._peers[device_id] = conn
+
+    async def _drop(self, conn: "PeerConnection") -> None:
+        """这条连接没了:设备还有别的开着的就用别的,一条都没有才报出去。"""
+        conn.connected = False
+        conn.writer.close()
+        opened = self._connections.get(conn.device_id) or []
+        if conn not in opened:
+            return
+        opened.remove(conn)
+        if opened:
+            if self._peers.get(conn.device_id) is conn:
+                self._peers[conn.device_id] = opened[-1]
+            return
+        self._connections.pop(conn.device_id, None)
+        self._peers.pop(conn.device_id, None)
+        if self._peer_lost is not None and self._running:
+            await self._peer_lost(conn.device_id, self.transport_type)
+
+    async def drop_peer(self, device_id: str) -> None:
+        """由中心断开这台设备的全部直连。"""
+        for conn in list(self._connections.get(device_id) or []):
+            await self._drop(conn)
 
     async def is_available(self, target: str) -> bool:
         peer = self._peers.get(target)
@@ -148,13 +166,14 @@ class TCPAdapter(TransportAdapter):
         self._running = False
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
-        for peer in list(self._peers.values()):
+        for peer in [c for opened in self._connections.values() for c in opened]:
             try:
                 peer.writer.close()
                 await peer.writer.wait_closed()
             except Exception:
                 pass
         self._peers.clear()
+        self._connections.clear()
         if self._server:
             self._server.close()
             await self._server.wait_closed()
@@ -174,7 +193,10 @@ class TCPAdapter(TransportAdapter):
         """处理 incoming TCP 连接。"""
         addr = writer.get_extra_info("peername")
         logger.debug("TCP incoming connection from %s", addr)
+        _keepalive(writer)
+        conn = PeerConnection("", reader, writer)
         identity: Optional[str] = None  # 这条连接认证成了哪台设备
+        token = ""  # 认证时带的凭证;后面的帧不必再带,替它补上(处理器照样逐帧校验,令牌作废立刻不受理)
 
         while self._running:
             try:
@@ -204,6 +226,7 @@ class TCPAdapter(TransportAdapter):
                 if self._authenticator is not None:
                     if identity is None:
                         identity = self._authenticator(message)
+                        token = _frame_token(message)
                     if identity is None:
                         logger.warning("TCP 直连没带有效凭证,断开: %s 自称 %s", addr, message.get("device_id"))
                         refusal = {"type": "auth_failed", "reason": "not_authenticated", "auth_enforced": True}
@@ -212,27 +235,19 @@ class TCPAdapter(TransportAdapter):
                         await writer.drain()
                         break
                     message["device_id"] = identity  # 认证成谁就是谁,后面的帧改口也不算
+                    if token and not _frame_token(message):
+                        message["_ingress_transport_token"] = token
 
                 device_id = message.get("device_id", "")
                 if device_id:
-                    peer = self._peers.get(device_id)
-                    if not peer:
-                        peer = PeerConnection(device_id, reader, writer)
-                        self._peers[device_id] = peer
-                    peer.connected = True
+                    self._note(conn, device_id)
 
                 logger.debug("TCP RX from %s: %s", device_id, message.get("type", "unknown"))
-                # 分发到入站消费方;有响应就按同一线协议写回。处理失败不断连 ——
-                # 一条坏消息不该杀掉整条链路(心跳/后续消息还要走)。
-                if self._message_handler is not None:
-                    try:
-                        response = await self._message_handler(device_id, message)
-                        if response is not None:
-                            payload = json.dumps(response, ensure_ascii=False, default=str).encode("utf-8")
-                            writer.write(len(payload).to_bytes(4, "big") + payload)
-                            await writer.drain()
-                    except Exception as handler_exc:  # noqa: BLE001
-                        logger.warning("TCP 入站消息处理失败(连接保持): %s", handler_exc)
+                response = await self._deliver(device_id, message)
+                if response is not None:
+                    payload = json.dumps(response, ensure_ascii=False, default=str).encode("utf-8")
+                    writer.write(len(payload).to_bytes(4, "big") + payload)
+                    await writer.drain()
 
             except asyncio.IncompleteReadError:
                 break
@@ -241,6 +256,8 @@ class TCPAdapter(TransportAdapter):
                 break
 
         # 清理
+        if conn.device_id:
+            await self._drop(conn)
         writer.close()
         try:
             await writer.wait_closed()
@@ -254,9 +271,7 @@ class TCPAdapter(TransportAdapter):
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=10.0)
 
-            peer = PeerConnection(device_id, reader, writer)
-            peer.connected = True
-            self._peers[device_id] = peer
+            self._note(PeerConnection(device_id, reader, writer), device_id)
 
             logger.info("TCP P2P connected to %s at %s:%d", device_id, host, port)
             return {"success": True, "device_id": device_id, "host": host, "port": port}
@@ -294,8 +309,6 @@ class TCPAdapter(TransportAdapter):
             return
 
         try:
-            import socket
-
             from core.lan_address import detect_lan_ip
 
             # 修复:原来把枚举 IPVersion.AllV4 当 IP 地址列表传给 ServiceInfo
@@ -341,12 +354,32 @@ class TCPAdapter(TransportAdapter):
                         peer.writer.write(payload)
                         await peer.writer.drain()
                     except Exception:
-                        peer.connected = False
-                        logger.debug("TCP heartbeat failed for %s, marking disconnected", device_id)
+                        logger.debug("TCP heartbeat failed for %s, dropping the connection", device_id)
+                        await self._drop(peer)
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.debug("Heartbeat loop error: %s", e)
+
+
+def _frame_token(message: Dict[str, Any]) -> str:
+    from core.participant_admission import extract_ingress_token
+
+    return extract_ingress_token(message)[0] or ""
+
+
+def _keepalive(writer: asyncio.StreamWriter) -> None:
+    """对端没打招呼就消失(手机走出 WiFi)时,一分钟左右由系统判断开;不设要等十几分钟。"""
+    sock = writer.get_extra_info("socket")
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for name, value in (("TCP_KEEPIDLE", 30), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 3)):
+            if hasattr(socket, name):
+                sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
+    except OSError as exc:
+        logger.debug("TCP keepalive not set: %s", exc)
 
 
 class PeerConnection:

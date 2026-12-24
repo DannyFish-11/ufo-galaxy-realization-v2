@@ -480,7 +480,7 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         from core.aip_transport import get_aip_transport
         from galaxy_gateway.bootstrap.transports import register_transport_adapters
 
-        await register_transport_adapters(message_handler)
+        await register_transport_adapters()
         app.state.aip_transport = get_aip_transport()
     except Exception as _aip_err:
         logger.warning("AIPTransport adapter registration failed (non-fatal): %s", _aip_err)
