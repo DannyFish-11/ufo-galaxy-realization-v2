@@ -27,13 +27,6 @@ _SPECIALIST_ROLES: Dict[str, _Specialist] = {
 
 SPECIALIST_ROLE_NAMES = tuple(_SPECIALIST_ROLES)
 
-#: 每个队员交卷时都要写清的几样。只交一句结论,综合的人看不出谁说得准,只有一个人知道的事实也就丢了
-#: (HiddenBench,arXiv 2505.11556:先亮出各自独有的事实和疑点再下结论,三个模型的正确率从 4%–17% 到 73%–80%)。
-HAND_OVER = (
-    "交卷时写清:① 结论;② 最关键的一两条依据、从哪来的,尤其是只有你查到的;"
-    "③ 有什么可能说明这个结论不对;④ 没查到、没把握的。"
-)
-
 #: LLM 没标角色（或标得不在表里）时，按路由分类出的任务类型推断。
 _TASK_TYPE_TO_ROLE: Dict[str, str] = {
     "coding": "coder",

@@ -26,6 +26,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from core.agent_handover import SPEAK
+
 logger = logging.getLogger("Galaxy.AgentBus")
 
 SEND_TOOL = "crew__send"
@@ -167,7 +169,7 @@ class Desk:
         return (
             f"\n\n【和你同时在做的同事】你是「{self.name}」。\n{who}\n"
             f"查到对他们有用的、或发现和他们的部分对不上,用 {SEND_TOOL} 告诉他们;非要对方的结果才能往下做时先问,再用 "
-            f"{WAIT_TOOL} 等。来信会自动出现在对话里,同事问你的要用 {SEND_TOOL} 回。自己能定的不用问,客套话不用发。"
+            f"{WAIT_TOOL} 等。来信会自动出现在对话里,同事问你的要用 {SEND_TOOL} 回。自己能定的不用问,客套话不用发。{SPEAK}"
         )
 
     @property

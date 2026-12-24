@@ -15,6 +15,7 @@ import logging
 from contextvars import ContextVar
 from typing import Any, Dict, List
 
+from core.agent_handover import SPEAK
 from core.agent_specialists import SPECIALIST_ROLE_NAMES
 from core.collaboration_mode_policy import TEAM_MODES
 from core.human_wait import run_within, waiting_on_team
@@ -52,7 +53,8 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
                     "mode": {"type": "string", "enum": list(TEAM_MODES), "description": "哪种方式"},
                     "known": {
                         "type": "string",
-                        "description": "交底:已经知道的事实、用户的要求和限制、文件或链接在哪。队员看不到你查过的东西,不写他们就不知道",
+                        "description": "交底:已经知道的事实、用户的要求和限制、文件或链接在哪。队员看不到你查过的东西,不写他们就不知道。"
+                        + SPEAK,
                     },
                     "parts": {
                         "type": "array",

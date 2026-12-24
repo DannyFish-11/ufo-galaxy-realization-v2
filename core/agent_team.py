@@ -31,7 +31,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.agent_bus import Crew
-from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, HAND_OVER, _rank_cloud_brains
+from core.agent_handover import HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, split_facts
+from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
 
 logger = logging.getLogger("Galaxy.AgentTeam")
 
@@ -48,13 +49,6 @@ def _background(context: Optional[Dict]) -> str:
     said = (context or {}).get(EARLIER_KEY) or []
     earlier = "【这段对话前面说过的】\n" + "\n".join(said) + "\n\n" if said else ""
     return _soul_prefix((context or {}).get("soul", "")) + earlier
-
-
-#: 综合时怎么掂量。只数谁说的人多,会把只有一个人查到的关键事实丢掉
-_WEIGH = (
-    "先看每个人独有的事实:只有一个人提到的也可能是关键。说法冲突时看谁的依据硬,不看谁人多,并说明分歧。"
-    "依据不足、没人查到的照实说没把握,不要补。"
-)
 
 
 def _must_be_answered(resp: Any) -> None:
@@ -394,7 +388,9 @@ class AgentTeam:
             messages = [
                 {
                     "role": "system",
-                    "content": soul_pfx + f"你是 {member.agent_name}，擅长 {member.role_in_team}。请独立分析并回答。",
+                    "content": soul_pfx
+                    + f"你是 {member.agent_name}，擅长 {member.role_in_team}。请独立分析并回答。"
+                    + (HAND_OVER if len(self.members) > 1 else ""),  # 只有一个人时他的话直接给用户
                 },
                 {"role": "user", "content": _seeing(task, mm)},
             ]
@@ -746,20 +742,23 @@ class AgentTeam:
             if i == 0:
                 stage_sys = soul_pfx + (
                     f"你是流水线第 {stage_no} 站 {member.agent_name}（{member.role_in_team}）。"
-                    f"这是多步协作的第一步，请完成你这一环节并产出供下一站继续。"
+                    f"这是多步协作的第一步，请完成你这一环节并产出供下一站继续。" + ("" if is_last else PASS_ON)
                 )
                 stage_user_content: Any = _seeing(task, mm)
             else:
                 stage_sys = soul_pfx + (
                     f"你是流水线第 {stage_no} 站 {member.agent_name}（{member.role_in_team}）。"
                     + (
-                        "这是最后一站，请产出最终可交付结果。"
+                        f"这是最后一站，请产出最终可交付结果。{SPEAK}"
                         if is_last
-                        else "请在上一站产出的基础上继续推进你这一环节。"
+                        else f"请在上一站产出的基础上继续推进你这一环节。{PASS_ON}"
                     )
                 )
                 # 后续站读的是上一站的文字产出，不附图
-                stage_user_content = f"原始任务:\n{task}\n\n上一站产出:\n{prev_output}\n\n请完成你这一站的工作。"
+                earlier = facts_so_far([(r.member.agent_name, r.result) for r in member_results[:-1]])
+                stage_user_content = (
+                    f"原始任务:\n{task}\n\n{earlier}上一站产出:\n{prev_output}\n\n请完成你这一站的工作。"
+                )
             msgs = [
                 {"role": "system", "content": stage_sys},
                 {"role": "user", "content": stage_user_content},
@@ -779,7 +778,7 @@ class AgentTeam:
             strategy="pipeline",
             task=task,
             member_results=member_results,
-            synthesized=prev_output or "流水线未产出结果。",
+            synthesized="\n\n".join(filter(None, split_facts(prev_output))) or "流水线未产出结果。",
         )
 
     # ─────── 策略 6: MOA (Mixture of Agents 多层协作) ───────
@@ -834,14 +833,14 @@ class AgentTeam:
                 if _layer == 1:
                     sys = soul_pfx + (
                         f"你是 {member.agent_name}({member.role_in_team})。"
-                        f"请以你的独特视角【独立】完成任务,给出完整回答。"
+                        f"请以你的独特视角【独立】完成任务,给出完整回答。{HAND_OVER}"
                     )
                     user_content: Any = _seeing(task, mm)
                 else:
                     sys = soul_pfx + (
                         f"你是 {member.agent_name}({member.role_in_team}),现在是多层协作的第 {_layer} 层。"
                         f"请仔细阅读上一层全部候选回答:指出其中的共识、冲突与错误,"
-                        f"在其基础上产出一份【更准确、更完整】的改进版回答(直接给终稿,不要点评格式)。"
+                        f"在其基础上产出一份【更准确、更完整】的改进版回答。{WEIGH}{HAND_OVER}"
                     )
                     # 第 2 层起读的是上一层候选文本，不附图
                     user_content = f"原始任务:\n{task}\n\n上一层候选回答:\n{_candidates_text(prev_outputs)}"
@@ -891,7 +890,7 @@ class AgentTeam:
                     "content": soul_pfx
                     + (
                         f"你是 {aggregator.agent_name}(最终聚合器)。综合全部候选回答的正确部分、"
-                        f"化解冲突、剔除错误,产出一份最全面准确的最终回答(直接给终稿)。"
+                        f"化解冲突、剔除错误,产出一份最全面准确的最终回答(直接给终稿)。{WEIGH}"
                     ),
                 },
                 {
@@ -995,7 +994,7 @@ class AgentTeam:
         try:
             response = await self._router.chat(
                 messages=[
-                    {"role": "system", "content": f"你是一个综合分析专家。{_WEIGH}"},
+                    {"role": "system", "content": f"你是一个综合分析专家。{WEIGH}"},
                     {"role": "user", "content": f"原始任务: {task}\n\n各方回答:\n{results_text}\n\n{instruction}"},
                 ],
                 task_type="reasoning",
