@@ -5,8 +5,8 @@
 有主脑订阅结果,却**没有任何 worker 真正接收并执行被派发的任务**。跨设备执行
 此前只能靠网关转发到 WS 直连设备,不是 NATS worker 网格。本模块补上这条:
 
-  worker 订阅 ``galaxy.tasks.dispatch.{worker_id}``
-    → 收到派发(含 node_id/action/params/ui_graph)
+  worker 登记自己、每 10 秒报一次心跳,订阅 ``galaxy.tasks.dispatch.{worker_id}``
+    → 收到派发:动作 ``call_node``,params 里写 node_id / action / params(也认直接带 node_id 的旧写法)
     → 经**规范执行器** core.node_invocation.invoke_node 本机执行(结构优先:带 ui_graph)
     → 把结果(含动作后界面态)publish_task_result 回主脑 → 闭环
 
@@ -24,6 +24,9 @@ import uuid
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger("Galaxy.WorkerRuntime")
+
+#: 它登记的唯一能力:在它自己那台机器上调一个节点
+CALL_NODE = "call_node"
 
 
 def worker_enabled() -> bool:
@@ -50,6 +53,7 @@ class WorkerRuntime:
         self._starting = False
         self._last_error: Optional[str] = None
         self._start_task: Optional["asyncio.Task"] = None
+        self._heartbeat: Any = None
 
     @property
     def running(self) -> bool:
@@ -78,6 +82,10 @@ class WorkerRuntime:
         action = str(msg.get("action") or "")
         params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
         ui_graph = msg.get("ui_graph")
+        if action == CALL_NODE:
+            action = str(params.get("action") or "")
+            ui_graph = params.get("ui_graph") or ui_graph
+            params = params.get("params") if isinstance(params.get("params"), dict) else {}
 
         if not node_id or not action:
             return TaskResultMsg(
@@ -85,7 +93,7 @@ class WorkerRuntime:
                 task_id=task_id,
                 trace_id=trace_id,
                 status="failed",
-                error="worker: 派发缺 node_id/action",
+                error=f"这个执行端只会 {CALL_NODE}(params 里写 node_id 和 action),收到的是「{action or '空'}」",
             )
 
         # 派发侧幂等守卫(默认开):NATS 是 at-least-once,ack 在回调之后(nats_bus
@@ -203,16 +211,13 @@ class WorkerRuntime:
             if not bus.is_usable():
                 self._last_error = "nats_unavailable"
                 return {"started": False, "reason": "nats_unavailable"}
-            # 注册 worker(best-effort)
-            try:
-                from core.schemas.contracts import WorkerRegistrationModel
-
-                await bus.publish_worker_registration(
-                    WorkerRegistrationModel(worker_id=self.worker_id, worker_version="v2")
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("worker 注册跳过(非致命): %s", exc)
             await bus.subscribe_task_dispatches(self.worker_id, self._on_dispatch)
+            from core.nats_heartbeat import NodeHeartbeatSender
+
+            self._heartbeat = NodeHeartbeatSender(
+                self.worker_id, device_type="unknown", capabilities=[CALL_NODE], worker_version="v2", bus=bus
+            )
+            await self._heartbeat.start()
             self._running = True
             self._last_error = None
             logger.info(
@@ -259,6 +264,9 @@ class WorkerRuntime:
             self._start_task.cancel()
         self._starting = False
         self._running = False
+        if self._heartbeat is not None:
+            heartbeat, self._heartbeat = self._heartbeat, None
+            await heartbeat.stop()
 
 
 _runtime: Optional[WorkerRuntime] = None

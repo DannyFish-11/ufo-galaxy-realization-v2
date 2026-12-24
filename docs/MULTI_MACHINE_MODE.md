@@ -98,8 +98,8 @@
 
 - **总线**：`core/nats_bus.py` 的 `NATSBus`（JetStream）。内置 `nats-server` 由 `core/nats_server.py` 拉起；连不上时**降级成进程内总线**
   （同进程 publish / subscribe 语义保留，没有网络）。
-- **七条流**（`core/nats_subjects.py`，主题与流的唯一定义处）：`GALAXY_TASKS`、`GALAXY_MCP`、`GALAXY_EVENTS`、`GALAXY_DEVICE`、
-  `GALAXY_CAPABILITY`、`GALAXY_PRESENCE`、`GALAXY_AUDIT`。主题平面：task、device、presence、capability、audit、workers（旧）、mcp。
+- **八条流**（`core/nats_subjects.py`，主题与流的唯一定义处）：`GALAXY_TASKS`、`GALAXY_MCP`、`GALAXY_EVENTS`、`GALAXY_DEVICE`、
+  `GALAXY_CAPABILITY`、`GALAXY_PRESENCE`、`GALAXY_AUDIT`、`GALAXY_COORDINATION`（mesh / signals / webrtc / ack）。主题平面：task、device、presence、capability、audit、workers（旧）、mcp。
   **task 主题单数（规范面）与复数（既有运转面）并存**，订阅侧两个都订。
 - **Agent 有两种**：外部的 Go worker；本仓的 Python `WorkerRuntime`（订阅 `galaxy.tasks.dispatch.{worker_id}` → 规范执行器 → 回传）。
   内部节点用 `NodeHeartbeatSender` 以 worker 身份注册并定期心跳（`galaxy.workers.register` / `heartbeat`）。
@@ -108,8 +108,9 @@
 - **启动**：`GALAXY_MASTER_BRAIN_ENABLED` 一开，启动序列做三件事 —— ① 起 `MasterBrain`（连 NATS、订阅结果与 worker 生命周期）；
   ② 起 worker 消费循环；③ 订阅「MCP over NATS」的网关一端（`galaxy.mcp.calls`）。全部 best-effort，失败不阻断单机启动；
   默认关时整段跳过。**运行中**还可以在面板 Mesh 区手动启停 worker（`GET /api/v1/mesh/worker`、`POST /api/v1/mesh/worker/toggle`），不用重启。
-- **`NATSExecutor`**（命令经 NATS 派发 + 回退本机，`core/command_router.py`）：类和单例都在，但**我没有搜到启动序列把它设成 CommandRouter 的执行器**
-  （`set_executor` 只有 `startup.py`、`routes/command.py` 两处，装的都不是它），只有可观测接口读它的统计。
+- **执行端怎么被用到**（`core/nats_dispatch_bridge.py`）：智能体的设备工具里写 `worker:<名字>` 或 `worker:any` → `CommandRouter.route_envelope(go_worker)` → 任务派发器 → NATS。
+  原来的第二套派发 `NATSExecutor` 2026-12-24 删除。
+- **凭据**（`core/nats_access.py`）：中心与每台执行端各一份，执行端的在配对批准时发、移除时收回，只能领自己的活。
 
 ## 四、配置键（实时登记表 + 代码里读到的环境变量）
 
@@ -237,8 +238,6 @@
 |---|---|---|---|---|---|
 | `GALAXY_DISPATCH_IDEMPOTENCY` | 开 | 是 | 内置 | — |  |
 | `GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE` | strict | 是 | 内置 | — |  |
-| `GALAXY_NATS_EXECUTOR_FALLBACK` | sync | 是 | 内置 | 跨设备 |  |
-| `GALAXY_NATS_EXECUTOR_TIMEOUT` | 30 | 是 | 对话里调 | 跨设备 |  |
 | `GALAXY_DURABLE_EXEC` | 开 | 是 | 内置 | — | 重启 |
 
 
@@ -255,7 +254,7 @@
 | `GALAXY_WORKER_VERSION` | 1.0.0 | 是 | 不列（内部调参） | — |  |
 | `GALAXY_HEARTBEAT_INTERVAL` | 10 | 是 | 对话里调 | 跨设备 |  |
 
-共 78 个键，其中 **0** 个未登记。
+共 76 个键，其中 **0** 个未登记。
 <!-- tables:end -->
 
 ## 五、模块、接口、面板入口
@@ -326,6 +325,7 @@ Mesh 区的 worker 启停与对端清单；设备清单走面板 feed（WebSocke
 5. ~~「多设备总开关」叫法不一、主脑不检查跨设备开关。~~ 曾改成「主脑要在跨设备模式里才起」；**2026-10-19 推翻**：任务派发（原称主脑）是智能体的工具，只看它自己的开关。
 6. ~~`GALAXY_NATS_EXECUTOR_FALLBACK` 登记成 `sync / async / reject` 三选一，代码只把它当开关读（选 `reject` 实际是开着回退）。~~ 现在 `reject`（以及 `false` / `0`）真的不退回、`sync`（以及 `true` / 空）退回本机执行；
    登记表只留代码分得清的两项（`sync`、`reject`）。`NATSExecutor` 本身仍没有被装成命令路由的执行器（只有可观测接口会读它的统计），这是产品决定，没有动。
+   **2026-12-24**：`NATSExecutor` 和这两个键一并删除。
 7. ~~主脑状态文件缺省落在系统临时目录。~~ 现在缺省落 `$GALAXY_DATA_DIR/galaxy_master_brain_state.json`（`core/master_brain_state.py`；显式的 `GALAXY_MASTER_BRAIN_STATE_PATH` 仍优先）。
    旧位置（系统临时目录）的文件不再读取。
    `tests/test_the_two_leftover_multi_machine_defects_stay_fixed.py` 钉住这两条。
@@ -349,6 +349,7 @@ Mesh 区的 worker 启停与对端清单；设备清单走面板 feed（WebSocke
 12. ~~`NATSExecutor` 没有被装成命令路由的执行器。~~ 仍然**不**把它装成**通用**执行器（那会让每条命令先绕 NATS 一圈）；但「目标是主脑名下一台活着的、只挂在 NATS 上的 worker」
     这种目标，命令路由的设备执行桥此前回「Target … not found」，现在经 `core/nats_dispatch_bridge.py` 交给 `NATSExecutor`（跨设备模式里才问；worker 心跳超时的照旧按没找到处理，不等 30 秒超时）。
     `GALAXY_NATS_EXECUTOR_FALLBACK` / `_TIMEOUT` 两个键于是有了真读者。`tests/test_a_nats_only_worker_can_be_commanded.py` 钉住。
+    **2026-12-24**：真 NATS 上跑出来这条路领不到活、结果也对不上，整个删掉；指向执行端的命令直接走任务派发器（见 `docs/SYSTEM_STATUS.md` 6.52）。
 13. ~~`POST /api/v1/devices/{id}/command` 回「命令已发送」，设备却什么也没做。~~ 真机式实测里查到的：REST 发的是 AIP v3 的 `CONTROL_COMMAND`，
     而 `device_client` 只认命令路由那种 `type=command` —— 前者被当成「未处理的消息类型」丢掉。现在两种形状都执行、都回 `command_result`，
     命令路由发出的消息也带上 `command_id`（设备回的结果靠它对上号）。`tests/test_device_client_plugins.py` 钉住。

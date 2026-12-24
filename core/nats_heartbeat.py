@@ -59,6 +59,7 @@ class NodeHeartbeatSender:
         interval_s: int = _HEARTBEAT_INTERVAL_S,
         stats_fn: Optional[Callable[[], Dict[str, Any]]] = None,
         trace_id: str = "",
+        bus: Any = None,
     ) -> None:
         """
         Args:
@@ -72,7 +73,9 @@ class NodeHeartbeatSender:
                              (keys: cpu_usage_percent, memory_usage_percent, etc.).
             trace_id:        Optional TaskEnvelope trace_id for session correlation.
                              A new UUID is generated when not provided.
+            bus:             The bus to use; the process-wide one by default.
         """
+        self._bus = bus
         self._worker_id = worker_id
         self._device_type = device_type
         self._capabilities = capabilities or []
@@ -87,13 +90,19 @@ class NodeHeartbeatSender:
         self._task: Optional[asyncio.Task] = None
         self._running = False
 
+    def _get_bus(self) -> Any:
+        if self._bus is None:
+            from core.nats_bus import nats_bus
+
+            return nats_bus
+        return self._bus
+
     # ── Lifecycle ────────────────────────────────────────────────────────────
 
     async def register(self) -> dict:
         """Send a one-shot WorkerRegistration message to NATS."""
         try:
-            from core.nats_bus import nats_bus
-
+            nats_bus = self._get_bus()
             if not nats_bus.is_usable():
                 logger.debug(
                     "NodeHeartbeatSender[%s]: 总线不可用,跳过注册",
@@ -155,9 +164,9 @@ class NodeHeartbeatSender:
             except asyncio.CancelledError:
                 pass
         try:
-            from core.nats_bus import nats_bus
             from core.schemas.contracts import WorkerShutdownModel
 
+            nats_bus = self._get_bus()
             if nats_bus.is_usable():
                 # 同上:正确方法名是 publish_legacy_worker_shutdown(WorkerShutdownModel)。
                 await nats_bus.publish_legacy_worker_shutdown(
@@ -180,8 +189,7 @@ class NodeHeartbeatSender:
             await asyncio.sleep(self._interval_s)
 
     async def _send_heartbeat(self) -> None:
-        from core.nats_bus import nats_bus
-
+        nats_bus = self._get_bus()
         if not nats_bus.is_usable():
             return
 

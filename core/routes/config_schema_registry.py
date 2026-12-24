@@ -392,19 +392,6 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "devices",
         "description": "NATS 消息总线的地址（留空 = 用内置总线;接到别的机器上才需要填。只管连哪里，不决定是不是跨设备模式）",
     },
-    "GALAXY_NATS_EXECUTOR_TIMEOUT": {
-        "default": "30",
-        "type": "number",
-        "category": "devices",
-        "description": "NATS 执行器超时(秒 · 默认 30)",
-    },
-    "GALAXY_NATS_EXECUTOR_FALLBACK": {
-        "default": "sync",
-        "type": "select",
-        "category": "devices",
-        "description": "NATS 不可用时怎么办（sync=退回本机执行 · reject=不退回、直接拒绝 · 默认 sync）",
-        "options": ["sync", "reject"],
-    },
     "GALAXY_CROSS_DEVICE_ENABLED": {
         "default": "false",
         "type": "boolean",

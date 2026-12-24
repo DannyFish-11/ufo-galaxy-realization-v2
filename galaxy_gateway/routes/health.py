@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends
 from starlette.requests import Request
 from starlette.responses import Response
 
+from core.url_redaction import safe_endpoint
 from core.version import __version__
 from galaxy_gateway.dependencies import get_llm_router_instance, get_nats_adapter, get_openclawd, get_websocket_manager
 
@@ -54,7 +55,7 @@ async def nats_health(request: Request, nats=Depends(get_nats_adapter)):
             adapter_stats = {"error": str(exc)}
 
     connected = bus_stats.get("connected", False)
-    nats_url = os.getenv("GALAXY_NATS_URL", "nats://localhost:4222")
+    nats_url = safe_endpoint(os.getenv("GALAXY_NATS_URL") or "nats://localhost:4222")
     return {
         "status": "connected" if connected else "disconnected",
         "required": True,

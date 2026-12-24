@@ -62,7 +62,7 @@ Date: 2026-01-22
 import asyncio
 import logging
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 from core.device_types import DeviceType
 from galaxy_gateway.device_router import device_router

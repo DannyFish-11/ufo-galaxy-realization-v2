@@ -185,14 +185,7 @@ class MemberResult:
     error: Optional[str] = None
 
     def to_dict(self) -> Dict:
-        return {
-            "member": self.member.to_dict(),
-            "result": self.result,
-            "latency_ms": self.latency_ms,
-            "tokens": self.tokens,
-            "success": self.success,
-            "error": self.error,
-        }
+        return {**vars(self), "member": self.member.to_dict()}
 
 
 @dataclass
@@ -206,6 +199,11 @@ class TeamResult:
     synthesized: str
     total_latency_ms: float = 0.0
     total_tokens: int = 0
+
+    @property
+    def success(self) -> bool:
+        """有成员做成了、也有话可答,才算成。"""
+        return bool(self.synthesized) and any(mr.success for mr in self.member_results)
 
     def to_dict(self) -> Dict:
         return {
@@ -1033,7 +1031,11 @@ class TeamManager:
 
     def __init__(self, agent_factory=None, llm_router=None):
         self._factory = agent_factory
-        self._router = llm_router
+        # 组队要逐个看有哪些云端 API、各自挑模型:这些只有执行层的路由器有,门面(UnifiedLLMRouter)没有。
+        # 主线传进来的正是门面 —— 此前凡是走到组队的话,都回「'UnifiedLLMRouter' object has no attribute 'providers'」
+        from core.unified.llm_router import UnifiedLLMRouter
+
+        self._router = llm_router.get_execution_backend() if isinstance(llm_router, UnifiedLLMRouter) else llm_router
         self.teams: Dict[str, AgentTeam] = {}
         logger.info("TeamManager 已初始化")
 

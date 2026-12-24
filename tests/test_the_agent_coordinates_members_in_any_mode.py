@@ -310,7 +310,11 @@ async def test_the_launcher_starts_lan_discovery_in_local_mode_and_explains_the_
 
     lan = ("局域网发现", "已发布 _galaxy._tcp", "ok")
     tailnet = SimpleNamespace(wanted=lambda: False, start_lan_discovery=lambda: lan)
-    svc = SimpleNamespace(tailnet=tailnet, start_tailscale=AsyncMock(side_effect=AssertionError("不该去入网")))
+    svc = SimpleNamespace(
+        config=SimpleNamespace(web_ui_port=9000),
+        tailnet=tailnet,
+        start_tailscale=AsyncMock(side_effect=AssertionError("不该去入网")),
+    )
     rows = await _network_rows(svc, cross_device=False)
     assert lan in rows
     assert any(r[0] == "Tailscale" and r[2] == "info" for r in rows), rows
@@ -322,7 +326,9 @@ async def test_a_configured_headscale_joins_the_tailnet_in_local_mode(mode):
 
     lan = ("局域网发现", "已发布", "ok")
     tailnet = SimpleNamespace(wanted=lambda: True, start_lan_discovery=lambda: lan, not_on_tailnet_details=lambda: [])
-    svc = SimpleNamespace(tailnet=tailnet, start_tailscale=AsyncMock(return_value="100.64.0.7"))
+    svc = SimpleNamespace(
+        config=SimpleNamespace(web_ui_port=9000), tailnet=tailnet, start_tailscale=AsyncMock(return_value="100.64.0.7")
+    )
     rows = await _network_rows(svc, cross_device=False)
     assert ("Tailscale", "100.64.0.7", "ok") in rows
     svc.start_tailscale.assert_awaited_once()

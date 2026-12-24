@@ -130,7 +130,9 @@ class MQTTAdapter(TransportAdapter):
             return {"success": False, "error": "MQTT not connected"}
 
         try:
-            payload = json.dumps(message, ensure_ascii=False, default=str) if isinstance(message, dict) else str(message)
+            payload = (
+                json.dumps(message, ensure_ascii=False, default=str) if isinstance(message, dict) else str(message)
+            )
             result = self._client.publish(down_topic(target), payload, qos=1)
             return {"success": result.rc == 0, "via": "mqtt"}
         except Exception as e:

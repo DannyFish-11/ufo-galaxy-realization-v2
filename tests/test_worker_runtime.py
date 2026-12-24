@@ -35,8 +35,14 @@ class _FakeBus:
         self._connected = True
         return {"success": True}
 
-    async def publish_worker_registration(self, model):
+    async def publish_legacy_worker_registration(self, model):
         self.registered = model
+        return {"success": True}
+
+    async def publish_legacy_heartbeat(self, hb):
+        return {"success": True}
+
+    async def publish_legacy_worker_shutdown(self, model):
         return {"success": True}
 
     async def subscribe_task_dispatches(self, worker_id, callback):
@@ -100,7 +106,21 @@ class TestExecuteDispatch:
     def test_missing_fields_fail_cleanly(self):
         w = wr.WorkerRuntime(worker_id="w1", nats_bus=_FakeBus())
         res = asyncio.run(w.execute_dispatch({"task_id": "t2"}))
-        assert res.status == "failed" and "node_id/action" in res.error
+        assert res.status == "failed" and "call_node" in res.error and "node_id" in res.error
+
+    def test_the_action_it_registers_is_the_one_it_answers_to(self, monkeypatch):
+        """任务派发器按能力挑执行端:登记的 call_node 得真能用。"""
+        got = {}
+
+        async def _invoke(node_id, action, params, **kw):
+            got.update(node_id=node_id, action=action, params=params)
+            return _OkResult()
+
+        monkeypatch.setattr("core.node_invocation.invoke_node", _invoke)
+        w = wr.WorkerRuntime(worker_id="w1", nats_bus=_FakeBus())
+        call = {"node_id": "Node_06_Filesystem", "action": "list", "params": {"path": "/"}}
+        res = asyncio.run(w.execute_dispatch({"task_id": "c1", "action": "call_node", "params": call}))
+        assert res.status == "completed" and got == call
 
     def test_invoke_exception_becomes_failed_result(self, monkeypatch):
         async def _boom(*a, **k):

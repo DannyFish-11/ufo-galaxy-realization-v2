@@ -11,7 +11,7 @@ MCP/技能/节点;资源表里从没放进过设备。这里不把几百个 ``de
     devices__invoke          调某台设备的一个动作(按它是原生/桥接/驱动节点/MCP 驱动分别路由)
     devices__delegate        把一整段目标交给装了桥接 Agent 的设备(它自己的本地循环)去做,等它的结果
     devices__plan            多步计划:每步用哪台设备、依赖哪几步 → 分层执行(同层并行、同一台设备串行)
-    devices__invite          邀请一台新设备,按那台设备上跑什么分:App(配对码)/ 电脑客户端、载体(配对码 + 一条命令)/ worker
+    devices__invite          邀请一台新设备,按那台设备上跑什么分:App(配对码)/ 电脑客户端、载体、worker(配对码 + 一条命令)
     devices__acquire_driver  没有接入路径的候选:装一个 MCP 驱动(GitHub),或让模型写一个
     devices__bind_driver     把某个 MCP 工具认作这个候选的驱动,接入为成员
 
@@ -28,6 +28,7 @@ import logging
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from core import nats_dispatch_bridge
 from core.device_boundaries import one_at_a_time
 from core.device_onboarding.gateway_address import gateway_http_base
 from core.device_onboarding.models import CandidateStatus, HumanStep
@@ -90,7 +91,9 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
     _fn(
         "devices__invoke",
         "Run one action on a member device (see its capabilities in devices__list). Routed by how the device "
-        "is attached (native app, Home Assistant, driver node, MCP driver); permission gates still apply.",
+        "is attached (native app, Home Assistant, driver node, MCP driver); permission gates still apply. device_id "
+        "may also be a worker from devices__list ('worker:<name>' or 'worker:any'): several jobs can be sent to "
+        "workers at once.",
         {
             "device_id": {"type": "string"},
             "action": {"type": "string"},
@@ -125,7 +128,8 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
     _fn(
         "devices__plan",
         "Run a multi-step plan across devices. You write the steps: each step uses one device and either one "
-        "action (like devices__invoke) or a whole goal (like devices__delegate), and may depend on earlier steps. "
+        "action (like devices__invoke, workers included) or a whole goal (like devices__delegate), and may depend on "
+        "earlier steps. "
         "Steps whose dependencies are done run together; one device does one thing at a time. Returns each step's "
         "result or why it failed; steps that depend on a failed one are not run. If something failed, decide "
         "yourself: send a new plan with just the remaining steps, use another device, or ask the user. "
@@ -168,9 +172,9 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
         "system on the LAN, joins the private network, starts on login, and you will be told in the conversation "
         "when it connects. carrier: a computer, Linux server or cloud host that takes an agent from you and carries "
         "out whole goals there (files in its own work folder, code only in a sandbox) — returns a pairing command; "
-        "once it connects you can devices__delegate to it. worker: a headless machine that only runs code jobs — it "
-        "joins the message bus and starts taking jobs on its own, so it needs no onboarding and does not appear in "
-        "the device list.",
+        "once it connects you can devices__delegate to it. worker: a headless machine with Docker that only runs "
+        "code jobs in a sandbox — returns a pairing command; once approved it shows up under 'workers' in "
+        "devices__list and takes jobs through devices__invoke / devices__plan. Needs 任务派发 switched on.",
         {
             "kind": {"type": "string", "enum": ["app", "client", "carrier", "worker"]},
             "network": {"type": "boolean", "description": "app only: also return the private-network join steps"},
@@ -279,12 +283,16 @@ def _list(args: Dict[str, Any]) -> Dict[str, Any]:
     for v in views:
         d = udm.get_device(v["device_id"])
         cards.append(build_device_card(v, dict(getattr(d, "metadata", None) or {})))
-    return {
+    out = {
         "success": True,
         "summary": ov["summary"],
         "members": cards,
         "candidates": [_brief_candidate(c) for c in ov["candidates"]],
     }
+    workers = nats_dispatch_bridge.worker_cards()
+    if workers:
+        out["workers"] = workers
+    return out
 
 
 # ── join / ignore / remove ──────────────────────────────────────────────────────
@@ -312,6 +320,11 @@ async def _remove(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
     did = str(args.get("device_id") or "")
     from core.unified.device_manager import get_unified_device_manager
 
+    if did.startswith(nats_dispatch_bridge.PREFIX):
+        stop = await _ask(
+            f"移除执行端「{did.removeprefix(nats_dispatch_bridge.PREFIX)}」(收回它领活的凭据)", session_id
+        )
+        return stop or await nats_dispatch_bridge.remove_worker(did)
     d = get_unified_device_manager().get_device(did)
     if d is None and get_onboarding_service().roster.get(did) is None:
         return {"success": False, "error": f"没有这个成员:{did}"}
@@ -377,6 +390,8 @@ async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
     did = str(args.get("device_id") or "")
     action = str(args.get("action") or "").strip()
     params = dict(args.get("params") or {})
+    if nats_dispatch_bridge.is_worker(did):  # 执行端不是设备:没有屏幕也没有人,活在不联网的沙箱里做
+        return await nats_dispatch_bridge.run_on_worker(did, action, params, session_id=session_id)
     # 边界 1(core/device_boundaries.py):在名册里、连着、开了准入的批准过 —— 不在线的设备不该先去问人要不要做
     stop = member(did)
     if stop:
@@ -499,27 +514,34 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             ),
         }
     if kind == "worker":
-        try:
-            grant = issue_join_key()
-        except JoinUnavailable as exc:
-            return {"success": False, "error": f"签不出进网钥匙:{exc.reason}", "how_to_fix": exc.how_to_fix}
-        from core.tailnet_self_join import current_state, join_command_for
+        # 执行端:没有屏幕、只跑代码的机器。同一条配对链;批准之后拿到的是总线上它自己那一份、只能领活的凭据
+        from core.master_brain import master_brain_enabled
 
-        ips = current_state().get("ips") or []
-        nats = f"nats://{ips[0]}:4222" if ips else "nats://<这台电脑的 100.x 地址>:4222"
-        join = join_command_for("linux", grant)["command"]
-        # worker 没有发布好的镜像:与 docker-compose.yml 的 galaxy-worker 一样,从本仓库 worker/ 构建。
-        worker = (
-            "cd <本仓库>/worker && docker build -t galaxy-worker . && "
-            f"docker run -d --restart unless-stopped --network host -e GALAXY_NATS_URL={nats} galaxy-worker"
+        if not master_brain_enabled():
+            return {
+                "success": False,
+                "error": "「任务派发」没开,执行端配上了也领不到活",
+                "how_to_fix": "在设置里打开「任务派发」(GALAXY_MASTER_BRAIN_ENABLED),再邀请一次",
+            }
+        card = build_local_card()
+        code, expires_at = get_pairing_code_registry().issue(to_link(card))
+        run = "docker run -v /var/run/docker.sock:/var/run/docker.sock -v galaxy-worker:/data --network host"
+        command = (
+            "docker build -t galaxy-worker worker && "
+            f"{run} --rm galaxy-worker --pair {code} --gateway {gateway_http_base(card)} --no-run && "
+            f"{run} -d --restart unless-stopped --name galaxy-worker galaxy-worker"
         )
         return {
             "success": True,
             "human_step": HumanStep.RUN_COMMAND.value,
-            "commands": [join, worker],
-            "tell_user": "在那台电脑上先执行第一条(进自建内网;钥匙 10 分钟内有效、只能用一次),"
-            "再在它上面的本仓库副本里执行第二条(启动执行 worker)。起来之后它自己上消息总线、"
-            "开始领计算任务 —— 不用再接入一次。它是干活的机器,不进设备列表",
+            "code": code,
+            "expires_at": expires_at,
+            "commands": [command],
+            "tell_user": (
+                f"在那台机器上(要有 Docker 和本仓库的副本)的仓库目录里执行:{command} 。"
+                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」。"
+                "它得能连到这台电脑:同一个局域网,或者两边都在内网里。它只领代码任务,在不联网的沙箱里跑;连上时我会在这里告诉你。"
+            ),
         }
     return {"success": False, "error": "kind 只能是 app / client / carrier / worker"}
 
@@ -614,8 +636,11 @@ async def dispatch_devices_tool(action: str, arguments: Dict[str, Any], *, sessi
         if action == "remove":
             return await _remove(args, session_id)
         if action == "invoke":
+            did = str(args.get("device_id") or "")
+            if nats_dispatch_bridge.is_worker(did):  # 同时做几件由执行端自己定,不进「一台设备一件事」的队列
+                return await _invoke(args, session_id)
             # 边界 5:同一台设备一次只做一件事(每台设备一个队列),不同设备照样并行;一定有结果
-            return await one_at_a_time(str(args.get("device_id") or ""), lambda: _invoke(args, session_id))
+            return await one_at_a_time(did, lambda: _invoke(args, session_id))
         if action == "delegate":
             from core.phone_bridge import DEFAULT_DELEGATE_TIMEOUT_S, delegate
 

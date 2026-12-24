@@ -452,8 +452,8 @@ def normalize_action_in_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     Fields inspected (at most one level deep):
 
-    * ``payload["command"]``  — top-level command key used when dispatching :attr:`~galaxy_gateway.protocol.aip_v3.MessageType.COMMAND`
-      messages.
+    * ``payload["command"]``  — top-level command key used when dispatching
+      :attr:`~galaxy_gateway.protocol.aip_v3.MessageType.COMMAND` messages.
     * Each item in ``payload["commands"]`` that is a dict — the ``tool_name``
       key of each :class:`~galaxy_gateway.protocol.aip_v3.Command`-like object.
 

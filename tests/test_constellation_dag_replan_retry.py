@@ -132,3 +132,24 @@ def test_evolver_retry_budget_reset_between_orchestrations():
     res = asyncio.run(_run(rt, orch2, [a2]))
     assert a2.status == SubTaskStatus.SUCCESS, "重试预算未按编排重置(残留计数污染)"
     assert res.status == OrchestrationStatus.SUCCESS
+
+
+def test_a_stuck_step_does_not_hold_up_steps_that_do_not_depend_on_it():
+    """一台设备卡住,跟它没有先后关系的那条线照样往下走,不等同一批的都做完。"""
+    done = []
+
+    class _Slow(_FakeOrchestrator):
+        async def _execute_subtask(self, task, orch_request):
+            await asyncio.sleep(0.4 if task.task_id == "stuck" else 0.01)
+            done.append(task.task_id)
+            return await super()._execute_subtask(task, orch_request)
+
+    steps = [
+        _sub("卡住的", "stuck"),
+        _sub("快的", "a"),
+        _sub("接着快的", "b", ["a"]),
+        _sub("接着卡住的", "c", ["stuck"]),
+    ]
+    res = asyncio.run(_run(ConstellationRuntime(), _Slow({}), steps))
+    assert done == ["a", "b", "stuck", "c"]
+    assert res.status == OrchestrationStatus.SUCCESS

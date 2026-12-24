@@ -108,7 +108,10 @@ class MeshRoutingAdapter(TransportAdapter):
                     continue
                 host, port = detail.get("host"), detail.get("port")
                 if host and port:
-                    current[did] = (str(host), int(port))
+                    # 邻居按它自己在 mesh 里的名字记(广播里的 device_id):还没接入的中继在 UCM 里用的是发现身份,
+                    # 按那个记,它转来的帧就对不上号,回程没有路
+                    name = str((detail.get("properties") or {}).get("device_id") or did)
+                    current[name] = (str(host), int(port))
             for nid, hp in current.items():
                 if nid not in self._neighbors:
                     self.add_neighbor(nid, *hp)
@@ -359,6 +362,8 @@ class MeshRoutingAdapter(TransportAdapter):
         sender = p.get("sender_id")
         if not originator or not target or sender is None:
             return
+        if sender not in self._neighbors:
+            self.refresh_neighbors_from_discovery()  # 刚出现的邻居:不等下一次周期刷新
         # 逆向路由：回 originator 走 RREQ 进来的那个邻居
         if sender in self._neighbors and originator != self.node_id:
             await self._routing_table.add_route(originator, sender, hop_count, int(p.get("originator_seq", 0)))

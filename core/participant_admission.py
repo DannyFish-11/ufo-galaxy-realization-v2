@@ -56,18 +56,27 @@ _POSTURES: Tuple[str, ...] = ("join_runtime", "control_only")
 # ---------------------------------------------------------------------------
 
 
+#: 帧里装登录凭证的字段,先认的在前
+_TOKEN_FIELDS = ("_ingress_transport_token", "token", "auth_token", "api_token", "authorization")
+
+
+def drop_credentials(message: Dict[str, Any]) -> None:
+    """认过人之后把凭证从帧里拿掉(就地)。
+
+    帧往后会被当作设备的话原样交给模型、记进会话、镜像到消息总线;此前不经 WebSocket 的设备每帧都带令牌,
+    这枚令牌就跟着命令结果进了模型的上下文(2026-12-24 多设备实测)。
+    """
+    payload = message.get("payload")
+    for part in (message, payload if isinstance(payload, dict) else {}):
+        for field_name in _TOKEN_FIELDS:
+            part.pop(field_name, None)
+
+
 def extract_ingress_token(message: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
     """Extract device-ingress auth token from canonical and compat fields."""
-    token_fields = (
-        "_ingress_transport_token",
-        "token",
-        "auth_token",
-        "api_token",
-        "authorization",
-    )
     payload = message.get("payload") if isinstance(message.get("payload"), dict) else {}
 
-    for field_name in token_fields:
+    for field_name in _TOKEN_FIELDS:
         raw = message.get(field_name)
         if raw is None:
             raw = payload.get(field_name)

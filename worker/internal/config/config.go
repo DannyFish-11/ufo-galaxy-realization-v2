@@ -1,51 +1,70 @@
 // Package config provides worker configuration from environment variables.
 //
-// Environment variables (constraint C5 — GALAXY_* prefix):
-//
-//	GALAXY_NATS_URL       — NATS server URL (default: nats://localhost:4222)
-//	GALAXY_WORKER_ID      — Worker identifier (default: auto-generated UUID)
-//	GALAXY_WORKER_TYPE    — Device type (default: linux)
-//	GALAXY_WORKER_PORT    — Health check HTTP port (default: 8300)
-//	GALAXY_HEARTBEAT_SEC  — Heartbeat interval in seconds (default: 10)
-//	GALAXY_MAX_CONCURRENT — Maximum concurrent tasks (default: 4)
+//	GALAXY_NATS_URL       — message bus address, login included; not needed after pairing
+//	GALAXY_WORKER_ID      — worker identifier (default: made once and remembered)
+//	GALAXY_WORKER_TYPE    — device type (default: linux)
+//	GALAXY_WORKER_PORT    — health check HTTP port (default: 8300)
+//	GALAXY_WORKER_STATE   — where pairing is remembered (default: ~/.galaxy/worker.json)
+//	GALAXY_HEARTBEAT_SEC  — heartbeat interval in seconds (default: 10)
+//	GALAXY_MAX_CONCURRENT — how many jobs run at once (default: 4)
 package config
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 
-	"github.com/google/uuid"
+	"github.com/ufo-galaxy/agentic-os/worker/internal/pairing"
 )
+
+// Version is reported when the worker registers.
+const Version = "2.0.0"
 
 // Config holds all worker configuration.
 type Config struct {
-	NATSURL        string
-	WorkerID       string
-	DeviceType     string
-	Hostname       string
-	HealthPort     int
-	HeartbeatSec   int
-	MaxConcurrent  int
-	DockerEnabled  bool
-	WorkerVersion  string
+	NATSURL       string
+	WorkerID      string
+	DeviceType    string
+	Hostname      string
+	HealthPort    int
+	HeartbeatSec  int
+	MaxConcurrent int
 }
 
-// Load reads configuration from environment variables.
+// Load reads configuration from environment variables, then from what pairing left behind.
 func Load() *Config {
 	hostname, _ := os.Hostname()
-
-	c := &Config{
-		NATSURL:       envOr("GALAXY_NATS_URL", "nats://localhost:4222"),
-		WorkerID:      envOr("GALAXY_WORKER_ID", "worker-"+uuid.New().String()[:8]),
-		DeviceType:    envOr("GALAXY_WORKER_TYPE", "linux"),
-		Hostname:      hostname,
-		HealthPort:    envInt("GALAXY_WORKER_PORT", 8300),
-		HeartbeatSec:  envInt("GALAXY_HEARTBEAT_SEC", 10),
-		MaxConcurrent: envInt("GALAXY_MAX_CONCURRENT", 4),
-		DockerEnabled: envBool("GALAXY_DOCKER_ENABLED", true),
-		WorkerVersion: "1.0.0",
+	path := pairing.Path()
+	state := pairing.Load(path)
+	id := os.Getenv("GALAXY_WORKER_ID")
+	if id == "" {
+		if state.WorkerID == "" {
+			state.WorkerID = pairing.NewWorkerID()
+			_ = pairing.Save(path, state) // without it the next start is a new name, nothing worse
+		}
+		id = state.WorkerID
 	}
-	return c
+	bus := os.Getenv("GALAXY_NATS_URL")
+	if bus == "" {
+		bus = state.NATSURL
+	}
+	if bus == "" {
+		bus = "nats://localhost:4222"
+	}
+	return &Config{
+		NATSURL: bus, WorkerID: id, DeviceType: envOr("GALAXY_WORKER_TYPE", "linux"), Hostname: hostname,
+		HealthPort: envInt("GALAXY_WORKER_PORT", 8300), HeartbeatSec: envInt("GALAXY_HEARTBEAT_SEC", 10),
+		MaxConcurrent: envInt("GALAXY_MAX_CONCURRENT", 4),
+	}
+}
+
+// SafeURL is the bus address without the login, for logs.
+func (c *Config) SafeURL() string {
+	u, err := url.Parse(c.NATSURL)
+	if err != nil || u.Host == "" {
+		return "(invalid address)"
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func envOr(key, fallback string) string {
@@ -56,20 +75,8 @@ func envOr(key, fallback string) string {
 }
 
 func envInt(key string, fallback int) int {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
-	}
-	return fallback
-}
-
-func envBool(key string, fallback bool) bool {
-	if v := os.Getenv(key); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err == nil {
-			return b
-		}
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil && n > 0 {
+		return n
 	}
 	return fallback
 }

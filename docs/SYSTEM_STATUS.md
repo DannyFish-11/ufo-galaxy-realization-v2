@@ -491,7 +491,7 @@ python scripts/check_assessment_freshness.py
 | 去向 | 数量 | 在哪 |
 |---|---|---|
 | **删**（没有任何代码在读，面板上有一行、改了没有任何效果） | 7 | `UFO_NODE_HOST`、`MAIN_REPO_URL`、`GALAXY_MARKET_STORE_DIR`（技能市场 `core/api_market.py` 早已删除；技能走 `skills/` + `/api/v1/protocols/skills`，与它无关）、`GALAXY_MAX_CONTEXT_TOKENS`，以及每设备令牌注册表被删之后留下的 `GALAXY_DEVICE_TOKEN_STORE` / `_RETENTION_DAYS` / `_MAX_RECORDS` |
-| **内置**（有一个对的默认，人填错只会弄坏） | 89 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
+| **内置**（有一个对的默认，人填错只会弄坏） | 88 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
 | **对话里调**（人会说的是效果，不是去找一行设置） | +7 | 并进 `core/tuning.py`：开源优先、多模型合议、模型驻留时长、两个听写模型大小、两个音色名（共 102 个：86 数字 / 14 档位 / 2 名字）。音色名只收字母数字 `._-`，开关与档位只收登记的几档 |
 | **只在跨设备模式下才列** | 15 | 总线 / 联邦 / 打洞与中继 / 设备名 / 网格口令……判模式只认 `core.system_mode.cross_device_requested()` |
 | **留着**（账号与令牌、你自己的地址与位置、权限与安全、隐私取舍、会删数据的保留类） | 其余 | 面板 |
@@ -1912,6 +1912,28 @@ CI 4 个分片里 2 个全绿、另 2 个各红 1 条（就是上面最后一条
 - 蓝牙没动：没有任何地方会去扫描、连接一台蓝牙设备，也没有硬件可验。DBus / CAN / 串口只发不收。
 - 验证：`tests/test_every_protocol_uses_the_same_ingress.py`（真 TCP / UDP / Tailscale 监听口 / 经第三个节点转发的 mesh / 小型 MQTT 代理）、
   `tests/test_device_status_is_neither_leaked_nor_stale.py`；真后端逐个 GET 接口比对，主人看过之后没令牌能拿到的是 0 个。没有验证：真 tailnet、真手机。
+
+### 6.52 2026-12-24：把整套跨设备真跑起来（mesh 协调、NATS 派活、DAG 排步骤）
+
+做法：真后端 + 真 `nats-server` + 五台各说一种协议的设备（WebSocket / TCP / UDP / MQTT / 隔着一台中继、中心直接连不上的 mesh 设备）+ 一台按配对流程接入的 Go 执行端；模型是固定应答的替身。
+
+| 跑了什么 | 改之前 | 现在 |
+|---|---|---|
+| 没有任何凭据的人连总线 | 连得上，发一条派发中心就真去调节点 | 被拒（Authorization Violation）；执行端只能碰自己的那几个主题 |
+| Go 执行端 | 编不过；编过了也领不到活、交回的结果对不上格式 | 配对 → 批准 → 领活 → 沙箱里跑 → 交结果；移除后当场断开并退出 |
+| 智能体用执行端 | 设备名单里没有它，派给它回 not found | `devices__list` 里有；`devices__invoke` / `devices__plan` 直接用 |
+| 六台混排的 7 步计划 | — | 全部做成，2.5 秒，没有先后的同时做 |
+| 做到一半有台设备掉线 | 等满 31 秒，无关的步骤也陪着等 | 7.6 秒收手并说明「做没做完不知道」；无关的步骤 1 秒就开始 |
+| 隔着中继的设备 | 回程没路（中继按发现身份记，对不上它在 mesh 里的名字） | 通 |
+| 不走 WebSocket 的设备回结果 | 登录令牌跟着结果进了模型上下文 | 认过人就从帧里拿掉 |
+| 对它说「让所有设备同时……并行」 | `'UnifiedLLMRouter' object has no attribute 'providers'` | 一个 Agent 用设备工具排；真要组队的也修通了 |
+| `galaxy.mesh / signals / webrtc / ack` 四类总线消息 | 没有流兜着，发一条失败一条 | `GALAXY_COORDINATION` 流；体检也查 |
+| 用 `--port` 启动 | 局域网广播的还是 9000 | 广播实际端口 |
+
+- 删掉 `NATSExecutor` 与 `GALAXY_NATS_EXECUTOR_*` 两个键：第二套派发，只被一个从未发生的情形用到；现在只有任务派发器这一条。
+- **查清但没动**：`staged_mesh` 那条「mesh 会话」协调要求一个会话里有两台以上的参与者，而每台设备登记时各开各的单人会话，所以从来没有哪句话走到它；
+  `core/device_worker_convergence.py`、`core/mesh_nats_fusion.py` 从没拿到过总线对象，一条消息也没发过。现在真正做协调的是「计划（DAG）+ mesh 多跳路由 + NATS 派活」。接还是删，等所有者定。
+- 没有验证：真 tailnet、真手机 / 手表、蓝牙、执行端的 Docker 镜像（这里拉不到 Alpine 的软件源，用本机编译的二进制跑的）。
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 

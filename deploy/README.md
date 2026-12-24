@@ -18,6 +18,8 @@ deploy/
 │   ├── full.yml                   ← Full system (all 130 nodes + infra, profile-driven)
 │   ├── kimi.yml                   ← Legacy Kimi infrastructure surface
 │   └── production.yml             ← Production deployment (24/7, monitoring, resource limits)
+├── nats/
+│   └── local.conf                 ← NATS for a compose run without the launcher (no generated credentials)
 └── scripts/
     ├── deploy.sh                  ← Production deployment helper
     └── start_unified.sh           ← Extended dev bootstrap with env setup

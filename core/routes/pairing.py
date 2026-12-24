@@ -112,6 +112,20 @@ async def _tailnet_join_for(tailnet: str, device_id: str = "") -> Dict[str, obje
     return {"tailnet_join": grant.to_dict()}
 
 
+async def _bus_access_for(worker_id: str) -> Dict[str, Any]:
+    """给一台执行端发它在消息总线上的凭据;没开任务派发就说清楚,不发一份用不上的。"""
+    from core.master_brain import master_brain_enabled
+    from core.nats_access import bus_port, grant_worker
+
+    if not master_brain_enabled():
+        return {"error": "这台电脑没有打开「任务派发」"}
+    try:
+        return {"port": bus_port(), **await asyncio.to_thread(grant_worker, worker_id)}
+    except (OSError, ValueError) as exc:
+        logger.warning("执行端 %s 的总线凭据没发成:%s", worker_id, exc)
+        return {"error": "这台电脑没能发出总线凭据,原因见它的日志"}
+
+
 async def _cut_off(device_id: str) -> None:
     """不再信任这台设备:作废签给它的全部令牌,并断开它此刻的连接。
 
@@ -122,6 +136,9 @@ async def _cut_off(device_id: str) -> None:
     from core.unified.connection_manager import get_unified_connection_manager
 
     revoke_subject(device_id)
+    from core.nats_access import revoke_worker
+
+    await asyncio.to_thread(revoke_worker, device_id)  # 是执行端的话,它在消息总线上的凭据一并收回
     await get_unified_connection_manager().close_device(device_id, code=4401, reason="device_removed")
 
 
@@ -217,9 +234,12 @@ async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
         note=req.note or None,
     )
 
-    # 能力令牌:作用域由信任级别推导,与信任同源,不另立一套权限。
+    # 能力令牌:作用域由信任级别推导,与信任同源,不另立一套权限。执行端(worker)不走设备通道,不签:
+    # 它要的是总线上自己那一份、只能领活的凭据。
     token: Optional[str] = None
-    scopes = _scopes_for_trust(rec.trust)
+    is_worker = str(req.device_type).lower() == "worker"
+    scopes = [] if is_worker else _scopes_for_trust(rec.trust)
+    bus_fields = {"bus": await _bus_access_for(subject)} if is_worker and _scopes_for_trust(rec.trust) else {}
     if scopes:
         try:
             from core.capability_token import issue_token
@@ -263,6 +283,7 @@ async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
             "candidates": card.candidates,
             "gateway_device_id": card.device_id,
             **tailnet_fields,
+            **bus_fields,
         }
     )
 

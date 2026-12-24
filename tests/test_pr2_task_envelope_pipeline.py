@@ -7,7 +7,6 @@ PR-2 smoke tests — 核心链路统一为 TaskEnvelope
 1. CommandRouter.dispatch (compat layer) — 接收 CommandRequest 后内部转换为
    TaskEnvelope 并成功执行（向后兼容）。
 2. CommandRouter.route_envelope (primary path) — 直接接收 TaskEnvelope 并成功执行。
-3. NATSExecutor — 从 params 中提取 _galaxy_task_id / _galaxy_trace_id，不生成新 UUID。
 4. DeviceRouter.dispatch_task — 内部使用 TaskEnvelope + route_envelope（不再使用
    CommandRequest + dispatch）。
 5. AgentBridge.handoff — 使用 task_id 作为去重键（当 contract.task_id 不为空）。
@@ -122,7 +121,7 @@ class TestRouteEnvelopePrimaryPath:
 
     @pytest.mark.asyncio
     async def test_route_envelope_propagates_galaxy_metadata_to_executor(self):
-        """_dispatch_to_device injects _galaxy_task_id into params for NATSExecutor."""
+        """_dispatch_to_device injects _galaxy_task_id into params for the executor."""
         executor = _make_mock_executor()
         router = self._make_router(executor)
 
@@ -222,38 +221,6 @@ class TestDispatchCompatLayer:
         # CommandResult has a targets dict
         assert req.request_id in router._results or cmd_result is not None
 
-
-# ---------------------------------------------------------------------------
-# 3. NATSExecutor — uses envelope identifiers from params
-# ---------------------------------------------------------------------------
-
-
-class TestNATSExecutorEnvelopeIds:
-    """PR-2: NATSExecutor extracts _galaxy_task_id/_galaxy_trace_id from params."""
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_extracts_ids(self):
-        from core.command_router import NATSExecutor
-
-        captured_dispatches = []
-
-        async def _mock_nats_publish(task):
-            captured_dispatches.append(task)
-            return {"success": False}  # force fallback
-
-        async def _fallback(target, command, params):
-            return {"fallback": True, "target": target}
-
-        executor = NATSExecutor(fallback_executor=_fallback, fallback_enabled=True)
-        # Call with _galaxy_task_id / _galaxy_trace_id injected by _dispatch_to_device
-        params = {
-            "_galaxy_task_id": "my-envelope-task",
-            "_galaxy_trace_id": "my-envelope-trace",
-            "some_param": "value",
-        }
-        result = await executor("device_z", "run", params)
-        # Fallback is used since NATS is not connected
-        assert result.get("fallback") is True
         # The original some_param should still flow through (no mutation of original)
         # The _galaxy_* keys should have been consumed (not forwarded)
 

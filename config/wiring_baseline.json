@@ -219,7 +219,6 @@
     "query_elements",
     "query_routable_executors_for_task",
     "readiness_label",
-    "reconnect_device",
     "record_candidate_diff",
     "record_decision_event",
     "record_delegated_execution_signal",

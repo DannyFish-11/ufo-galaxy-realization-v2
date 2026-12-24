@@ -149,7 +149,9 @@ class _Device:
             self.done.append(m["command"])
             extra = {"token": self.token} if self.every_frame_signed else {}
             result = {"success": True, "by": self.id}
-            self.send(self.frame("command_result", command_id=m["command_id"], result=result, status="success", **extra))
+            self.send(
+                self.frame("command_result", command_id=m["command_id"], result=result, status="success", **extra)
+            )
         else:
             self.seen.put(m)
 
@@ -344,12 +346,15 @@ def _status(device_id):
 
 @pytest.mark.parametrize("kind", list(KINDS))
 def test_a_device_that_only_speaks_this_protocol_joins_and_takes_commands(center, kind):
-    dev = KINDS[kind](center.net, f"dev-{kind.replace('_', '-')}", _pair(center, f"dev-{kind.replace('_', '-')}")).connect()
+    dev = KINDS[kind](
+        center.net, f"dev-{kind.replace('_', '-')}", _pair(center, f"dev-{kind.replace('_', '-')}")
+    ).connect()
     dev.register()
     assert _connected(dev.id) and _status(dev.id) in ("online", "connected")
     out = _command(center, dev.id)
     assert out.success, out.error
     assert dev.done == ["click"]
+    assert dev.token not in repr(out), "登录凭证只用来认人,不能跟着结果进模型的上下文"
     dev.close()
 
 

@@ -676,72 +676,78 @@ class ConstellationRuntime:
         # 被重置的任务——DAG 演化 replan 形同虚设,后续层依赖它的任务被误判
         # "前置依赖失败,已跳过",最终结果里还留着 status=pending、error 为空的
         # 任务,操作者看不到真实失败,重试也从未发生。
-        # 现在每一轮都从(可能已演化的)decomposition 重新推导"就绪任务"
+        # 现在每做完一个都从(可能已演化的)decomposition 重新推导"就绪任务"
         # (PENDING 且依赖全 SUCCESS),直到没有任何就绪任务可跑为止,自然覆盖
         # 重置→重跑;replan 次数由 evolver 按 max_replan_attempts 收口,保证终止。
         task_map = _rebuild_task_map()
-        # 轮数安全上限:每轮至少推进一个任务(→SUCCESS/FAILED)或耗尽一次重试,
+        # 次数安全上限:每做完一个就推进一个任务(→SUCCESS/FAILED)或耗尽一次重试,
         # 单任务重试次数有界,故总执行数 ≤ N*(max_replan+1);留足余量兜底防死循环。
         max_rounds = max(1, len(decomposition.subtasks)) * (self._max_replan_attempts + 2) + 10
         rounds = 0
 
-        while rounds < max_rounds:
-            rounds += 1
-            ready = [
-                task
-                for task in decomposition.subtasks
-                if task.status == SubTaskStatus.PENDING and _deps_satisfied(task, task_map)
-            ]
-            if not ready:
-                break
+        # 谁的前置好了就开始谁,不等同一批里别的任务:此前一批一批地等(gather),一台设备卡住或掉线,
+        # 跟它毫无依赖关系的后续步骤也跟着等到它超时(2026-12-24 多设备实测:多等了 30 秒)。
+        running: Dict[asyncio.Task, Any] = {}
+        try:
+            while rounds < max_rounds:
+                busy = {task.task_id for task in running.values()}
+                for task in decomposition.subtasks:
+                    if (
+                        task.status == SubTaskStatus.PENDING
+                        and task.task_id not in busy
+                        and _deps_satisfied(task, task_map)
+                    ):
+                        job = asyncio.ensure_future(orchestrator._execute_subtask(task, orch_request))
+                        running[job] = task
+                if not running:
+                    break
+                finished, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                for job in finished:
+                    rounds += 1
+                    task = running.pop(job)
+                    if job.cancelled() or job.exception() is not None:
+                        task.status = SubTaskStatus.FAILED
+                        task.error = "被取消" if job.cancelled() else str(job.exception())
 
-            round_results = await asyncio.gather(
-                *[orchestrator._execute_subtask(task, orch_request) for task in ready],
-                return_exceptions=True,
-            )
-
-            for task, res in zip(ready, round_results):
-                if isinstance(res, Exception):
-                    task.status = SubTaskStatus.FAILED
-                    task.error = str(res)
-
-                if task.status == SubTaskStatus.SUCCESS:
-                    self._ledger_append(
-                        ledger,
-                        "TASK_COMPLETED",
-                        trace_id=trace_id,
-                        task_id=task.task_id,
-                        source="constellation_runtime",
-                    )
-                elif task.status == SubTaskStatus.FAILED:
-                    self._ledger_append(
-                        ledger,
-                        "TASK_FAILED",
-                        trace_id=trace_id,
-                        task_id=task.task_id,
-                        source="constellation_runtime",
-                        payload={"error": task.error},
-                    )
-                    # DAG evolution: replan on failure(可能把该任务+下游重置为
-                    # PENDING → 下一轮重新就绪重跑;超出重试次数则由 evolver 落
-                    # 终态 FAILED,不再就绪,循环自然收敛)。
-                    if evolver:
-                        decomposition = evolver.on_task_failed(
-                            decomposition,
-                            failed_task_id=task.task_id,
-                            error=task.error,
-                            context={"trace_id": trace_id},
-                        )
+                    if task.status == SubTaskStatus.SUCCESS:
                         self._ledger_append(
                             ledger,
-                            "DAG_EVOLVED",
+                            "TASK_COMPLETED",
                             trace_id=trace_id,
-                            task_id=request_id,
+                            task_id=task.task_id,
                             source="constellation_runtime",
-                            payload={"trigger": "task_failed", "task_id": task.task_id},
                         )
-            # 演化可能改动状态/结构,刷新映射后进入下一轮
-            task_map = _rebuild_task_map()
+                    elif task.status == SubTaskStatus.FAILED:
+                        self._ledger_append(
+                            ledger,
+                            "TASK_FAILED",
+                            trace_id=trace_id,
+                            task_id=task.task_id,
+                            source="constellation_runtime",
+                            payload={"error": task.error},
+                        )
+                        # DAG evolution: replan on failure(可能把该任务+下游重置为 PENDING → 重新就绪重跑;
+                        # 它的下游此刻一定没在跑。超出重试次数则由 evolver 落终态 FAILED,循环自然收敛)。
+                        if evolver:
+                            decomposition = evolver.on_task_failed(
+                                decomposition,
+                                failed_task_id=task.task_id,
+                                error=task.error,
+                                context={"trace_id": trace_id},
+                            )
+                            self._ledger_append(
+                                ledger,
+                                "DAG_EVOLVED",
+                                trace_id=trace_id,
+                                task_id=request_id,
+                                source="constellation_runtime",
+                                payload={"trigger": "task_failed", "task_id": task.task_id},
+                            )
+                # 演化可能改动状态/结构,刷新映射再看还有谁就绪
+                task_map = _rebuild_task_map()
+        finally:
+            for job in running:  # 整件事被取消:还在做的一并停
+                job.cancel()
 
         # 循环收敛后仍处 PENDING 的任务 = 被失败上游永久阻塞、始终没就绪,
         # 如实标 SKIPPED(前置依赖失败),不再留下"假 pending"。

@@ -51,6 +51,8 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
+from core.url_redaction import safe_endpoint
+
 logger = logging.getLogger("Galaxy.API")
 
 _startup_time = _time.time()
@@ -394,7 +396,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
         nats_url = str(
             _posture_nats_url
             if _posture_nats_url is not None
-            else os.environ.get("GALAXY_NATS_URL", "nats://localhost:4222")
+            else safe_endpoint(os.environ.get("GALAXY_NATS_URL") or "nats://localhost:4222")
         )
 
         if connected:
@@ -429,7 +431,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
     async def nats_observability():
         """NATS Bus + MasterBrain topology and statistics (Phase E).
 
-        Returns bus stats, worker topology, recent events, and NATSExecutor stats.
+        Returns bus stats, worker topology and recent events.
         """
         result: dict = {}
 
@@ -454,15 +456,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
         except Exception as exc:
             logger.debug("Fallback triggered: %s", exc)
             result["topology"] = {"error": str(exc)}
-
-        try:
-            from core.command_router import get_nats_executor
-
-            nats_exec = get_nats_executor()
-            result["nats_executor"] = nats_exec.get_stats()
-        except Exception as exc:
-            logger.debug("Fallback triggered: %s", exc)
-            result["nats_executor"] = {"error": str(exc)}
 
         return JSONResponse(result)
 

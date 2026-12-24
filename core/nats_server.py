@@ -138,6 +138,75 @@ def _child_detach_kwargs() -> dict:
     return {}
 
 
+def _process_file() -> str:
+    from core.data_paths import data_path
+
+    return os.path.abspath(data_path("nats_process.json"))
+
+
+def _spawn(args: list) -> subprocess.Popen:
+    """起 nats-server,并记下是哪个进程、怎么起的 —— 名单变了要让它重读,后端重启后也还认得它。"""
+    from core.atomic_json import atomic_write_json
+
+    # 输出接 DEVNULL:没人读的管道写满会把它卡死
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_child_detach_kwargs())
+    atomic_write_json(_process_file(), {"pid": getattr(proc, "pid", 0), "args": args})
+    return proc
+
+
+def _own_server():
+    """本系统起的那个 nats-server(``(psutil.Process, 启动参数)``);没在跑就是 ``None``。"""
+    import json
+
+    import psutil
+
+    try:
+        with open(_process_file(), encoding="utf-8") as fh:
+            saved = json.load(fh)
+        proc = psutil.Process(int(saved["pid"]))
+        # 进程号会被系统重用,认名字
+        return (proc, list(saved["args"])) if proc.name().lower().startswith("nats-server") else None
+    except (OSError, ValueError, KeyError, TypeError, psutil.Error):
+        return None
+
+
+def _stop_process(proc) -> None:
+    import psutil
+
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except psutil.TimeoutExpired:
+        proc.kill()
+    except psutil.Error as exc:
+        logger.debug("nats-server 已经不在了: %s", exc)
+
+
+def reload_config(conf: str) -> bool:
+    """让正在跑的 NATS 重读 ``conf``(谁能连、能碰什么)。没有在跑的返回 ``False``,下次起来就是新的。
+
+    Windows 上 nats-server 收不到重读信号,只能重起(活在磁盘上的 JetStream 里,连着的几秒内自己连回来)。
+    """
+    own = _own_server()
+    if own is not None:
+        proc, args = own
+        if os.name == "nt":
+            _stop_process(proc)
+            _spawn(args)
+        else:
+            import signal
+
+            proc.send_signal(signal.SIGHUP)
+        return True
+    from core.container_runtime import current_runtime, runtime_binary
+
+    binary = runtime_binary(current_runtime())
+    if not binary:
+        return False
+    done = subprocess.run([binary, "kill", "-s", "HUP", "nats"], capture_output=True, timeout=15)
+    return done.returncode == 0
+
+
 class EmbeddedNATSServer:
     """内置NATS服务器"""
 
@@ -171,12 +240,18 @@ class EmbeddedNATSServer:
         except (OSError, asyncio.TimeoutError):
             return False
         try:
-            head = await asyncio.wait_for(r.read(4), timeout=1.0)
-        except (OSError, asyncio.TimeoutError):
+            head = await asyncio.wait_for(r.readline(), timeout=1.0)
+        except (OSError, ValueError, asyncio.TimeoutError):
             head = b""
         finally:
             w.close()
-        return head == b"INFO"
+        if not head.startswith(b"INFO"):
+            return False
+        if b'"auth_required":true' not in head.replace(b" ", b""):
+            logger.warning(
+                "端口 %d 上已有的 NATS 不要凭据,连得到它的人都能派活:停掉它再启动,就会换成带凭据的", self.port
+            )
+        return True
 
     async def start(self) -> bool:
         """启动内置NATS服务器"""
@@ -215,22 +290,18 @@ class EmbeddedNATSServer:
 
         # 启动
         try:
-            # PR-NATS-ARGS: v2.10.x uses JetStream — remove legacy --max_memory_store/--max_file_store flags
-            # PR-NATS-PIPE: redirect stdout/stderr to DEVNULL to prevent pipe buffer deadlock
-            self.process = subprocess.Popen(
+            from core.nats_access import connect_options, write_config
+
+            self.process = _spawn(
                 [
                     "nats-server",
+                    "--config",
+                    await asyncio.to_thread(write_config, str(self.data_dir)),
                     "--addr",
                     self.host,
                     "--port",
                     str(self.port),
-                    "--jetstream",
-                    "--store_dir",
-                    str(self.data_dir),
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                **_child_detach_kwargs(),
+                ]
             )
 
             # 等待启动
@@ -248,7 +319,8 @@ class EmbeddedNATSServer:
                 try:
                     import nats
 
-                    await nats.connect(f"nats://localhost:{self.port}", connect_timeout=1)
+                    url = f"nats://localhost:{self.port}"
+                    await (await nats.connect(url, connect_timeout=1, **connect_options(url))).close()
                     break
                 except Exception:
                     continue
@@ -424,9 +496,7 @@ class EmbeddedNATSServer:
 
     def stop(self):
         """停止内置NATS服务器"""
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=5)
-            except Exception:
-                self.process.kill()
+        own = _own_server()
+        if self.process is not None and own is not None:
+            _stop_process(own[0])
+        self.process = None

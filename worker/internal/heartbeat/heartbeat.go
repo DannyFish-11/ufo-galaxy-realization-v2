@@ -10,36 +10,36 @@ import (
 	"runtime"
 	"time"
 
-	natsclient "github.com/ufo-galaxy/agentic-os/worker/internal/nats"
 	"github.com/ufo-galaxy/agentic-os/worker/internal/executor"
+	natsclient "github.com/ufo-galaxy/agentic-os/worker/internal/nats"
 )
 
 // WorkerHeartbeat mirrors contracts WorkerHeartbeatModel (constraint C12).
 type WorkerHeartbeat struct {
-	WorkerID            string             `json:"worker_id"`
-	Status              string             `json:"status"`
+	WorkerID            string              `json:"worker_id"`
+	Status              string              `json:"status"`
 	Timestamp           *executor.Timestamp `json:"timestamp,omitempty"`
-	ActiveTasks         int                `json:"active_tasks"`
-	QueuedTasks         int                `json:"queued_tasks"`
-	MaxConcurrent       int                `json:"max_concurrent"`
-	CPUUsagePercent     float64            `json:"cpu_usage_percent"`
-	MemoryUsagePercent  float64            `json:"memory_usage_percent"`
-	DiskFreeMB          int64              `json:"disk_free_mb"`
-	RunningContainers   int                `json:"running_containers"`
-	DockerDiskMB        int64              `json:"docker_disk_mb"`
-	TasksCompletedTotal int64              `json:"tasks_completed_total"`
-	TasksFailedTotal    int64              `json:"tasks_failed_total"`
-	UptimeSeconds       int64              `json:"uptime_seconds"`
+	ActiveTasks         int                 `json:"active_tasks"`
+	QueuedTasks         int                 `json:"queued_tasks"`
+	MaxConcurrent       int                 `json:"max_concurrent"`
+	CPUUsagePercent     float64             `json:"cpu_usage_percent"`
+	MemoryUsagePercent  float64             `json:"memory_usage_percent"`
+	DiskFreeMB          int64               `json:"disk_free_mb"`
+	RunningContainers   int                 `json:"running_containers"`
+	DockerDiskMB        int64               `json:"docker_disk_mb"`
+	TasksCompletedTotal int64               `json:"tasks_completed_total"`
+	TasksFailedTotal    int64               `json:"tasks_failed_total"`
+	UptimeSeconds       int64               `json:"uptime_seconds"`
 }
 
 // Emitter sends periodic heartbeats via NATS.
 type Emitter struct {
-	client       *natsclient.Client
-	workerID     string
-	interval     time.Duration
+	client        *natsclient.Client
+	workerID      string
+	interval      time.Duration
 	maxConcurrent int
-	startTime    time.Time
-	getStats     func() (activeTasks, completedTotal, failedTotal int)
+	startTime     time.Time
+	getStats      func() (activeTasks, completedTotal, failedTotal int)
 }
 
 // NewEmitter creates a heartbeat emitter.

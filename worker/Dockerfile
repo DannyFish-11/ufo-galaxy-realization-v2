@@ -6,8 +6,6 @@
 # ── Build stage ────────────────────────────────────────────────────────────
 FROM golang:1.22-alpine AS builder
 
-RUN apk add --no-cache git
-
 WORKDIR /build
 COPY go.mod ./
 COPY go.sum* ./
@@ -21,16 +19,15 @@ FROM alpine:3.19
 
 RUN apk add --no-cache \
     ca-certificates \
-    docker-cli \
-    python3 \
-    nodejs
+    docker-cli
 
 COPY --from=builder /galaxy-worker /usr/local/bin/galaxy-worker
 
 # Health check (constraint C8)
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
-    CMD wget --spider -q http://localhost:8300/health || exit 1
+    CMD wget --spider -q http://127.0.0.1:8300/health || exit 1
 
-EXPOSE 8300
+# Pairing is remembered here; keep it in a volume
+ENV GALAXY_WORKER_STATE=/data/worker.json
 
 ENTRYPOINT ["galaxy-worker"]

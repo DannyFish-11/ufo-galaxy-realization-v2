@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Union
@@ -32,6 +31,7 @@ from core.agent.intent_router import IntentResult
 from core.agent.task_context import task_context
 from core.agent.turn import CONVERSATION_KEY, build_turn
 from core.anticipatory_context import strip_appended_annotations
+from core.collaboration_mode_policy import wants_a_team
 from core.human_wait import run_within
 
 # C阶段 4B: 任务记忆（可选依赖）
@@ -246,18 +246,6 @@ AUTO_AGENT_TRIGGER_KEYWORDS: tuple = (
 # 显式还是隐式"的判定(见 _pick_strategy),内联时无法一眼看出判定依据是哪一组词。
 _FRACTAL_KEYWORDS: tuple = ("fractal", "分型", "递归", "分形", "多层", "深度拆解")
 _SPECIALIZED_KEYWORDS: tuple = ("team", "团队", "并行", "多个", "分工", "异构")
-
-
-#: 人明说要多个 Agent 一起做时才组队。「多个」「大量」「同时」说的多半是事情本身,不是要一队人。
-_TEAM_REQUEST_RE = re.compile(
-    r"swarm|fractal|(?<![a-z])team(?![a-z])|multi-?agent|团队|组队|群体|多智能体|多个?\s*(?:agent|智能体)"
-    r"|分型|分形|递归|深度拆解|并行|分工|异构|高并发",
-    re.IGNORECASE,
-)
-
-
-def wants_a_team(message: str) -> bool:
-    return bool(_TEAM_REQUEST_RE.search(strip_appended_annotations(message or "")))
 
 
 def _estimate_complexity(message: str) -> float:

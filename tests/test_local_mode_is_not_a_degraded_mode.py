@@ -29,6 +29,7 @@ class _Svc:
     def __init__(self, nats):
         self._nats = nats
         self.calls = []
+        self.config = SimpleNamespace(web_ui_port=9000)
         self.tailnet = SimpleNamespace(
             wanted=lambda: False,  # 没配 headscale
             not_on_tailnet_details=lambda: [("Tailscale", "未安装 (LAN 直连模式)", "warn")],

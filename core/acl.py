@@ -205,6 +205,14 @@ class AntiCorruptionLayer:
         """Normalize task result specific fields (truncate large outputs)."""
         out = dict(raw)
 
+        # AIP v3 的 task_result(Python worker、设备)说法和这里的模型不一样:completed、error 是一句话、trace_id 在外层
+        if out.get("status") in ("completed", "goal_completed"):
+            out["status"] = "success"
+        if isinstance(out.get("error"), str):
+            out["error"] = {"message": out["error"]} if out["error"] else None
+        if out.get("trace_id"):
+            out["metadata"] = {**(out.get("metadata") or {}), "trace_id": str(out["trace_id"])}
+
         # Truncate oversized stdout/stderr
         exec_output = out.get("execution_output")
         if isinstance(exec_output, dict):

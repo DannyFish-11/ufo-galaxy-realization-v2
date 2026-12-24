@@ -173,6 +173,25 @@ jobs:
       - name: Check import ordering
         run: isort --check-only core/ tests/ galaxy_gateway/
 
+  edge-worker:
+    # 执行端(worker/,Go):此前没有任何一道门编译过它,一直是编不过的
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: worker/go.mod
+          cache-dependency-path: worker/go.sum
+      - name: Formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Vet and test
+        run: go vet ./... && go test ./...
+
   s6-compat-smoke:
     # PR-S6: Regression & Compatibility Guardrails smoke suite.
     # Runs on every PR to catch legacy→compat→v3 regressions early.

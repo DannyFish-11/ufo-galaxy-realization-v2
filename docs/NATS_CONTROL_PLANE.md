@@ -36,8 +36,6 @@ adapters.
 | `GALAXY_GW_ADAPTER_RETRIES` | Gateway task max retries before DLQ (default: 2) | Optional |
 | `GALAXY_GW_ADAPTER_DLQ_SUBJECT` | Dead-letter subject (default: `galaxy.tasks.deadletter`) | Optional |
 | `GALAXY_HEARTBEAT_INTERVAL` | Node heartbeat interval in seconds (default: 10) | Optional |
-| `GALAXY_NATS_EXECUTOR_FALLBACK` | `true`/`false`: use local executor when NATS unavailable (default: `true`) | Optional |
-| `GALAXY_NATS_EXECUTOR_TIMEOUT` | NATS executor task timeout in seconds (default: 30) | Optional |
 
 > **No breaking changes**: All NATS features are opt-in via environment variables.
 > The system falls back to existing WebSocket/HTTP paths when NATS is unavailable.
@@ -122,15 +120,19 @@ WebSocket device layer:
 
 Nodes that currently send heartbeats: `Node_00_StateMachine`, `Node_04_Router`.
 
-### Phase D — CommandRouter NATS Executor
+### Phase D — Workers as targets of the agent
 
-`core/command_router.py` now includes a `NATSExecutor` class that:
+A worker is addressed as `worker:<id>` or `worker:any` through the agent's device tools
+(`core/nats_dispatch_bridge.py`). The job goes through `CommandRouter.route_envelope()` with
+`executor_target_type=go_worker` to `MasterBrain`, which owns worker selection, state, timeouts and re-dispatch.
+The former `NATSExecutor` (a second dispatch path) was removed on 2026-12-24.
 
-1. Wraps commands as `TaskDispatch` (type: `device_cmd`) and publishes via
-   `NATSBus.publish_task_dispatch`
-2. Subscribes to `galaxy.tasks.result.*` to resolve pending futures
-3. Falls back to the existing local executor when NATS is unavailable
-   (configurable via `GALAXY_NATS_EXECUTOR_FALLBACK`)
+### Credentials
+
+The bus requires credentials (`core/nats_access.py`): one for the center, one per worker, issued when the person at
+the computer approves the pairing and revoked when the worker is removed. A worker may only register itself, take the
+jobs addressed to it and publish results. The server configuration is generated from that list; JetStream and its
+storage directory must stay in the file (not on the command line), or the server refuses to reload it.
 
 ### Phase E — Observability & UI Surfacing
 
@@ -139,7 +141,7 @@ New endpoints available in both the Galaxy core API and the gateway service:
 | Endpoint | Description |
 |---|---|
 | `GET /health/nats` | NATS bus connection status, stats, and MasterBrain state |
-| `GET /api/v1/observability/nats` | Full NATS topology: bus stats, worker topology, executor stats |
+| `GET /api/v1/observability/nats` | Full NATS topology: bus stats, worker topology |
 | `GET /api/v1/observability/bus-events` | Recent NATS bus events from the EventBus |
 
 ## Observability
@@ -192,7 +194,6 @@ python -m pytest tests/test_nats_control_plane.py -v
 These tests mock the NATS client and verify:
 - Gateway adapter dispatch/result roundtrip
 - Node heartbeat registration messages (including `trace_id` propagation)
-- NATSExecutor task dispatch and result resolution
 - Health endpoint response structure
 - **PR-4 validation hooks**: NATS URL missing, NATS connection failure, NATS connected
 
@@ -209,10 +210,6 @@ only initialises once regardless of how many times `start()` is called.
 `core/galaxy_core.py` exposes an `async startup()` method for callers that
 manage their own event loop (e.g. standalone launchers).  The sync `__init__`
 no longer attempts fragile event-loop manipulation.
-
-### Explicit fallback warning
-`NATSExecutor._use_fallback()` now emits a `WARNING`-level log so operators
-can see in logs when NATS is unavailable and local fallback is active.
 
 ### Worker heartbeat `trace_id` correlation
 `WorkerHeartbeatModel` gains a `trace_id` field.  `NodeHeartbeatSender` accepts

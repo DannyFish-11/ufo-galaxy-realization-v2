@@ -107,6 +107,20 @@ PUBLISHED_SUBJECTS: List[str] = [
     WorkerLifecycleSubjects.REGISTER,
     WorkerLifecycleSubjects.HEARTBEAT,
     WorkerLifecycleSubjects.SHUTDOWN,
+    # ── 设备之间的协调:组网 / 派发信号 / 音视频通道 / 回执 ──
+    "galaxy.mesh.join",
+    "galaxy.mesh.leave",
+    "galaxy.mesh.topology",
+    "galaxy.mesh.peers",
+    "galaxy.mesh.peers.dev1",
+    "galaxy.mesh.result.m1",
+    "galaxy.mesh.sync.m1",
+    "galaxy.signals.delegated",
+    "galaxy.signals.reconciliation",
+    "galaxy.webrtc.bind",
+    "galaxy.webrtc.unbind",
+    "galaxy.webrtc.state",
+    "galaxy.ack.c1",
 ]
 
 

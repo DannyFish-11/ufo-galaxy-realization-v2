@@ -26,11 +26,11 @@ type TaskResult struct {
 
 // LSPCheckResult mirrors contracts LSPCheckResultModel.
 type LSPCheckResult struct {
-	Passed          bool              `json:"passed"`
-	Diagnostics     []LSPDiagnostic   `json:"diagnostics,omitempty"`
-	ErrorCount      int               `json:"error_count"`
-	WarningCount    int               `json:"warning_count"`
-	CheckDurationMS int64             `json:"check_duration_ms"`
+	Passed          bool            `json:"passed"`
+	Diagnostics     []LSPDiagnostic `json:"diagnostics,omitempty"`
+	ErrorCount      int             `json:"error_count"`
+	WarningCount    int             `json:"warning_count"`
+	CheckDurationMS int64           `json:"check_duration_ms"`
 }
 
 // LSPDiagnostic mirrors contracts LSPDiagnosticModel.

@@ -43,10 +43,7 @@ class TestForegroundRequestActive:
         assert foreground_request_active([_S("chat", "r1")]) is True
 
     def test_background_sources_do_not_count(self):
-        assert (
-            foreground_request_active([_S("ambient", "r1"), _S("active_perception", "r3")])
-            is False
-        )
+        assert foreground_request_active([_S("ambient", "r1"), _S("active_perception", "r3")]) is False
 
     def test_a_persistent_presence_is_presence_not_a_request_someone_waits_on(self):
         assert foreground_request_active([_S("voice_duplex", "p1")], persistent_handles=["p1"]) is False

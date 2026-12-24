@@ -1,8 +1,6 @@
-"""命令目标是「只挂在 NATS 上的 worker」时，经 NATSExecutor 派发。
+"""挂在消息总线上的执行端(worker):智能体用同一套设备工具找它,活经命令路由和任务派发器交到它手上。
 
-被修的问题：命令路由的执行器只认本机节点和 WebSocket 连上的设备；主脑名下只通过 NATS 汇报心跳的 worker
-得到的是「Target … not found」，而 ``NATSExecutor``（以及面板上 ``GALAXY_NATS_EXECUTOR_FALLBACK`` /
-``GALAXY_NATS_EXECUTOR_TIMEOUT`` 两个键）从来没被装到任何地方。
+此前两头都断着:主脑只认自己那个名字的派发,命令路由对执行端的目标回「not found」,智能体的设备名单里也没有它。
 """
 
 from __future__ import annotations
@@ -12,6 +10,16 @@ import asyncio
 import pytest
 
 from core import nats_dispatch_bridge as bridge
+from core.schemas.remote_execution import ExecutorTargetType
+
+BOX = {
+    "alive": True,
+    "hostname": "nas",
+    "platform": "linux",
+    "cpu_cores": 4,
+    "active_tasks": 1,
+    "capabilities": [{"name": "run_code", "enabled": True}, {"name": "old_thing", "enabled": False}],
+}
 
 
 class _Brain:
@@ -22,67 +30,131 @@ class _Brain:
         return self._topo
 
 
-class _Executor:
+class _Router:
+    """命令路由的替身:记下收到的信封,按设定的结果回。"""
+
     def __init__(self):
-        self.started = 0
-        self.calls = []
-        self.fail = False
+        self.envelopes = []
+        self.reply = {
+            "success": True,
+            "worker_id": "box",
+            "result": {"result": {"execution_output": {"stdout": "42\n", "exit_code": 0}}},
+        }
 
-    async def start(self):
-        self.started += 1
-
-    async def __call__(self, target, command, params):
-        if self.fail:
-            raise RuntimeError("bus down")
-        self.calls.append((target, command, params))
-        return {"success": True, "via": "nats", "target": target}
+    async def route_envelope(self, envelope):
+        self.envelopes.append(envelope)
+        return self.reply
 
 
 @pytest.fixture()
-def wired(monkeypatch):
-    ex = _Executor()
-    monkeypatch.setenv("GALAXY_CROSS_DEVICE_ENABLED", "true")
-    monkeypatch.setattr(
-        "core.master_brain.get_master_brain", lambda: _Brain({"w1": {"alive": True}, "w2": {"alive": False}})
-    )
-    monkeypatch.setattr("core.command_router.get_nats_executor", lambda *a, **k: ex)
-    return ex
+def router(monkeypatch):
+    from core.worker_runtime import get_worker_runtime
+
+    r = _Router()
+    own = get_worker_runtime().worker_id
+    topo = {"box": BOX, "gone": {**BOX, "alive": False}, own: {**BOX}}
+    monkeypatch.setattr("core.master_brain.get_master_brain", lambda: _Brain(topo))
+    monkeypatch.setattr("core.command_router.get_command_router", lambda: r)
+    return r
 
 
-def _run(target):
-    return asyncio.run(bridge.dispatch_to_nats_worker(target, "ping", {"x": 1}))
+def _run(target, action="run_code", **params):
+    return asyncio.run(bridge.run_on_worker(target, action, params))
 
 
-def test_an_alive_nats_worker_is_dispatched_through_the_executor(wired):
-    out = _run("w1")
-    assert out == {"success": True, "via": "nats", "target": "w1"}
-    assert wired.calls == [("w1", "ping", {"x": 1})] and wired.started == 1
+def test_a_job_for_a_named_worker_goes_through_the_command_router(router):
+    out = _run("worker:box", code="print(6*7)", timeout_s=5)
+    assert out["success"] and out["stdout"] == "42\n" and out["device_id"] == "worker:box"
+    [sent] = router.envelopes
+    assert sent.executor_target_type == ExecutorTargetType.go_worker and sent.targets == ["box"]
+    assert sent.tool_name == "run_code" and sent.args == {"code": "print(6*7)", "timeout_s": 5.0}
+    assert sent.timeout > 5, "起容器、排队的时间不算进程序自己的时限"
 
 
-def test_a_dead_worker_is_still_not_found_instead_of_waiting_for_a_timeout(wired):
-    assert _run("w2") is None
-    assert wired.calls == []
+def test_any_leaves_the_choice_to_the_task_dispatcher(router):
+    assert _run("worker:any", code="1")["success"]
+    assert router.envelopes[0].targets == ["any"]
 
 
-def test_an_unknown_target_is_left_to_the_caller(wired):
-    assert _run("nobody") is None
+def test_what_is_not_there_or_not_known_is_said_at_once_with_who_is_there(router):
+    for target, action in (("worker:gone", "run_code"), ("worker:nobody", "run_code"), ("worker:box", "old_thing")):
+        out = _run(target, action)
+        assert not out["success"] and "worker:box(run_code)" in out["error"]
+    assert not router.envelopes, "没人能做的活不派出去等超时"
 
 
-def test_the_computers_mode_does_not_decide_whether_a_worker_is_used(wired, monkeypatch):
-    """只看 worker 在不在线:这台电脑在本地模式(自己没加入设备网络)也照样派给在线的 worker ——
-    「跨设备」说的是电脑自己加不加入,从不限制智能体用已加入的成员。"""
-    monkeypatch.delenv("GALAXY_CROSS_DEVICE_ENABLED", raising=False)
-    monkeypatch.delenv("GALAXY_SYSTEM_MODE", raising=False)
-    assert _run("w1") == {"success": True, "via": "nats", "target": "w1"}
-    assert _run("w2") is None, "不在线的照样是「没有」"
+def test_a_program_that_failed_is_not_a_success(router):
+    router.reply = {
+        "success": False,
+        "worker_id": "box",
+        "result": {"result": {"execution_output": {"stderr": "boom", "exit_code": 3}}},
+    }
+    out = _run("worker:box", code="exit(3)")
+    assert not out["success"] and "3" in out["error"] and out["stderr"] == "boom"
 
 
-def test_no_master_brain_means_no_workers(monkeypatch):
-    monkeypatch.setenv("GALAXY_CROSS_DEVICE_ENABLED", "true")
+def test_the_program_time_limit_is_capped_and_must_be_a_number(router):
+    _run("worker:box", code="1", timeout_s=99999)
+    assert router.envelopes[0].args["timeout_s"] == bridge.MAX_TIMEOUT_S
+    assert "不是数" in _run("worker:box", code="1", timeout_s="很久")["error"]
+
+
+def test_only_live_workers_are_listed_and_never_the_computer_itself(router):
+    [card] = bridge.worker_cards()
+    assert (card["device_id"], card["name"], card["running_now"]) == ("worker:box", "nas", 1)
+    assert [a["action"] for a in card["actions"]] == ["run_code"]
+
+
+def test_the_agents_device_tools_see_and_use_workers(router, monkeypatch, tmp_path):
+    from core.device_onboarding import agent_tools
+
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    listed = asyncio.run(agent_tools.dispatch_devices_tool("list", {}, session_id="s"))
+    assert [w["device_id"] for w in listed["workers"]] == ["worker:box"]
+    args = {"device_id": "worker:box", "action": "run_code", "params": {"code": "print(6*7)"}}
+    assert asyncio.run(agent_tools.dispatch_devices_tool("invoke", args, session_id="s"))["stdout"] == "42\n"
+
+
+def test_a_plan_may_mix_workers_in_and_they_do_not_queue_behind_each_other(router, monkeypatch, tmp_path):
+    from core import device_queue
+    from core.device_onboarding import agent_tools
+
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    device_queue.reset_queues()
+    now, peak = 0, 0
+
+    async def slow(envelope):
+        nonlocal now, peak
+        now, peak = now + 1, max(peak, now + 1)
+        await asyncio.sleep(0.1)
+        now -= 1
+        return router.reply
+
+    router.route_envelope = slow
+    steps = [
+        {"id": i, "device_id": "worker:box", "action": "run_code", "params": {"code": "print(1)"}} for i in ("a", "b")
+    ]
+    out = asyncio.run(agent_tools.dispatch_devices_tool("plan", {"goal": "两件一起", "steps": steps}, session_id="s"))
+    device_queue.reset_queues()
+    assert out["success"], out
+    assert peak == 2, "执行端自己决定同时做几件,不排「一台设备一件事」的队"
+
+
+def test_no_task_dispatcher_means_no_workers(monkeypatch):
     monkeypatch.setattr("core.master_brain.get_master_brain", lambda: None)
-    assert _run("w1") is None
+    assert bridge.alive_workers() == {} and not bridge.is_worker("box")
+    assert "devices__invite" in _run("worker:box")["error"]
 
 
-def test_an_executor_failure_degrades_to_not_found_not_a_crash(wired):
-    wired.fail = True
-    assert _run("w1") is None
+def test_removing_a_worker_takes_back_its_access_and_its_pairing(monkeypatch, tmp_path):
+    from core import nats_access, peer_trust
+
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("core.nats_server.reload_config", lambda path: None)
+    peer_trust.reset_peer_trust_book()
+    nats_access.grant_worker("box")
+    peer_trust.get_peer_trust_book().upsert("box", trust="trusted")
+    assert asyncio.run(bridge.remove_worker("worker:box"))["success"]
+    again = asyncio.run(bridge.remove_worker("worker:box"))
+    peer_trust.reset_peer_trust_book()
+    assert not again["success"] and "没有这个执行端" in again["error"]

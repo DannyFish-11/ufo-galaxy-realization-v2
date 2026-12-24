@@ -98,8 +98,6 @@ LABELS: Dict[str, str] = {
     # ── devices ──
     "GALAXY_MESH_SECRET": "Mesh 签名密钥",
     "GALAXY_NATS_URL": "NATS 消息总线的地址",
-    "GALAXY_NATS_EXECUTOR_TIMEOUT": "NATS 执行器超时",
-    "GALAXY_NATS_EXECUTOR_FALLBACK": "NATS 不可用时怎么办",
     "GALAXY_MASTER_BRAIN_ENABLED": "任务派发(NATS worker)",
     "GALAXY_HEARTBEAT_INTERVAL": "节点心跳间隔",
     "FEDERATION_ENABLED": "启用联邦",
@@ -451,7 +449,6 @@ OPTION_LABELS: Dict[str, Dict[str, str]] = {
     "GALAXY_TOOLS_STICKY": {"auto": "自动", "1": "保留", "0": "不保留"},
     "GALAXY_LIMINAL_REHEARSAL": {"auto": "自动", "1": "强制", "0": "关闭"},
     "GALAXY_SECRET_BACKEND": {"env": "本地加密文件", "vault": "独立保险库", "kms": "云密钥服务"},
-    "GALAXY_NATS_EXECUTOR_FALLBACK": {"sync": "退回本机执行", "reject": "直接拒绝"},
     "GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE": {"strict": "严格", "advisory": "仅提示", "disabled": "关闭"},
     "GALAXY_MODE": {"standard": "常规", "production": "生产"},
     "GALAXY_PREFLIGHT_MODE": {
@@ -522,7 +519,6 @@ HINTS: Dict[str, str] = {
         "（时机已过时仍不做）；关闭。默认自动。"
     ),
     "GALAXY_SECRET_BACKEND": "密钥放在哪里保管。默认本地加密文件。",
-    "GALAXY_NATS_EXECUTOR_FALLBACK": "消息总线连不上时，任务是退回本机做，还是直接拒绝。默认退回本机执行。",
     "GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE": "派发任务时是否只认规范来源。严格＝不接受旁路；默认严格。",
     "GALAXY_MODE": "常规是默认。生产会强制开启鉴权，并要求 API 访问令牌至少 32 位，否则启动失败。",
     "GALAXY_PREFLIGHT_MODE": "手动运行配置预检（python -m core.config_preflight）时检查哪一组。默认全部。",

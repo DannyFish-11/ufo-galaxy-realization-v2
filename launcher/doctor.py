@@ -649,6 +649,10 @@ def _check_every_plane_has_a_jetstream_stream(report: DoctorReport) -> None:
         "审计": "galaxy.audit.command",
         "MCP": "galaxy.mcp.calls",
         "worker 生命周期": "galaxy.workers.heartbeat",
+        "组网": "galaxy.mesh.topology",
+        "派发信号": "galaxy.signals.delegated",
+        "音视频通道": "galaxy.webrtc.state",
+        "回执": "galaxy.ack.probe",
     }
 
     def _covered(subject: str) -> bool:

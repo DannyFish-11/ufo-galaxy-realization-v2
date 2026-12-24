@@ -328,9 +328,17 @@ def test_the_old_device_kind_names_still_work_as_aliases(env):
     assert _agent("devices__invite", {"kind": "laptop"})["human_step"] == "run_command"
 
 
-def test_invite_a_worker_without_headscale_says_how_to_fix(env):
+def test_invite_a_worker_needs_the_task_dispatcher_and_then_gives_a_pairing_command(env):
+    from core.agent_card import get_pairing_code_registry
+
+    env.monkeypatch.delenv("GALAXY_MASTER_BRAIN_ENABLED", raising=False)
     out = _agent("devices__invite", {"kind": "worker"})
-    assert not out["success"] and "GALAXY_HEADSCALE_URL" in out["how_to_fix"]
+    assert not out["success"] and "任务派发" in out["how_to_fix"]
+    env.monkeypatch.setenv("GALAXY_MASTER_BRAIN_ENABLED", "true")
+    out = _agent("devices__invite", {"kind": "worker"})
+    [command] = out["commands"]
+    assert f"--pair {out['code']} --gateway http" in command and command in out["tell_user"]
+    assert get_pairing_code_registry().resolve(out["code"]) is not None
 
 
 def test_invite_a_laptop_gives_one_command_with_a_real_pairing_code(env):

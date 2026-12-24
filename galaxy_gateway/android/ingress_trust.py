@@ -23,6 +23,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List
 
+from core.participant_admission import drop_credentials
+
 logger = logging.getLogger(__name__)
 
 
@@ -78,7 +80,17 @@ def _carries_its_own_credential(message: Dict[str, Any]) -> bool:
 
 
 def admit_frame(bridge: Any, websocket: Any, message: Dict[str, Any], msg_type: str) -> bool:
-    """这一帧能不能交给处理器。**默认不能**，例外只有 :data:`PRE_AUTH_TYPES`。
+    """这一帧能不能交给处理器(没有连接的是内部调用,放行)。受理了就把登录凭证从帧里拿掉 ——
+    登记 / 认证的处理器自己还要验,留给它们。"""
+    if websocket is not None and not _admitted(bridge, websocket, message, msg_type):
+        return False
+    if msg_type not in PRE_AUTH_TYPES:
+        drop_credentials(message)
+    return True
+
+
+def _admitted(bridge: Any, websocket: Any, message: Dict[str, Any], msg_type: str) -> bool:
+    """**默认不能**，例外只有 :data:`PRE_AUTH_TYPES`。
 
     此前是反过来的：默认受理，少数几个处理器自己记得查。于是没带令牌的连接照样能替别的设备报能力、
     打心跳、把一整段任务交给智能体去跑。

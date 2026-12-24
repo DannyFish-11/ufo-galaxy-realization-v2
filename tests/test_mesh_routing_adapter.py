@@ -307,3 +307,23 @@ if __name__ == "__main__":
     import sys
 
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_a_relay_found_on_the_lan_is_known_by_its_own_name() -> None:
+    """局域网上发现的中继按它自己在 mesh 里的名字记:按发现身份记的话,它转来的帧对不上号,回程没有路。"""
+    from core.unified.connection_manager import get_unified_connection_manager
+
+    get_unified_connection_manager().report_presence(
+        "lan:relay-xyz",
+        "lan",
+        True,
+        detail={
+            "service_type": "_galaxy-aip3._tcp.local.",
+            "host": "192.0.2.9",
+            "port": 7001,
+            "properties": {"device_id": "relay"},
+        },
+    )
+    a = MeshRoutingAdapter(node_id="node_a")
+    assert a.refresh_neighbors_from_discovery() == 1
+    assert a._neighbors == {"relay": ("192.0.2.9", 7001)}

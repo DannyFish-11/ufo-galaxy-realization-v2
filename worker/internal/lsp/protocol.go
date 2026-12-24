@@ -33,8 +33,8 @@ type Notification struct {
 
 // InitializeParams for the LSP initialize request.
 type InitializeParams struct {
-	ProcessID  int            `json:"processId"`
-	RootURI    string         `json:"rootUri"`
+	ProcessID    int         `json:"processId"`
+	RootURI      string      `json:"rootUri"`
 	Capabilities interface{} `json:"capabilities"`
 }
 

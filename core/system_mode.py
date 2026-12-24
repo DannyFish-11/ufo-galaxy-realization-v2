@@ -109,6 +109,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional
 
+from core.url_redaction import safe_endpoint
+
 logger = logging.getLogger("Galaxy.SystemMode")
 
 # ---------------------------------------------------------------------------
@@ -455,7 +457,7 @@ def resolve_fabric_config(environ: Optional[dict] = None) -> FabricConfig:
     cfg = FabricConfig(
         mode=mode,
         nats_enabled=nats_enabled,
-        nats_url=nats_url,
+        nats_url=safe_endpoint(nats_url),  # 只给人看;真去连的是 core/nats_bus.py
         nats_required=nats_required,
         fabric_strict=fabric_strict,
         network_mode=network_mode,

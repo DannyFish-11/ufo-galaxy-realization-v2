@@ -326,6 +326,23 @@ def test_lan_discovery_is_published_and_stopped(monkeypatch):
     assert stopped == [9100]
 
 
+def test_the_port_given_on_the_command_line_is_the_one_broadcast(monkeypatch):
+    """``--port`` 是启动器建好之后才定下来的;此前广播出去的还是默认的 9000,手机找到了却连不上。"""
+    from types import SimpleNamespace
+
+    from launcher import bus_phase
+    from launcher.tailnet_startup import TailnetStartup
+
+    sent = []
+    monkeypatch.setattr(TailnetStartup, "wanted", lambda self: False)
+    monkeypatch.setattr(
+        TailnetStartup, "start_lan_discovery", lambda self: sent.append(self.web_ui_port) or ("", "", "")
+    )
+    svc = SimpleNamespace(config=SimpleNamespace(web_ui_port=9555), tailnet=TailnetStartup(9000))
+    asyncio.run(bus_phase._network_rows(svc, cross_device=False))
+    assert sent == [9555]
+
+
 def test_lan_discovery_says_so_when_it_could_not_start(monkeypatch):
     import galaxy_gateway.mdns_announcer as m
     from launcher.tailnet_startup import TailnetStartup

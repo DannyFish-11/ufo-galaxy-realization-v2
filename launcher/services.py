@@ -377,10 +377,10 @@ def _get_lan_ip() -> str:
     return detect_lan_ip_or_empty()
 
 
+from core.local_brain_policy import CLOUD_KEY_ENV_VARS as _CLOUD_LLM_KEY_ENV_VARS  # noqa: E402
+
 # 端口预检与「端口被占就不往下起」在 launcher/port_guard.py(原地 re-export:doctor 与测试按 launcher.services 取)
 from launcher.port_guard import _PORT_PROBE_HOST, GatewayPortTaken, _probe_port_bindable  # noqa: E402,F401
-
-from core.local_brain_policy import CLOUD_KEY_ENV_VARS as _CLOUD_LLM_KEY_ENV_VARS  # noqa: E402
 
 
 def _model_tag_root(tag: str) -> str:
@@ -1085,7 +1085,10 @@ class GalaxyUnified:
             cmd = base + ["-f", str(compose_file), "up", "-d"] + services
             logf.write(f"\n== docker infra up: {cmd} ==\n".encode("utf-8", "replace"))
             logf.flush()
-            proc = sp.Popen(cmd, cwd=str(PROJECT_ROOT), stdout=logf, stderr=sp.STDOUT)
+            from core.nats_access import compose_environment
+
+            env = compose_environment(services)
+            proc = sp.Popen(cmd, cwd=str(PROJECT_ROOT), stdout=logf, stderr=sp.STDOUT, env=env)
             wait_s = float(os.environ.get("GALAXY_AUTO_DOCKER_WAIT", "90"))
             try:
                 proc.wait(timeout=wait_s)
@@ -1640,6 +1643,7 @@ class GalaxyUnified:
             {"ok": bool, "url": str, "error": str, "hint": str, "disabled": bool}
         """
         from core.nats_bus import get_nats_bus
+        from core.nats_posture import ready_report
         from core.nats_server import EmbeddedNATSServer
         from core.system_mode import nats_off_reason
 
@@ -1654,25 +1658,14 @@ class GalaxyUnified:
         if not nats_url:
             server = EmbeddedNATSServer()
             if await server.start():
-                return {
-                    "ok": True,
-                    "url": os.environ.get("GALAXY_NATS_URL", "nats://localhost:4222"),
-                    "error": "",
-                    "hint": "",
-                    "disabled": False,
-                }
+                get_nats_bus()._embedded = server  # 总线断开时(后端退出)由它收掉,不留一个没人管的进程
+                return ready_report()
             embedded_error = getattr(server, "last_error", "") or "内置 nats-server 启动失败"
             embedded_hint = getattr(server, "last_error_hint", "")
         bus = get_nats_bus()
         result = await bus.connect()
         if isinstance(result, dict) and result.get("success") and bus.is_usable():
-            return {
-                "ok": True,
-                "url": os.environ.get("GALAXY_NATS_URL", nats_url or "nats://localhost:4222"),
-                "error": "",
-                "hint": "",
-                "disabled": False,
-            }
+            return ready_report()
         _conn_err = (result.get("error", "") if isinstance(result, dict) else str(result)) or "NATS 连接失败"
         # 真解决(所有者不接受"未启用"回避):nats-server 起不来(WDAC 拦截/未安装
         # 等)时自动降级为进程内纯 Python 总线——单机 publish/subscribe 全部照常,

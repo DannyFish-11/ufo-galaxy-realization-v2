@@ -1222,7 +1222,7 @@ class AndroidBridge:
             )
 
         # 默认不受理没认证过的连接(websocket 为 None 是进程内调用,不是从网络来的)。
-        if websocket is not None and not admit_frame(self, websocket, message, msg_type.value):
+        if not admit_frame(self, websocket, message, msg_type.value):
             logger.warning("refused %s from an unauthenticated connection: device_id=%s", msg_type.value, device_id)
             return auth_refusal(str(device_id), str(message.get("message_id") or ""), "not_authenticated")
         device_id = message.get("device_id")

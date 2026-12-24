@@ -66,14 +66,13 @@ Date: 2026-03-07
 """
 
 import asyncio
-import json
 import logging
 import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, FrozenSet, Optional
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket
 
 from galaxy_gateway.command_reply import REPLY_TO_KEY, reply_id, request_name
 from galaxy_gateway.device_router import device_router, map_device_type_to_platform
@@ -83,7 +82,7 @@ from galaxy_gateway.protocol.ingress_classifier import classify_ingress_kind
 from galaxy_gateway.protocol.normalized_ingress_event import IngressEventKind, NormalizedIngressEvent
 from galaxy_gateway.protocol.normalized_ingress_event import from_aip_message as _ingress_event_from_aip
 from galaxy_gateway.ssot import udm_write_heartbeat, udm_write_register, udm_write_unregister
-from galaxy_gateway.voice_call_route import close_voice_route, maybe_handle_voice_message
+from galaxy_gateway.voice_call_route import maybe_handle_voice_message
 
 # ---------------------------------------------------------------------------
 # PR-10 transport-layer boundary sentinel

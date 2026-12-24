@@ -122,8 +122,8 @@ services:
     container_name: galaxy-nats
     command: ["-js", "-m", "8222"]
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "127.0.0.1:4222:4222"  # 没有凭据,只绑本机;容器之间走 galaxy-network
+      - "127.0.0.1:8222:8222"
     volumes:
       - nats-data:/data
     networks:

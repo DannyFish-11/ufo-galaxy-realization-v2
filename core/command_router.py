@@ -1304,6 +1304,14 @@ class CommandRouter:
 
         PR-5: ACL check + lifecycle state transitions applied here.
         """
+        # 目标是一台在线的执行端(NATS worker)而调用方没说明:按执行端走,不当设备去查名册
+        if envelope.executor_target_type is None and len(envelope.targets) == 1:
+            from core.nats_dispatch_bridge import alive_workers
+            from core.schemas.remote_execution import ExecutorTargetType
+
+            if envelope.targets[0] in alive_workers():
+                envelope = envelope.model_copy(update={"executor_target_type": ExecutorTargetType.go_worker})
+
         # ── PR-H: Instantiate live routing explanation collector ──────────────
         # One builder per route_envelope call.  Signals are recorded at each
         # decision point below and assembled into a RouteExplanation at the end.
@@ -2277,7 +2285,8 @@ class CommandRouter:
             .lower()
         )
         _v3_pre_targets = list(envelope.targets)
-        if _v3_pre_targets:
+        # 执行端(worker)不是设备,不在设备名册里;它在不在线、会不会做由任务派发器判(_route_worker_envelope)
+        if _v3_pre_targets and getattr(envelope.executor_target_type, "value", None) != "go_worker":
             try:
                 from core.canonical_dispatch_slot_authority import get_canonical_dispatch_slots as _get_slots
 
@@ -3446,13 +3455,17 @@ class CommandRouter:
                     "task_outcome_known": True,
                     "lifecycle_state": "not_started",
                 }
+            from core.nats_dispatch_bridge import ANY as _any_worker
+
             raw_task: Dict[str, Any] = {
                 "task_id": envelope.task_id,
                 "trace_id": envelope.trace_id,
-                "tool_name": envelope.tool_name,
-                "args": dict(envelope.args or {}),
-                "target_worker_id": envelope.target,
+                "action": envelope.tool_name,
+                "params": dict(envelope.args or {}),
+                "target_worker_id": "" if envelope.target == _any_worker else envelope.target,
                 "timeout": envelope.timeout,
+                "timeout_ms": int((envelope.timeout or 60.0) * 1000),
+                "context": {"trace_id": envelope.trace_id or ""},
             }
             raw = await mb.execute_distributed_task(raw_task)
             _latency_ms = (_time_m.monotonic() - _t0) * 1000
@@ -4498,7 +4511,7 @@ class CommandRouter:
         if self._executor:
             try:
                 # PR-2: inject envelope identifiers into params so executor
-                # (e.g. NATSExecutor) can reuse the TaskEnvelope's task_id
+                # can reuse the TaskEnvelope's task_id
                 # instead of generating a new UUID.  Keys prefixed with
                 # "_galaxy_" are reserved for internal metadata and removed
                 # by the executor before forwarding to the device.
@@ -5408,337 +5421,6 @@ def get_command_router(**kwargs) -> CommandRouter:
         if "cache_backend" in kwargs and kwargs["cache_backend"] is not None:
             _command_router._cache = kwargs["cache_backend"]
     return _command_router
-
-
-# ============================================================================
-# NATS Executor (Phase D)
-# ============================================================================
-
-
-class NATSExecutor:
-    """Wraps commands as NATS TaskDispatch messages and resolves results.
-
-    - Publishes ``TaskDispatch`` to ``galaxy.tasks.dispatch.{worker_id}`` via
-      :class:`~core.nats_bus.NATSBus`.
-    - Subscribes to ``galaxy.tasks.result.*`` to fulfil pending futures.
-    - Falls back to *fallback_executor* when NATS is not connected and
-      *fallback_enabled* is True (default True).
-
-    Wiring: not installed *as* the router's executor (that would put every command behind a NATS
-    round trip). ``core.nats_dispatch_bridge.dispatch_to_nats_worker`` calls it for targets that are
-    alive NATS workers and nothing else — see that module for why.
-
-    Env vars:
-        GALAXY_NATS_EXECUTOR_FALLBACK  — "sync"/"true" (default): fall back locally; "reject"/"false"/"0": refuse
-        GALAXY_NATS_EXECUTOR_TIMEOUT   — per-task NATS timeout in seconds (default 30)
-    """
-
-    def __init__(
-        self,
-        fallback_executor: Optional[Callable[..., Coroutine]] = None,
-        fallback_enabled: Optional[bool] = None,
-        timeout_s: float = float(os.environ.get("GALAXY_NATS_EXECUTOR_TIMEOUT", "30")),
-    ) -> None:
-        self._fallback = fallback_executor
-        if fallback_enabled is None:
-            _mode = os.environ.get("GALAXY_NATS_EXECUTOR_FALLBACK", "sync").strip().lower()
-            self._fallback_enabled = _mode not in ("false", "0", "reject")
-        else:
-            self._fallback_enabled = fallback_enabled
-        self._timeout_s = timeout_s
-
-        # task_id → asyncio.Future for pending NATS dispatches
-        self._pending: Dict[str, asyncio.Future] = {}
-        self._started = False
-        self._stats = {
-            "nats_dispatched": 0,
-            "nats_resolved": 0,
-            "nats_timeout": 0,
-            "fallback_used": 0,
-        }
-
-    # ── Lifecycle ────────────────────────────────────────────────────────────
-
-    async def start(self) -> None:
-        """Subscribe to galaxy.tasks.result.* to receive task results."""
-        if self._started:
-            return
-        try:
-            from core.nats_bus import nats_bus
-
-            if not nats_bus.is_usable():
-                logger.debug("NATSExecutor: 总线不可用,跳过结果订阅")
-                return
-
-            await nats_bus.subscribe_task_results(self._on_task_result)
-            self._started = True
-            logger.info("NATSExecutor: subscribed to galaxy.tasks.result.*")
-        except Exception as exc:
-            logger.warning("NATSExecutor.start error: %s", exc)
-
-    async def stop(self) -> None:
-        """Cancel all pending result futures."""
-        self._started = False
-        for fut in list(self._pending.values()):
-            if not fut.done():
-                fut.cancel()
-        self._pending.clear()
-
-    # ── Executor interface ───────────────────────────────────────────────────
-
-    async def __call__(
-        self,
-        target: str,
-        command: str,
-        params: dict,
-    ) -> dict:
-        """Execute *command* on *target* via NATS TaskDispatch.
-
-        Signature matches the ``CommandRouter`` executor protocol:
-        ``async (target: str, command: str, params: dict) -> dict``
-        """
-        try:
-            from core.nats_bus import nats_bus
-
-            if not nats_bus.is_usable():
-                return await self._use_fallback(target, command, params, reason="nats_not_connected")
-
-            return await self._dispatch_via_nats(target, command, params)
-        except Exception as exc:
-            logger.error("NATSExecutor: unexpected error — %s", exc)
-            return await self._use_fallback(target, command, params, reason=str(exc))
-
-    # ── Internal ─────────────────────────────────────────────────────────────
-
-    async def _dispatch_via_nats(self, target: str, command: str, params: dict) -> dict:
-        from datetime import datetime, timezone
-
-        from core.nats_bus import nats_bus
-        from core.schemas.contracts import (
-            DeviceCommandPayloadModel,
-            TaskDispatchModel,
-            TaskType,
-            TimestampModel,
-        )
-
-        # PR-2: extract envelope identifiers injected by _dispatch_to_device
-        # (keys prefixed with "_galaxy_" are internal metadata, not device params).
-        params = dict(params)
-        galaxy_task_id: Optional[str] = params.pop("_galaxy_task_id", None)
-        galaxy_trace_id: Optional[str] = params.pop("_galaxy_trace_id", None)
-
-        task_id = galaxy_task_id or str(uuid.uuid4())
-        trace_id = galaxy_trace_id or f"trace_{uuid.uuid4().hex[:12]}"
-        ts = TimestampModel(seconds=int(datetime.now(timezone.utc).timestamp()))
-        device_payload = DeviceCommandPayloadModel(
-            command=command,
-            params={k: str(v) for k, v in params.items() if isinstance(v, (str, int, float, bool))},
-            target_device_id=target,
-        )
-        task = TaskDispatchModel(
-            task_id=task_id,
-            task_type=TaskType.DEVICE_CMD,
-            target_worker_id=target,
-            device_payload=device_payload,
-            created_at=ts,
-            # PR-2: propagate TaskEnvelope trace_id into NATS context for
-            # cross-component correlation.
-            context={"trace_id": trace_id} if trace_id else {},
-        )
-
-        # Register future before publish to avoid race condition
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future = loop.create_future()
-        self._pending[task_id] = fut
-
-        try:
-            # PR-3: Publish as TaskEnvelope (primary NATS transport format).
-            # Falls back to legacy TaskDispatch publish on any error so that
-            # backward-compatible consumers still receive the message.
-            pub_result: dict = {"success": False}
-            try:
-                from core.schemas.task_envelope import TaskEnvelope as _TaskEnvelope
-
-                _envelope = _TaskEnvelope(
-                    task_id=task_id,
-                    trace_id=trace_id,
-                    source="command_router",
-                    targets=[target],
-                    tool_name=command,
-                    args=params,
-                    timeout=self._timeout_s,
-                )
-                pub_result = await nats_bus.publish_task_envelope(target, _envelope)
-                if not pub_result.get("success"):
-                    raise RuntimeError(f"envelope publish returned failure: {pub_result.get('error', 'unknown')}")
-            except Exception as _env_err:
-                logger.debug(
-                    "NATSExecutor: TaskEnvelope publish failed (%s), falling back to TaskDispatch",
-                    _env_err,
-                )
-                pub_result = await nats_bus.publish_task_dispatch(target, task)
-
-            if pub_result.get("noop"):
-                return await self._use_fallback(
-                    target,
-                    command,
-                    params,
-                    reason="nats_noop_transport",
-                    publish_state=pub_result,
-                )
-
-            if not pub_result.get("success"):
-                return await self._use_fallback(target, command, params, reason="publish_failed")
-
-            self._stats["nats_dispatched"] += 1
-
-            try:
-                result = await asyncio.wait_for(asyncio.shield(fut), timeout=self._timeout_s)
-                self._stats["nats_resolved"] += 1
-                if isinstance(result, dict):
-                    self._apply_execution_markers(
-                        result,
-                        distributed_dispatch=True,
-                        execution_path="nats_distributed",
-                        fallback_used=False,
-                    )
-                return result
-            except asyncio.TimeoutError:
-                self._stats["nats_timeout"] += 1
-                logger.warning(
-                    "NATSExecutor: task %s timed out after %.1fs, falling back",
-                    task_id,
-                    self._timeout_s,
-                )
-                return await self._use_fallback(target, command, params, reason="nats_timeout")
-        finally:
-            self._pending.pop(task_id, None)
-
-    async def _on_task_result(self, data: dict) -> None:
-        """Handle an incoming task result from NATS.
-
-        PR-3: Accepts both TaskEnvelope-shaped results (``_nats_schema ==
-        "TaskEnvelope"``) and legacy TaskResult dicts.  For TaskEnvelope
-        results the execution status and output are read from
-        ``metadata.success`` / ``metadata.result`` / ``metadata.error``; for
-        legacy results the existing ``status`` field is used.
-        """
-        nats_schema = data.get("_nats_schema", "")
-        if nats_schema == "TaskEnvelope":
-            # TaskEnvelope result: status carried in metadata
-            task_id = data.get("task_id", "")
-            meta = data.get("metadata") or {}
-            success = bool(meta.get("success", True))
-            result_data = meta.get("result")
-            error = meta.get("error")
-        else:
-            # Legacy TaskResult format
-            task_id = data.get("task_id", "")
-            status = data.get("status", "")
-            success = status in ("completed", "success")
-            result_data = data.get("result")
-            error = data.get("error")
-
-        fut = self._pending.get(task_id)
-        if fut and not fut.done():
-            result = {
-                "success": success,
-                "result": result_data,
-                "error": error,
-                "task_id": task_id,
-            }
-            self._apply_execution_markers(
-                result,
-                distributed_dispatch=True,
-                execution_path="nats_distributed",
-                fallback_used=False,
-            )
-            fut.set_result(result)
-
-    @staticmethod
-    def _apply_execution_markers(
-        payload: dict,
-        *,
-        distributed_dispatch: bool,
-        execution_path: str,
-        fallback_used: bool,
-        fallback_reason: str = "",
-    ) -> dict:
-        payload.setdefault("distributed_dispatch", distributed_dispatch)
-        payload.setdefault("execution_path", execution_path)
-        payload.setdefault("fallback_used", fallback_used)
-        if fallback_reason:
-            payload.setdefault("fallback_reason", fallback_reason)
-        return payload
-
-    async def _use_fallback(
-        self,
-        target: str,
-        command: str,
-        params: dict,
-        reason: str,
-        publish_state: Optional[dict] = None,
-    ) -> dict:
-        if self._fallback and self._fallback_enabled:
-            self._stats["fallback_used"] += 1
-            logger.warning(
-                "NATSExecutor: NATS unavailable for target=%s command=%s, using local fallback (reason=%s)",
-                target,
-                command,
-                reason,
-            )
-            fallback_result = await self._fallback(target, command, params)
-            if isinstance(fallback_result, dict):
-                out = dict(fallback_result)
-            else:
-                fallback_success = (
-                    fallback_result if isinstance(fallback_result, bool) else (fallback_result is not None)
-                )
-                out = {"success": fallback_success, "result": fallback_result}
-            self._apply_execution_markers(
-                out,
-                distributed_dispatch=False,
-                execution_path="local_fallback",
-                fallback_used=True,
-                fallback_reason=reason,
-            )
-            if publish_state is not None and "nats_publish_state" not in out:
-                out["nats_publish_state"] = publish_state
-            return out
-        out = {
-            "success": False,
-            "error": f"nats_executor_no_result:{reason}",
-            "target": target,
-            "command": command,
-        }
-        self._apply_execution_markers(
-            out,
-            distributed_dispatch=False,
-            execution_path="distributed_unavailable",
-            fallback_used=False,
-            fallback_reason=reason,
-        )
-        if publish_state is not None:
-            out["nats_publish_state"] = publish_state
-        return out
-
-    def get_stats(self) -> dict:
-        return {**self._stats, "pending": len(self._pending), "started": self._started}
-
-
-_nats_executor: Optional[NATSExecutor] = None
-
-
-def get_nats_executor(
-    fallback_executor: Optional[Callable[..., Coroutine]] = None,
-) -> NATSExecutor:
-    """Return (or create) the module-level :class:`NATSExecutor` singleton."""
-    global _nats_executor
-    if _nats_executor is None:
-        _nats_executor = NATSExecutor(fallback_executor=fallback_executor)
-    elif fallback_executor is not None and _nats_executor._fallback is None:
-        _nats_executor._fallback = fallback_executor
-    return _nats_executor
 
 
 # ============================================================================

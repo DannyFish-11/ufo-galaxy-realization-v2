@@ -51,18 +51,13 @@ PARTS = {
         ),
     },
     "第二层 多设备并行（设备清单、编队、并行）": {
-        "并行与健康": (
-            "GALAXY_MULTI_DEVICE_DISPATCH_LIMIT GALAXY_NODE_HEALTH_RETRIES GALAXY_SLO_HEARTBEAT_WINDOW"
-        ),
+        "并行与健康": ("GALAXY_MULTI_DEVICE_DISPATCH_LIMIT GALAXY_NODE_HEALTH_RETRIES GALAXY_SLO_HEARTBEAT_WINDOW"),
     },
     "共用底座 NATS 消息总线（第一层的设备 / 在场 / 能力平面，第四层的任务 / worker 平面都走它）": {
         "总线": "GALAXY_NATS_ENABLED GALAXY_NATS_URL GALAXY_FABRIC_STRICT",
     },
     "第三层 任务派发与分配": {
-        "派发": (
-            "GALAXY_DISPATCH_IDEMPOTENCY GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE GALAXY_NATS_EXECUTOR_FALLBACK "
-            "GALAXY_NATS_EXECUTOR_TIMEOUT GALAXY_DURABLE_EXEC"
-        ),
+        "派发": ("GALAXY_DISPATCH_IDEMPOTENCY GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE " "GALAXY_DURABLE_EXEC"),
     },
     "第四层 NATS Agent（主脑与 worker）": {
         "主脑与 worker": (

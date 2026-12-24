@@ -239,6 +239,7 @@ class _StepRunner:
         排在一台忙设备后面的几步不占名额,不挡别的设备上能做的步骤。
         """
         from core.device_boundaries import one_at_a_time
+        from core.nats_dispatch_bridge import is_worker
 
         async def job() -> Dict[str, Any]:
             async with self._limit:
@@ -246,6 +247,8 @@ class _StepRunner:
                 _save(self.plan)
                 return await self._dispatch(step)
 
+        if is_worker(step["device_id"]):  # 执行端自己决定同时做几件,不排「一台设备一件事」的队
+            return await job()
         return await one_at_a_time(step["device_id"], job, timeout=step["timeout_s"] + 10)
 
     async def _dispatch(self, step: Dict[str, Any]) -> Dict[str, Any]:
@@ -380,8 +383,11 @@ async def run_plan(args: Dict[str, Any], session_id: str = "") -> Dict[str, Any]
 
 def online(device_id: str) -> bool:
     try:
+        from core.nats_dispatch_bridge import is_online, is_worker
         from core.unified.connection_manager import get_unified_connection_manager
 
+        if is_worker(device_id):
+            return is_online(device_id)
         presence = get_unified_connection_manager().channel_presence(device_id)
         return any(bool(rec.get("online")) for rec in presence.values())
     except Exception:  # noqa: BLE001

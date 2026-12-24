@@ -10,6 +10,8 @@ import logging  # auto: ensure module logger is defined
 import os
 from typing import Any, Dict
 
+from core.url_redaction import safe_endpoint
+
 logger = logging.getLogger(__name__)
 
 NATS_POSTURE_AUTHORITY: str = "core.nats_posture"
@@ -24,7 +26,7 @@ def build_default_posture_snapshot() -> Dict[str, Any]:
         "posture": NATS_POSTURE_DEVELOPMENT_ALLOWED_DEGRADED,
         "required": False,
         "system_mode": "desktop-local",
-        "nats_url": os.environ.get("GALAXY_NATS_URL", "nats://localhost:4222"),
+        "nats_url": safe_endpoint(os.environ.get("GALAXY_NATS_URL") or "nats://localhost:4222"),
         "connected": False,
         "noop_mode": True,
         "assertion_ok": True,
@@ -32,6 +34,12 @@ def build_default_posture_snapshot() -> Dict[str, Any]:
         "bus": {},
         "bus_error": "",
     }
+
+
+def ready_report() -> Dict[str, Any]:
+    """总线起来了:启动横幅用的那份结果。"""
+    url = safe_endpoint(os.environ.get("GALAXY_NATS_URL") or "nats://localhost:4222")
+    return {"ok": True, "url": url, "error": "", "hint": "", "disabled": False}
 
 
 def evaluate_nats_posture() -> Dict[str, Any]:

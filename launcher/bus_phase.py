@@ -111,6 +111,7 @@ async def _tailnet_rows(svc: Any) -> List[Detail]:
 
 async def _network_rows(svc: Any, cross_device: bool) -> List[Detail]:
     """入 tailnet 与局域网发现 —— 不看「跨设备」开关能不能做,只看有没有要做的理由。"""
+    svc.tailnet.web_ui_port = svc.config.web_ui_port  # --port 在对象建好之后才定下来,广播出去的得是它
     if cross_device or svc.tailnet.wanted():
         bus_details = await _tailnet_rows(svc)
     else:

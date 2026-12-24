@@ -119,7 +119,6 @@ _NUMERIC: List[Tuple[str, str, float, float, str, str]] = [
     ("GALAXY_LOCAL_GUI_VLM_TIMEOUT_S", "等待与超时", 10, 600, "f", ""),
     ("GALAXY_MODELS_PROBE_BUDGET", "等待与超时", 1, 30, "f", ""),
     ("GALAXY_MODELS_STATUS_TTL", "等待与超时", 0.5, 60, "f", ""),
-    ("GALAXY_NATS_EXECUTOR_TIMEOUT", "等待与超时", 5, 300, "f", ""),
     ("GALAXY_MESH_DISCOVERY_TIMEOUT", "等待与超时", 0.5, 30, "f", ""),
     ("GALAXY_SIGNALING_TIMEOUT_S", "等待与超时", 5, 120, "f", ""),
     ("GALAXY_AUTO_DOCKER_DAEMON_WAIT", "等待与超时", 10, 600, "f", ""),

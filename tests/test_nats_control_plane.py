@@ -4,7 +4,6 @@ Tests for unified NATS-centric control plane (Phases A–E).
 Covers:
   - GatewayNATSAdapter: dispatch / result roundtrip (mock NATS)
   - NodeHeartbeatSender: registration and heartbeat message content
-  - NATSExecutor: task dispatch and result resolution
   - Observability: /health/nats endpoint structure
 """
 
@@ -383,140 +382,6 @@ class TestNodeHeartbeatSender:
 
 
 # ===========================================================================
-# Phase D — NATSExecutor
-# ===========================================================================
-
-
-class TestNATSExecutor:
-    """Smoke tests for the NATS CommandRouter executor."""
-
-    @pytest.mark.asyncio
-    async def test_dispatches_task_via_nats_bus(self):
-        """NATSExecutor publishes a TaskDispatch when NATS is connected."""
-        from core.command_router import NATSExecutor
-
-        mock_bus = _make_mock_nats_bus(connected=True)
-        executor = NATSExecutor(fallback_enabled=False, timeout_s=1.0)
-
-        # Resolve the future immediately after publish
-        async def _publish_and_resolve(worker_id, task):
-            task_id = task.task_id
-            # Simulate result arriving from NATS
-            asyncio.get_running_loop().call_soon(
-                lambda: (
-                    executor._pending[task_id].set_result({"success": True, "result": "ok", "task_id": task_id})
-                    if task_id in executor._pending
-                    else None
-                )
-            )
-            return {"success": True, "seq": 1}
-
-        mock_bus.publish_task_dispatch = _publish_and_resolve
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("device-01", "tap", {"x": 100, "y": 200})
-
-        assert result.get("success") is True
-        assert result.get("distributed_dispatch") is True
-        assert result.get("execution_path") == "nats_distributed"
-        assert result.get("fallback_used") is False
-
-    @pytest.mark.asyncio
-    async def test_falls_back_when_nats_disconnected(self):
-        """NATSExecutor uses fallback executor when NATS is disconnected."""
-        from core.command_router import NATSExecutor
-
-        fallback_called = {}
-
-        async def fallback(target, command, params):
-            fallback_called["called"] = True
-            return {"success": True, "source": "fallback"}
-
-        mock_bus = _make_mock_nats_bus(connected=False)
-        executor = NATSExecutor(fallback_executor=fallback, fallback_enabled=True)
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("device-01", "tap", {})
-
-        assert fallback_called.get("called") is True
-        assert result.get("source") == "fallback"
-        assert result.get("distributed_dispatch") is False
-        assert result.get("execution_path") == "local_fallback"
-        assert result.get("fallback_used") is True
-        assert result.get("fallback_reason") == "nats_not_connected"
-
-    @pytest.mark.asyncio
-    async def test_noop_publish_does_not_count_as_distributed_dispatch(self):
-        """NATS noop publish cannot masquerade as distributed dispatch success."""
-        from core.command_router import NATSExecutor
-
-        async def fallback(target, command, params):
-            return {"success": True, "source": "fallback-local"}
-
-        mock_bus = _make_mock_nats_bus(connected=True)
-        mock_bus.publish_task_envelope = AsyncMock(return_value={"success": True, "noop": True})
-        executor = NATSExecutor(fallback_executor=fallback, fallback_enabled=True, timeout_s=0.2)
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("device-noop", "tap", {"x": 1})
-
-        assert result.get("success") is True
-        assert result.get("source") == "fallback-local"
-        assert result.get("distributed_dispatch") is False
-        assert result.get("execution_path") == "local_fallback"
-        assert result.get("fallback_used") is True
-        assert result.get("fallback_reason") == "nats_noop_transport"
-        assert result.get("nats_publish_state", {}).get("noop") is True
-        assert executor.get_stats()["nats_dispatched"] == 0
-
-    @pytest.mark.asyncio
-    async def test_on_task_result_resolves_pending_future(self):
-        """_on_task_result() resolves the matching future."""
-        from core.command_router import NATSExecutor
-
-        executor = NATSExecutor()
-        loop = asyncio.get_running_loop()
-        fut: asyncio.Future = loop.create_future()
-        executor._pending["task-xyz"] = fut
-
-        await executor._on_task_result(
-            {
-                "task_id": "task-xyz",
-                "status": "completed",
-                "result": {"data": "hello"},
-            }
-        )
-
-        assert fut.done()
-        assert fut.result()["success"] is True
-
-    def test_get_stats_returns_expected_keys(self):
-        """get_stats() returns a dict with all required keys."""
-        from core.command_router import NATSExecutor
-
-        executor = NATSExecutor()
-        stats = executor.get_stats()
-        assert "nats_dispatched" in stats
-        assert "nats_resolved" in stats
-        assert "fallback_used" in stats
-        assert "pending" in stats
-
-    @pytest.mark.asyncio
-    async def test_start_subscribes_to_results(self):
-        """start() subscribes to galaxy.tasks.result.* when NATS is connected."""
-        from core.command_router import NATSExecutor
-
-        mock_bus = _make_mock_nats_bus(connected=True)
-        executor = NATSExecutor()
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            await executor.start()
-
-        mock_bus.subscribe_task_results.assert_awaited_once_with(executor._on_task_result)
-        assert executor._started is True
-
-
-# ===========================================================================
 # Phase E — Observability Endpoints
 # ===========================================================================
 
@@ -617,13 +482,6 @@ class TestStartupIntegration:
     def test_nats_heartbeat_module_importable(self):
         """core.nats_heartbeat is importable."""
         import core.nats_heartbeat  # noqa: F401
-
-    def test_nats_executor_in_command_router(self):
-        """NATSExecutor and get_nats_executor() are importable from command_router."""
-        from core.command_router import NATSExecutor, get_nats_executor  # noqa: F401
-
-        exec_ = get_nats_executor()
-        assert isinstance(exec_, NATSExecutor)
 
 
 # ===========================================================================
@@ -792,44 +650,6 @@ class TestNATSConnectionFailure:
         assert brain._started is True
         assert result.get("success") is True  # starts in local-only mode
 
-    @pytest.mark.asyncio
-    async def test_nats_executor_falls_back_on_connection_failure(self):
-        """NATSExecutor falls back to local executor when NATS fails."""
-        from core.command_router import NATSExecutor
-
-        fallback_called = {}
-
-        async def fallback(target, command, params):
-            fallback_called["called"] = True
-            return {"success": True, "source": "fallback"}
-
-        mock_bus = _make_mock_nats_bus(connected=False)
-        executor = NATSExecutor(fallback_executor=fallback, fallback_enabled=True)
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("worker-1", "run_task", {"x": 1})
-
-        assert fallback_called.get("called") is True
-        assert result["source"] == "fallback"
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_fallback_uses_warning_log(self, caplog):
-        """NATSExecutor._use_fallback() emits a WARNING-level log."""
-        import logging
-
-        from core.command_router import NATSExecutor
-
-        async def fallback(target, command, params):
-            return {"success": True}
-
-        executor = NATSExecutor(fallback_executor=fallback, fallback_enabled=True)
-
-        with caplog.at_level(logging.WARNING):
-            await executor._use_fallback("t", "cmd", {}, reason="nats_not_connected")
-
-        warning_msgs = [r for r in caplog.records if r.levelno >= logging.WARNING and "fallback" in r.message.lower()]
-        assert warning_msgs, "Expected a WARNING log when fallback is used"
-
 
 class TestNATSConnected:
     """Validate behaviour when GALAXY_NATS_URL is set and connection succeeds."""
@@ -977,29 +797,6 @@ class TestNATSConnected:
 
         uuid_pattern = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         assert uuid_pattern.match(sender._trace_id), f"Expected UUID pattern, got {sender._trace_id!r}"
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_dispatches_when_connected(self):
-        """NATSExecutor publishes task via NATS when bus is connected."""
-        from core.command_router import NATSExecutor
-
-        mock_bus = _make_mock_nats_bus(connected=True)
-        executor = NATSExecutor(fallback_enabled=False, timeout_s=1.0)
-
-        async def _pub_and_resolve(worker_id, task):
-            task_id = task.task_id
-            fut = executor._pending.get(task_id)
-            if fut is not None:
-                fut.set_result({"success": True, "result": "done", "task_id": task_id})
-            return {"success": True, "seq": 42}
-
-        mock_bus.publish_task_dispatch = _pub_and_resolve
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("worker-1", "run_cmd", {"arg": "val"})
-
-        assert result.get("success") is True
-        assert executor._stats["nats_dispatched"] == 1
 
     @pytest.mark.asyncio
     async def test_master_brain_consumes_worker_registration_on_workers_subject(self):
@@ -1862,44 +1659,6 @@ class TestPR3NATSEnvelopeAlignment:
         assert task.device_payload is not None
         assert task.device_payload.command == "swipe"
 
-    # ── NATSBus.publish_task_envelope ────────────────────────────────────────
-
-    @pytest.mark.asyncio
-    async def test_publish_task_envelope_uses_correct_subject(self):
-        """publish_task_envelope() 发到 NATSTopics.task_dispatch(target)(单数规范)。"""
-        from core.nats_bus import NATSBus
-        from core.schemas.task_envelope import TaskEnvelope
-
-        bus = NATSBus.__new__(NATSBus)
-        bus._noop = False
-        bus._connected = True
-        bus._js = None
-        bus._stats = {"published": 0, "received": 0, "errors": 0, "reconnects": 0}
-        bus._subscriptions = []
-
-        published = {}
-
-        async def _mock_publish(subject, data):
-            published["subject"] = subject
-            published["data"] = data
-            return {"success": True, "seq": 1}
-
-        bus._publish = _mock_publish
-
-        env = TaskEnvelope(
-            task_id="task-pub-001",
-            trace_id="trace-pub",
-            targets=["worker-42"],
-            tool_name="ping",
-        )
-        result = await bus.publish_task_envelope("worker-42", env)
-
-        assert result.get("success") is True
-        # 单数规范:NATSTopics.task_dispatch("worker-42")
-        assert published["subject"] == "galaxy.task.dispatch.worker-42"
-        assert published["data"].get("_nats_schema") == "TaskEnvelope"
-        assert published["data"].get("task_id") == "task-pub-001"
-
     # ── GatewayNATSAdapter — TaskEnvelope primary path ───────────────────────
 
     @pytest.mark.asyncio
@@ -2002,99 +1761,6 @@ class TestPR3NATSEnvelopeAlignment:
         assert d.get("trace_id") == "tr-xyz"
         assert d.get("status") == "success"
         assert d["metadata"]["success"] is True
-
-    # ── NATSExecutor — TaskEnvelope primary publish ───────────────────────────
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_publishes_task_envelope(self):
-        """NATSExecutor calls publish_task_envelope() when building a dispatch."""
-        from core.command_router import NATSExecutor
-
-        mock_bus = _make_mock_nats_bus(connected=True)
-        envelope_calls = []
-
-        async def _capture_envelope(target, envelope):
-            task_id = envelope.task_id
-            envelope_calls.append({"target": target, "task_id": task_id})
-            # Immediately resolve so the executor doesn't time out.
-            import asyncio as _a
-
-            def _resolve():
-                fut = executor._pending.get(task_id)
-                if fut is not None and not fut.done():
-                    fut.set_result({"success": True, "result": "ok", "task_id": task_id})
-
-            _a.get_event_loop().call_soon(_resolve)
-            return {"success": True, "seq": 10}
-
-        mock_bus.publish_task_envelope = _capture_envelope
-
-        executor = NATSExecutor(fallback_enabled=False, timeout_s=2.0)
-
-        with patch("core.nats_bus.nats_bus", mock_bus):
-            result = await executor("device-env", "swipe", {"dir": "down"})
-
-        assert result.get("success") is True
-        assert len(envelope_calls) == 1
-        assert envelope_calls[0]["target"] == "device-env"
-
-    # ── NATSExecutor._on_task_result — envelope result ───────────────────────
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_resolves_task_envelope_result(self):
-        """_on_task_result() correctly resolves a TaskEnvelope-shaped result."""
-        import asyncio
-
-        from core.command_router import NATSExecutor
-
-        executor = NATSExecutor()
-        loop = asyncio.get_running_loop()
-        fut = loop.create_future()
-        executor._pending["task-env-res-001"] = fut
-
-        await executor._on_task_result(
-            {
-                "_nats_schema": "TaskEnvelope",
-                "task_id": "task-env-res-001",
-                "metadata": {
-                    "success": True,
-                    "status": "success",
-                    "result": {"data": "envelope_ok"},
-                    "error": None,
-                },
-            }
-        )
-
-        assert fut.done()
-        r = fut.result()
-        assert r["success"] is True
-        assert r["result"] == {"data": "envelope_ok"}
-        assert r["task_id"] == "task-env-res-001"
-
-    @pytest.mark.asyncio
-    async def test_nats_executor_resolves_legacy_task_result(self):
-        """_on_task_result() correctly resolves a legacy TaskResult dict."""
-        import asyncio
-
-        from core.command_router import NATSExecutor
-
-        executor = NATSExecutor()
-        loop = asyncio.get_running_loop()
-        fut = loop.create_future()
-        executor._pending["task-legacy-res-001"] = fut
-
-        await executor._on_task_result(
-            {
-                "task_id": "task-legacy-res-001",
-                "status": "success",
-                "result": {"output": "legacy_ok"},
-            }
-        )
-
-        assert fut.done()
-        r = fut.result()
-        assert r["success"] is True
-        assert r["result"] == {"output": "legacy_ok"}
 
 
 # ===========================================================================

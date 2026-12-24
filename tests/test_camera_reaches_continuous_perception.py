@@ -32,6 +32,7 @@ def _clean_store():
     store = get_desktop_perception_store()
     store.resume(reason="test-setup")
     yield store
+    store.pause(reason="test-teardown")  # 暂停会清掉画面:留着的话,后面的用例会以为用户带了图
     store.resume(reason="test-teardown")
 
 

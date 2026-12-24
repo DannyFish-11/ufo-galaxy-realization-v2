@@ -222,7 +222,7 @@ def test_the_aip_v3_round_trip_survives_for_worker_models():
 #   单数(NATSTopics 常量,新规范)  publish_task_assign / publish_task_result /
 #                                  publish_goal_execution / publish_goal_result
 #   复数(硬编码,既有运转面)      publish_task_dispatch / publish_legacy_task_result /
-#                                  publish_task_envelope / command_router /
+#                                  command_router /
 #                                  scheduler / gateway_nats_adapter
 #
 # 修复前订阅侧只订复数,于是单数那四个发布器发出去的东西一条也到不了 ——

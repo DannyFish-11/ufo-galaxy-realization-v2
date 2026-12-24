@@ -38,7 +38,6 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
-from core.nats_dispatch_bridge import dispatch_to_nats_worker
 from core.node_invocation import InvocationSource, invoke_node
 from core.routes._helpers import nodes_root
 from core.routes._models import (
@@ -432,9 +431,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                         },
                     )
                     return {"sent_to_device": target, "success": sent}
-                # 既不是节点、也没通过 WebSocket 连上:可能是只挂在 NATS 上的 worker(多机模式第三条路)
-                if (via_nats := await dispatch_to_nats_worker(target, command, params)) is not None:
-                    return via_nats
                 return {"error": f"Target {target} not found"}
 
         result = await invoke_node(

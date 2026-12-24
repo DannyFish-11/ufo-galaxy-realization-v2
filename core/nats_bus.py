@@ -27,8 +27,7 @@ cluster boundaries but does NOT define message semantics.
 The authority sentinel ``NATS_FABRIC_CARRIER_AUTHORITY`` identifies this
 module as the canonical NATS carrier layer implementation.  All messages
 published via this bus must carry the ``_nats_schema`` discriminator field
-(set automatically by ``publish_task_envelope`` /
-``publish_task_result_envelope``) so that consumers can verify the envelope
+(set automatically by ``publish_task_result_envelope``) so that consumers can verify the envelope
 format.
 
 Layer identity (原引自 core.agent_bus_fabric —— 该声明模块已删，语义保留于此):
@@ -107,9 +106,8 @@ from core.schemas.contracts import (  # noqa: E402  哨兵权威声明置顶是�
     WorkerShutdownModel,
 )
 
-# GALAXY_NATS_URL 是**带凭据的**:nats.connect(target, ...) 没有传任何 user/password/token
-# 参数,也就是说本仓库里 NATS 鉴权只能靠 nats://user:pass@host:4222 这种 URL 内嵌形式。
-# 所以任何把它原样打进日志的地方都是明文泄露 —— 一律先过 safe_endpoint 只留 host:port。
+# GALAXY_NATS_URL 可能带凭据(别的机器上的总线:nats://user:pass@host:4222;本机的由
+# core/nats_access.py 在连接时补,不进地址)。所以往日志、接口里写它一律先过 safe_endpoint 只留 host:port。
 from core.url_redaction import safe_endpoint  # noqa: E402
 
 # NATS import — may not be installed
@@ -323,8 +321,11 @@ class NATSBus:
                 return {"success": False, "error": "Embedded NATS server failed to start"}
 
         try:
+            from core.nats_access import connect_options
+
             self._nc = await nats.connect(
                 target,
+                **await asyncio.to_thread(connect_options, target),
                 reconnected_cb=self._on_reconnect,
                 disconnected_cb=self._on_disconnect,
                 error_cb=self._on_error,
@@ -345,12 +346,12 @@ class NATSBus:
             await self._ensure_streams()
 
             self._connected = True
-            _try_emit_event("NATS_CONNECTED", {"url": target})
+            _try_emit_event("NATS_CONNECTED", {"url": safe_endpoint(target)})
             # PR-509: Absorb NATS connectivity state into the canonical
             # NetworkTopologyRuntime so that topology consumers see a live
             # NATS fabric node.
-            _absorb_nats_state(is_connected=True, url=target)
-            logger.info(f"NATSBus: connected to {target}")
+            _absorb_nats_state(is_connected=True, url=safe_endpoint(target))
+            logger.info("NATSBus: connected to %s", safe_endpoint(target))
             return {"success": True}
 
         except Exception as exc:
@@ -663,13 +664,6 @@ class NATSBus:
     #       上再灌无类型 dict 不是"接线",是往消费方嘴里塞它不认识的东西。
     #       保留:它们是契约面(远端/跨仓生产者要对齐的形状),不是待接的能力。
     #
-    #   publish_task_envelope
-    #       —— 派发方向的 TaskEnvelope。消费侧是活的:
-    #       GatewayNATSAdapter 那条 `_nats_schema == "TaskEnvelope"` 分支。
-    #       本仓的派发方手上拿的是 TaskDispatchModel(走 publish_task_dispatch,
-    #       3 处生产调用)或本地 CommandRouter.route_envelope,没有"有 envelope
-    #       且要发去远端"的路径。这是给**别的仓/别的设备**留的入口。
-    #
     #   publish_legacy_task_result
     #       —— 结果方向的 legacy 半边。本仓生产代码**从不构造 TaskResultModel**:
     #       结果要么是 AIP v3 的 TaskResultMsg(worker_runtime / swarm_coordinator /
@@ -792,21 +786,6 @@ class NATSBus:
             response.model_dump(mode="json", exclude_none=True),
         )
 
-    async def publish_task_envelope(self, target: str, envelope: Any) -> dict:
-        """Publish a TaskEnvelope to ``galaxy.task.dispatch.{target}``.
-
-        PR-3: TaskEnvelope is the primary NATS transport format.  The
-        ``_nats_schema`` discriminator field allows subscribers to detect and
-        parse the envelope format before falling back to legacy TaskDispatch.
-
-        主题由 :meth:`NATSTopics.task_dispatch` 唯一决定(C7 之后是单数
-        ``galaxy.task.*``);订阅侧 :meth:`subscribe_task_dispatches` 单复数都收。
-        """
-        subject = NATSTopics.task_dispatch(target)
-        data = _envelope_payload(envelope)
-        data["_nats_schema"] = "TaskEnvelope"
-        return await self._publish(subject, data)
-
     async def publish_task_result_envelope(self, task_id: str, envelope: Any) -> dict:
         """Publish a TaskEnvelope-shaped result to ``galaxy.task.result.{task_id}``.
 
@@ -814,10 +793,8 @@ class NATSBus:
         ``status`` field (for backward-compatible consumers) and a full
         TaskEnvelope representation.
 
-        消费侧 ``NATSExecutor._on_task_result`` 早就写好了
-        ``_nats_schema == "TaskEnvelope"`` 那条分支(从 metadata 里读
-        success/result/error),但在这个发布器有真实调用方之前,那条分支是死的 ——
-        网关虽然发的是同一个形状,却绕过发布器直接调私有 ``_publish``。
+        消费侧(任务派发器)早就写好了 ``_nats_schema == "TaskEnvelope"`` 那条分支(从 metadata 里读
+        success/result/error),但在这个发布器有真实调用方之前,那条分支是死的 —— 网关虽然发的是同一个形状,却绕过发布器直接调私有 ``_publish``。
         """
         subject = NATSTopics.task_result(task_id)
         data = _envelope_payload(envelope)
@@ -972,7 +949,7 @@ class NATSBus:
         """Subscribe to task dispatches for *worker_id* —— 单复数两个前缀都收。
 
         见 :data:`_STREAMS` 的说明:``NATSTopics.task_dispatch()`` 走单数,而
-        ``publish_task_dispatch`` / ``publish_task_envelope`` / 网关适配器走复数。
+        ``publish_task_dispatch`` / 网关适配器走复数。
         只订一个前缀就会漏掉另一半 —— 修复前这里只订复数,于是
         ``publish_task_assign`` / ``publish_goal_execution`` 派出去的任务
         **一条也到不了 worker**。
@@ -1198,7 +1175,7 @@ class NATSBus:
             "noop_mode": bool(getattr(self, "_noop", False)),
             "local_mode": bool(getattr(self, "_local_mode", False)),
             "local_reason": getattr(self, "_local_reason", ""),
-            "url": self._url,
+            "url": safe_endpoint(self._url) if self._url else "",
             "embedded": self._embedded is not None,
             "subscriptions": len(self._subscriptions),
             "active_subjects": [meta["subject"] for meta in subscription_metadata.values()],

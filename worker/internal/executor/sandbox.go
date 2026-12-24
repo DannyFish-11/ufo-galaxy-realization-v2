@@ -1,65 +1,61 @@
-// Package executor provides Docker sandbox execution for the Galaxy edge worker.
+// Package executor runs code for the Galaxy edge worker inside a throw-away Docker container.
 //
-// It creates an isolated Docker container, mounts the code payload, executes it,
-// and captures stdout/stderr/exit_code with resource metrics.
+// The flags are the same ones the agent carrier uses (device_client/executors/carrier.py): no network,
+// capped memory / CPU / processes, read-only root, unprivileged user, removed when it ends.
 package executor
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"io"
 	"log"
+	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/google/uuid"
 )
 
-// defaultImages maps CodeLanguage values to Docker images.
-var defaultImages = map[string]string{
-	"python":     "python:3.12-slim",
-	"javascript": "node:20-slim",
-	"typescript": "node:20-slim",
-	"go":         "golang:1.22-alpine",
-	"bash":       "alpine:3.19",
-	"rust":       "rust:1.77-slim",
-	"c":          "gcc:14",
-	"cpp":        "gcc:14",
-	"java":       "openjdk:21-slim",
+const (
+	maxOutput     = 1 << 20
+	defaultLimit  = 60 * time.Second
+	maxLimit      = 600 * time.Second
+	defaultMemory = 512
+	// Starting the container is not part of the program's own time limit.
+	startupSlack = 60 * time.Second
+	killedExit   = 137
+)
+
+type language struct {
+	image string
+	run   []string
 }
 
-// entryCommands maps language to the shell command that runs source from stdin.
-var entryCommands = map[string][]string{
-	"python":     {"python", "-c"},
-	"javascript": {"node", "-e"},
-	"typescript": {"node", "-e"},
-	"bash":       {"sh", "-c"},
-	"go":         {"sh", "-c", "cat > /tmp/main.go && go run /tmp/main.go"},
+// languages maps a language to the image it runs in and the command that takes the source as last argument.
+var languages = map[string]language{
+	"python":     {"python:3.11-slim", []string{"python", "-c"}},
+	"sh":         {"python:3.11-slim", []string{"sh", "-c"}},
+	"javascript": {"node:20-slim", []string{"node", "-e"}},
 }
 
-// SandboxConfig mirrors contracts SandboxConfig (constraint C12 — snake_case JSON).
-type SandboxConfig struct {
-	NetworkEnabled bool     `json:"network_enabled"`
-	MemoryLimitMB  int64    `json:"memory_limit_mb"`
-	CPULimitMS     int64    `json:"cpu_limit_ms"`
-	TimeoutMS      int64    `json:"timeout_ms"`
-	DiskLimitMB    int64    `json:"disk_limit_mb"`
-	Image          string   `json:"image"`
-	MountPaths     []string `json:"mount_paths"`
-	GPUEnabled     bool     `json:"gpu_enabled"`
-}
+var aliases = map[string]string{"py": "python", "bash": "sh", "shell": "sh", "js": "javascript", "": "python"}
 
-// CodePayload mirrors contracts CodePayload.
+// DefaultImage is fetched when the worker starts, so the first job does not wait for a download.
+const DefaultImage = "python:3.11-slim"
+
+// CodePayload is one piece of code to run.
 type CodePayload struct {
-	Language     string            `json:"language"`
-	Source       string            `json:"source"`
-	Entrypoint   string            `json:"entrypoint"`
-	Dependencies []string          `json:"dependencies"`
-	EnvVars      map[string]string `json:"env_vars"`
-	WorkingDir   string            `json:"working_dir"`
+	Language string            `json:"language"`
+	Source   string            `json:"source"`
+	EnvVars  map[string]string `json:"env_vars"`
+}
+
+// Limits caps one run.
+type Limits struct {
+	Timeout       time.Duration
+	MemoryLimitMB int64
 }
 
 // ExecResult holds the execution outcome.
@@ -69,173 +65,107 @@ type ExecResult struct {
 	ExitCode   int    `json:"exit_code"`
 	DurationMS int64  `json:"duration_ms"`
 	TimedOut   bool   `json:"timed_out"`
-	OOMKilled  bool   `json:"oom_killed"`
 }
 
-// Sandbox executes code in a Docker container.
-type Sandbox struct {
-	cli *client.Client
-}
+// Sandbox runs code through the docker command line.
+type Sandbox struct{ docker string }
 
-// NewSandbox creates a Sandbox with a Docker client.
+// NewSandbox checks that Docker is there and answering.
 func NewSandbox() (*Sandbox, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	path, err := exec.LookPath("docker")
 	if err != nil {
-		return nil, fmt.Errorf("docker client: %w", err)
+		return nil, errors.New("docker is not installed")
 	}
-	return &Sandbox{cli: cli}, nil
-}
-
-// Execute runs code in an isolated Docker container.
-func (s *Sandbox) Execute(ctx context.Context, code CodePayload, cfg SandboxConfig) (*ExecResult, error) {
-	lang := strings.ToLower(code.Language)
-
-	// Select image
-	image := cfg.Image
-	if image == "" {
-		var ok bool
-		image, ok = defaultImages[lang]
-		if !ok {
-			return nil, fmt.Errorf("unsupported language: %s", lang)
-		}
-	}
-
-	// Build command
-	cmd, ok := entryCommands[lang]
-	if !ok {
-		return nil, fmt.Errorf("no entry command for language: %s", lang)
-	}
-
-	// For simple languages, append source as last arg
-	if lang != "go" {
-		cmd = append(cmd, code.Source)
-	}
-
-	// Environment variables
-	env := make([]string, 0, len(code.EnvVars))
-	for k, v := range code.EnvVars {
-		env = append(env, k+"="+v)
-	}
-
-	// Memory limit
-	memBytes := cfg.MemoryLimitMB * 1024 * 1024
-	if memBytes <= 0 {
-		memBytes = 512 * 1024 * 1024
-	}
-
-	// Timeout
-	timeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
-
-	// Create container
-	containerCfg := &container.Config{
-		Image:        image,
-		Cmd:          cmd,
-		Env:          env,
-		WorkingDir:   code.WorkingDir,
-		AttachStdout: true,
-		AttachStderr: true,
-		NetworkDisabled: !cfg.NetworkEnabled,
-	}
-
-	// NanoCPUs: Docker CPU rate limit in nanoseconds per second.
-	// 1_000_000_000 = 1 CPU core. Default to 1 core if not specified.
-	// CPULimitMS is reinterpreted as millicores: 1000 = 1 core, 2000 = 2 cores.
-	nanoCPUs := int64(1_000_000_000) // Default: 1 core
-	if cfg.CPULimitMS > 0 {
-		nanoCPUs = cfg.CPULimitMS * 1_000_000
-	}
-
-	hostCfg := &container.HostConfig{
-		Resources: container.Resources{
-			Memory:   memBytes,
-			NanoCPUs: nanoCPUs,
-		},
-		AutoRemove: true,
-	}
-
-	resp, err := s.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, "")
-	if err != nil {
-		return nil, fmt.Errorf("container create: %w", err)
-	}
-	containerID := resp.ID
-
-	// Attach to capture output
-	attachResp, err := s.cli.ContainerAttach(ctx, containerID, container.AttachOptions{
-		Stream: true,
-		Stdout: true,
-		Stderr: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("container attach: %w", err)
-	}
-	defer attachResp.Close()
-
-	// Start container
-	start := time.Now()
-	if err := s.cli.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
-		return nil, fmt.Errorf("container start: %w", err)
-	}
-
-	// Wait with timeout
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-
-	statusCh, errCh := s.cli.ContainerWait(waitCtx, containerID, container.WaitConditionNotRunning)
-
-	var result ExecResult
-
-	// Read output
-	var stdoutBuf, stderrBuf bytes.Buffer
-	go func() {
-		stdcopy.StdCopy(&stdoutBuf, &stderrBuf, attachResp.Reader)
-	}()
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			// Likely timeout
-			result.TimedOut = true
-			s.cli.ContainerKill(ctx, containerID, "KILL")
-		}
-	case status := <-statusCh:
-		result.ExitCode = int(status.StatusCode)
-		if status.Error != nil {
-			result.Stderr = status.Error.Message
-		}
+	if out, err := exec.CommandContext(ctx, path, "info", "--format", "{{.ServerVersion}}").CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("docker is not running: %s", strings.TrimSpace(string(out)))
 	}
-
-	result.DurationMS = time.Since(start).Milliseconds()
-
-	// Truncate output at 1MB
-	result.Stdout = truncate(stdoutBuf.String(), 1_048_576)
-	result.Stderr = truncate(stderrBuf.String(), 1_048_576)
-
-	// Check OOM
-	inspectResp, err := s.cli.ContainerInspect(ctx, containerID)
-	if err == nil && inspectResp.State != nil {
-		result.OOMKilled = inspectResp.State.OOMKilled
-	}
-
-	log.Printf("[Sandbox] execution complete: lang=%s exit=%d duration=%dms",
-		lang, result.ExitCode, result.DurationMS)
-
-	return &result, nil
+	return &Sandbox{docker: path}, nil
 }
 
-// Close cleans up the Docker client.
-func (s *Sandbox) Close() error {
-	return s.cli.Close()
+// Prepare fetches the default image.
+func (s *Sandbox) Prepare(ctx context.Context) {
+	if exec.CommandContext(ctx, s.docker, "image", "inspect", DefaultImage).Run() == nil {
+		return
+	}
+	if out, err := exec.CommandContext(ctx, s.docker, "pull", "-q", DefaultImage).CombinedOutput(); err != nil {
+		log.Printf("[Sandbox] could not fetch %s yet: %s", DefaultImage, strings.TrimSpace(string(out)))
+	}
 }
 
-func truncate(s string, max int) string {
-	if len(s) > max {
-		return s[:max] + "\n... [truncated]"
+// Execute runs the code and returns what it printed and how it ended.
+func (s *Sandbox) Execute(ctx context.Context, code CodePayload, limits Limits) (*ExecResult, error) {
+	name := strings.ToLower(strings.TrimSpace(code.Language))
+	if a, ok := aliases[name]; ok {
+		name = a
+	}
+	lang, ok := languages[name]
+	if !ok {
+		return nil, fmt.Errorf("unsupported language %q (python / sh / javascript)", code.Language)
+	}
+	if strings.TrimSpace(code.Source) == "" {
+		return nil, errors.New("no code to run")
+	}
+	timeout := limits.Timeout
+	if timeout <= 0 {
+		timeout = defaultLimit
+	}
+	if timeout > maxLimit {
+		timeout = maxLimit
+	}
+	memory := limits.MemoryLimitMB
+	if memory <= 0 {
+		memory = defaultMemory
+	}
+	container := "galaxy-worker-" + uuid.NewString()[:12]
+	seconds := strconv.Itoa(int((timeout + time.Second - 1) / time.Second))
+	args := []string{
+		"run", "--rm", "--name", container,
+		"--network", "none", "--memory", fmt.Sprintf("%dm", memory), "--cpus", "1", "--pids-limit", "128",
+		"--read-only", "--tmpfs", "/tmp:rw,size=64m", "--user", "65534:65534", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+	}
+	for k, v := range code.EnvVars {
+		args = append(args, "--env", k+"="+v)
+	}
+	args = append(args, lang.image, "timeout", "-s", "KILL", seconds)
+	args = append(append(args, lang.run...), code.Source)
+
+	runCtx, cancel := context.WithTimeout(ctx, timeout+startupSlack)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, s.docker, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	start := time.Now()
+	err := cmd.Run()
+	result := &ExecResult{
+		Stdout: tail(stdout.String()), Stderr: tail(stderr.String()), DurationMS: time.Since(start).Milliseconds(),
+	}
+	if runCtx.Err() != nil {
+		// The program's own limit is enforced inside the container; getting here means Docker itself is stuck.
+		clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stop()
+		_ = exec.CommandContext(clean, s.docker, "rm", "-f", container).Run()
+		result.TimedOut, result.ExitCode = true, killedExit
+		return result, nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		result.ExitCode = exit.ExitCode()
+	} else if err != nil {
+		return nil, fmt.Errorf("docker run: %w", err)
+	}
+	if result.ExitCode == 125 { // docker itself refused to start the container
+		return nil, fmt.Errorf("docker run: %s", strings.TrimSpace(result.Stderr))
+	}
+	result.TimedOut = result.ExitCode == killedExit && time.Since(start) >= timeout
+	return result, nil
+}
+
+func tail(s string) string {
+	if len(s) > maxOutput {
+		return s[len(s)-maxOutput:]
 	}
 	return s
 }
-
-// Ensure io is used (for stdcopy reader)
-var _ = io.Discard

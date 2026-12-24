@@ -112,7 +112,6 @@ BUILTIN_GROUPS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "strict_defaults": (
         "固定的严格默认 / 上限：没人该改；真要改走 .env",
         (
-            "GALAXY_NATS_EXECUTOR_FALLBACK",
             "GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE",
             "GALAXY_RESULT_INGRESS_CONTINUITY_MODE",
             "GALAXY_RUNTIME_TRUTH_CONTINUITY_MODE",

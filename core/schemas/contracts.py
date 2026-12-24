@@ -272,6 +272,11 @@ class TaskDispatchModel(BaseModel):
     target_device_type: str = DeviceType.UNKNOWN.value
     task_type: TaskType = TaskType.UNSPECIFIED
 
+    # ── What to do: the action a worker advertised (``run_code``) and its parameters. This is what goes on
+    #    the wire (AIP v3 task_assign).
+    action: str = ""
+    params: Dict[str, Any] = Field(default_factory=dict)
+
     # ── Payload (exactly one should be set)
     code_payload: Optional[CodePayloadModel] = None
     file_payload: Optional[FilePayloadModel] = None
@@ -382,6 +387,7 @@ class TaskResultModel(BaseModel):
     lsp_result: Optional[LSPCheckResultModel] = None
     execution_output: Optional[ExecutionOutputModel] = None
     artifacts: List[ArtifactModel] = Field(default_factory=list)
+    result: Optional[Any] = None  # 不是跑程序的那种活(节点调用)的结果
 
     # ── Diagnostics
     resource_usage: Optional[ResourceUsageModel] = None

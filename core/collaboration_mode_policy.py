@@ -24,12 +24,38 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any, Dict, Optional
+
+from core.anticipatory_context import strip_appended_annotations
 
 logger = logging.getLogger("Galaxy.CollabMode")
 
 # 合法团队模式（与 TeamStrategy 对齐）
 VALID_TEAM_MODES = {"parallel", "specialized", "swarm", "critic", "pipeline", "moa"}
+
+
+#: 人明说要多个 Agent 一起做时才组队。「多个」「大量」「同时」说的多半是事情本身,不是要一队人。
+_TEAM_REQUEST_RE = re.compile(
+    r"swarm|fractal|(?<![a-z])team(?![a-z])|multi-?agent|团队|组队|群体|多智能体|多个?\s*(?:agent|智能体)"
+    r"|分型|分形|递归|深度拆解|并行|分工|异构|高并发",
+    re.IGNORECASE,
+)
+
+
+#: 说的是设备的时候,「并行」是让几台设备同时做,不是要一队人来想:交给手里有设备工具的那一个 Agent
+#: (``devices__plan`` 会让没有先后的步骤同时做)。队员手里没有工具,只会说做了。
+_ABOUT_DEVICES_RE = re.compile(
+    r"设备|手机|平板|手表|电脑|笔记本|device|phone|watch|laptop|worker|执行端", re.IGNORECASE
+)
+_SPREAD_THE_WORK_RE = re.compile(r"并行|分工|高并发")
+
+
+def wants_a_team(message: str) -> bool:
+    text = strip_appended_annotations(message or "")
+    if _ABOUT_DEVICES_RE.search(text):
+        text = _SPREAD_THE_WORK_RE.sub("", text)
+    return bool(_TEAM_REQUEST_RE.search(text))
 
 
 def _moa_enabled() -> bool:

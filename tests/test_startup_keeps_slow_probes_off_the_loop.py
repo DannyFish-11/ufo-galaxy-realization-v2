@@ -22,7 +22,8 @@ def test_lan_discovery_starts_off_the_event_loop():
         return ("局域网发现", "已发布 _galaxy._tcp", "ok")
 
     svc = types.SimpleNamespace(
-        tailnet=types.SimpleNamespace(wanted=lambda: False, start_lan_discovery=start_lan_discovery)
+        config=types.SimpleNamespace(web_ui_port=9000),
+        tailnet=types.SimpleNamespace(wanted=lambda: False, start_lan_discovery=start_lan_discovery),
     )
 
     async def run():

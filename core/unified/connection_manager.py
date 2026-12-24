@@ -51,6 +51,10 @@ from .models import UnifiedConnectionInfo, UnifiedConnectionState  # noqa: E402 
 logger = logging.getLogger("Galaxy.Unified.ConnectionManager")
 
 
+#: 设备断开后,还欠着结果的命令再等它这么久
+RECONNECT_GRACE_S = 6.0
+
+
 class UnifiedConnectionManager:
     """
     统一 WebSocket 连接管理器（进程级单例）。
@@ -89,6 +93,8 @@ class UnifiedConnectionManager:
         # 命令响应 future: command_id → asyncio.Future
         self._pending_responses: Dict[str, asyncio.Future] = {}
         self._inflight: Dict[str, int] = {}  # device_id → 等结果的下发条数
+        self._waiting_on: Dict[str, str] = {}  # command_id → 等的是哪台设备
+        self._give_up_tasks: set = set()
         # 状态订阅者
         self._status_subscribers: List[WebSocket] = []
         # 非 WebSocket 的在线通道:device_id → channel → {online, routable, last_seen, detail}
@@ -146,6 +152,7 @@ class UnifiedConnectionManager:
                 info.routable = False
                 self._connections.pop(device_id, None)
 
+        self._stop_waiting_unless_back(device_id)
         logger.info(
             "Device connection unregistered",
             extra={"event": "unregister_connection", "device_id": device_id},
@@ -157,6 +164,24 @@ class UnifiedConnectionManager:
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
         )
+
+    def _stop_waiting_unless_back(self, device_id: str) -> None:
+        if device_id not in self._waiting_on.values():
+            return
+        task = asyncio.get_running_loop().create_task(self._give_up_waiting(device_id))
+        self._give_up_tasks.add(task)
+        task.add_done_callback(self._give_up_tasks.discard)
+
+    async def _give_up_waiting(self, device_id: str) -> None:
+        """设备断开了还欠着结果:等它一小会儿(换网、换协议通常几秒就回来),没回来就把等着的叫醒,不陪着等到超时。"""
+        owed = [cid for cid, did in self._waiting_on.items() if did == device_id]
+        await asyncio.sleep(RECONNECT_GRACE_S)
+        if self.is_device_connected(device_id):
+            return
+        for command_id in owed:
+            self.resolve_command_response(
+                command_id, {"error": f"「{device_id}」做到一半断开了,没等到结果;那边做没做完不知道"}
+            )
 
     async def close_device(self, device_id: str, code: int, reason: str) -> bool:
         """由中心断开这台设备此刻的连接（被移除 / 拉黑）；收尾照常走入口的断开流程。没连着返回 False。"""
@@ -223,6 +248,7 @@ class UnifiedConnectionManager:
             info.state = UnifiedConnectionState.DISCONNECTED
         # Always remove from active websocket map on soft-offline
         self._websockets.pop(device_id, None)
+        self._stop_waiting_unless_back(device_id)
         logger.info(
             "Device marked offline",
             extra={"event": "mark_offline", "device_id": device_id},
@@ -661,6 +687,7 @@ class UnifiedConnectionManager:
         loop = asyncio.get_running_loop()
         future: asyncio.Future = loop.create_future()
         self._pending_responses[command_id] = future
+        self._waiting_on[command_id] = device_id
         self._inflight[device_id] = self._inflight.get(device_id, 0) + 1
 
         message = {
@@ -680,6 +707,7 @@ class UnifiedConnectionManager:
             return {"error": f"Command {command_id} timed out after {timeout}s"}
         finally:
             self._pending_responses.pop(command_id, None)
+            self._waiting_on.pop(command_id, None)
             left = self._inflight.get(device_id, 1) - 1
             if left > 0:
                 self._inflight[device_id] = left

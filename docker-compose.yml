@@ -358,12 +358,14 @@ services:
   nats:
     image: nats:2.10-alpine
     container_name: nats
-    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    command: ["--config=/etc/galaxy/nats.conf", "--http_port=8222"]
     ports:
-      - "4222:4222"   # Client
-      - "8222:8222"   # Monitoring
+      # 自己 compose up 的没有凭据,所以只绑本机。启动器起它时换成带凭据的配置并对外开(launcher/services.py)
+      - "${GALAXY_NATS_BIND:-127.0.0.1}:4222:4222"   # Client
+      - "127.0.0.1:8222:8222"   # Monitoring
     volumes:
       - nats-data:/data
+      - ${GALAXY_NATS_CONF:-./deploy/nats/local.conf}:/etc/galaxy/nats.conf:ro
     networks:
       - galaxy-network
     restart: unless-stopped
@@ -438,12 +440,11 @@ services:
       dockerfile: Dockerfile
     container_name: galaxy-worker
     environment:
-      - GALAXY_NATS_URL=nats://nats:4222
+      # 总线要凭据时(中心自己起的 NATS 都要),用配对拿到的地址:见 devices__invite kind=worker
+      - GALAXY_NATS_URL=${GALAXY_WORKER_NATS_URL:-nats://nats:4222}
       - GALAXY_WORKER_ID=worker-docker-01
       - GALAXY_WORKER_TYPE=linux
       - GALAXY_WORKER_PORT=8300
-    ports:
-      - "8300:8300"
     depends_on:
       nats:
         condition: service_healthy

@@ -103,6 +103,14 @@ _STREAMS = {
         "max_msgs": 500_000,
         "max_bytes": 402_653_184,  # 384 MB
     },
+    "GALAXY_COORDINATION": {
+        # 设备之间协调用的:组网(进出、拓扑、同步、结果)、派发信号与对账、音视频通道状态、回执。
+        # 接上真服务器一查才发现这四类也没有流兜着,发一条失败一条。都是一次性的,留一天够回看。
+        "subjects": ["galaxy.mesh.>", "galaxy.signals.>", "galaxy.webrtc.>", "galaxy.ack.>"],
+        "max_msgs": 50_000,
+        "max_bytes": 67_108_864,  # 64 MB
+        "max_age_s": 24 * 3600,
+    },
 }
 
 
