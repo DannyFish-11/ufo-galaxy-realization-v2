@@ -17,6 +17,7 @@ from typing import Any, Dict, List
 
 from core.agent_handover import SPEAK
 from core.agent_specialists import SPECIALIST_ROLE_NAMES
+from core.carry_on import words_now
 from core.collaboration_mode_policy import TEAM_MODES
 from core.human_wait import run_within, waiting_on_team
 
@@ -53,13 +54,13 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
                     "mode": {"type": "string", "enum": list(TEAM_MODES), "description": "哪种方式"},
                     "known": {
                         "type": "string",
-                        "description": "交底:已经知道的事实、用户的要求和限制、文件或链接在哪。队员看不到你查过的东西,不写他们就不知道。"
-                        + SPEAK,
+                        "description": "交底:你查到的事实和出处、文件或链接在哪、图里看到的。只写用户说过的和你真查到的,没有就不写,"
+                        "不要替用户编数字和要求。用户这次的原话会自动带给每个人,不用重复。" + SPEAK,
                     },
                     "parts": {
                         "type": "array",
                         "maxItems": MAX_PARTS,
-                        "description": "只在 mode=specialized 时用:分成哪几份,互不重复。不写就由队里自己拆",
+                        "description": "特种小队分成哪几份,互不重复。写了就按特种小队做:一人一份。不写由队里自己拆",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -76,6 +77,10 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
         },
     }
 ]
+
+
+#: 每个人答同一道题的方式。
+_SAME_QUESTION = ("swarm", "parallel")
 
 
 def in_a_team() -> bool:
@@ -106,6 +111,10 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
     if in_a_team():
         return {"success": False, "error": "你已经在一个队里了,不能再叫一队;把自己这一份做完"}
 
+    parts = usable_parts(arguments.get("parts"))
+    if parts and mode in _SAME_QUESTION:
+        mode = "specialized"  # 活已经分好了:照「每人答同一题」去做,分工就白分了
+
     from core.agent.task_context import task_context
     from core.agent_factory import get_agent_factory
     from core.agent_team import TeamManager
@@ -114,12 +123,11 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
     router = get_openclawd()._get_router()
     manager = TeamManager(agent_factory=get_agent_factory(router), llm_router=router)
     team = await manager.create_team(strategy=mode, task_hint=goal)
-    known = str(arguments.get("known") or "").strip()
     token = _in_a_team.set(True)
     try:
         give_tools(team, session_id)
-        team.parts = usable_parts(arguments.get("parts"))
-        brief = f"{goal}\n\n【已经知道的】\n{known}" if known else goal
+        team.parts = parts
+        brief = briefing(goal, str(arguments.get("known") or ""), words_now())
         async with waiting_on_team():
             done = await run_within(team.execute(brief, task_context(session_id=session_id)), TEAM_LIMIT_S)
     except asyncio.TimeoutError:
@@ -139,6 +147,16 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
     if not done.success:
         return {"success": False, "error": done.synthesized or "没有一个人做成", "result": result}
     return {"success": True, "result": result}
+
+
+def briefing(goal: str, known: str = "", said: str = "") -> str:
+    """交给全队的任务书。用户的原话由代码原样带上:主智能体转述时会漏掉要求,也会顺手编几条。"""
+    out = [goal]
+    if known.strip():
+        out.append(f"【叫你们来的人写的交底】(没写出处的只当线索,用之前先核实)\n{known.strip()}")
+    if said.strip() and said.strip() != goal:
+        out.append(f"【用户的原话】(和上面对不上时以这里为准)\n{said.strip()}")
+    return "\n\n".join(out)
 
 
 def usable_parts(parts: Any) -> List[Dict[str, str]]:

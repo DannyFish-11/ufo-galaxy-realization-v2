@@ -26,8 +26,10 @@ async def _no_wait(*_a, **_k):
     await _REAL_SLEEP(0)
 
 
-def _cfg(name="ollama"):
-    return ProviderConfig(name=name, api_key="", base_url="http://127.0.0.1:11434", models=["m"], default_model="m")
+def _cfg(name="ollama", source="api"):
+    return ProviderConfig(
+        name=name, api_key="", base_url="http://127.0.0.1:11434", models=["m"], default_model="m", source_type=source
+    )
 
 
 class _TimesOut:
@@ -59,6 +61,34 @@ def _run(adapter):
 def test_the_local_model_is_asked_once(monkeypatch):
     monkeypatch.setattr("core.llm_adapters.asyncio.sleep", _no_wait)
     assert _run(OllamaAdapter(_cfg())) == 1, "本机模型超时后又把同一段提示发了一遍"
+
+
+@pytest.mark.parametrize("source", ["local", "hf_local"])
+def test_a_local_server_that_speaks_openai_is_treated_as_local(monkeypatch, source):
+    """llama.cpp、OpenVINO、vLLM 接的是 OpenAI 协议,但一样是本机的。"""
+    monkeypatch.setattr("core.llm_adapters.asyncio.sleep", _no_wait)
+    adapter = OpenAIAdapter(_cfg("local_openai", source))
+    assert asyncio.run(adapter._get_client()).timeout.read >= READ_TIMEOUT_S
+    assert _run(adapter) == 1
+
+
+def test_a_local_stream_that_times_out_is_not_computed_again():
+    adapter, asked = OpenAIAdapter(_cfg("local_openai", "local")), []
+
+    async def slow(**_kw):
+        raise httpx.ReadTimeout("still thinking")
+
+    async def again(*_a, **_kw):
+        asked.append(1)
+
+    adapter._chat_streaming, adapter._post_with_retry = slow, again
+
+    async def go():
+        with pytest.raises(httpx.TimeoutException):
+            await adapter.chat([{"role": "user", "content": "x"}], "m", stream=object())
+
+    asyncio.run(go())
+    assert asked == []
 
 
 def test_cloud_providers_still_retry_a_timeout(monkeypatch):

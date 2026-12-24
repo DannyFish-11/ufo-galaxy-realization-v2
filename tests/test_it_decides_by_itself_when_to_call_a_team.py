@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import team_tool
+from core import carry_on, team_tool
 from core.agent.toolbox import Toolbox
 from core.agent_factory import AgentFactory
 from core.agent_team import TeamStrategy
@@ -120,6 +120,41 @@ async def test_the_parts_and_the_brief_reach_everyone(team_with):
     assert len(working) == 2
     assert all("接上 NATS" in x and "10.0.0.5" in x and "只有你查到的" in x for x in working)
     assert any("只有一个人提到的也可能是关键" in x for x in said), "综合时不能只数人头"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "picked, done_as", [("swarm", "specialized"), ("parallel", "specialized"), ("critic", "critic")]
+)
+async def test_work_already_split_is_not_done_twice(team_with, picked, done_as):
+    """真模型分好了几份却选了 swarm:分工此前被悄悄丢掉,几个人重复做同一件事。"""
+    team_with(Router(lambda _t: '{"verdict": "pass", "feedback": ""}'))
+    out = await team_tool.dispatch_team_tool("work", {"goal": "g", "mode": picked, "parts": PARTS})
+    assert out["success"] and out["result"]["mode"] == done_as
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", list(TEAM_MODES))
+async def test_everyone_hears_the_users_own_words(team_with, monkeypatch, tmp_path, mode):
+    """主智能体转述时会漏掉要求,也会编几条;原话由代码带上。"""
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    carry_on.reset_unfinished()
+    split = json.dumps(PARTS, ensure_ascii=False)
+    router = team_with(Router(lambda x: split if "分解为" in x else '{"verdict": "pass", "feedback": ""}'))
+    token = carry_on.begin("帮我接上 NATS,千万别动生产库", source="panel")
+    try:
+        await team_tool.dispatch_team_tool("work", {"goal": "接上 NATS", "mode": mode, "known": "预算 50 万"})
+    finally:
+        carry_on.end(token)
+        carry_on.reset_unfinished()
+    for heard in map(text_of, router.seen):
+        assert "千万别动生产库" in heard and "以这里为准" in heard and "先核实" in heard
+
+
+def test_a_briefing_says_only_what_there_is():
+    assert team_tool.briefing("做这个") == "做这个"
+    assert team_tool.briefing("做这个", "", "做这个") == "做这个", "原话就是目标时不重复"
+    assert carry_on.words_now() == "", "不在一件事里就没有原话"
 
 
 @pytest.mark.asyncio

@@ -28,10 +28,6 @@ logger = logging.getLogger("Galaxy.LLMRouter")
 # ───────────────────── 数据模型 ─────────────────────
 
 
-# 契约(TaskType / ProviderStatus / ProviderConfig / RoutingDecision / LLMResponse)
-# 搬去了 core/llm_types.py,适配器搬去了 core/llm_adapters.py。这里**原样再导出**:
-# 全仓有十几处按 `from core.multi_llm_router import ProviderConfig` 这样写,
-# 拆分不该让它们跟着改 —— 改了就是把一次内部整理变成一次全仓改动。
 from core.llm_types import (  # noqa: E402,F401  —— 重新导出,给既有 import 用
     LLMResponse,
     ProviderConfig,
@@ -40,6 +36,12 @@ from core.llm_types import (  # noqa: E402,F401  —— 重新导出,给既有 i
     RoutingPurpose,
     TaskType,
 )
+
+# 契约(TaskType / ProviderStatus / ProviderConfig / RoutingDecision / LLMResponse)
+# 搬去了 core/llm_types.py,适配器搬去了 core/llm_adapters.py。这里**原样再导出**:
+# 全仓有十几处按 `from core.multi_llm_router import ProviderConfig` 这样写,
+# 拆分不该让它们跟着改 —— 改了就是把一次内部整理变成一次全仓改动。
+from core.local_llm_policy import LOCAL_SOURCE_TYPES  # noqa: E402,F401
 
 # ───────────────────── 路由策略 ─────────────────────
 
@@ -311,12 +313,10 @@ PROVIDER_QUALITY_TIER: Dict[str, int] = {
 #: 给任何云端**，无论机器上实际装的是什么。
 #:
 #: 现在按**推理位上真正选中的那个型号**算(core.model_catalog.local_reasoning_quality_tier)。
-LOCAL_SOURCE_TYPES: Tuple[str, ...] = ("local", "hf_local")
-
 
 #: 名字带这些词根的 provider 按本地处置(用于**没有** ProviderConfig 可查的调用点)。
 #:
-#: 正路是看 ``ProviderConfig.source_type``(见 :data:`LOCAL_SOURCE_TYPES`) ——
+#: 正路是看 ``ProviderConfig.source_type``(见 ``core.local_llm_policy.LOCAL_SOURCE_TYPES``) ——
 #: 那是配出来的、不写死名单。这份词根表只是 :func:`_provider_quality_tier`
 #: 这种"只拿到一个名字"的场合的兜底，命中不了也只是退回表里的静态档，不会出错。
 _LOCAL_NAME_HINTS: Tuple[str, ...] = ("ollama", "hf_local", "local_openai")

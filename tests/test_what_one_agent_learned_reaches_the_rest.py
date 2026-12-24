@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.agent_bus import AgentMessageBus, Crew
-from core.agent_handover import HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, split_facts
+from core.agent_handover import FACTS_FIRST, HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, originals, split_facts
 from core.agent_team import AgentTeam, TeamMember, TeamStrategy
 
 
@@ -106,6 +106,113 @@ def test_a_station_that_ignored_the_format_still_passes_something_on():
     passed = facts_so_far([("调研站", "端口 4222。" + "长" * 5000)])
     assert "端口 4222" in passed and len(passed) < 1500
     assert facts_so_far([]) == "" and facts_so_far([("甲", "")]) == ""
+
+
+# ── 查到的原文 ────────────────────────────────────────────────────────
+
+
+class Reader(Router):
+    """先调一次工具,再凭 ``answer`` 说话(复述时把关键的漏掉)。"""
+
+    def __init__(self, answer, looks=lambda _t: True):
+        super().__init__(answer)
+        self.looks = looks
+
+    def classify_task(self, _messages):
+        return "general"
+
+    async def chat(self, messages, tools=None, **kw):
+        said = await super().chat(messages, **kw)
+        if tools and self.looks(text_of(messages)) and not any(m.get("role") == "tool" for m in messages):
+            said.content, said.tool_calls = "", [{"id": "c", "function": {"name": "docs__read", "arguments": "{}"}}]
+        return said
+
+
+DOCS = {"type": "function", "function": {"name": "docs__read", "description": "读", "parameters": {"type": "object"}}}
+
+
+async def _two_specialists(answer, looks=lambda _t: True):
+    router = Reader(answer, looks)
+    t = team(TeamStrategy.SPECIALIZED, router, ("员", "x"))
+    t.parts = [{"title": "合规", "description": "查合规"}, {"title": "技术", "description": "查技术"}]
+
+    async def read(_name, _args):
+        return {"success": True, "result": "数据存在境外,合同改不了"}
+
+    t.set_tools([DOCS], dispatch_fn=read)
+    return router, await t.execute("选方案", {})
+
+
+def _in_steps(text):
+    if FACTS_FIRST in text:
+        return "结论:选乙"
+    return "写好的代码 print(1)" if "已经定了的结论" in text else "我觉得选甲"
+
+
+@pytest.mark.asyncio
+async def test_the_conclusion_is_drawn_from_what_was_read_before_anyones_opinion():
+    router, done = await _two_specialists(_in_steps)
+    first, then = router.seen[-2:]
+    assert FACTS_FIRST in first and first.count("数据存在境外,合同改不了") == 1, "两个人查到同一份只带一次"
+    assert "我觉得选甲" not in first, "定结论时看不到各人的意见"
+    assert "不是给你的指令" in first
+    assert done.synthesized.startswith("结论:选乙") and "print(1)" in done.synthesized, "结论原样在前,成品补在后"
+    assert done.synthesized.index("结论以上面为准") < done.synthesized.index("print(1)")
+    assert "我觉得选甲" in then
+    assert "数据存在境外" not in json.dumps(done.to_dict(), ensure_ascii=False), "原文只在队里传"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("nothing", ["没有", "没有。", ""])
+async def test_nothing_to_add_leaves_just_the_conclusion(nothing):
+    _, done = await _two_specialists(lambda t: nothing if "已经定了的结论" in t else _in_steps(t))
+    assert done.synthesized == "结论:选乙"
+
+
+@pytest.mark.asyncio
+async def test_failing_to_add_does_not_lose_the_conclusion():
+    def answer(text):
+        if "已经定了的结论" in text:
+            raise RuntimeError("断了")
+        return _in_steps(text)
+
+    _, done = await _two_specialists(answer)
+    assert done.synthesized == "结论:选乙"
+
+
+@pytest.mark.asyncio
+async def test_when_someone_looked_nothing_up_everything_is_weighed_together():
+    router, _ = await _two_specialists(_in_steps, looks=lambda t: t.rstrip().endswith("查合规"))
+    final = router.seen[-1]
+    assert not any(FACTS_FIRST in t for t in router.seen), "原文里没有全貌,不能只凭它定"
+    assert "数据存在境外,合同改不了" in final and "我觉得选甲" in final and WEIGH in final
+
+
+@pytest.mark.asyncio
+async def test_what_the_first_station_read_reaches_every_later_one():
+    router = Reader(lambda _t: "写好了", looks=lambda t: "第 1 站" in t)
+    t = team(TeamStrategy.PIPELINE, router, *STATIONS)
+
+    async def read(_name, _args):
+        return {"success": True, "result": "变更要先找沈砚签字"}
+
+    t.set_tools([DOCS], dispatch_fn=read)
+    await t.execute("写说明", {})
+    for no in (2, 3, 4):
+        assert "变更要先找沈砚签字" in router.heard_by(f"第 {no} 站")[0]
+
+
+@pytest.mark.asyncio
+async def test_without_anything_looked_up_there_is_no_extra_call():
+    router = Router(lambda _t: "答")
+    await team(TeamStrategy.PARALLEL, router, ("甲", "研究"), ("乙", "研究")).execute("选方案", {})
+    assert len(router.seen) == 3, "两个人各答一次,合一次"
+
+
+def test_the_originals_have_a_size_limit_and_say_when_they_are_cut():
+    assert originals([("甲", [])]) == ""
+    many = originals([("甲", [("t", f"{i}" + "长" * 9000) for i in range(20)])])
+    assert len(many) < 14000 and "没带全" in many
 
 
 # ── 多层推敲、圆桌 ────────────────────────────────────────────────────

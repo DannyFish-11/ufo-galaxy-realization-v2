@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from core.llm_types import LLMResponse, ProviderConfig
-from core.local_llm_policy import LocalModelTimeouts
+from core.local_llm_policy import LOCAL_SOURCE_TYPES, local_timeout
 
 logger = logging.getLogger("Galaxy.LLMRouter")
 
@@ -39,13 +39,14 @@ class BaseProviderAdapter:
     DEFAULT_TIMEOUT = 30.0  # 默认请求超时
     MAX_RETRIES = 2  # 最大重试次数
     RETRY_BASE_DELAY = 1.0  # 重试基础延迟
-    RETRY_ON_TIMEOUT = True  # 本机模型关掉:慢不是故障,重发只会从头再算一遍(core/local_llm_policy.py)
+    LOCAL = False  # 本机模型:慢不是故障,重发只会从头再算一遍(core/local_llm_policy.py)
 
     # HTTP status codes that are safe to retry (transient errors)
     _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
     def __init__(self, config: ProviderConfig):
         self.config = config
+        self.local = self.LOCAL or config.source_type in LOCAL_SOURCE_TYPES
         # 一个事件循环一个:连接绑在建它的循环上。节点各有自己的循环(core/node_route_bridge.py),
         # 共用一个 client 会在别的循环里读到不属于自己的连接。
         self._clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
@@ -56,11 +57,9 @@ class BaseProviderAdapter:
         loop = asyncio.get_running_loop()
         client = self._clients.get(loop)
         if client is None or client.is_closed:
-            client = self._clients[loop] = httpx.AsyncClient(timeout=self._timeout())
+            limit = local_timeout(self.config.timeout) if self.local else self.config.timeout
+            client = self._clients[loop] = httpx.AsyncClient(timeout=limit)
         return client
-
-    def _timeout(self) -> Any:
-        return self.config.timeout
 
     async def _post_with_retry(
         self,
@@ -102,7 +101,7 @@ class BaseProviderAdapter:
                 return resp
             except httpx.TimeoutException as e:
                 last_exc = e
-                if attempt < self.MAX_RETRIES and self.RETRY_ON_TIMEOUT:
+                if attempt < self.MAX_RETRIES and not self.local:
                     delay = self.RETRY_BASE_DELAY * (2**attempt)
                     logger.warning(
                         "Timeout from %s (attempt %d/%d), retrying in %.1fs",
@@ -113,9 +112,6 @@ class BaseProviderAdapter:
                     )
                     await asyncio.sleep(delay)
                     continue
-                raise
-            except httpx.HTTPStatusError:
-                # Non-retryable HTTP error, raise immediately
                 raise
         raise last_exc if last_exc else RuntimeError(f"Exhausted retries for {self.config.name}")
 
@@ -218,6 +214,8 @@ class OpenAIAdapter(BaseProviderAdapter):
                     sink=_sink,
                 )
             except Exception as exc:  # noqa: BLE001
+                if self.local and isinstance(exc, httpx.TimeoutException):
+                    raise  # 它还在算,别从头再来
                 logger.info("OpenAI 兼容流式失败,退回非流式: %s", exc)
                 try:
                     _sink.reset()
@@ -614,7 +612,7 @@ class AnthropicAdapter(BaseProviderAdapter):
         return anthropic_tools
 
 
-class OllamaAdapter(LocalModelTimeouts, BaseProviderAdapter):
+class OllamaAdapter(BaseProviderAdapter):
     """Ollama local model adapter
 
     工具调用双协议:
@@ -627,6 +625,8 @@ class OllamaAdapter(LocalModelTimeouts, BaseProviderAdapter):
          (表达力略逊原生,但完整可用)。一旦某模型判定为无模板,按模型名
          缓存,后续请求直接走文本协议,不再吃 400 往返。
     """
+
+    LOCAL = True
 
     #: 已判定不支持原生工具的模型(进程内缓存,免每次吃 400)
     _text_protocol_models: set = set()

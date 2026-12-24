@@ -31,8 +31,19 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.agent_bus import Crew
-from core.agent_handover import HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, review_again, split_facts
+from core.agent_handover import (
+    HAND_OVER,
+    PASS_ON,
+    SPEAK,
+    WEIGH,
+    combine,
+    facts_so_far,
+    originals,
+    review_again,
+    split_facts,
+)
 from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
+from core.tool_result_text import tool_result_text
 
 logger = logging.getLogger("Galaxy.AgentTeam")
 
@@ -132,9 +143,10 @@ class MemberResult:
     success: bool = True
     error: Optional[str] = None
     tool_calls: List[Dict] = field(default_factory=list)
+    found: List[tuple] = field(default_factory=list)  # (工具, 它返回的原文):只在队里传,不进 to_dict
 
     def to_dict(self) -> Dict:
-        return {**vars(self), "member": self.member.to_dict()}
+        return {**{k: v for k, v in vars(self).items() if k != "found"}, "member": self.member.to_dict()}
 
 
 @dataclass
@@ -296,6 +308,7 @@ class AgentTeam:
         total_tokens = 0
         crew_tools = desk.tools if desk is not None else []
         calls: List[Dict] = []
+        found: List[tuple] = []
 
         try:
             if crew_tools or (self._tools and self._dispatch_fn):
@@ -333,6 +346,8 @@ class AgentTeam:
                         bad = isinstance(result, dict) and result.get("success") is False
                         error = str(result.get("error") or "") if bad else ""
                         calls.append({"tool": name, "arguments": args, "success": not bad, "error": error})
+                        if not bad and not name.startswith("tools__"):  # 查工具目录不算查到东西
+                            found.append((name, tool_result_text(result)))
 
                 loop = await run_react_tool_loop(
                     messages=messages,
@@ -352,6 +367,7 @@ class AgentTeam:
                     latency_ms=(time.monotonic() - t0) * 1000,
                     tokens=total_tokens,
                     tool_calls=calls,
+                    found=found,
                 )
             else:
                 # 无工具 — 直接调用
@@ -515,7 +531,7 @@ class AgentTeam:
                 if agent_prompt
                 else f"你是 {member.agent_name}。你的任务是: {title}"
             )
-            whole = f"\n\n【整件事】\n{task[:3000]}\n你只做自己那一份,别的有人在做。{HAND_OVER}"
+            whole = f"\n\n【整件事】\n{task}\n你只做自己那一份,别的有人在做。{HAND_OVER}"
             messages = [
                 {"role": "system", "content": soul_pfx + role_line + whole + desk.intro()},
                 # 子任务是原始任务的一部分，面对的是同一块屏幕 —— 照样要看得见
@@ -758,7 +774,8 @@ class AgentTeam:
                     )
                 )
                 # 后续站读的是上一站的文字产出，不附图
-                earlier = facts_so_far([(r.member.agent_name, r.result) for r in member_results[:-1]])
+                earlier = originals([(r.member.agent_name, r.found) for r in member_results])
+                earlier += facts_so_far([(r.member.agent_name, r.result) for r in member_results[:-1]])
                 stage_user_content = (
                     f"原始任务:\n{task}\n\n{earlier}上一站产出:\n{prev_output}\n\n请完成你这一站的工作。"
                 )
@@ -990,25 +1007,21 @@ class AgentTeam:
         if len(successful) == 1:
             return successful[0].result
 
-        results_text = "\n\n".join(
-            f"--- {mr.member.agent_name} ({mr.member.provider}:{mr.member.model}) ---\n{mr.result}" for mr in successful
-        )
-
-        try:
+        async def ask(system: str, user: str) -> str:
             response = await self._router.chat(
-                messages=[
-                    {"role": "system", "content": f"你是一个综合分析专家。{WEIGH}"},
-                    {"role": "user", "content": f"原始任务: {task}\n\n各方回答:\n{results_text}\n\n{instruction}"},
-                ],
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
                 task_type="reasoning",
                 max_tokens=4096,
                 **({"provider": brain.provider, "model": brain.model} if brain is not None else {}),
             )
-            return response.content
+            _must_be_answered(response)
+            return response.content or ""
+
+        try:
+            return await combine(ask, task, successful, instruction)
         except Exception as e:
-            # 综合失败，拼接所有结果
             logger.warning(f"综合结果失败: {e}，返回拼接结果")
-            return results_text
+            return "\n\n".join(f"--- {mr.member.agent_name} ---\n{mr.result}" for mr in successful)
 
 
 # ───────────────────── TeamManager ─────────────────────

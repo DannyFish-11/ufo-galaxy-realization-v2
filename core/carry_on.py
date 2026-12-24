@@ -114,6 +114,10 @@ class Unfinished:
     def has(self, entry_id: Optional[str]) -> bool:
         return entry_id in self._now
 
+    def words(self, entry_id: Optional[str]) -> str:
+        with self._lock:
+            return (self._now.get(entry_id) or {}).get("message", "")
+
     def saved(self) -> None:
         """等写盘那条线程把手上的写完。"""
         self._writer.submit(lambda: None).result()
@@ -160,6 +164,11 @@ def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "
         "steps": [],
     }
     return _current.set(get_unfinished().add(entry))
+
+
+def words_now() -> str:
+    """此刻在做的这件事,用户原来是怎么说的(一字不改)。不在一件事里、或不是人说的(到点自己来做的)为空。"""
+    return get_unfinished().words(_current.get())
 
 
 def end(token: Any) -> None:

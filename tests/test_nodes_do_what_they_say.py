@@ -121,7 +121,7 @@ def test_one_router_serves_nodes_running_on_their_own_loops():
     """连接绑在建它的事件循环上:两个循环共用一个 client,后一个会读到别人的连接。"""
     from core.llm_adapters import BaseProviderAdapter
 
-    adapter = BaseProviderAdapter(types.SimpleNamespace(name="x", timeout=5))
+    adapter = BaseProviderAdapter(types.SimpleNamespace(name="x", source_type="api", timeout=5))
 
     async def client():
         first = await adapter._get_client()
