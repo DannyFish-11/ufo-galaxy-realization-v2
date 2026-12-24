@@ -31,7 +31,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.agent_bus import Crew
-from core.agent_handover import HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, split_facts
+from core.agent_handover import HAND_OVER, PASS_ON, SPEAK, WEIGH, facts_so_far, review_again, split_facts
 from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
 
 logger = logging.getLogger("Galaxy.AgentTeam")
@@ -623,6 +623,7 @@ class AgentTeam:
         member_results: List[MemberResult] = []
         draft = ""
         feedback = ""
+        asked: List[str] = []  # 审核者每一轮提过的意见,复审时要还给他
         passed = False
         rounds_used = 0
 
@@ -656,10 +657,10 @@ class AgentTeam:
             # ── 审核者评审 ──
             review_sys = soul_pfx + (
                 f"你是 {critic.agent_name}（独立审核者）。严格审核执行者的产出质量、"
-                f"正确性、完整性与是否满足任务要求。"
+                f"正确性、完整性与是否满足任务要求。{SPEAK}"
             )
             review_user = (
-                f"任务:\n{task}\n\n待审产出:\n{draft}\n\n"
+                f"任务:\n{task}\n\n{review_again(asked)}待审产出:\n{draft}\n\n"
                 '请只返回 JSON：{"verdict": "pass"或"revise", "feedback": "具体问题与改进建议；pass 时可为空"}。'
             )
             review_msgs = [
@@ -675,6 +676,8 @@ class AgentTeam:
             if verdict == "pass":
                 passed = True
                 break
+            if feedback:
+                asked.append(feedback)
 
         synthesized = draft or "执行失败，无产出。"
         if not passed and feedback:

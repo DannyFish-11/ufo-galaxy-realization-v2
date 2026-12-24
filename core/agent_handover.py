@@ -6,6 +6,7 @@
   正确率从 4%–17% 到 73%–80%)→ :data:`HAND_OVER`、:data:`WEIGH`
 - 一站一站转述,走样会越积越多(arXiv 2502.20258)→ :data:`PASS_ON`:关键事实由代码原样带给后面每一站,不靠转述
 - 中间换一种语言会掉(arXiv 2609.15079:强制用英文交流,中文题的准确率掉约 28 个百分点)→ :data:`SPEAK`
+- 审核者不记得自己上一轮要求过什么,就查不出漏改的 → :func:`review_again`
 - 传得越多不等于越好(arXiv 2505.23352)→ 往下带的只有事实,不是每一站的全文
 """
 
@@ -41,6 +42,17 @@ PASS_ON = (
 )
 
 
+def review_again(asked: List[str]) -> str:
+    """复审时先交代自己前几轮提过什么(``asked`` 按轮次);第一轮为空。不带的话审核者每轮都像头一回看,漏改的查不出来。"""
+    if not asked:
+        return ""
+    said = "\n\n".join(f"第 {i} 轮:\n{x}" for i, x in enumerate(asked, 1))
+    return (
+        f"你前几轮提过的意见:\n{said}\n\n先逐条核对改到位没有,前面改好的有没有又改坏;没改到位的写进 feedback。"
+        "新问题只提真正影响结果的,不要每轮换一批小毛病。\n\n"
+    )
+
+
 def split_facts(text: str) -> Tuple[str, str]:
     """一站的产出 →(正文, 要往下传的事实)。没写那一段时事实为空。"""
     marks = list(_MARK_RE.finditer(text or ""))
@@ -61,4 +73,4 @@ def facts_so_far(done: List[Tuple[str, str]]) -> str:
     return "更早几站留下的事实(原样):\n" + "\n\n".join(said) + "\n\n" if said else ""
 
 
-__all__ = ["HAND_OVER", "PASS_ON", "SPEAK", "WEIGH", "facts_so_far", "split_facts"]
+__all__ = ["HAND_OVER", "PASS_ON", "SPEAK", "WEIGH", "facts_so_far", "review_again", "split_facts"]

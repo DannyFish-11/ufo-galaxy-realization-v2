@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -129,6 +130,30 @@ async def test_evidence_is_asked_for_only_when_someone_will_weigh_it():
     await team(TeamStrategy.PARALLEL, alone, ("甲", "研究")).execute("选方案", {})
     assert all(HAND_OVER in t for t in many.seen[:2]) and WEIGH in many.seen[2]
     assert not any(HAND_OVER in t for t in alone.seen), "只有一个人时他的话直接给用户"
+
+
+# ── 做审分离 ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_remembers_what_was_asked_in_every_round(monkeypatch):
+    monkeypatch.setenv("GALAXY_CRITIC_MAX_ROUNDS", "3")
+    notes = iter(["漏了端口", "没写超时"])
+
+    def answer(text):
+        if "独立审核者" not in text:
+            return "草稿"
+        note = next(notes, "")
+        return json.dumps({"verdict": "revise" if note else "pass", "feedback": note}, ensure_ascii=False)
+
+    router = Router(answer)
+    people = (("执行", "executor"), ("审核", "critic"))
+    done = await team(TeamStrategy.CRITIC, router, *people).execute("写接入说明", {})
+    first, second, third = router.heard_by("独立审核者")
+    assert "前几轮提过" not in first
+    assert "漏了端口" in second and "逐条核对" in second
+    assert "漏了端口" in third and "没写超时" in third, "更早几轮的也要在,改好的可能又改坏"
+    assert done.synthesized == "草稿", "通过了就不留审核备注"
 
 
 # ── 语言 ──────────────────────────────────────────────────────────────
