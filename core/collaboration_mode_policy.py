@@ -44,7 +44,7 @@ _TEAM_REQUEST_RE = re.compile(
 
 
 #: 说的是设备的时候,「并行」是让几台设备同时做,不是要一队人来想:交给手里有设备工具的那一个 Agent
-#: (``devices__plan`` 会让没有先后的步骤同时做)。队员手里没有工具,只会说做了。
+#: (``devices__plan`` 会让没有先后的步骤同时做)。组队每人只拿到一小块,排不了几台设备的先后。
 _ABOUT_DEVICES_RE = re.compile(
     r"设备|手机|平板|手表|电脑|笔记本|device|phone|watch|laptop|worker|执行端", re.IGNORECASE
 )

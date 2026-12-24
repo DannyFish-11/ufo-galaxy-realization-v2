@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from core.agent_bus import AgentMessage, AgentMessageBus, Crew, Desk, get_message_bus  # noqa: F401 — 前两个供旧导入路径
 from core.agent_supply import (
     SupplyDecision,
     call_kwargs,
@@ -80,98 +81,6 @@ def _task_echo(task: Any) -> Any:
 
 class SecurityPolicyViolation(Exception):
     """编排边界安全策略违规异常。"""
-
-
-# ───────────────────── Agent 消息通信 ─────────────────────
-
-
-@dataclass
-class AgentMessage:
-    """Agent 间通信消息"""
-
-    id: str
-    sender_id: str
-    receiver_id: str
-    msg_type: str  # task_assign, task_result, heartbeat, status_query, status_response
-    payload: Dict = field(default_factory=dict)
-    timestamp: float = field(default_factory=time.time)
-    ack: bool = False  # 已确认
-
-
-class AgentMessageBus:
-    """
-    Agent 消息总线 —— 基于内存队列的发布/订阅通信系统。
-
-    每个 Agent 拥有独立的消息队列，支持:
-    - 点对点消息发送（send）
-    - 带超时的接收（receive）
-    - 广播消息（broadcast）
-    """
-
-    MAX_QUEUE_SIZE = 1000  # 每个 Agent 队列的最大消息数
-
-    def __init__(self):
-        self._queues: Dict[str, asyncio.Queue] = {}
-        logger.info("AgentMessageBus 初始化")
-
-    def register(self, agent_id: str):
-        """为 Agent 注册一个消息队列"""
-        if agent_id not in self._queues:
-            self._queues[agent_id] = asyncio.Queue(maxsize=self.MAX_QUEUE_SIZE)
-
-    def unregister(self, agent_id: str):
-        if agent_id in self._queues:
-            del self._queues[agent_id]
-
-    async def send(self, msg: AgentMessage) -> bool:
-        """发送消息到目标 Agent 的队列。
-
-        队列满了丢最旧的一条：分裂执行给父 Agent 回的 task_result 没人按时取，
-        原先 ``await q.put`` 在长期存活的父 Agent 攒满 1000 条后会永远卡住发送方。
-        """
-        q = self._queues.get(msg.receiver_id)
-        if q is None:
-            logger.warning(f"目标 Agent {msg.receiver_id} 不存在")
-            return False
-        if q.full():
-            q.get_nowait()
-        q.put_nowait(msg)
-        return True
-
-    async def receive(self, agent_id: str, timeout: float = 5.0) -> Optional[AgentMessage]:
-        """从队列中接收消息，带超时"""
-        q = self._queues.get(agent_id)
-        if q is None:
-            return None
-        try:
-            return await asyncio.wait_for(q.get(), timeout=timeout)
-        except asyncio.TimeoutError:
-            return None
-
-    async def broadcast(self, sender_id: str, msg_type: str, payload: Dict):
-        """向所有已注册 Agent 广播消息"""
-        for agent_id in list(self._queues.keys()):
-            if agent_id == sender_id:
-                continue
-            msg = AgentMessage(
-                id=f"msg_{uuid.uuid4().hex[:12]}",
-                sender_id=sender_id,
-                receiver_id=agent_id,
-                msg_type=msg_type,
-                payload=payload,
-            )
-            await self.send(msg)
-
-
-# 全局消息总线单例
-_message_bus: Optional["AgentMessageBus"] = None
-
-
-def get_message_bus() -> AgentMessageBus:
-    global _message_bus
-    if _message_bus is None:
-        _message_bus = AgentMessageBus()
-    return _message_bus
 
 
 # ───────────────────── 数据模型 ─────────────────────
@@ -275,6 +184,7 @@ class TaskAgent:
         }
     )
     supply: Optional[SupplyDecision] = None  # 造出来时一次算定、按 agent_id 绑在这里（断点 4）
+    desk: Optional[Desk] = None  # 和别的 Agent 一起干时他的位置:同事是谁、信箱在哪(core/agent_bus.py)
     speaks: bool = False  # 它的回答就是给人的那一句(单 Agent 路径):边生成边流出。团队成员的不流
 
     def to_dict(self) -> Dict:
@@ -918,22 +828,16 @@ class AgentFactory:
             tasks_snapshot = list(agent.task_queue)
             children = await self.split_agent(agent_id)
             if children:
-                # 通过消息总线向子 Agent 分发任务
+                # 子代各拿一份活、同时干:彼此说得上话,谁做完结论就送到还在干的人手里
+                crew = Crew(self.message_bus)
                 for child in children:
-                    for task_item in child.task_queue:
-                        task_msg = AgentMessage(
-                            id=f"msg_{uuid.uuid4().hex[:12]}",
-                            sender_id=agent.id,
-                            receiver_id=child.id,
-                            msg_type="task_assign",
-                            payload=task_item,
-                        )
-                        await self.message_bus.send(task_msg)
+                    doing = "；".join(str(t.get("description") or t.get("task") or "")[:60] for t in child.task_queue)
+                    child.desk = crew.join(child.config.name, child.id, doing)
                 # 子 Agent 并行执行（带总超时保护）
                 try:
                     results = await asyncio.wait_for(
                         asyncio.gather(
-                            *[self._run_agent(c.id) for c in children],
+                            *[self._run_child(c) for c in children],
                             return_exceptions=True,
                         ),
                         timeout=self.TASK_TIMEOUT_SECONDS * 2,
@@ -979,15 +883,6 @@ class AgentFactory:
                         result_payload = r if isinstance(r, dict) else {"result": r}
                         success_count += 1
                     child_results.append(result_payload)
-                    # 发送结果消息给父 Agent
-                    result_msg = AgentMessage(
-                        id=f"msg_{uuid.uuid4().hex[:12]}",
-                        sender_id=child.id,
-                        receiver_id=agent.id,
-                        msg_type="task_result",
-                        payload=result_payload if isinstance(result_payload, dict) else {},
-                    )
-                    await self.message_bus.send(result_msg)
 
                 # 如果所有子 Agent 都失败，回退到父 Agent 串行执行。
                 # 修复:split_agent 已把父队列清空,原条件 `and agent.task_queue`
@@ -1017,6 +912,16 @@ class AgentFactory:
         return result
 
     TASK_TIMEOUT_SECONDS = 300  # 单个任务超时（秒）
+
+    async def _run_child(self, child: TaskAgent) -> Dict:
+        """跑一个子代,完了把结论留给还在干的兄弟。"""
+        done: Dict = {}
+        try:
+            done = await self._run_agent(child.id)
+            return done
+        finally:
+            said = [str(r.get("output") or "") for r in done.get("results") or [] if isinstance(r, dict)]
+            await child.desk.leave("\n".join(t for t in said if t), ok=any(said))
 
     async def _run_agent(self, agent_id: str) -> Dict:
         """执行 Agent 的当前任务队列"""
@@ -1122,6 +1027,11 @@ class AgentFactory:
             except Exception as e:
                 logger.debug(f"Agent 工具收集失败（降级为无工具模式）: {e}")
 
+            desk = agent.desk
+            if desk is not None:
+                tools.extend(desk.tools)  # 就地加:tools__find 找到的也追加在这张表上
+                messages[0] = {**messages[0], "content": f"{messages[0]['content']}{desk.intro()}"}
+
             # ReAct 循环 —— 复用统一执行器 core.agent.react_loop（与团队成员同构）。
             # 反思自检 + 环路检测 + 上限/预算均由 ReactConfig 集中配置（环境变量可覆盖）。
             import time as _time
@@ -1157,6 +1067,8 @@ class AgentFactory:
 
             async def _dispatch(name, args):
                 logger.info(f"Agent {agent.id} 调用工具: {name}")
+                if desk is not None and desk.handles(name):
+                    return await desk.dispatch(name, args)
                 if name == FIND_TOOL and box is not None:
                     return box.find(str(args.get("query") or ""))
                 t0 = _time.time()
@@ -1202,6 +1114,7 @@ class AgentFactory:
                 loop_detection_window=cfg.loop_detection_window,
                 tools=tools or None,
                 sink=sink,
+                inbox=desk.inbox if desk is not None else None,
             )
             resp = loop.final_response
             record_divergence(agent.supply, getattr(resp, "provider", "") or "", getattr(resp, "model", "") or "")

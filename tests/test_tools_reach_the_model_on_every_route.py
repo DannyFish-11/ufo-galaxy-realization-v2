@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -102,6 +103,23 @@ async def test_a_relay_without_responses_still_gets_the_tools(monkeypatch, route
     up.sent.clear()
     await router.chat(ASK, task_type=TaskType.REASONING, tools=TOOLS)
     assert [p for p, _, _ in up.sent] == ["/chat/completions"], "认过一次就不再去撞 404"
+
+
+@pytest.mark.asyncio
+async def test_several_asking_at_once_all_get_past_the_missing_responses(monkeypatch, router):
+    """组队时几个人同时问:此前只有第一个撞上 404 的会换路,其余的当场「所有 AI 服务暂时不可用」。"""
+    _upstream(monkeypatch, has_responses=False)
+    from core.llm_types import TaskType
+
+    said = await asyncio.gather(*[router.chat(ASK, task_type=TaskType.REASONING, tools=TOOLS) for _ in range(4)])
+    assert [r.content for r in said] == ["好"] * 4
+    assert router.providers["openai"].error_count == 0
+
+    # 这家一个「工具照常能用」的型号都没有时,换不了路也要停得下来
+    router._no_responses = frozenset()
+    monkeypatch.setattr(router, "_model_whose_tools_work", lambda _p, model, _t: model)
+    stuck = await asyncio.wait_for(router.chat(ASK, task_type=TaskType.REASONING, tools=TOOLS), 10)
+    assert stuck.provider == "none"
 
 
 def test_a_task_never_carries_more_tools_than_openai_takes():

@@ -929,7 +929,7 @@ class ExecutionPlanner:
 
         if strategy == "fractal":
             return await self._run_fractal(plan, steps, tool_calls)
-        if strategy in ("specialized", "parallel", "swarm", "critic", "pipeline"):
+        if strategy in ("specialized", "parallel", "swarm", "critic", "pipeline", "moa"):
             return await self._run_team(plan, strategy, steps, tool_calls)
         return await self._run_single_agent(plan, steps, tool_calls)
 
@@ -1052,16 +1052,22 @@ class ExecutionPlanner:
                 llm_router=self._llm_router,
             )
 
-            # Map strategy: swarm/parallel/specialized + critic(做审分离)/pipeline(流水线)
-            team_strategy = (
-                strategy if strategy in ("swarm", "parallel", "specialized", "critic", "pipeline") else "specialized"
-            )
+            team_strategy = strategy
             complexity = _estimate_complexity(plan.message)
             team = await manager.create_team(
                 strategy=team_strategy,
                 task_hint=plan.intent.task_hint or plan.message[:100],
                 complexity_score=complexity,
             )
+
+            # 各干各的一份活时手里要有工具;几个人答同一道题的队形不给:一件事会被做好几遍
+            if team_strategy in ("specialized", "pipeline"):
+                from core.agent.toolbox import Toolbox
+                from core.openclawd import get_openclawd
+
+                clawd = get_openclawd()
+                box = Toolbox(clawd._collect_tools(), plan.session_id)
+                team.set_tools(box.tools, dispatch_fn=box.through(clawd._dispatch_tool_call))
 
             step.output = {"team_id": team.team_id, "member_count": len(team.members)}
             steps.append(step)

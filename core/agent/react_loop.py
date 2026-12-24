@@ -125,6 +125,7 @@ async def run_react_tool_loop(
     loop_detection_window: int = 2,
     tools: Optional[List[Dict[str, Any]]] = None,
     sink: Any = None,
+    inbox: Optional[Callable[[bool], str]] = None,
 ) -> ToolLoopResult:
     """统一的 native function-calling ReAct 循环（供同构的两处复用）。
 
@@ -143,6 +144,8 @@ async def run_react_tool_loop(
             参数合不合 schema),不合格不派发、把原因回喂 —— 与主循环同一道校验。
         sink: 调用方把回答边生成边流给人时用的令牌流(``core.llm_stream.TokenStream``):过场话在动手前作废,
             核对线中途驳倒一句时带着更正接着说 —— 与主循环同一套。
+        inbox: 一起干活的同事发来的话(``core.agent_bus.Desk.inbox``),每次调模型之前取一次放进对话;参数为真时是
+            「正要交卷」,有专门对他说的话就再想一轮。
     """
     resp: Any = None
     iteration = 0
@@ -150,6 +153,10 @@ async def run_react_tool_loop(
     sig_history: List[str] = []
 
     while iteration < max_iterations:
+        note = inbox(False) if inbox is not None else ""
+        if note:
+            messages.append({"role": "user", "content": note})
+            sig_history.append("")  # 来了新消息,同样的调用不再是空转
         resp = await llm_call(messages)
         iteration += 1
 
@@ -182,6 +189,11 @@ async def run_react_tool_loop(
                         }
                     )
                     continue
+            note = inbox(True) if inbox is not None and iteration < max_iterations else ""
+            if note:
+                messages.append({"role": "assistant", "content": getattr(resp, "content", "") or ""})
+                messages.append({"role": "user", "content": note})
+                continue
             return ToolLoopResult(resp, iteration, reflection_rounds, "final")
 
         if sink is not None and getattr(sink, "chars", 0):

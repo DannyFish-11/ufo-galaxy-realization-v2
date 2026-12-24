@@ -15,7 +15,8 @@ Agent Team 协作引擎
    core.collaboration_mode_policy(深度关键词或复杂度 ≥ GALAXY_MOA_COMPLEXITY)。
 
 复用:
-- core.agent_factory (AgentFactory, TaskAgent, AGENT_TEMPLATES, AgentMessageBus)
+- core.agent_factory (AgentFactory, TaskAgent, AGENT_TEMPLATES)
+- core.agent_bus (分头干的几个人之间说话;各自独立回答的几种队形不用)
 - core.multi_llm_router (MultiLLMRouter, TaskType, RoutingDecision)
 """
 
@@ -24,75 +25,15 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from enum import Enum
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, Optional
+
+from core.agent_bus import Crew
+from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains
 
 logger = logging.getLogger("Galaxy.AgentTeam")
-
-
-class _Specialist(NamedTuple):
-    """特种部队里的一个角色：用哪个 Agent 模板、叫什么、它的活属于哪类任务（选脑按这个）。"""
-
-    template: str
-    name: str
-    task_type: str
-
-
-#: 拆完任务、知道每个子任务要什么之后，才按这张表**现场生成** Agent —— 角色跟着子任务走，
-#: 不是先固定造好一队再去凑。
-_SPECIALIST_ROLES: Dict[str, _Specialist] = {
-    "analyst": _Specialist("data_analyst", "分析专家", "analysis"),
-    "coder": _Specialist("code_executor", "编码专家", "coding"),
-    "planner": _Specialist("planner", "规划专家", "planning"),
-    "researcher": _Specialist("research", "研究专家", "reasoning"),
-}
-
-#: LLM 没标角色（或标得不在表里）时，按路由分类出的任务类型推断。
-_TASK_TYPE_TO_ROLE: Dict[str, str] = {
-    "coding": "coder",
-    "planning": "planner",
-    "agent_control": "planner",
-    "analysis": "analyst",
-    "reasoning": "analyst",
-}
-
-
-def _rank_cloud_brains(router: Any, task_type: Any, complexity: float, limit: int = 3) -> List[Any]:
-    """给 Agent 生成选脑：智能路由按"Agent 用途"打分，**优先最优的云端 API**，返回前 ``limit`` 名。
-
-    最优在前，后面的是失败时的备选。一个云端厂商都没配时，退回在全部厂商里选一个（含本地），
-    不报错；连这也选不出来（或路由器不具备这些能力）返回空列表，由调用方沿用名册。
-    """
-    try:
-        from core.multi_llm_router import RoutingPurpose, TaskType
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("智能路由不可用，沿用名册: %s", exc)
-        return []
-    try:
-        tt = task_type if isinstance(task_type, TaskType) else TaskType(str(getattr(task_type, "value", task_type)))
-    except ValueError:  # 分类结果不认识就按通用
-        tt = TaskType.GENERAL
-
-    try:
-        if hasattr(router, "rank_brains_for_task") and hasattr(router, "cloud_provider_names"):
-            cloud = router.cloud_provider_names()
-            if cloud:
-                ranked = router.rank_brains_for_task(
-                    tt, complexity, purpose=RoutingPurpose.AGENT, only_providers=cloud, limit=limit
-                )
-                if ranked:
-                    return ranked
-        if hasattr(router, "select_brain_for_task"):
-            decision = router.select_brain_for_task(tt, complexity_score=complexity, purpose=RoutingPurpose.AGENT)
-            if decision.provider != "none":
-                return [decision]
-        decision = router.route(tt)
-        return [decision] if decision.provider != "none" else []
-    except Exception as exc:  # noqa: BLE001 —— 选脑失败不该拖垮整队
-        logger.debug("选脑失败，沿用名册: %s", exc)
-        return []
 
 
 def _soul_prefix(soul: str) -> str:
@@ -107,6 +48,12 @@ def _background(context: Optional[Dict]) -> str:
     said = (context or {}).get(EARLIER_KEY) or []
     earlier = "【这段对话前面说过的】\n" + "\n".join(said) + "\n\n" if said else ""
     return _soul_prefix((context or {}).get("soul", "")) + earlier
+
+
+def _must_be_answered(resp: Any) -> None:
+    """一个模型都没调通时路由器不抛错,回一句给人看的说明。那不是成员的回答:按没做成算,才轮得到备选。"""
+    if getattr(resp, "provider", "") == "none":
+        raise RuntimeError(resp.content)
 
 
 def _other_context(context: Optional[Dict]) -> Dict:
@@ -183,6 +130,7 @@ class MemberResult:
     tokens: int = 0
     success: bool = True
     error: Optional[str] = None
+    tool_calls: List[Dict] = field(default_factory=list)
 
     def to_dict(self) -> Dict:
         return {**vars(self), "member": self.member.to_dict()}
@@ -199,6 +147,7 @@ class TeamResult:
     synthesized: str
     total_latency_ms: float = 0.0
     total_tokens: int = 0
+    messages: List[Dict] = field(default_factory=list)  # 干活途中谁对谁说了什么(core/agent_bus.py)
 
     @property
     def success(self) -> bool:
@@ -215,6 +164,7 @@ class TeamResult:
             "total_latency_ms": self.total_latency_ms,
             "total_tokens": self.total_tokens,
             "member_count": len(self.member_results),
+            "messages": self.messages,
         }
 
 
@@ -332,18 +282,22 @@ class AgentTeam:
         member: TeamMember,
         messages: List[Dict],
         max_iterations: Optional[int] = None,
+        desk: Any = None,
     ) -> MemberResult:
-        """带 ReAct 工具调用的成员执行 — 有工具走循环，无工具走直连。
+        """带 ReAct 工具调用的成员执行 — 有工具走循环，无工具走直连。``desk``：和同事说话用的位置。
 
         ReAct 循环复用统一执行器 core.agent.react_loop（与 agent_factory 同构），
         上限/环路检测由 ReactConfig 集中配置。max_iterations 为 None 时取配置默认。
         """
         t0 = time.monotonic()
         total_tokens = 0
+        crew_tools = desk.tools if desk is not None else []
+        calls: List[Dict] = []
 
         try:
-            if self._tools and self._dispatch_fn:
+            if crew_tools or (self._tools and self._dispatch_fn):
                 from core.agent.react_loop import ReactConfig, run_react_tool_loop
+                from core.human_wait import run_within
 
                 cfg = ReactConfig.from_env()
                 iters = max_iterations if max_iterations is not None else cfg.team_member_max_iterations
@@ -352,7 +306,7 @@ class AgentTeam:
                     nonlocal total_tokens
                     r = await self._router.chat(
                         messages=msgs,
-                        tools=self._tools,
+                        tools=[*self._tools, *crew_tools],
                         provider=member.provider,
                         model=member.model,
                         max_tokens=2048,
@@ -361,28 +315,40 @@ class AgentTeam:
                     return r
 
                 async def _dispatch(name, args):
+                    if desk is not None and desk.handles(name):
+                        return await desk.dispatch(name, args)
+                    if self._dispatch_fn is None:
+                        return {"success": False, "error": f"没有工具 {name}"}
                     try:
-                        return await asyncio.wait_for(
-                            self._dispatch_fn(name, args),
-                            timeout=30.0,  # 单个工具调用最多 30 秒
-                        )
+                        # 单个工具调用最多 30 秒;等人点头、等设备做完的时间不算在内
+                        return await run_within(self._dispatch_fn(name, args), 30.0)
                     except asyncio.TimeoutError:
                         return {"success": False, "error": f"工具 {name} 执行超时 (30s)"}
+
+                def _record(name, args, result, _i):
+                    if not (desk is not None and desk.handles(name)):
+                        bad = isinstance(result, dict) and result.get("success") is False
+                        error = str(result.get("error") or "") if bad else ""
+                        calls.append({"tool": name, "arguments": args, "success": not bad, "error": error})
 
                 loop = await run_react_tool_loop(
                     messages=messages,
                     llm_call=_llm_call,
                     dispatch_tool=_dispatch,
                     max_iterations=iters,
+                    on_tool_result=_record,
                     loop_detection_window=cfg.loop_detection_window,
+                    inbox=desk.inbox if desk is not None else None,
                 )
                 resp = loop.final_response
+                _must_be_answered(resp)
 
                 return MemberResult(
                     member=member,
                     result=resp.content if resp else "",
                     latency_ms=(time.monotonic() - t0) * 1000,
                     tokens=total_tokens,
+                    tool_calls=calls,
                 )
             else:
                 # 无工具 — 直接调用
@@ -392,6 +358,7 @@ class AgentTeam:
                     model=member.model,
                     max_tokens=2048,
                 )
+                _must_be_answered(response)
                 return MemberResult(
                     member=member,
                     result=response.content,
@@ -405,6 +372,7 @@ class AgentTeam:
                 latency_ms=(time.monotonic() - t0) * 1000,
                 success=False,
                 error=str(e),
+                tool_calls=calls,
             )
 
     # ─────── 策略 1: PARALLEL (Perplexity 风格) ───────
@@ -520,12 +488,15 @@ class AgentTeam:
             brains = _rank_cloud_brains(self._router, _SPECIALIST_ROLES[role].task_type, complexity)
             plans.append((i, st, role, brains))
 
-        spawned: List[str] = []
+        # 先把人都叫齐、坐好,再一起开工:每个人才知道同事都有谁(core/agent_bus.py)
+        crew = Crew(getattr(self._factory, "message_bus", None))
+        spawned = [self._spawn_specialist(role, i) for i, _, role, _ in plans]
+        for (_, st, _, _), (member, _, _) in zip(plans, spawned):
+            crew.join(member.agent_name, member.agent_id, f"{st['title']} —— {st['description']}")
 
         async def _exec_subtask(i: int, subtask: Dict, role: str, brains: List[Any]) -> MemberResult:
-            member, agent, agent_prompt = self._spawn_specialist(role, i)
-            if agent is not None:
-                spawned.append(agent.id)
+            member, _, agent_prompt = spawned[i]
+            desk = crew.desks[member.agent_name]
             title = subtask["title"]
 
             # 候选 = 最优云端在前、备选在后；智能路由给不出脑时沿用名册里的成员
@@ -540,18 +511,19 @@ class AgentTeam:
                 else f"你是 {member.agent_name}。你的任务是: {title}"
             )
             messages = [
-                {"role": "system", "content": soul_pfx + role_line},
+                {"role": "system", "content": soul_pfx + role_line + desk.intro()},
                 # 子任务是原始任务的一部分，面对的是同一块屏幕 —— 照样要看得见
                 {"role": "user", "content": _seeing(subtask["description"], mm)},
             ]
             result = MemberResult(member=member, result="", success=False, error="没有可用的脑")
             for bound in candidates:
-                result = await self._call_member_with_tools(bound, list(messages))
+                result = await self._call_member_with_tools(bound, list(messages), desk=desk)
                 if result.success and result.result:
                     break
                 logger.info("特种部队子任务[%s] 在 %s:%s 失败，换备选", title, bound.provider, bound.model)
             # 前缀子任务标题
             ok = result.success and bool(result.result)
+            await desk.leave(result.result if ok else result.error or "", ok=ok)
             result.result = f"[{title}]\n{result.result}" if ok else f"[{title}] 失败"
             return result
 
@@ -569,12 +541,13 @@ class AgentTeam:
             )
         finally:
             # 这次现场生成的 Agent 用完即收：不留在单例工厂里占名额
-            if self._factory:
-                for agent_id in spawned:
-                    try:
-                        self._factory.terminate_agent(agent_id, recursive=False)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.debug("回收特种部队 Agent 失败 %s: %s", agent_id, exc)
+            crew.close()
+            for _, agent, _ in spawned:
+                try:
+                    if agent is not None:
+                        self._factory.terminate_agent(agent.id, recursive=False)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("回收特种部队 Agent 失败 %s: %s", agent.id, exc)
 
         return TeamResult(
             team_id=self.team_id,
@@ -582,6 +555,7 @@ class AgentTeam:
             task=task,
             member_results=member_results,
             synthesized=synthesized,
+            messages=crew.log,
         )
 
     # ─────── 策略 3: SWARM (群体智能) ───────
@@ -997,7 +971,8 @@ class AgentTeam:
         """用 coordinator LLM 综合所有成员结果"""
         successful = [mr for mr in member_results if mr.success and mr.result]
         if not successful:
-            return "所有成员执行失败，无法综合结果。"
+            why = next((mr.error for mr in member_results if mr.error), "")
+            return "所有成员执行失败，无法综合结果。" + (f"\n原因：{why}" if why else "")
 
         if len(successful) == 1:
             return successful[0].result

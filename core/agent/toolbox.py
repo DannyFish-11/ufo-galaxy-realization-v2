@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict
-from typing import Any, Dict, List, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Tuple
 
 from core.cognitive.bm25_index import bm25_rank
 
@@ -76,6 +76,14 @@ class Toolbox:
         if rest:
             self.tools.append(_find_tool(rest))
         self.tools.extend(self._all[n] for n in self._unlocked if n not in shown)
+
+    def through(self, dispatch: Callable[[str, Dict[str, Any]], Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        """把派发函数包一层:``tools__find`` 在这里答,其余照旧。"""
+
+        async def _dispatch(name: str, args: Dict[str, Any]) -> Any:
+            return self.find(str(args.get("query") or "")) if name == FIND_TOOL else await dispatch(name, args)
+
+        return _dispatch
 
     def find(self, query: str) -> Dict[str, Any]:
         """按需要找工具;找到的放进工具表。"""

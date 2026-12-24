@@ -1535,8 +1535,7 @@ class MultiLLMRouter:
     def _model_whose_tools_work(self, provider: str, model: str, tools: Any) -> str:
         """这个地址没有 /responses、而这个型号的工具只在那儿工作 → 换成同一家工具照常能用的型号。
 
-        自己填的 OpenAI 地址多半是中转站,只有 chat/completions。照旧用原型号的话,要么 404、
-        要么工具被丢掉;两样都让智能体办不了事,而人看到的是「请检查 API Key」。
+        自己填的 OpenAI 地址多半是中转站,只有 chat/completions:照旧用原型号,要么 404、要么工具被丢掉,办不了事。
         """
         from core.provider_registry import quirks_for
 
@@ -1552,14 +1551,15 @@ class MultiLLMRouter:
         return model
 
     def _endpoint_lacks_responses(self, provider: str, adapter: Any, exc: Exception) -> bool:
-        """这次失败是不是「地址上根本没有 /responses」。是就记住,往后这一家不再去试。"""
-        if not isinstance(adapter, ResponsesAdapter) or provider in self._no_responses:
+        """这次失败是不是「地址上根本没有 /responses」。是就记住;几个同时在问的,每一个都要答「是」。"""
+        if not isinstance(adapter, ResponsesAdapter):
             return False
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status not in (404, 405, 501):
             return False
+        if provider not in self._no_responses:
+            logger.warning("%s 的地址没有 /responses(HTTP %s):要用工具的轮次改用它家别的型号", provider, status)
         self._no_responses = self._no_responses | {provider}
-        logger.warning("%s 的地址没有 /responses(HTTP %s):要用工具的轮次改用它家别的型号", provider, status)
         return True
 
     def _responses_adapter_for(self, provider: str, model: str, base: Any) -> Any:
@@ -3504,8 +3504,8 @@ class MultiLLMRouter:
                         _sink.reset()  # 半截草稿作废,下一个候选重新流
                     except Exception:  # noqa: BLE001
                         pass
-                if self._endpoint_lacks_responses(prov_name, adapter, e):
-                    # 不是这家坏了,是这个地址(多半是中转站)没有 /responses:换同一家工具能用的型号,当场再来
+                if self._endpoint_lacks_responses(prov_name, adapter, e) and candidates.count(f"{prov_name}:{mdl}") < 2:
+                    # 是这个地址(多半是中转站)没有 /responses:换同一家工具能用的型号,当场再来
                     candidates.insert(position + 1, f"{prov_name}:{mdl}")
                     tried_providers.pop()
                     continue
