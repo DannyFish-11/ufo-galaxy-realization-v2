@@ -139,12 +139,17 @@ async def remove_worker(target: str) -> Dict[str, Any]:
     """收回一台执行端的凭据和配对:它当场断开,也连不回来。"""
     import asyncio
 
+    from core.master_brain import get_master_brain
     from core.nats_access import revoke_worker
     from core.peer_trust import get_peer_trust_book
+    from core.schemas.contracts import WorkerShutdownModel
 
     wid = target.removeprefix(PREFIX)
     access = await asyncio.to_thread(revoke_worker, wid)
     pairing = bool(get_peer_trust_book().remove(wid))
+    brain = get_master_brain()
+    if brain is not None and wid in alive_workers():  # 它被断开后说不了再见;不替它说,派给它的活要等到心跳超时
+        await brain.handle_worker_shutdown(WorkerShutdownModel(worker_id=wid, reason="removed"))
     if not (access or pairing):
         return {"success": False, "error": f"没有这个执行端:{wid}"}
     return {"success": True, "device_id": PREFIX + wid, "bus_access": access, "pairing": pairing}

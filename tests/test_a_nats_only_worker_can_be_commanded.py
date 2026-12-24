@@ -149,6 +149,15 @@ def test_no_task_dispatcher_means_no_workers(monkeypatch):
 def test_removing_a_worker_takes_back_its_access_and_its_pairing(monkeypatch, tmp_path):
     from core import nats_access, peer_trust
 
+    left = []
+
+    class _Leaves(_Brain):
+        async def handle_worker_shutdown(self, shutdown):
+            left.append(shutdown.worker_id)
+            self._topo.clear()
+
+    brain = _Leaves({"box": dict(BOX)})
+    monkeypatch.setattr("core.master_brain.get_master_brain", lambda: brain)
     monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
     monkeypatch.setattr("core.nats_server.reload_config", lambda path: None)
     peer_trust.reset_peer_trust_book()
@@ -158,3 +167,4 @@ def test_removing_a_worker_takes_back_its_access_and_its_pairing(monkeypatch, tm
     again = asyncio.run(bridge.remove_worker("worker:box"))
     peer_trust.reset_peer_trust_book()
     assert not again["success"] and "没有这个执行端" in again["error"]
+    assert left == ["box"], "中心当场就知道它走了,下一件活不用等到心跳超时"
