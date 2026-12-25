@@ -35,6 +35,10 @@ def _home() -> Path:
     return Path(os.getenv("GALAXY_DATA_DIR", "").strip() or os.path.join(os.getcwd(), "data")) / "tailnet"
 
 
+#: 身份目录里的记号:这份身份真的进去过(登录到一半没登完也会留下身份文件)。
+JOINED = "joined"
+
+
 def _identity(control_url: str) -> Path:
     """每个会合服务器一份身份:换了服务器,旧的那份在新的上面不认。"""
     return _home() / f"node-{hashlib.sha256(control_url.encode()).hexdigest()[:8]}"
@@ -81,6 +85,8 @@ class TailnetNode:
         self.ip: Optional[str] = None
         self.control_url = ""
         self.error = ""
+        #: 等人在浏览器里打开登录的网址;不用登录时为空
+        self.login_url = ""
         self._process: Optional[subprocess.Popen] = None
         self._thread: Optional[threading.Thread] = None
         self._stopped = threading.Event()
@@ -93,24 +99,39 @@ class TailnetNode:
 
     def has_identity(self, control_url: str) -> bool:
         """以前加入过这个会合服务器的内网(再连不用钥匙)。"""
-        state = _identity(control_url) / "tailscaled.state"
-        return state.is_file() and state.stat().st_size > 0
+        return (_identity(control_url) / JOINED).is_file()
 
-    def start(self, control_url: str, upstream: str, hostname: str, key: Callable[[], str], wait_s: float) -> bool:
-        """起来并等到连上或报错,最多 ``wait_s`` 秒;返回连上没有。没连上也留着接着试。"""
+    def start(
+        self,
+        control_url: str,
+        upstream: str,
+        hostname: str,
+        wait_s: float,
+        *,
+        key: Optional[Callable[[], str]] = None,
+        on_login: Optional[Callable[[str], None]] = None,
+    ) -> bool:
+        """起来并等到连上、要登录或报错,最多 ``wait_s`` 秒;返回连上没有。没连上也留着接着试。
+
+        第一次怎么进:``key`` 签一把一次性钥匙(自建的会合服务器),或者 ``on_login`` 收到登录网址去请人登录
+        (Tailscale 官方账号);登录好了再以空字符串叫它一次。
+        """
         with self._lock:
             if not self.running:
                 self.control_url, self.error = control_url, ""
                 self._stopped.clear()
                 self._told.clear()
                 self._thread = threading.Thread(
-                    target=self._keep, args=(control_url, upstream, hostname, key), name="tailnet-node", daemon=True
+                    target=self._keep,
+                    args=(control_url, upstream, hostname, key, on_login),
+                    name="tailnet-node",
+                    daemon=True,
                 )
                 self._thread.start()
         return self.settle(wait_s)
 
     def settle(self, wait_s: float) -> bool:
-        """正在连的话等出个结果(连上或报错),最多 ``wait_s`` 秒;返回连上没有。"""
+        """正在连的话等出个结果(连上、要登录或报错),最多 ``wait_s`` 秒;返回连上没有。"""
         if self.running:
             self._told.wait(wait_s)
         return self.ip is not None
@@ -127,13 +148,20 @@ class TailnetNode:
         if thread is not None:
             thread.join(5)
 
-    def _keep(self, control_url: str, upstream: str, hostname: str, key: Callable[[], str]) -> None:
+    def _keep(
+        self,
+        control_url: str,
+        upstream: str,
+        hostname: str,
+        key: Optional[Callable[[], str]],
+        on_login: Optional[Callable[[str], None]],
+    ) -> None:
         pause = FIRST_RETRY_S
         known = self.has_identity(control_url)
         while not self._stopped.is_set():
             try:
                 # 凭身份没连上过:可能节点在 headscale 上被删了,下一次带把新钥匙
-                worked = self._run(control_url, upstream, hostname, "" if known else key())
+                worked = self._run(control_url, upstream, hostname, "" if known or key is None else key(), on_login)
             except Exception as exc:  # noqa: BLE001 — 签不出钥匙、程序起不来:说清楚,过会儿再试
                 self.error, worked = str(exc), False
             self.ip = None
@@ -145,7 +173,14 @@ class TailnetNode:
             pause = FIRST_RETRY_S if worked else min(pause * 2, LAST_RETRY_S)
             self._stopped.wait(pause)
 
-    def _run(self, control_url: str, upstream: str, hostname: str, auth_key: str) -> bool:
+    def _run(
+        self,
+        control_url: str,
+        upstream: str,
+        hostname: str,
+        auth_key: str,
+        on_login: Optional[Callable[[str], None]],
+    ) -> bool:
         """跑一次直到它退出;返回这一次有没有连上过。"""
         home = _identity(control_url)
         home.mkdir(parents=True, exist_ok=True)
@@ -159,6 +194,8 @@ class TailnetNode:
         env.pop("TS_AUTHKEY", None)
         if auth_key:
             env["TS_AUTHKEY"] = auth_key
+        if on_login:
+            env["GALAXY_TAILNET_SIGN_IN"] = "1"
         connected, self.error = False, ""
         with open(_home() / "node.log", "wb") as log:
             self._process = process = subprocess.Popen(  # noqa: S603 — 仓库自带的程序
@@ -176,8 +213,17 @@ class TailnetNode:
                 continue
             if event.get("state") == "ready":
                 connected, self.ip, self.error = True, event["ip"], ""
-                logger.info("这台电脑已在自建内网里:%s", self.ip)
+                asked, self.login_url = self.login_url, ""
+                (home / JOINED).touch()
+                logger.info("这台电脑已在内网里:%s", self.ip)
                 self._told.set()
+                if asked and on_login:
+                    on_login("")
+            elif event.get("state") == "login":
+                asked, self.login_url = self.login_url, str(event["url"])
+                self._told.set()
+                if on_login and not asked:  # 网址隔一阵会换,只请人一次
+                    on_login(self.login_url)
             elif event.get("state") == "error":
                 self.error = str(event.get("message", ""))
         code = process.wait()

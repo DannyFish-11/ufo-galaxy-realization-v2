@@ -116,7 +116,11 @@ async def _network_rows(svc: Any, cross_device: bool) -> List[Detail]:
         bus_details = await _tailnet_rows(svc)
     else:
         bus_details = [
-            ("Tailscale", "没配自建 tailnet,不入网(在家同一 Wi-Fi 下手表照常连;出门直连要先配 headscale)", "info")
+            (
+                "Tailscale",
+                "没登录,不入网(在家同一 Wi-Fi 下照常连;想出门也能连,在对话里说「我要让手机出门也能连」)",
+                "info",
+            )
         ]
     # zeroconf 建在事件循环线程上会把注册排到同一个循环里、自己再同步等它 —— 卡住循环 10 秒后报 EventLoopBlocked、
     # 广播也没发出去(第 8 轮真跑)。放到工作线程里起:那里没有运行中的循环,zeroconf 用它自己的循环线程。

@@ -26,12 +26,19 @@ URL = "https://hs.example.internal"
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="替身是一段 shebang 脚本")
 
 PROGRAM = """#!{python}
-import json, os, pathlib, sys
+import json, os, pathlib, sys, time
 home = pathlib.Path(os.environ["GALAXY_TAILNET_DIR"])
 key = os.environ.get("TS_AUTHKEY", "")
 with open(home.parent / "runs", "a") as f:
     f.write(json.dumps([key, os.environ["GALAXY_TAILNET_CONTROL"], os.environ["GALAXY_TAILNET_UPSTREAM"]]) + "\\n")
 state = home / "tailscaled.state"
+signed_in = home.parent / "signed-in"
+if os.environ.get("GALAXY_TAILNET_SIGN_IN") and not signed_in.exists():
+    state.write_text("machine key only")
+    print(json.dumps({{"state": "login", "url": "https://login.example/a/1"}}), flush=True)
+    print(json.dumps({{"state": "login", "url": "https://login.example/a/2"}}), flush=True)
+    while not signed_in.exists():
+        time.sleep(0.02)
 if (home.parent / "removed").exists() and not key:
     print(json.dumps({{"state": "error", "message": "node not found"}}), flush=True)
     sys.exit(1)
@@ -179,3 +186,86 @@ def test_a_device_gets_the_address_even_if_the_card_was_shown_before_the_compute
         got = client.post("/api/v1/pair/claim", json={"code": code, "device_id": "android-1", "tailnet": "embedded"})
     urls = {c["kind"]: c["url"] for c in got.json()["candidates"]}
     assert urls.get("tailscale", "").startswith("ws://100.64.0.9:9123/ws/device/"), got.json()
+
+
+@pytest.fixture
+def official(packed, monkeypatch):
+    """没有自己的服务器:用 Tailscale 官方账号。记下打开过的登录页和说过的话。"""
+    monkeypatch.delenv("GALAXY_HEADSCALE_URL")
+    said, opened = [], []
+    monkeypatch.setattr("core.device_onboarding.conversation.announce_soon", said.append)
+    monkeypatch.setattr(tailnet_self_join.webbrowser, "open", lambda url: opened.append(url) or True)
+    (packed / "tailnet").mkdir()
+    return types.SimpleNamespace(home=packed, said=said, opened=opened)
+
+
+def _sign_in(official):
+    (official.home / "tailnet" / "signed-in").touch()
+    assert _until(lambda: tailnet_node.get_tailnet_node().ip)
+
+
+def test_without_a_server_a_person_signs_in_once_with_a_tailscale_account(official, monkeypatch):
+    assert tailnet_self_join.ensure_joined()["state"] == "not_configured", "没人要,启动时不去要登录"
+    assert not tailnet_node.get_tailnet_node().running and not official.said
+
+    out = tailnet_self_join.ensure_joined(sign_in=True)
+    assert out["state"] == "needs_login" and out["login_url"].startswith("https://login.example/a/"), out
+    assert official.opened == ["https://login.example/a/1"], "网址换了不再开一页"
+    assert "https://login.example/a/1" in official.said[0] and len(official.said) == 1
+    tailnet_self_join.ensure_joined(sign_in=True)
+    assert len(official.opened) == 2, "又说一次,就再打开一遍"
+
+    _sign_in(official)
+    assert _until(lambda: "登录好" in official.said[-1])
+    assert tailnet_self_join.ensure_joined()["state"] == "joined"
+    key, control, _ = _runs(official.home)[0]
+    assert key == "" and control == tailnet_self_join.OFFICIAL_URL
+
+
+def test_after_signing_in_it_comes_back_by_itself_and_says_so_when_the_sign_in_ran_out(official, monkeypatch):
+    tailnet_self_join.ensure_joined(sign_in=True)
+    _sign_in(official)
+    assert _until(lambda: len(official.said) == 2)
+
+    def restarted():
+        tailnet_node.get_tailnet_node().stop()
+        node = tailnet_node.TailnetNode()
+        monkeypatch.setattr(tailnet_node, "_node", node)
+        return asyncio.run(tailnet_self_join.autojoin_at_startup())
+
+    assert restarted()["state"] == "joined" and len(official.said) == 2
+    (official.home / "tailnet" / "signed-in").unlink()  # 官方账号默认 180 天过期
+    assert restarted()["state"] == "needs_login"
+    assert _until(lambda: len(official.said) == 3)
+    assert len(official.opened) == 1, "没人在要的时候只说一声,不弹页面"
+    _sign_in(official)
+
+
+def test_an_unfinished_sign_in_is_not_brought_up_again_at_startup(official, monkeypatch):
+    tailnet_self_join.ensure_joined(sign_in=True)
+    tailnet_node.get_tailnet_node().stop()
+    monkeypatch.setattr(tailnet_node, "_node", tailnet_node.TailnetNode())
+    assert asyncio.run(tailnet_self_join.autojoin_at_startup())["state"] == "not_configured"
+
+
+def test_a_phone_that_is_already_connected_hears_about_the_new_address(official, monkeypatch):
+    """电脑后来才登录:手机不用重新配对,下一次心跳就知道往哪拨、用什么登录。"""
+    from core.device_self import absorb
+    from core.unified.device_manager import get_unified_device_manager
+
+    devices = get_unified_device_manager()
+    for device_id, mode in (("phone-1", "embedded"), ("tablet-1", "system")):
+        devices.register_device_from_dict(device_id, {"device_type": "android_phone", "transport": "websocket"})
+        _, said = absorb({"self_description": {"actions": [], "declares": {"tailnet": mode}}})
+        devices.get_device(device_id).metadata["self_description"] = said
+
+    def paths():
+        got = tailnet_self_join.way_in_for("phone-1")["payload"]
+        assert got["sign_in"] == tailnet_self_join.OFFICIAL_URL
+        return {c["kind"]: c["url"] for c in got["candidates"]}
+
+    assert "tailscale" not in paths()
+    tailnet_self_join.ensure_joined(sign_in=True)
+    _sign_in(official)
+    assert paths()["tailscale"].startswith("ws://100.64.0.9:9123/")
+    assert tailnet_self_join.way_in_for("tablet-1") == {} == tailnet_self_join.way_in_for("nobody")

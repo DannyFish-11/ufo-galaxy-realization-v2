@@ -24,6 +24,7 @@ MCP/技能/节点;资源表里从没放进过设备。这里不把几百个 ``de
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -164,10 +165,13 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
     ),
     _fn(
         "devices__invite",
-        "Invite a new device the user wants to add. kind says what will run on it. app: it runs the Galaxy app — "
-        "returns a one-time pairing code to enter in the app; with network=true also a one-time key and the steps "
-        "to join the private network through the Tailscale app, for a device that should reach this system away "
-        "from home and installs Tailscale itself. client: a Windows, macOS or Linux computer the user wants you to "
+        "Invite a new device the user wants to add(添加手机、手表、电脑;让手机出门在外面也能连这台电脑). "
+        "kind says what will run on it. app: it runs the Galaxy app — "
+        "returns a one-time pairing code to enter in the app. Also call it when the user wants a phone to reach "
+        "this computer away from home: if this computer is not signed in to Tailscale yet, it opens the sign-in page "
+        "in the browser here and the link comes up in the conversation ('away_from_home' says how that stands); "
+        "nothing has to be installed. With network=true, for an older app that relies on the Tailscale app, also a "
+        "one-time key and steps for it. client: a Windows, macOS or Linux computer the user wants you to "
         "operate (screen, mouse, keyboard) — returns one command with a pairing code to run on it; it finds this "
         "system on the LAN, joins the private network, starts on login, and you will be told in the conversation "
         "when it connects. carrier: a computer, Linux server or cloud host that takes an agent from you and carries "
@@ -444,6 +448,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
     kind = _INVITE_ALIASES.get(kind, kind)
     from core.agent_card import build_local_card, get_pairing_code_registry, to_link
     from core.headscale_join import JoinUnavailable, issue_join_key
+    from core.tailnet_self_join import STARTUP_WAIT_S, ensure_joined
 
     if kind == "app":
         # 跑 Galaxy App 的设备:在 App 的接入页输配对码。App 自带进网能力的(配对时声明 tailnet),配对那一下
@@ -465,6 +470,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
                 out["network"] = join_command_for("android", issue_join_key())
             except JoinUnavailable as exc:
                 out["network"] = {"skipped": exc.reason, "how_to_fix": exc.how_to_fix}
+        out["away_from_home"] = ensure_joined(wait_s=STARTUP_WAIT_S, sign_in=True)
         return out
     if kind == "client":
         # 电脑作为「相对主体」接进来:和手机同一条配对链。Windows / macOS / Linux 同一条命令
@@ -663,7 +669,7 @@ async def dispatch_devices_tool(action: str, arguments: Dict[str, Any], *, sessi
 
             return await run_plan(args, session_id)
         if action == "invite":
-            return _invite(args)
+            return await asyncio.to_thread(_invite, args)
         if action == "acquire_driver":
             return await _acquire_driver(args, session_id)
         if action == "bind_driver":

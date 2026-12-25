@@ -36,7 +36,7 @@ _ABOUT = {
     "resource": "系统资源登记与健康",
     "tuning": "调系统参数(灵敏度、采样等)",
     "knowledge": "按 id 取知识库原文",
-    "devices": "接入 / 移除设备、找驱动",
+    "devices": "接入 / 移除设备、让手机出门也能连这台电脑、找驱动",
 }
 
 _unlocked: "OrderedDict[str, List[str]]" = OrderedDict()
@@ -90,10 +90,13 @@ class Toolbox:
         if not query.strip():
             return {"success": False, "error": "query 不能为空"}
         have = {_name(t) for t in self.tools}
-        docs: List[Tuple[str, str]] = [
-            (n, f"{n.replace('_', ' ')} {_ABOUT.get(n.split('__')[0], '')} {_about(t)}") for n, t in self._all.items()
-        ]
-        hits = [n for n, _score in bm25_rank(query, docs, top_k=FIND_TOP_K)]
+        # 它自己的说明和它那一类的介绍分开算:只按类对上的一样高,自己也对得上的排前
+        scores: Dict[str, float] = {}
+        for text in (_about, lambda t: _ABOUT.get(_name(t).split("__")[0], "")):
+            docs: List[Tuple[str, str]] = [(n, f"{n.replace('_', ' ')} {text(t)}") for n, t in self._all.items()]
+            for n, score in bm25_rank(query, docs, top_k=len(docs)):
+                scores[n] = scores.get(n, 0.0) + score
+        hits = sorted(scores, key=lambda n: -scores[n])[:FIND_TOP_K]
         for name in hits:
             if name not in have:
                 self._unlocked.append(name)

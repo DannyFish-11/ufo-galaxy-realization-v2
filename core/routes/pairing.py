@@ -294,8 +294,10 @@ async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
 def _how_to_join(otherwise: str) -> str:
     """这台电脑还不在自建内网里:下一步做什么。"""
     from core.headscale_join import join_status
-    from core.tailnet_self_join import desktop_gate
+    from core.tailnet_self_join import HOW_TO_SIGN_IN, desktop_gate, uses_official_account
 
+    if uses_official_account():
+        return HOW_TO_SIGN_IN
     status = join_status()
     return status["how_to_fix"] or (desktop_gate() or {}).get("how_to_fix") or otherwise
 
@@ -669,11 +671,11 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
     @router.post("/api/v1/tailnet/join-this-computer")
     async def tailnet_join_this_computer():
-        """让这台电脑加入自建 tailnet(启动时也会自动做一次)。"""
+        """让这台电脑加入内网(启动时也会自动做一次);用官方账号、还没登录时打开登录页。"""
         try:
             from core.tailnet_self_join import ensure_joined
 
-            result = await asyncio.to_thread(ensure_joined)
+            result = await asyncio.to_thread(ensure_joined, sign_in=True)
             return JSONResponse({"success": result["state"] == "joined", **result})
         except Exception as exc:  # noqa: BLE001
             return _server_error("tailnet_join_this_computer", exc)

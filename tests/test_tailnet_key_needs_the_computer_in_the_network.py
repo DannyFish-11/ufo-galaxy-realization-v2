@@ -291,7 +291,7 @@ def test_the_banner_tells_installed_but_not_joined_apart_from_not_installed():
 
     t.self_join = {"state": "needs_admin", "detail": "tailscale up 需要管理员权限", "how_to_fix": "sudo tailscale up x"}
     rows = t.not_on_tailnet_details()
-    assert "没能加入自建 tailnet" in rows[0][1] and "需要管理员权限" in rows[0][1]
+    assert "没能进内网" in rows[0][1] and "需要管理员权限" in rows[0][1]
     assert rows[1] == ("修复", "sudo tailscale up x", "info")
 
 

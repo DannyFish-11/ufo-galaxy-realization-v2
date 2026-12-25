@@ -6,12 +6,14 @@ Handles heartbeat, device status, and agent ping messages.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, Dict
 
 from core import device_state
+from core.tailnet_self_join import way_in_for
 from galaxy_gateway.android.message_builder import MessageBuilder
 
 if TYPE_CHECKING:
@@ -60,7 +62,7 @@ async def handle_heartbeat(bridge: "AndroidBridge", websocket: Any, message: Dic
     # "中心听见了" —— 判不出是设备掉线还是中心没在处理。
     mesh_mirror.mirror_heartbeat_ack(device_id, message)
 
-    return MessageBuilder.heartbeat_ack(device_id)
+    return {**MessageBuilder.heartbeat_ack(device_id), **await asyncio.to_thread(way_in_for, device_id)}
 
 
 async def handle_device_status(bridge: "AndroidBridge", websocket: Any, message: Dict[str, Any]) -> Dict[str, Any]:

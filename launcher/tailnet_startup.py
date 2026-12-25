@@ -42,14 +42,15 @@ class TailnetStartup:
             logger.debug("自动入网跳过: %s", exc)
 
     def wanted(self) -> bool:
-        """有没有理由让这台电脑入自建 tailnet:配了 headscale(手表出门直连连的就是它)。
+        """有没有理由让这台电脑进内网:配了 headscale(手表出门直连连的就是它),或者登录过 Tailscale。
 
         与「跨设备」开关无关 —— 那个开关只说电脑自己作为设备进不进网络。
         """
         try:
             from core.headscale_join import join_status
+            from core.tailnet_node import get_tailnet_node
 
-            return bool(join_status().get("configured"))
+            return bool(join_status().get("configured")) or get_tailnet_node().running
         except Exception:  # noqa: BLE001 — 查不出就当没配,不挡启动
             return False
 
@@ -60,11 +61,11 @@ class TailnetStartup:
         不能都说成「未安装」。
         """
         sj = self.self_join
-        if sj and sj["state"] == "joining":
-            return [("自建内网", sj["detail"], "info")]
+        if sj and sj["state"] in ("joining", "needs_login"):
+            return [("内网", sj["detail"], "info")]
         if sj and sj["state"] not in ("joined", "not_configured"):
             return [
-                ("Tailscale", f"没能加入自建 tailnet:{sj['detail']}", "warn"),
+                ("Tailscale", f"没能进内网:{sj['detail']}", "warn"),
                 ("修复", sj["how_to_fix"], "info"),
             ]
         return [("Tailscale", "未安装 (LAN 直连模式)", "warn")]

@@ -6,11 +6,12 @@
 // The phone and the watch carry the same core on their side.
 //
 // Gateway → this process: environment GALAXY_TAILNET_DIR (node identity), GALAXY_TAILNET_CONTROL
-// (the owner's Headscale), GALAXY_TAILNET_NAME, GALAXY_TAILNET_UPSTREAM (http://127.0.0.1:9000) and,
-// for the first join only, TS_AUTHKEY. Closing stdin stops it, so it never outlives the gateway.
-// This process → gateway: one JSON object per line on stdout, {"state":"ready","ip":"100.64.0.1"} or
-// {"state":"error","message":"…"}. When the gateway speaks TLS (an https upstream), so does this listener,
-// with the same GALAXY_TLS_CERT and GALAXY_TLS_KEY.
+// (Tailscale's own server or the owner's Headscale), GALAXY_TAILNET_NAME, GALAXY_TAILNET_UPSTREAM
+// (http://127.0.0.1:9000) and either GALAXY_TAILNET_SIGN_IN=1, when a person can sign in with a browser,
+// or, for the first join only, TS_AUTHKEY. Closing stdin stops it, so it never outlives the gateway.
+// This process → gateway: one JSON object per line on stdout, {"state":"login","url":"https://…"},
+// {"state":"ready","ip":"100.64.0.1"} or {"state":"error","message":"…"}. When the gateway speaks TLS (an
+// https upstream), so does this listener, with the same GALAXY_TLS_CERT and GALAXY_TLS_KEY.
 package main
 
 import (
@@ -28,9 +29,12 @@ import (
 	"os"
 	"time"
 
+	"tailscale.com/client/local"
+	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
 )
 
+// upTimeout is how long the server may take to answer; a person signing in may take as long as they like.
 const upTimeout = 90 * time.Second
 
 func main() {
@@ -68,24 +72,21 @@ func run() error {
 		UserLogf: log.Printf, Logf: func(string, ...any) {},
 	}
 	defer node.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), upTimeout)
-	defer cancel()
+	ctx, giveUp := context.WithCancelCause(context.Background())
+	defer giveUp(nil)
+	late := time.AfterFunc(upTimeout, func() { giveUp(errors.New("no answer from the server")) })
 	lc, err := node.LocalClient()
 	if err != nil {
 		return err
 	}
-	ctx, giveUp := context.WithCancelCause(ctx)
-	defer giveUp(nil)
-	if key == "" {
-		go func() {
-			for ctx.Err() == nil {
-				if st, err := lc.StatusWithoutPeers(ctx); err == nil && st.AuthURL != "" {
-					giveUp(errors.New("the server no longer knows this computer"))
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
-		}()
-	}
+	go watch(ctx, lc, giveUp, func(url string) {
+		if os.Getenv("GALAXY_TAILNET_SIGN_IN") == "" {
+			giveUp(errors.New("the server no longer knows this computer"))
+			return
+		}
+		late.Stop()
+		emit(map[string]string{"state": "login", "url": url})
+	})
 	st, err := node.Up(ctx)
 	if err != nil {
 		if why := context.Cause(ctx); why != nil {
@@ -93,16 +94,49 @@ func run() error {
 		}
 		return fmt.Errorf("could not join the private network: %w", err)
 	}
-	giveUp(nil)
+	late.Stop()
 	ln, err := node.Listen("tcp", ":"+upstream.Port())
 	if err != nil {
 		return err
 	}
 	emit(map[string]string{"state": "ready", "ip": st.TailscaleIPs[0].String()})
-	if cert, key := os.Getenv("GALAXY_TLS_CERT"), os.Getenv("GALAXY_TLS_KEY"); upstream.Scheme == "https" {
-		return http.ServeTLS(ln, forward(upstream), cert, key) // addresses say wss when the gateway does
+	go func() {
+		if cert, key := os.Getenv("GALAXY_TLS_CERT"), os.Getenv("GALAXY_TLS_KEY"); upstream.Scheme == "https" {
+			giveUp(http.ServeTLS(ln, forward(upstream), cert, key)) // addresses say wss when the gateway does
+		} else {
+			giveUp(http.Serve(ln, forward(upstream)))
+		}
+	}()
+	<-ctx.Done()
+	return context.Cause(ctx)
+}
+
+// watch hands every sign-in link to login, and gives up when a node that was in has to sign in again (the
+// sign-in expired, or the computer was removed): the gateway starts this program anew, which asks for it.
+func watch(ctx context.Context, lc *local.Client, giveUp func(error), login func(url string)) {
+	w, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		giveUp(err)
+		return
 	}
-	return http.Serve(ln, forward(upstream))
+	defer w.Close()
+	in := false
+	for {
+		n, err := w.Next()
+		if err != nil {
+			giveUp(err)
+			return
+		}
+		if n.State != nil && *n.State == ipn.Running {
+			in = true
+		} else if n.State != nil && *n.State == ipn.NeedsLogin && in {
+			giveUp(errors.New("this computer has to sign in again"))
+			return
+		}
+		if n.BrowseToURL != nil && *n.BrowseToURL != "" {
+			login(*n.BrowseToURL)
+		}
+	}
 }
 
 // loopbackURL accepts only an address on this computer: this is the way to the gateway, not a proxy.

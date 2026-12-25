@@ -11,6 +11,12 @@
 起自带的内网节点;没有自带程序的系统执行 ``tailscale up --login-server=<headscale> --authkey=<钥匙>``。
 ``GALAXY_HEADSCALE_AUTOJOIN=0`` 可以关掉。
 
+没有自己的服务器:用 Tailscale 官方账号
+======================================
+没配 headscale 时会合点用 Tailscale 官方的(个人免费)。没有钥匙可签,要人在浏览器里登录一次,之后凭存下的身份:
+邀请手机、或者有人明确要时才去要登录(:func:`ensure_joined` 的 ``sign_in``),登录页由这台电脑打开,网址也说在对话里。
+登录过的,启动时自己连上;登录过期了(官方默认 180 天)再说一次。设备那边见 :func:`way_in_for`。
+
 不替你做的事
 ============
 * **已经登录到别的控制服务器**(比如官方 Tailscale)时不动它 —— 那是你自己的选择,
@@ -31,6 +37,7 @@ import re
 import shutil
 import socket
 import subprocess
+import webbrowser
 from typing import Any, Callable, Dict, List, Optional
 
 from core import tailnet_node
@@ -40,11 +47,17 @@ logger = logging.getLogger("Galaxy.TailnetSelfJoin")
 
 Runner = Callable[[List[str]], "subprocess.CompletedProcess[str]"]
 
+#: Tailscale 官方的会合服务器。
+OFFICIAL_URL = "https://controlplane.tailscale.com"
+
 #: ``tailscale up`` 最多等多久。加入本身几秒;超过这个时间多半是卡在交互式登录上。
 UP_TIMEOUT_S = 60
 
 #: 启动时最多等自带的节点多久。没等到它也接着连,连上了 ``TailscaleManager`` 会看到 —— 不拖慢启动。
 STARTUP_WAIT_S = 3
+
+#: 还没登录 Tailscale 时告诉人怎么办。
+HOW_TO_SIGN_IN = "在对话里说「我要让手机出门也能连」,登录页会自己打开"
 
 #: 电脑刚开、自带的节点还在连时就有设备来配对:等它这么久,免得那台设备配成了只能在家用。
 GATE_WAIT_S = 8
@@ -93,10 +106,15 @@ def current_state(run: Runner = _run) -> Dict[str, Any]:
     return {"state": "running" if backend == "Running" else "logged_out", "ips": ips, "control_url": control}
 
 
-def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Dict[str, Any]:
-    """用自带的节点加入。"""
+def _upstream() -> str:
     from core.electron_launch_guard import resolve_gateway_port
     from core.gateway_tls import tls_paths
+
+    return f"{'https' if tls_paths() else 'http'}://127.0.0.1:{resolve_gateway_port()}"
+
+
+def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Dict[str, Any]:
+    """用自带的节点加入自建内网。"""
 
     def key() -> str:
         try:
@@ -105,9 +123,22 @@ def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Di
             raise RuntimeError(f"签不出加入钥匙:{exc.reason}。{exc.how_to_fix}") from exc
 
     node = tailnet_node.get_tailnet_node()
-    upstream = f"{'https' if tls_paths() else 'http'}://127.0.0.1:{resolve_gateway_port()}"
-    if node.start(url, upstream, this_hostname(), key, wait_s):
-        return {"state": "joined", "detail": "已在自建 tailnet 里(自带节点)", "ips": [node.ip], "how_to_fix": ""}
+    node.start(url, _upstream(), this_hostname(), wait_s, key=key)
+    return _outcome(url)
+
+
+def _outcome(url: str) -> Dict[str, Any]:
+    """自带的节点此刻怎么样。"""
+    node = tailnet_node.get_tailnet_node()
+    if node.ip:
+        return {"state": "joined", "detail": "已在内网里(自带节点)", "ips": [node.ip], "how_to_fix": ""}
+    if node.login_url:
+        return {
+            "state": "needs_login",
+            "detail": "等人在浏览器里登录 Tailscale",
+            "how_to_fix": f"在浏览器里打开 {node.login_url} 登录 Tailscale",
+            "login_url": node.login_url,
+        }
     if node.error:
         return {
             "state": "failed",
@@ -117,11 +148,60 @@ def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Di
     return {"state": "joining", "detail": "自带的内网节点正在连", "how_to_fix": "不用管,连上就能用"}
 
 
+def _ask_to_sign_in(url: str, open_page: bool) -> None:
+    """请人登录 Tailscale;``url`` 为空是登录好了。"""
+    from core.device_onboarding.conversation import announce_soon
+
+    if not url:
+        announce_soon(
+            "这台电脑登录好 Tailscale 了。手机连着这台电脑时,在它的「跨设备」页点「去登录」,用同一个账号,出门也能连。"
+        )
+        return
+    opened = open_page and webbrowser.open(url)
+    announce_soon(
+        f"想让手机出门也连得上,这台电脑要登录一次 Tailscale(免费)。{'登录页已经在浏览器里打开,没看到就打开' if opened else '请在浏览器里打开'}"
+        f"这个网址:{url}"
+    )
+
+
+def uses_official_account() -> bool:
+    """没配自建的 headscale:会合点用 Tailscale 官方的。"""
+    return join_status()["reason"] == "no_headscale_url"
+
+
+def _join_official(run: Runner, wait_s: float, sign_in: bool) -> Dict[str, Any]:
+    """用 Tailscale 官方账号。``sign_in``:没登录过就去请人登录(平时启动不请)。"""
+    node = tailnet_node.get_tailnet_node()
+    if not node.running:
+        cur = current_state(run)
+        if cur["state"] == "running":
+            return {"state": "joined", "detail": "装的 Tailscale 客户端在线", "ips": cur["ips"], "how_to_fix": ""}
+        if not tailnet_node.available():
+            return {
+                "state": "not_configured",
+                "detail": "这个系统没有自带的内网节点",
+                "how_to_fix": "安装 Tailscale 客户端并登录:https://tailscale.com/download",
+            }
+        if not sign_in and not node.has_identity(OFFICIAL_URL):
+            return {"state": "not_configured", "detail": "这台电脑没登录 Tailscale", "how_to_fix": HOW_TO_SIGN_IN}
+    waiting = node.login_url
+    node.start(OFFICIAL_URL, _upstream(), this_hostname(), wait_s, on_login=lambda url: _ask_to_sign_in(url, sign_in))
+    if sign_in and waiting:  # 早就在等登录了,又问一次:再把登录页打开一遍
+        _ask_to_sign_in(waiting, True)
+    return _outcome(OFFICIAL_URL)
+
+
 def ensure_joined(
-    *, run: Runner = _run, issue: Callable[..., Any] = issue_join_key, wait_s: float = UP_TIMEOUT_S
+    *,
+    run: Runner = _run,
+    issue: Callable[..., Any] = issue_join_key,
+    wait_s: float = UP_TIMEOUT_S,
+    sign_in: bool = False,
 ) -> Dict[str, Any]:
-    """确保这台电脑在自建的 tailnet 里。返回 ``{state, detail, how_to_fix, ...}``。"""
+    """确保这台电脑在内网里。返回 ``{state, detail, how_to_fix, ...}``。"""
     status = join_status()
+    if uses_official_account():
+        return _join_official(run, wait_s, sign_in)
     if not status["configured"]:
         return {"state": "not_configured", "detail": "没配 headscale", "how_to_fix": status["how_to_fix"]}
     url = status["control_url"]
@@ -199,8 +279,8 @@ async def autojoin_at_startup(
     if not autojoin_enabled():
         return None
     result = await asyncio.to_thread(ensure_joined, run=run, issue=issue, wait_s=STARTUP_WAIT_S)
-    if result["state"] not in ("joined", "joining", "not_configured"):
-        logger.warning("这台电脑没能加入自建 tailnet:%s 处置:%s", result["detail"], result["how_to_fix"])
+    if result["state"] not in ("joined", "joining", "needs_login", "not_configured"):
+        logger.warning("这台电脑没能加入内网:%s 处置:%s", result["detail"], result["how_to_fix"])
     return result
 
 
@@ -243,6 +323,25 @@ def desktop_gate(*, run: Runner = _run) -> Optional[Dict[str, str]]:
         why = "智能体所在的电脑还没登录到自建 tailnet"
         fix = "网关启动时会自动加入(GALAXY_HEADSCALE_AUTOJOIN=1);现在可调 POST /api/v1/tailnet/join-this-computer 立刻加入"
     return {"reason": "desktop_not_on_tailnet", "how_to_fix": f"{why}。{fix}"}
+
+
+def way_in_for(device_id: str) -> Dict[str, Any]:
+    """App 里自带内网的设备,这台电脑现在怎么连:每条路的地址,和要不要用官方账号登录。随心跳回执给它。
+
+    配对那一刻给的地址会过时:电脑可能后来才登录,也可能换了地址。别的设备用不着,返回空。
+    """
+    from core.agent_card import build_candidates, local_device_id
+    from core.device_self import described
+    from core.electron_launch_guard import resolve_gateway_port
+    from core.unified.device_manager import get_unified_device_manager
+
+    device = get_unified_device_manager().get_device(device_id)
+    if device is None or (described(device.metadata).get("declares") or {}).get("tailnet") != "embedded":
+        return {}
+    out: Dict[str, Any] = {"candidates": build_candidates(local_device_id(), resolve_gateway_port())}
+    if uses_official_account():
+        out["sign_in"] = OFFICIAL_URL
+    return {"payload": out}
 
 
 def join_command_for(device_kind: str, grant: Any) -> Dict[str, str]:
