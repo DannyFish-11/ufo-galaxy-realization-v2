@@ -23,7 +23,7 @@ Agent 载体(阶段 5:别的电脑、Linux 服务器、云主机上的 ``python 
 **对话主线**(:func:`core.conversation_mainline.window_conversation_id`),和电脑、手表是同一份上下文。
 来源都是 ``device_chat``。
 
-手机上那一半在 ufo-galaxy-android ``app/.../bridge/BridgeAgentRuntime.kt``;载体那一半在
+手机上那一半在 ufo-galaxy-android ``shared-protocol/.../bridge/BridgeAgentRuntime.kt``;载体那一半在
 ``device_client/carrier_agent.py``。
 """
 
