@@ -49,6 +49,8 @@ Runner = Callable[[List[str]], "subprocess.CompletedProcess[str]"]
 
 #: Tailscale 官方的会合服务器。
 OFFICIAL_URL = "https://controlplane.tailscale.com"
+#: 它的登录页。设备请这台电脑代开网页时只认这个。
+SIGN_IN_PAGE = "https://login.tailscale.com/"
 
 #: ``tailscale up`` 最多等多久。加入本身几秒;超过这个时间多半是卡在交互式登录上。
 UP_TIMEOUT_S = 60
@@ -57,7 +59,7 @@ UP_TIMEOUT_S = 60
 STARTUP_WAIT_S = 3
 
 #: 还没登录 Tailscale 时告诉人怎么办。
-HOW_TO_SIGN_IN = "在对话里说「我要让手机出门也能连」,登录页会自己打开"
+HOW_TO_SIGN_IN = "在对话里说「我要让手机、手表出门也能连」,登录页会自己打开"
 
 #: 电脑刚开、自带的节点还在连时就有设备来配对:等它这么久,免得那台设备配成了只能在家用。
 GATE_WAIT_S = 8
@@ -154,12 +156,12 @@ def _ask_to_sign_in(url: str, open_page: bool) -> None:
 
     if not url:
         announce_soon(
-            "这台电脑登录好 Tailscale 了。手机连着这台电脑时,在它的「跨设备」页点「去登录」,用同一个账号,出门也能连。"
+            "这台电脑登录好 Tailscale 了。手机连着这台电脑时,在它的「跨设备」页点「去登录」,用同一个账号,出门也能连;手表在「设置」里点「出门也能连」。"
         )
         return
     opened = open_page and webbrowser.open(url)
     announce_soon(
-        f"想让手机出门也连得上,这台电脑要登录一次 Tailscale(免费)。{'登录页已经在浏览器里打开,没看到就打开' if opened else '请在浏览器里打开'}"
+        f"想让手机、手表出门也连得上,这台电脑要登录一次 Tailscale(免费)。{'登录页已经在浏览器里打开,没看到就打开' if opened else '请在浏览器里打开'}"
         f"这个网址:{url}"
     )
 
@@ -331,17 +333,44 @@ def way_in_for(device_id: str) -> Dict[str, Any]:
     配对那一刻给的地址会过时:电脑可能后来才登录,也可能换了地址。别的设备用不着,返回空。
     """
     from core.agent_card import build_candidates, local_device_id
-    from core.device_self import described
     from core.electron_launch_guard import resolve_gateway_port
-    from core.unified.device_manager import get_unified_device_manager
 
-    device = get_unified_device_manager().get_device(device_id)
-    if device is None or (described(device.metadata).get("declares") or {}).get("tailnet") != "embedded":
+    if not _brings_its_own_node(device_id):
         return {}
     out: Dict[str, Any] = {"candidates": build_candidates(local_device_id(), resolve_gateway_port())}
     if uses_official_account():
         out["sign_in"] = OFFICIAL_URL
     return {"payload": out}
+
+
+def _brings_its_own_node(device_id: str) -> bool:
+    from core.device_self import described
+    from core.unified.device_manager import get_unified_device_manager
+
+    device = get_unified_device_manager().get_device(device_id)
+    return device is not None and (described(device.metadata).get("declares") or {}).get("tailnet") == "embedded"
+
+
+def _name_of(device_id: str) -> str:
+    from core.unified.device_manager import get_unified_device_manager
+
+    device = get_unified_device_manager().get_device(device_id)
+    return getattr(device, "device_name", "") or device_id
+
+
+def sign_in_for(device_id: str, url: str) -> bool:
+    """设备上没有浏览器(手表),请这台电脑替它打开登录页;人在页面上点一下确认才算数。"""
+    from core.device_onboarding.conversation import announce_soon
+
+    if not url.startswith(SIGN_IN_PAGE) or not _brings_its_own_node(device_id):
+        logger.warning("没有替 %s 打开网页:不是登录页,或它没说自己带着内网", device_id)
+        return False
+    opened = webbrowser.open(url)
+    announce_soon(
+        f"「{_name_of(device_id)}」要登录 Tailscale,出门才连得上这台电脑。{'登录页已经在浏览器里打开,没看到就打开' if opened else '请在浏览器里打开'}"
+        f"这个网址,用和电脑一样的账号点一下确认:{url}"
+    )
+    return True
 
 
 def join_command_for(device_kind: str, grant: Any) -> Dict[str, str]:

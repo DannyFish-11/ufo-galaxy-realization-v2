@@ -118,7 +118,7 @@ async def _network_rows(svc: Any, cross_device: bool) -> List[Detail]:
         bus_details = [
             (
                 "Tailscale",
-                "没登录,不入网(在家同一 Wi-Fi 下照常连;想出门也能连,在对话里说「我要让手机出门也能连」)",
+                "没登录,不入网(在家同一 Wi-Fi 下照常连;想出门也能连,在对话里说「我要让手机、手表出门也能连」)",
                 "info",
             )
         ]

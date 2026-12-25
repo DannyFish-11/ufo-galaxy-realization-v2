@@ -2531,7 +2531,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "",
         "type": "url",
         "category": "network",
-        "description": "Headscale 控制端地址（自建的 Tailscale 控制面；手表出门直连也向它登记）",
+        "description": "Headscale 控制端地址（自建的 Tailscale 控制面；没有服务器就留空，用 Tailscale 账号登录）",
     },
     # 密钥:以 _API_KEY 结尾 → classify_key() 归为 secret,走 runtime/secrets.env,不明文落 .env。
     "GALAXY_HEADSCALE_API_KEY": {

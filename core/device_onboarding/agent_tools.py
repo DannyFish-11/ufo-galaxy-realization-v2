@@ -165,11 +165,12 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
     ),
     _fn(
         "devices__invite",
-        "Invite a new device the user wants to add(添加手机、手表、电脑;让手机出门在外面也能连这台电脑). "
+        "Invite a new device the user wants to add(添加手机、手表、电脑;让手机、手表出门在外面也能连这台电脑). "
         "kind says what will run on it. app: it runs the Galaxy app — "
-        "returns a one-time pairing code to enter in the app. Also call it when the user wants a phone to reach "
-        "this computer away from home: if this computer is not signed in to Tailscale yet, it opens the sign-in page "
-        "in the browser here and the link comes up in the conversation ('away_from_home' says how that stands); "
+        "returns a one-time pairing code to enter in the app. Also call it when the user wants a phone or a watch "
+        "to reach this computer away from home: if this computer is not signed in to Tailscale yet, it opens the "
+        "sign-in page in the browser here and the link comes up in the conversation "
+        "('away_from_home' says how that stands); "
         "nothing has to be installed. With network=true, for an older app that relies on the Tailscale app, also a "
         "one-time key and steps for it. client: a Windows, macOS or Linux computer the user wants you to "
         "operate (screen, mouse, keyboard) — returns one command with a pairing code to run on it; it finds this "

@@ -13,7 +13,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, Dict
 
 from core import device_state
-from core.tailnet_self_join import way_in_for
+from core.tailnet_self_join import sign_in_for, way_in_for
 from galaxy_gateway.android.message_builder import MessageBuilder
 
 if TYPE_CHECKING:
@@ -40,6 +40,11 @@ async def handle_heartbeat(bridge: "AndroidBridge", websocket: Any, message: Dic
     state = device_state.carried(message)
     if device_id and state is not None:
         device_state.record(device_id, state)
+
+    # 没有浏览器的设备(手表)要登录 Tailscale:请这台电脑替它打开登录页
+    sign_in_url = (message.get("payload") or {}).get("sign_in_url")
+    if device_id and sign_in_url:
+        await asyncio.to_thread(sign_in_for, device_id, str(sign_in_url))
 
     # Step 2 — update local transport cache.
     async with bridge._lock:

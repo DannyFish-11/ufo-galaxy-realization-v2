@@ -98,7 +98,7 @@ def join_status() -> Dict[str, Any]:
         return {
             "configured": False,
             "reason": "no_headscale_url",
-            "how_to_fix": "设 GALAXY_HEADSCALE_URL 为你自建的 headscale 地址(手表出门直连要靠它)",
+            "how_to_fix": "设 GALAXY_HEADSCALE_URL 为你自建的 headscale 地址(没有服务器就不用设:用 Tailscale 账号登录)",
         }
     if not s["api_key"]:
         return {

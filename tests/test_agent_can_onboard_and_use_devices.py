@@ -398,7 +398,15 @@ def test_rest_overview_join_and_remove(env):
 
 
 @pytest.mark.parametrize(
-    "words", ["手机出门也能连", "外面连电脑", "登录 Tailscale", "添加手机", "reach this computer away from home"]
+    "words",
+    [
+        "手机出门也能连",
+        "我要让手表出门也能连",
+        "外面连电脑",
+        "登录 Tailscale",
+        "添加手机",
+        "reach this computer away from home",
+    ],
 )
 def test_the_agent_finds_how_to_let_a_phone_connect_from_outside(words):
     """邀请设备平时不列在工具表里:人说「我要让手机出门也能连」,模型得知道有、并且搜得到。"""
@@ -406,5 +414,5 @@ def test_the_agent_finds_how_to_let_a_phone_connect_from_outside(words):
     from core.device_onboarding.agent_tools import devices_tools_for_agent
 
     box = Toolbox(devices_tools_for_agent())
-    assert "让手机出门也能连" in box.tools[-1]["function"]["description"]
+    assert "手机、手表出门也能连" in box.tools[-1]["function"]["description"]
     assert "devices__invite" in [t["name"] for t in box.find(words)["result"]["tools"]][:3]

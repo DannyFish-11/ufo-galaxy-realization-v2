@@ -36,7 +36,7 @@ _ABOUT = {
     "resource": "系统资源登记与健康",
     "tuning": "调系统参数(灵敏度、采样等)",
     "knowledge": "按 id 取知识库原文",
-    "devices": "接入 / 移除设备、让手机出门也能连这台电脑、找驱动",
+    "devices": "接入 / 移除设备、让手机、手表出门也能连这台电脑、找驱动",
 }
 
 _unlocked: "OrderedDict[str, List[str]]" = OrderedDict()

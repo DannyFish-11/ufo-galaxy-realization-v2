@@ -269,3 +269,27 @@ def test_a_phone_that_is_already_connected_hears_about_the_new_address(official,
     _sign_in(official)
     assert paths()["tailscale"].startswith("ws://100.64.0.9:9123/")
     assert tailnet_self_join.way_in_for("tablet-1") == {} == tailnet_self_join.way_in_for("nobody")
+
+
+def test_the_computer_opens_the_sign_in_page_for_a_watch_without_a_browser(official, monkeypatch):
+    """手表把登录网址放在心跳里交过来。只开官方登录页,只替声明了自带内网的设备开。"""
+    from core.device_self import absorb
+    from core.unified.device_manager import get_unified_device_manager
+    from galaxy_gateway.android.handlers.heartbeat import handle_heartbeat
+    from galaxy_gateway.android_bridge import AndroidBridge
+
+    devices = get_unified_device_manager()
+    for device_id, mode in (("watch-1", "embedded"), ("lamp-1", "")):
+        devices.register_device_from_dict(device_id, {"device_type": "wearos", "transport": "websocket"})
+        _, said = absorb({"self_description": {"actions": [], "declares": {"tailnet": mode}}})
+        devices.get_device(device_id).metadata["self_description"] = said
+
+    def beat(device_id, url):
+        asyncio.run(handle_heartbeat(AndroidBridge(), None, {"device_id": device_id, "payload": {"sign_in_url": url}}))
+
+    page = "https://login.tailscale.com/a/abc"
+    beat("watch-1", "https://login.tailscale.com.evil.example/a/abc")
+    beat("lamp-1", page)
+    assert not official.opened and not official.said
+    beat("watch-1", page)
+    assert official.opened == [page] and page in official.said[0]
