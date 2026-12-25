@@ -12,8 +12,11 @@ import json
 import logging
 import os
 import shutil
+import socket
 import subprocess
 from typing import Any, Callable, Dict, List, Optional
+
+from core.tailnet_node import get_tailnet_node
 
 # RUF006: retain fire-and-forget create_task results so the event loop's weak
 # reference can't let them be garbage-collected mid-execution.
@@ -93,8 +96,9 @@ class TailscaleManager:
     async def initialize(self) -> Optional[str]:
         """检测Tailscale，返回IP或None。启动持续监控。"""
         ip = await self._check_tailscale()
-        if ip:
+        if ip or get_tailnet_node().running:
             self._start_monitoring()
+        if ip:
             # PR-PEER-RELAY: 已连上则尝试宣告本机为对等中继（best-effort，不影响返回）。
             await self.ensure_relay_advertised()
         return ip
@@ -332,13 +336,12 @@ class TailscaleManager:
         return out
 
     async def _check_tailscale(self) -> Optional[str]:
-        """单次Tailscale检测。"""
+        """看一次这台电脑在内网里的地址:自带的节点在跑就问它,否则问系统里的 Tailscale 客户端。"""
+        node = get_tailnet_node()
+        if node.running:
+            return self._seen(node.ip, socket.gethostname(), node.error or "connecting")
         if not shutil.which("tailscale"):
-            if self._available:
-                self._available = False
-                self._emit_state_change("uninstalled", {})
-            return None
-
+            return self._seen(None, None, "uninstalled")
         try:
             # async 检测循环:tailscaled 卡住时同步 run 冻事件循环最长 10s,放线程
             result = await asyncio.to_thread(
@@ -350,44 +353,32 @@ class TailscaleManager:
                 errors="replace",
                 timeout=10,
             )
-            if result.returncode == 0:
-                status = json.loads(result.stdout)
-                new_ip = status.get("Self", {}).get("TailscaleIPs", [None])[0]
-                new_hostname = status.get("Self", {}).get("HostName", "")
-
-                # Detect state changes
-                old_ip = self.ts_ip
-                old_available = self._available
-
-                self.ts_ip = new_ip
-                self.ts_hostname = new_hostname
-                self._available = True
-
-                if old_available and old_ip != new_ip:
-                    self._emit_state_change("ip_changed", {"old_ip": old_ip, "new_ip": new_ip})
-                    logger.info("Tailscale IP changed: %s → %s", old_ip, new_ip)
-                elif not old_available:
-                    self._emit_state_change("connected", {"ip": new_ip, "hostname": new_hostname})
-                    logger.info("Tailscale connected: %s (%s)", new_ip, new_hostname)
-
-                return new_ip
-            else:
-                # tailscale command failed (not running?)
-                if self._available:
-                    self._available = False
-                    self.ts_ip = None
-                    self._emit_state_change("disconnected", {"reason": "tailscale_not_running"})
-                    logger.info("Tailscale disconnected (not running)")
-                return None
+            if result.returncode != 0:
+                return self._seen(None, None, "tailscale_not_running")
+            me = json.loads(result.stdout).get("Self", {})
+            return self._seen(me.get("TailscaleIPs", [None])[0], me.get("HostName", ""), "no_address")
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            if self._available:
-                self._available = False
-                self.ts_ip = None
-                self._emit_state_change("disconnected", {"reason": f"check_error:{exc}"})
+        except Exception as exc:  # noqa: BLE001
             logger.debug("Tailscale check failed: %s", exc)
-            return None
+            return self._seen(None, None, f"check_error:{exc}")
+
+    def _seen(self, ip: Optional[str], hostname: Optional[str], why_not: str) -> Optional[str]:
+        """记下这次看到的地址;连上、换了、断了各说一次。"""
+        old_ip, was_available = self.ts_ip, self._available
+        self.ts_ip, self._available = ip, bool(ip)
+        if ip:
+            self.ts_hostname = hostname
+            if not was_available:
+                self._emit_state_change("connected", {"ip": ip, "hostname": hostname})
+                logger.info("Tailscale connected: %s (%s)", ip, hostname)
+            elif old_ip != ip:
+                self._emit_state_change("ip_changed", {"old_ip": old_ip, "new_ip": ip})
+                logger.info("Tailscale IP changed: %s → %s", old_ip, ip)
+        elif was_available:
+            self._emit_state_change("disconnected", {"reason": why_not})
+            logger.info("Tailscale disconnected (%s)", why_not)
+        return ip
 
     # ── Monitoring loop ──
 
@@ -406,7 +397,9 @@ class TailscaleManager:
     async def _monitor_loop(self) -> None:
         """持续监控Tailscale状态。"""
         while self._monitoring:
-            await asyncio.sleep(self._CHECK_INTERVAL_SECONDS)
+            # 自带的节点还在连:看勤一点,连上了马上写进给设备的地址
+            joining = self.ts_ip is None and get_tailnet_node().running
+            await asyncio.sleep(1.0 if joining else self._CHECK_INTERVAL_SECONDS)
             try:
                 await self._check_tailscale()
             except asyncio.CancelledError:
@@ -485,10 +478,11 @@ class TailscaleManager:
         而且 ``wss://`` 到裸 IP 本来就拿不到可信证书(公共 CA 不给 IP 发证)。
         tailnet 内的加密与身份由 WireGuard 负责,不需要、也套不上这层 TLS。
         """
-        if self.ts_ip:
+        ip = get_tailnet_node().ip or self.ts_ip  # 自带的节点刚连上、监控还没轮到时也算数
+        if ip:
             from core.gateway_tls import ws_scheme  # noqa: PLC0415
 
-            return f"{ws_scheme()}://{self.ts_ip}:{port}"
+            return f"{ws_scheme()}://{ip}:{port}"
         return None
 
     def get_tailscale_ip(self) -> Optional[str]:

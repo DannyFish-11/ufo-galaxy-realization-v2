@@ -65,16 +65,17 @@ Headscale 在另一台机器(比如 VPS)上时用 `./init.sh --print-only`,它�
 
 ### 4. 电脑加入 —— 自动
 
-这台电脑装好 [Tailscale 客户端](https://tailscale.com/download),**重启网关**即可。
-网关启动时发现"配了 Headscale、自己还没加入",就给自己签一把一次性钥匙并执行
-`tailscale up --login-server=...`。
+**重启网关**即可,电脑上什么都不用装。网关启动时发现"配了 Headscale、自己还没加入",就给自己签一把
+一次性钥匙,用仓库自带的内网节点(`tailnet/`)加入:不要管理员权限、不加网卡、不影响已经开着的 VPN。
+自带的程序目前只有 Windows 版;别的系统按 `tailnet/README.md` 编一份,或者装
+[Tailscale 客户端](https://tailscale.com/download),网关会替它执行 `tailscale up --login-server=...`。
 
 | 情况 | 网关怎么做 |
 |---|---|
-| 已经在这个 tailnet 里 | 什么都不做 |
-| 已经登录在别的控制服务器(比如官方 Tailscale) | **不动它**,在状态里说明 |
-| 没装 Tailscale 客户端 | 提示去哪装 |
-| 权限不够(Linux 上 `tailscale up` 通常要 root) | 给出一条带钥匙的命令,`sudo` 执行一次即可(钥匙 10 分钟内有效) |
+| 装的 Tailscale 客户端已经在这个 tailnet 里 | 用它,自带的不起 |
+| 没装客户端,或它登录在别处(比如官方 Tailscale) | 起自带的节点,**不动客户端的登录** |
+| 没有自带程序、也没装客户端 | 提示去哪装 |
+| 用客户端、权限不够(Linux 上 `tailscale up` 通常要 root) | 给出一条带钥匙的命令,`sudo` 执行一次即可(钥匙 10 分钟内有效) |
 
 也可以随时在面板里触发:`POST /api/v1/tailnet/join-this-computer`。
 状态看:`GET /api/v1/tailnet/status`。
@@ -85,7 +86,9 @@ Headscale 在另一台机器(比如 VPS)上时用 `./init.sh --print-only`,它�
   手表里的 tailnet 进程用它加入,之后凭自己的身份重连。手表上什么都不用输。
   (手表装不了 Tailscale App —— Wear OS 把 VPN 授权做成了空壳;所以手表 App 里内置了
   一个不需要 VPN 授权的 tailnet 进程,见 galaxy-wearos 仓 `tailnet/`。)
-- **手机 / 笔记本**(装 Tailscale 官方 App 的设备):面板里生成一次性钥匙
+- **新手机 App**(安卓仓 `phone/`):同样正常配对就行,App 里自带。不用装 Tailscale、不占系统的 VPN;
+  在家走局域网,出门才起内网那条。
+- **旧手机 App / 笔记本**(装 Tailscale 官方 App 的设备):面板里生成一次性钥匙
   (`POST /api/v1/tailnet/join-key`,`device_kind` 填 `android` / `ios` / `linux` / `macos` / `windows`),
   它会给出 App 里怎么填,或者一条可直接执行的命令。
 

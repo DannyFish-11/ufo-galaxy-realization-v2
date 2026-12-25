@@ -60,6 +60,8 @@ class TailnetStartup:
         不能都说成「未安装」。
         """
         sj = self.self_join
+        if sj and sj["state"] == "joining":
+            return [("自建内网", sj["detail"], "info")]
         if sj and sj["state"] not in ("joined", "not_configured"):
             return [
                 ("Tailscale", f"没能加入自建 tailnet:{sj['detail']}", "warn"),
@@ -85,6 +87,9 @@ class TailnetStartup:
         return ("局域网发现", "未发布(zeroconf 未装或探不到局域网地址);手表、手机要手输地址", "warn")
 
     def stop(self) -> None:
+        from core.tailnet_node import get_tailnet_node
+
+        get_tailnet_node().stop()
         if self._mdns is not None:
             try:
                 self._mdns.stop()

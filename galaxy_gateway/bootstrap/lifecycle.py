@@ -508,6 +508,10 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
     # ------------------------------------------------------------------
     logger.info("Shutting down Galaxy Gateway...")
 
+    from core.tailnet_node import get_tailnet_node
+
+    await asyncio.to_thread(get_tailnet_node().stop)
+
     # 先挂断还开着的实时语音通话。进程要走了,但 provider 那头的会话不会自己知道:
     # OpenAI Realtime / Gemini Live 的连接靠我们主动关,不关就一直挂着计费,而且没有
     # 任何报错提示。单条通话的收尾在 WebSocket 断开路径上做,这里管的是"进程整体退出

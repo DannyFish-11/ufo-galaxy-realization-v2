@@ -2544,7 +2544,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "true",
         "type": "boolean",
         "category": "network",
-        "description": "配好 Headscale 后，网关启动时让这台电脑自动加入自建 tailnet（需已装 Tailscale 客户端）",
+        "description": "配好 Headscale 后，网关启动时让这台电脑自动加入自建 tailnet（自带内网节点，不用装 Tailscale）",
     },
     "GALAXY_HEADSCALE_USER": {
         "default": "galaxy",

@@ -224,6 +224,8 @@ class CheckRequest(BaseModel):
 
 async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
     """人点过头了:登记成可信,签令牌。以前就登记过的,保留原来的自动放行和备注。"""
+    from core.agent_card import build_candidates
+    from core.electron_launch_guard import resolve_gateway_port
     from core.peer_trust import TrustLevel, get_peer_trust_book
 
     rec = get_peer_trust_book().upsert(
@@ -280,12 +282,22 @@ async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
             # **设备接下来要连哪里**,按可达性排序。
             # 少了这一条,C 做的多路可达在交接处原地丢掉:设备配上了,
             # 手里却只有那个出了网段就是死地址的内网 IP。
-            "candidates": card.candidates,
+            # 现查,不用名片上那份:名片可能是电脑进内网之前生成的,那样设备拿到了进网钥匙却不知道往哪拨。
+            "candidates": build_candidates(card.device_id, resolve_gateway_port()) or card.candidates,
             "gateway_device_id": card.device_id,
             **tailnet_fields,
             **bus_fields,
         }
     )
+
+
+def _how_to_join(otherwise: str) -> str:
+    """这台电脑还不在自建内网里:下一步做什么。"""
+    from core.headscale_join import join_status
+    from core.tailnet_self_join import desktop_gate
+
+    status = join_status()
+    return status["how_to_fix"] or (desktop_gate() or {}).get("how_to_fix") or otherwise
 
 
 def _watch_tailnet_status() -> Dict[str, object]:
@@ -537,7 +549,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                             "up": False,
                             "url": "",
                             "reason": "tailscale_unavailable" if kind != "lan" else "unavailable",
-                            "how_to_fix": (TailscaleManager.get_install_guide() if kind != "lan" else ""),
+                            "how_to_fix": _how_to_join(TailscaleManager.get_install_guide()) if kind != "lan" else "",
                         }
                     )
 

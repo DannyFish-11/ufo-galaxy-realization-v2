@@ -114,7 +114,7 @@ cat <<MSG
                           GALAXY_HEADSCALE_API_KEY=(已保存,不回显)
 
 下一步:
-  1. 这台电脑装好 Tailscale 客户端(https://tailscale.com/download),然后重启网关
+  1. 重启网关(Windows 上什么都不用装;别的系统见 README 第 4 步)
      —— 网关启动时会让这台电脑自动加入 tailnet(面板 → 设备 可以看到)。
   2. 手表:正常配对即可,配对时自动拿到一次性进网钥匙。
   3. 手机 / 笔记本:面板里"加入设备"生成一次性钥匙,在它们的 Tailscale App 里填。

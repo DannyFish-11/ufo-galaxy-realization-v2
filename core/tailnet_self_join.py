@@ -7,16 +7,16 @@
 却找不到电脑"—— 而这一步本来就不需要人做任何判断。
 
 所以:配了 headscale(``GALAXY_HEADSCALE_URL`` + ``GALAXY_HEADSCALE_API_KEY``)、
-这台机器装了 Tailscale 客户端、又还没加入时,网关启动时给自己签一把一次性钥匙,
-执行 ``tailscale up --login-server=<headscale> --authkey=<钥匙>``。
+又还没加入时,网关启动时给自己签一把一次性钥匙,
+起自带的内网节点;没有自带程序的系统执行 ``tailscale up --login-server=<headscale> --authkey=<钥匙>``。
 ``GALAXY_HEADSCALE_AUTOJOIN=0`` 可以关掉。
 
 不替你做的事
 ============
 * **已经登录到别的控制服务器**(比如官方 Tailscale)时不动它 —— 那是你自己的选择,
   改掉它会把这台机器从另一个网里拿出来。如实报 ``joined_elsewhere``。
-* **没装 Tailscale 客户端**时不去装 —— 装软件要管理员权限、各平台方式不同。
-  报 ``no_tailscale`` 并给出安装地址。
+* **没装 Tailscale 客户端**时不去装,用仓库自带的内网节点(``core/tailnet_node.py``):不要管理员权限,
+  客户端登录在别处也不用动它。这个系统没有自带程序时才报 ``no_tailscale`` 并给出安装地址。
 * **权限不够**(Linux 上 ``tailscale up`` 通常要 root)时不提权,给出一条可以直接
   复制去执行的命令(钥匙 10 分钟内有效)。
 """
@@ -33,6 +33,7 @@ import socket
 import subprocess
 from typing import Any, Callable, Dict, List, Optional
 
+from core import tailnet_node
 from core.headscale_join import JoinUnavailable, issue_join_key, join_status
 
 logger = logging.getLogger("Galaxy.TailnetSelfJoin")
@@ -41,6 +42,12 @@ Runner = Callable[[List[str]], "subprocess.CompletedProcess[str]"]
 
 #: ``tailscale up`` 最多等多久。加入本身几秒;超过这个时间多半是卡在交互式登录上。
 UP_TIMEOUT_S = 60
+
+#: 启动时最多等自带的节点多久。没等到它也接着连,连上了 ``TailscaleManager`` 会看到 —— 不拖慢启动。
+STARTUP_WAIT_S = 3
+
+#: 电脑刚开、自带的节点还在连时就有设备来配对:等它这么久,免得那台设备配成了只能在家用。
+GATE_WAIT_S = 8
 
 
 def autojoin_enabled() -> bool:
@@ -65,6 +72,10 @@ def _norm(url: str) -> str:
 
 def current_state(run: Runner = _run) -> Dict[str, Any]:
     """这台电脑此刻在不在 tailnet 里、在谁的 tailnet 里。不改任何东西。"""
+    node = tailnet_node.get_tailnet_node()
+    if node.running:
+        ips = [node.ip] if node.ip else []
+        return {"state": "running" if ips else "logged_out", "ips": ips, "control_url": node.control_url}
     if shutil.which("tailscale") is None:
         return {"state": "no_tailscale"}
     try:
@@ -82,7 +93,33 @@ def current_state(run: Runner = _run) -> Dict[str, Any]:
     return {"state": "running" if backend == "Running" else "logged_out", "ips": ips, "control_url": control}
 
 
-def ensure_joined(*, run: Runner = _run, issue: Callable[..., Any] = issue_join_key) -> Dict[str, Any]:
+def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Dict[str, Any]:
+    """用自带的节点加入。"""
+    from core.electron_launch_guard import resolve_gateway_port
+    from core.gateway_tls import tls_paths
+
+    def key() -> str:
+        try:
+            return issue().auth_key
+        except JoinUnavailable as exc:
+            raise RuntimeError(f"签不出加入钥匙:{exc.reason}。{exc.how_to_fix}") from exc
+
+    node = tailnet_node.get_tailnet_node()
+    upstream = f"{'https' if tls_paths() else 'http'}://127.0.0.1:{resolve_gateway_port()}"
+    if node.start(url, upstream, this_hostname(), key, wait_s):
+        return {"state": "joined", "detail": "已在自建 tailnet 里(自带节点)", "ips": [node.ip], "how_to_fix": ""}
+    if node.error:
+        return {
+            "state": "failed",
+            "detail": f"自带的内网节点没连上:{node.error}",
+            "how_to_fix": f"确认这台电脑能访问 {url};它会自己接着试",
+        }
+    return {"state": "joining", "detail": "自带的内网节点正在连", "how_to_fix": "不用管,连上就能用"}
+
+
+def ensure_joined(
+    *, run: Runner = _run, issue: Callable[..., Any] = issue_join_key, wait_s: float = UP_TIMEOUT_S
+) -> Dict[str, Any]:
     """确保这台电脑在自建的 tailnet 里。返回 ``{state, detail, how_to_fix, ...}``。"""
     status = join_status()
     if not status["configured"]:
@@ -90,6 +127,9 @@ def ensure_joined(*, run: Runner = _run, issue: Callable[..., Any] = issue_join_
     url = status["control_url"]
 
     cur = current_state(run)
+    in_ours = cur["state"] == "running" and _norm(cur.get("control_url", "")) in ("", _norm(url))
+    if not in_ours and tailnet_node.available():
+        return _join_by_ourselves(url, issue, wait_s)
     if cur["state"] == "no_tailscale":
         return {
             "state": "no_tailscale",
@@ -97,7 +137,7 @@ def ensure_joined(*, run: Runner = _run, issue: Callable[..., Any] = issue_join_
             "how_to_fix": "安装 Tailscale 客户端:https://tailscale.com/download(装完重启网关即可自动加入)",
         }
     if cur["state"] == "running":
-        if _norm(cur.get("control_url", "")) in ("", _norm(url)):
+        if in_ours:
             return {"state": "joined", "detail": "已在自建 tailnet 里", "ips": cur.get("ips", []), "how_to_fix": ""}
         return {
             "state": "joined_elsewhere",
@@ -158,8 +198,8 @@ async def autojoin_at_startup(
     """
     if not autojoin_enabled():
         return None
-    result = await asyncio.to_thread(ensure_joined, run=run, issue=issue)
-    if result["state"] not in ("joined", "not_configured"):
+    result = await asyncio.to_thread(ensure_joined, run=run, issue=issue, wait_s=STARTUP_WAIT_S)
+    if result["state"] not in ("joined", "joining", "not_configured"):
         logger.warning("这台电脑没能加入自建 tailnet:%s 处置:%s", result["detail"], result["how_to_fix"])
     return result
 
@@ -179,6 +219,7 @@ def desktop_gate(*, run: Runner = _run) -> Optional[Dict[str, str]]:
     查不出来(``tailscale status`` 没给出可解析的结果)时**放行**:拿不准就不替人拒绝,
     钥匙是一次性、10 分钟内有效的。
     """
+    tailnet_node.get_tailnet_node().settle(GATE_WAIT_S)
     cur = current_state(run)
     state = cur["state"]
     if state == "unknown":
@@ -191,7 +232,13 @@ def desktop_gate(*, run: Runner = _run) -> Optional[Dict[str, str]]:
         fix = f"在电脑上换到自建的:tailscale logout 后重启网关,或 tailscale up --login-server={url}"
     elif state == "no_tailscale":
         why = "智能体所在的电脑没装 Tailscale 客户端"
-        fix = "安装 Tailscale 客户端:https://tailscale.com/download ,装完重启网关即可自动加入(GALAXY_HEADSCALE_AUTOJOIN=1)"
+        fix = (
+            "重启网关让自带的内网节点加入;这个系统没有自带程序时安装 Tailscale 客户端:"
+            "https://tailscale.com/download ,装完重启网关会自动加入"
+        )
+    elif tailnet_node.get_tailnet_node().running:
+        why = "智能体所在的电脑还没连上自建 tailnet"
+        fix = f"它在自己接着试,确认这台电脑能访问 {url}({tailnet_node.get_tailnet_node().error or '正在连'})"
     else:
         why = "智能体所在的电脑还没登录到自建 tailnet"
         fix = "网关启动时会自动加入(GALAXY_HEADSCALE_AUTOJOIN=1);现在可调 POST /api/v1/tailnet/join-this-computer 立刻加入"

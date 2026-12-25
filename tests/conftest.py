@@ -279,6 +279,14 @@ os.environ["GALAXY_API_TOKEN"] = GALAXY_TEST_API_TOKEN
 
 
 @pytest.fixture(autouse=True)
+def _no_real_tailnet_node_in_tests(monkeypatch):
+    """仓库带着真的内网节点程序(Windows)。单元测试不许真把它起起来、真去连会合服务器。"""
+    from core import tailnet_node
+
+    monkeypatch.setattr(tailnet_node, "BIN_DIR", tailnet_node.BIN_DIR / "not-in-tests")
+
+
+@pytest.fixture(autouse=True)
 def _no_desktop_surface_in_tests(request, monkeypatch):
     """**没有一条单元测试该去联网跑 `npm install`。**
 

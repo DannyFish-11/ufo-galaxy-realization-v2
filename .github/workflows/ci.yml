@@ -192,6 +192,25 @@ jobs:
       - name: Vet and test
         run: go vet ./... && go test ./...
 
+  tailnet-node:
+    # 电脑自带的内网节点(tailnet/):随仓库带的 Windows 程序必须就是这份源码编出来的
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: tailnet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: Vet and test
+        run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+      - name: The bundled program matches the source
+        run: ./pack.sh --check
+
   s6-compat-smoke:
     # PR-S6: Regression & Compatibility Guardrails smoke suite.
     # Runs on every PR to catch legacy→compat→v3 regressions early.

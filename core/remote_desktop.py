@@ -64,8 +64,11 @@ class RemoteDesktopManager:
 
     def _tailscale_ip(self) -> Optional[str]:
         try:
+            from core.tailnet_node import get_tailnet_node
             from core.tailscale_manager import TailscaleManager
 
+            if get_tailnet_node().running:
+                return None  # 自带的内网节点只放行网关那一个端口,远程桌面的端口从内网够不着
             return TailscaleManager().get_tailscale_ip() or None
         except Exception:  # noqa: BLE001
             return None

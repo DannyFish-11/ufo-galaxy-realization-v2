@@ -396,3 +396,20 @@ def test_the_device_card_says_whether_the_bridge_agent_is_on(gateway, phone_id):
     card = next(m for m in cards["members"] if m["device_id"] == phone_id)
     assert card["can_take_agent"] is True
     assert card["agent_installed"] is True
+
+
+def test_what_the_phone_is_doing_is_told_to_the_center_agent():
+    """打开跨设备时手机上正做到一半的事一并交过来:中心知道是哪件、到哪了、在问什么、怎么管它。"""
+    note = phone_bridge._render_state_note(
+        {
+            "tasks": [
+                {"task_id": "r1", "goal": "打车去公司", "status": "running", "step": 3, "progress": "在选上车点"},
+                {"task_id": "r2", "goal": "订餐厅", "status": "waiting_for_answer", "question": "哪天去?"},
+                "不是对象的不管",
+            ]
+        }
+    )
+    assert "打车去公司 [running,第 3 步];在选上车点(task_id r1)" in note
+    assert "订餐厅 [waiting_for_answer];哪天去?(task_id r2)" in note
+    assert "tell_task" in note and "stop_task" in note
+    assert phone_bridge._render_state_note({"tasks": []}) == ""

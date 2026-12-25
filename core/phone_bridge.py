@@ -48,6 +48,8 @@ BRIDGE_CHAT_SOURCE = "device_chat"
 #: 要人确认才做的手机动作(发给别人的、花钱的、删东西的)。
 CONFIRM_ACTIONS = ("sms", "phone_call", "payment", "send_message", "delete")
 MAX_RETURN_TURNS = 8
+#: 交接时最多列手机上正在做的几件事(手机同时能做的就几件)
+MAX_HANDED_TASKS = 8
 DEFAULT_DELEGATE_TIMEOUT_S = 180.0
 MAX_DELEGATE_TIMEOUT_S = 600.0
 #: 一次 llm.chat 带上来的消息总长上限(字符);载体的推理加行动循环每轮都会带上之前的轮次。
@@ -171,7 +173,7 @@ def _spec(device_id: str) -> Dict[str, Any]:
         "autonomy": autonomy,
         "confirm_actions": list(CONFIRM_ACTIONS),
         "conversation": {"uplink": a2a.Kind.CONVERSATION.value, "source": BRIDGE_CHAT_SOURCE},
-        "context_handoff": ["dialog", "loop_progress", "trajectory"],
+        "context_handoff": ["dialog", "tasks", "loop_progress", "trajectory"],
     }
 
 
@@ -266,6 +268,17 @@ def _turn_key(role: str, text: str, ts: Any) -> str:
 def _render_state_note(body: Dict[str, Any]) -> str:
     """把手机交上来的进度 / 轨迹写成一句给智能体看的话。"""
     parts = []
+    tasks = [t for t in body.get("tasks") or [] if isinstance(t, dict)] if isinstance(body.get("tasks"), list) else []
+    if tasks:
+        shown = "\n".join(
+            f"- {t.get('goal', '')} [{t.get('status', '')}"
+            + (f",第 {t['step']} 步" if t.get("step") else "")
+            + "]"
+            + "".join(f";{t[k]}" for k in ("progress", "question") if t.get(k))
+            + f"(task_id {t.get('task_id', '')})"
+            for t in tasks[:MAX_HANDED_TASKS]
+        )
+        parts.append(f"手机上正在做,现在归你管(进度用 running_tasks 看,补话用 tell_task,停用 stop_task):\n{shown}\n")
     progress = body.get("loop_progress")
     if isinstance(progress, dict) and progress:
         step, total, action = progress.get("step"), progress.get("total"), progress.get("action")

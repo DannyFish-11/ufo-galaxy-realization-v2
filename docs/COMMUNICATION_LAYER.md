@@ -90,7 +90,9 @@ AIP v3 是 Galaxy 的消息格式规范，在 `core/schemas/protocol.py` 中定�
 | `GALAXY_TAILSCALE_ENABLED` | `false` | 是否启用 Tailscale 网络层 |
 | `GALAXY_TAILSCALE_HOST` | — | Tailscale 域名或 IP（可选） |
 
-**启用 Tailscale：**
+> 自建内网（Headscale）不用走下面这几步，也不用装 Tailscale：见 `deploy/headscale/README.md`。
+
+**启用 Tailscale（官方账号）：**
 1. 安装并登录 Tailscale（[官网](https://tailscale.com/download)）。
 2. 在 `.env` 中设置：
    ```bash
