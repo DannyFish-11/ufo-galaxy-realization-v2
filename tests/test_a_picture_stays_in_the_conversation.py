@@ -14,7 +14,7 @@ from PIL import Image
 
 from core.agent.multimodal_messages import EARLIER_SOURCE, build_user_message_content
 from core.agent.task_context import earlier_turns
-from core.agent.turn import build_turn
+from core.agent.turn import UNANSWERED, build_turn
 from core.context_compaction import compact_messages, estimate_tokens
 from core.routing_tail import seeing_first
 from core.schemas.multimodal import MultiModalContext, MultiModalImage
@@ -60,7 +60,8 @@ def sm(monkeypatch, tmp_path):
 
 async def said(sm, text: str, mm=None, reply: str = "好"):
     await record_session_turn(conversation_session_id=SID, role="user", content=text, pictures=sent_pictures(mm))
-    await record_session_turn(conversation_session_id=SID, role="assistant", content=reply)
+    if reply:
+        await record_session_turn(conversation_session_id=SID, role="assistant", content=reply)
 
 
 def next_turn(text: str = "它左上角写的什么") -> list:
@@ -78,7 +79,23 @@ async def test_a_later_turn_still_shows_the_picture_where_it_was_sent(sm):
         ("assistant", []),
         ("user", []),
     ]
+    assert "已经不在了" not in messages[-1]["content"], "图都在就别说看不到"
     assert messages == next_turn() or messages[:-1] == next_turn()[:-1], "前面每轮逐字一样,前缀缓存才命中"
+
+
+async def test_a_turn_that_got_no_answer_is_still_there_and_marked(sm):
+    """那一轮超时了:图和话还在,它的位置写明没回成 —— 两句用户的话连着放,有的本地模型不收。"""
+    await said(sm, "看这张", ctx("猫"), reply="")
+    await record_session_turn(conversation_session_id=SID, role="user", content="", pictures=sent_pictures(ctx("狗")))
+    messages = next_turn()
+    assert [(m["role"], seen_in(m["content"])) for m in messages[1:]] == [
+        ("user", ["猫"]),
+        ("assistant", []),
+        ("user", ["狗"]),
+        ("assistant", []),
+        ("user", []),
+    ]
+    assert messages[2]["content"] == messages[4]["content"] == UNANSWERED
 
 
 async def test_the_plan_carries_the_history_with_its_pictures(sm, monkeypatch):
@@ -123,8 +140,10 @@ async def test_pictures_are_never_written_to_disk_and_after_a_restart_it_says_so
     from core.session_manager import Session
 
     sm._sessions[SID] = Session.from_dict(json.loads(kept))
-    first = next_turn()[1]["content"]
+    messages = next_turn()
+    first, asked = messages[1]["content"], messages[-1]["content"]
     assert isinstance(first, str) and "1 张已经不在了" in first, "看不到要照实说,不能让它装作看得到"
+    assert "已经不在了,你现在看不到:「看这张」。" in asked, "只写在前面那句话上,真模型照样编;要在这次问的旁边再说一遍"
 
 
 async def test_only_the_last_few_pictures_are_kept(sm):
@@ -133,6 +152,7 @@ async def test_only_the_last_few_pictures_are_kept(sm):
     messages = next_turn()
     assert seen_in(messages[1]["content"]) == ["b", "c"] and "1 张已经不在了" in messages[1]["content"][0]["text"]
     assert seen_in(messages[3]["content"]) == ["d", "e"]
+    assert "看不到:「一」(其中 1 张)。" in messages[-1]["content"], "说清是哪句的、少了几张"
 
 
 async def test_clearing_the_conversation_forgets_its_pictures(sm):
@@ -160,9 +180,9 @@ async def test_others_get_earlier_pictures_first_and_told_apart(sm):
     content = build_user_message_content("比一比", with_earlier_pictures(SID, ctx("新")))
     assert [p.get("text") or seen_in([p])[0] for p in content] == [
         "比一比",
-        "之前几句里发的图:",
+        "图 A(之前几句里发的):",
         "旧",
-        "这一次的图:",
+        "图 B(这一次的):",
         "新",
     ]
     assert "用户:这是旧版 [附图 1 张]" in earlier_turns(SID)

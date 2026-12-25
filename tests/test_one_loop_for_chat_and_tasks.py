@@ -98,8 +98,8 @@ def test_what_changes_every_turn_goes_last():
     assert [m["role"] for m in turn] == ["system", "user", "assistant", "user"]
     head, tail = turn[0]["content"], turn[-1]["content"]
     assert "老丹" in head and "做人" in head and "做事" in head
-    assert "时间:" not in head and "以前聊过的相关几条" not in head
-    assert tail.startswith("现在呢\n\n<此刻") and "时间:" in tail and "以前聊过的相关几条" in tail
+    assert "现在是 " not in head and "以前聊过的相关几条" not in head
+    assert tail.startswith("现在呢\n\n<此刻") and "现在是 " in tail and "以前聊过的相关几条" in tail
 
 
 def test_the_history_window_moves_in_steps_so_the_prefix_stays_put():

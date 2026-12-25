@@ -333,18 +333,6 @@ _interrupts: Deque[float] = deque()
 _interrupts_lock = threading.Lock()
 
 
-def _proactive() -> bool:
-    """这一次是不是智能体自发的:在一次请求里,且这次请求没人在等结果(自发注意力、主动感知)。"""
-    try:
-        from core.liminal_activity import current_runtime_session
-        from core.presence_line import BACKGROUND_SOURCES
-
-        rs = current_runtime_session()
-    except Exception:  # noqa: BLE001
-        return False
-    return rs is not None and str(getattr(rs, "source", "") or "") in BACKGROUND_SOURCES
-
-
 def _interrupt_limit() -> int:
     """和自发开口同一个额度设置(``GALAXY_AMBIENT_SPEAK_PER_HOUR``):在设备上弹一句和在电脑上说一句是同一种打扰。"""
     from core.ambient_governance import AmbientLimits
@@ -355,7 +343,9 @@ def _interrupt_limit() -> int:
 def interrupt_budget(device_id: str, effect: str, *, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """智能体自发的 ``notify``:有设备报了「此刻明确别打扰」就不发;这一小时的额度用完了也不发。
     放行的这一次记一笔。人在等结果的请求不算主动打扰,不过这一条。可以发返回 None。"""
-    if effect != "notify" or not _proactive():
+    from core.presence_line import background_turn
+
+    if effect != "notify" or not background_turn():
         return None
     try:
         from core.interruptibility_registry import get_interruptibility_registry

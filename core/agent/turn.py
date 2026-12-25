@@ -36,7 +36,7 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
     notes, said, extra = "", [], []
     for item in context or []:
         role, text = str(item.get("role") or ""), item.get("content")
-        if not text:
+        if not text and not item.get("pictures"):  # 只发了图没写字的那句也算说过
             continue
         if role in ("user", "assistant"):
             if item.get("pictures"):  # 前面几句发来的图留在它原来的那句话上
@@ -47,6 +47,20 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
         else:
             extra.append(str(text))
     return notes, said, extra
+
+
+#: 有一句没回成(超时、断网、被叫停)时,历史里它的回答那个位置放这句。空着的话两句用户的话连在一起,
+#: 有的本地模型(对话模板要求一人一句)不收这种历史。
+UNANSWERED = "(这一句当时没回成。)"
+
+
+def _with_gaps_marked(said: List[Dict[str, Any]], words: str) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for item, after in zip(said, [*said[1:], {"role": "user", "content": words}]):
+        out.append(item)
+        if item["role"] == after["role"] == "user" and item["content"] != after["content"]:
+            out.append({"role": "assistant", "content": UNANSWERED})
+    return out
 
 
 def _split_annotations(message: str) -> Tuple[str, str]:
@@ -73,7 +87,8 @@ def _window_name(device_id: str) -> str:
 
 def right_now(*, device_id: str = "", seen: str = "", extra: Optional[List[str]] = None) -> str:
     now = datetime.now().astimezone()
-    lines = [f"时间: {now:%Y-%m-%d} 星期{_WEEKDAYS[now.weekday()]} {now:%H:%M} (UTC{now:%z})"]
+    # 写「现在是」不写「时间:」:问图上的「变更时间」而图已经没了,真模型会把这一行抄过去当答案。
+    lines = [f"现在是 {now:%Y-%m-%d} 星期{_WEEKDAYS[now.weekday()]} {now:%H:%M} (UTC{now:%z})"]
     window = _window_name(device_id)
     if window:
         lines.append(f"对方在用的窗口: {window}")
@@ -98,6 +113,7 @@ def build_turn(
 
     notes, said, extra = _split(context)
     words, seen = _split_annotations(message)
+    said = _with_gaps_marked(said, words)
     system = system_text(soul=soul, agents_policy=agents_policy, user_policy=user_policy, notes=notes)
     tail = right_now(device_id=device_id, seen=seen, extra=extra)
     return [

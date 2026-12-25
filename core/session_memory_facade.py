@@ -388,10 +388,11 @@ def build_unified_context_uncached(
             else get_session_manager().get_window(session_id)
         )
         in_view = [_clip(t["content"]) for t in turns]
+        lost = lost_pictures_note(turns)
         turns = [_with_pictures(t, text) for t, text in zip(turns, in_view)]
     except Exception as exc:  # noqa: BLE001
         logger.warning("会话历史读不出来: %s", exc)
-        turns, in_view = [], []
+        turns, in_view, lost = [], [], ""
     messages.extend(turns)
 
     tail: List[str] = []
@@ -412,6 +413,8 @@ def build_unified_context_uncached(
     related = _related(query, set(in_view))
     if related:
         tail.append("以前聊过的相关几条(仅供参考,可能已过时):\n" + "\n".join(f"- {r}" for r in related))
+    if lost:
+        tail.append(lost)
     if tail:
         messages.append({"role": "system", "content": "\n\n".join(tail)})
     return messages
@@ -431,12 +434,36 @@ def _clip(text: str) -> str:
     return clip_tool_result(text, _TURN_CHARS)
 
 
+def pictures_lost(turn: Dict[str, Any]) -> int:
+    """这句话当时附的图,有几张已经不在了。"""
+    return max(0, int(turn.get("pictures_sent") or 0) - len(turn.get("pictures") or []))
+
+
+def lost_pictures_note(turns: List[Dict[str, Any]]) -> str:
+    """有图没了,就在这次问的旁边点名再说一遍;都在就是空的。
+
+    只写在历史里那句话上不够:拿真模型试过,它会编一个端口、把另一张图的内容当答案、拿此刻的时间顶上;
+    点出是哪句话的图,比笼统说一声管用(docs/eval/team_handover.md)。
+    """
+    which = []
+    for turn in turns:
+        lost, said = pictures_lost(turn), " ".join(turn["content"].split())[:30] or "没写字的那句"
+        if lost:
+            which.append(f"「{said}」" + (f"(其中 {lost} 张)" if turn.get("pictures") else ""))
+    if not which:
+        return ""
+    return (
+        f"这几句附的图已经不在了,你现在看不到:{'、'.join(which[-4:])}。问到这些图里的内容,就说看不到了、请对方重发;"
+        "不要猜,也不要拿别处的数字和时间顶上。其余的图照常看得到。"
+    )
+
+
 def _with_pictures(turn: Dict[str, Any], text: str) -> Dict[str, Any]:
     """历史里的一条。图还留着就跟着这条一起给;没留着的照实说,别让模型当成自己看得到。"""
     pictures = turn.get("pictures") or []
-    lost = int(turn.get("pictures_sent") or 0) - len(pictures)
-    if lost > 0:
-        text = f"{text}\n[这句话附的图有 {lost} 张已经不在了,现在看不到;要看请对方重发]"
+    lost = pictures_lost(turn)
+    if lost:
+        text = f"{text}\n[这句话附的图有 {lost} 张已经不在了]"
     return {"role": turn["role"], "content": text, **({"pictures": pictures} if pictures else {})}
 
 

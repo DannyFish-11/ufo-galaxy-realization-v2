@@ -374,6 +374,17 @@ def foreground_request_active(sessions: Iterable[Any], persistent_handles: Itera
     )
 
 
+def background_turn() -> bool:
+    """这一轮是不是它自己发起的:在一次请求里,且这次请求没人在等结果(自发注意力、主动感知)。"""
+    try:
+        from core.liminal_activity import current_runtime_session
+
+        session = current_runtime_session()
+    except Exception:  # noqa: BLE001
+        return False
+    return session is not None and str(getattr(session, "source", "") or "") in BACKGROUND_SOURCES
+
+
 def activity_snapshot(sessions: Iterable[Any]) -> Dict[str, Any]:
     """智能体此刻在处理的全部请求 —— 进三态的与不进的都在，一眼看出智能体没被桌面拴住。"""
     now = time.monotonic()
@@ -461,6 +472,7 @@ __all__ = [
     "activity_snapshot",
     "advance_detached",
     "attach_to_host",
+    "background_turn",
     "bind_presence_line",
     "decide_presence_line",
     "desktop_conversation_mirror",

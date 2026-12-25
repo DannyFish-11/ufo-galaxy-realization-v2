@@ -173,16 +173,17 @@ def build_user_message_content(text: str, multimodal_context: Any) -> Union[str,
         return text
     content: List[dict] = [{"type": "text", "text": text}]
     seen_urls: set = set()
-    said_of_the_last = ""
+    letters = iter("ABCDEFGH")
     has_earlier = any(getattr(im, "source", "") == EARLIER_SOURCE for im in images[:MAX_IMAGES])
     for im in images[:MAX_IMAGES]:
         mime = getattr(im, "mime", "image/jpeg") or "image/jpeg"
         data = getattr(im, "data", "") or ""
         if data:
-            which = "之前几句里发的图:" if getattr(im, "source", "") == EARLIER_SOURCE else "这一次的图:"
-            if has_earlier and which != said_of_the_last:
-                said_of_the_last = which
-                content.append({"type": "text", "text": which})
+            if (
+                has_earlier
+            ):  # 每张一个字母。只写哪一组、或者两组各自从 1 编号,真模型都会看串(docs/eval/team_handover.md)
+                which = "之前几句里发的" if getattr(im, "source", "") == EARLIER_SOURCE else "这一次的"
+                content.append({"type": "text", "text": f"图 {next(letters)}({which}):"})
             seen_urls.add(f"data:{mime};base64,{data}")
             content.append(_image_part(data, mime, MODEL_IMAGE_EDGE))
     # 视频排在静止图之后:静止图是"此刻",关键帧序列是"这段时间里发生了什么",

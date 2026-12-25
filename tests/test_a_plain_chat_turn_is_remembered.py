@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -47,4 +48,34 @@ async def test_a_chat_turn_goes_into_the_session(success, recorded):
     if recorded:
         assert seen == [("chat-remembered", "你好呀", "你好,我在。")]
     else:
-        assert seen == [], "没成的那一轮(网断了)不是它说的话,不记进会话"
+        assert seen == [("chat-remembered", "你好呀", "")], "你说的要记;那句报错不是它说的话,不记"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source, kept", [("chat", ["看这张"]), ("ambient", [])])
+async def test_a_turn_cut_off_from_outside_still_keeps_what_you_said(monkeypatch, source, kept):
+    """真跑发现的:/chat/stream 等到 90 秒把这一轮取消,你那句话和图都没进历史,下一句「那张图」它说没收到过。"""
+    import core.presence_line as line
+
+    kernel = _fresh_kernel()
+    seen = []
+
+    async def fake_record(session_id, user_msg, assistant_msg, **kwargs):
+        seen.append((user_msg, assistant_msg, kwargs["multimodal_context"]))
+
+    async def never(*args, **kwargs):
+        await asyncio.sleep(999)
+
+    monkeypatch.setattr(line, "background_turn", lambda: source in line.BACKGROUND_SOURCES)
+    monkeypatch.setattr("core.agent.kernel.background_turn", line.background_turn)
+    with patch.object(kernel, "_process", never), patch.object(kernel, "_record_session", side_effect=fake_record):
+        turn = asyncio.create_task(kernel.handle_message("看这张", session_id="s", multimodal_context="图"))
+        await asyncio.sleep(0.05)
+        turn.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await turn
+        assert seen == [(said, "", "图") for said in kept]
+
+        seen.clear()  # 内核自己的时限也一样
+        assert (await kernel.handle_message("看这张", session_id="s", multimodal_context="图", timeout=0.05)).error
+        assert seen == [(said, "", "图") for said in kept]

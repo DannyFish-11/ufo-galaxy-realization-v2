@@ -32,6 +32,7 @@ import asyncio
 import logging
 import time
 import uuid
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -46,6 +47,7 @@ from core.agent.execution_planner import (
 from core.agent.intent_router import IntentMode, IntentResult, IntentRouter
 from core.agent.policy_loader import get_agents, get_soul, get_user
 from core.human_wait import run_within
+from core.presence_line import background_turn
 
 logger = logging.getLogger("Galaxy.Agent.Kernel")
 
@@ -374,9 +376,18 @@ class AgentKernel:
             len(message),
         )
 
+        record = partial(
+            self._record_session,
+            sid,
+            message,
+            control_session_id=control_session_id,
+            runtime_attachment_session_id=runtime_attachment_session_id,
+            device_id=device_id,
+            multimodal_context=multimodal_context,
+        )
         try:
             # 等人点头、等设备做完不算进时限(core/human_wait.py)
-            return await run_within(
+            resp = await run_within(
                 self._process(
                     message,
                     sid,
@@ -388,10 +399,14 @@ class AgentKernel:
                 ),
                 timeout,
             )
+        except asyncio.CancelledError:  # 你叫停的,或者外面那层等超时了
+            if not background_turn():
+                await asyncio.shield(record(""))
+            raise
         except asyncio.TimeoutError:
             latency = (time.monotonic() - t0) * 1000
             logger.error("AgentKernel: 整体超时 (%.1fs)", timeout)
-            return KernelResponse(
+            resp = KernelResponse(
                 success=False,
                 mode=IntentMode.CHAT_ONLY,
                 reply=f"请求处理超时（{timeout:.0f}s），请稍后重试。",
@@ -406,7 +421,7 @@ class AgentKernel:
             logger.debug("Fallback triggered: %s", exc)
             latency = (time.monotonic() - t0) * 1000
             logger.exception("AgentKernel: 未捕获异常: %s", exc)
-            return KernelResponse(
+            resp = KernelResponse(
                 success=False,
                 mode=IntentMode.CHAT_ONLY,
                 reply=f"系统内部错误：{exc}",
@@ -417,6 +432,13 @@ class AgentKernel:
                 error=str(exc),
                 latency_ms=latency,
             )
+
+        # 没聊成的(没配模型、网断了、超时了)只记你说的话和图:那句报错不是它说的话,记下来下一轮会被当成它说过;
+        # 你说的不记,下一句「刚才那张」它就不知道是哪张。没办成的事两边都记,人会接着问。
+        answered = resp.success or resp.intent.is_execution()
+        if answered or not background_turn():
+            await record(resp.reply if answered else "")
+        return resp
 
     async def _process(
         self,
@@ -634,19 +656,6 @@ class AgentKernel:
             specialist_boundary=exec_result.specialist_boundary,
         )
 
-        # ── 步骤 4: 记录会话 ──
-        # 没聊成的(没配模型、网断了)不记:那不是它说的话,记下来下一轮会被当成它说过。没办成的事要记,人会接着问。
-        if resp.success or intent.is_execution():
-            await self._record_session(
-                session_id,
-                message,
-                resp.reply,
-                control_session_id=control_session_id,
-                runtime_attachment_session_id=runtime_attachment_session_id,
-                device_id=device_id,
-                multimodal_context=multimodal_context,
-            )
-
         return resp
 
     # ──────────────────────────────────────────────────────────────────
@@ -695,6 +704,8 @@ class AgentKernel:
                 metadata=metadata,
                 pictures=await asyncio.to_thread(sent_pictures, multimodal_context),
             )
+            if not assistant_msg:
+                return
             await record_session_turn(
                 conversation_session_id=session_id,
                 role="assistant",
