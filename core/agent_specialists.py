@@ -85,11 +85,10 @@ def with_eyes(router: Any, who: Any, messages: List[Dict[str, Any]]) -> Any:
 
     型号没登记过、不知道看不看得了的照旧用:多半是用户自己接的模型。
     """
-    from core.modality import IMAGE, input_modalities, modalities_in
+    from core.modality import IMAGE, cannot_see, modalities_in
 
     def blind(provider: str, model: str) -> bool:
-        support = input_modalities(model, provider, (getattr(router, "providers", None) or {}).get(provider))
-        return support.is_known and not support.can(IMAGE)
+        return cannot_see(model, provider, (getattr(router, "providers", None) or {}).get(provider))
 
     if IMAGE not in modalities_in(messages) or not blind(who.provider, who.model):
         return who

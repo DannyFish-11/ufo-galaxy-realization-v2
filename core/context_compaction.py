@@ -114,13 +114,32 @@ SUMMARY_FORMAT_HINT = (
 )
 
 
+#: 一张图大约折多少 token(最长边 1568 时各家在 1000–2500)。按它的 base64 长度算会多算近百倍,
+#: 一张截图就能让整段历史被压掉。
+PICTURE_TOKENS = 1600
+
+
+def _pictures_in(content: Any) -> int:
+    parts = content if isinstance(content, list) else []
+    return sum(isinstance(p, dict) and p.get("type") in ("image_url", "image", "input_image") for p in parts)
+
+
+def _words_only(content: List[Any]) -> str:
+    from core.modality import text_of  # noqa: PLC0415
+
+    return f"{text_of(content)}\n[这里有 {_pictures_in(content)} 张图,没有归档]"
+
+
 def estimate_tokens(messages: List[Dict[str, Any]]) -> int:
     """这批消息大约折多少 token —— 换算复用 ``context_trim`` 那一处，不另起一套。"""
     try:
         from core.context_trim import count_tokens  # noqa: PLC0415
+        from core.modality import text_of  # noqa: PLC0415
 
-        chars = sum(len(str(m.get("content") or "")) for m in messages if isinstance(m, dict))
-        return count_tokens(chars_or_text=chars)
+        said = [m.get("content") for m in messages if isinstance(m, dict)]
+        pictures = sum(_pictures_in(c) for c in said)
+        chars = sum(len(text_of(c) if isinstance(c, list) else str(c or "")) for c in said)
+        return count_tokens(chars_or_text=chars) + pictures * PICTURE_TOKENS
     except Exception as exc:  # noqa: BLE001
         logger.debug("token 估算不可用: %s", exc)
         return 0
@@ -412,6 +431,10 @@ def compact_messages(
     head, to_compact, recent = _split_for_compaction(messages)
     if not to_compact:
         return 0
+    # 归档要写盘,图不写:只留一句「这里有图」
+    to_compact = [
+        {**m, "content": _words_only(m["content"])} if _pictures_in(m.get("content")) else m for m in to_compact
+    ]
 
     fresh = "\n".join(f"{m.get('role', '?')}: {str(m.get('content') or '')[:2000]}" for m in to_compact)
     try:

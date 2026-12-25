@@ -71,6 +71,39 @@ def modalities_of(multimodal_context: Any) -> List[str]:
     return out
 
 
+def sent_pictures(multimodal_context: Any) -> List[Any]:
+    """用户自己发来的图,缩到模型真正会看的大小。自动附上的屏幕、摄像头画面不算:那是「此刻」,过了就过了。"""
+    from core.agent.multimodal_messages import MAX_IMAGES, fit_for_model
+
+    out = []
+    for im in getattr(multimodal_context, "images", None) or []:
+        if im.data and not str(im.source or "").startswith("desktop_"):
+            data, mime = fit_for_model(im.data, im.mime)
+            out.append(im.model_copy(update={"data": data, "mime": mime}))
+    return out[:MAX_IMAGES]
+
+
+def with_earlier_pictures(session_id: str, multimodal_context: Any, *, room: int = 0) -> Any:
+    """把一件事交给别人做时用:这次发来的图,前面补上这段对话里还留着的,一共不超过 ``room`` 张。
+
+    前几句的文字本来就一起交过去(core/agent/task_context.py),「刚才那张图」不能只剩一句话。
+    """
+    from core.agent.multimodal_messages import EARLIER_SOURCE, MAX_IMAGES
+    from core.agent.task_context import MAX_TURNS
+    from core.schemas.multimodal import MultiModalContext
+
+    now = list(getattr(multimodal_context, "images", None) or [])
+    spare = (room or MAX_IMAGES) - len(now)
+    if spare <= 0:
+        return multimodal_context
+    here = {p.data for p in sent_pictures(multimodal_context)}
+    kept = [p for t in get_session_context(session_id, max_turns=MAX_TURNS) for p in t.get("pictures") or []]
+    earlier = [p.model_copy(update={"source": EARLIER_SOURCE}) for p in kept if p.data not in here][-spare:]
+    if not earlier:
+        return multimodal_context
+    return (multimodal_context or MultiModalContext()).model_copy(update={"images": [*earlier, *now]})
+
+
 async def record_session_turn(
     *,
     conversation_session_id: str,
@@ -80,7 +113,9 @@ async def record_session_turn(
     device_id: str = "",
     trace_id: str = "",
     metadata: Optional[Dict[str, Any]] = None,
+    pictures: Optional[List[Any]] = None,
 ) -> None:
+    """``pictures``:随这句话发来的图(:func:`sent_pictures`),留在内存里给后面几句用。"""
     if not conversation_session_id:
         return
 
@@ -128,6 +163,7 @@ async def record_session_turn(
         content,
         device_id=device_id,
         metadata=merged_metadata,
+        pictures=pictures,
     )
 
     # 偏好学习钩子(ConversationMemory 的独有能力;不再让它另存一份轮次)。
@@ -289,7 +325,7 @@ def get_unified_context(
     session_id: str,
     query: str = "",
     max_turns: int = 0,
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Any]]:
     """THE single entry point for all memory queries.
 
     按这个顺序给出:
@@ -328,14 +364,14 @@ def build_unified_context_uncached(
     session_id: str,
     query: str = "",
     max_turns: int = 0,
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Any]]:
     """真正的组装体 —— 不查 ACI 缓存,永远现算。
 
     从 :func:`get_unified_context` 里拆出来,是因为 ACI 的预取协程需要一个
     **不会递归进缓存**的入口:它调用的若还是带缓存的那个,预取自己就会去消费
     自己上一次的预取结果,缓存永远填不满、命中率永远是零。
     """
-    messages: List[Dict[str, str]] = []
+    messages: List[Dict[str, Any]] = []
     try:
         from core.cognitive.long_term_memory import get_long_term_memory
 
@@ -351,10 +387,11 @@ def build_unified_context_uncached(
             if max_turns
             else get_session_manager().get_window(session_id)
         )
-        turns = [{"role": t["role"], "content": _clip(t["content"])} for t in turns]
+        in_view = [_clip(t["content"]) for t in turns]
+        turns = [_with_pictures(t, text) for t, text in zip(turns, in_view)]
     except Exception as exc:  # noqa: BLE001
         logger.warning("会话历史读不出来: %s", exc)
-        turns = []
+        turns, in_view = [], []
     messages.extend(turns)
 
     tail: List[str] = []
@@ -365,14 +402,14 @@ def build_unified_context_uncached(
         from core.focus_stack import get_focus_stack
 
         stack = get_focus_stack(session_id)
-        in_view = "\n".join(t["content"] for t in turns)
-        gone = any(f.topic not in in_view for f in stack.suspended)
+        text_in_view = "\n".join(in_view)
+        gone = any(f.topic not in text_in_view for f in stack.suspended)
         focus = stack.as_context_message() if gone or is_continuation(query) else None
         if focus:
             tail.append(focus["content"])
     except Exception as exc:  # noqa: BLE001
         logger.debug("焦点栈上下文跳过(非致命): %s", exc)
-    related = _related(query, {t["content"] for t in turns})
+    related = _related(query, set(in_view))
     if related:
         tail.append("以前聊过的相关几条(仅供参考,可能已过时):\n" + "\n".join(f"- {r}" for r in related))
     if tail:
@@ -392,6 +429,15 @@ def _clip(text: str) -> str:
     from core.context_trim import clip_tool_result
 
     return clip_tool_result(text, _TURN_CHARS)
+
+
+def _with_pictures(turn: Dict[str, Any], text: str) -> Dict[str, Any]:
+    """历史里的一条。图还留着就跟着这条一起给;没留着的照实说,别让模型当成自己看得到。"""
+    pictures = turn.get("pictures") or []
+    lost = int(turn.get("pictures_sent") or 0) - len(pictures)
+    if lost > 0:
+        text = f"{text}\n[这句话附的图有 {lost} 张已经不在了,现在看不到;要看请对方重发]"
+    return {"role": turn["role"], "content": text, **({"pictures": pictures} if pictures else {})}
 
 
 def _related(query: str, in_view: set, *, limit: int = 3) -> List[str]:
@@ -429,7 +475,7 @@ def recall(
     query: str = "",
     *,
     max_turns: int = 0,
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Any]]:
     """【run 前】召回与本轮相关的记忆，返回可直接喂给 LLM 的 messages。
 
     它是 :func:`get_unified_context` 的语义化别名（统一入口），并在会话证据链上留一条
@@ -504,7 +550,7 @@ class MemoryScope:
         self.device_id = device_id
         self.trace_id = trace_id
         self._max_turns = max_turns
-        self.context: List[Dict[str, str]] = []
+        self.context: List[Dict[str, Any]] = []
 
     async def __aenter__(self) -> "MemoryScope":
         # 先确保会话存在，recall 的证据 note 才能落进该会话（首轮时会话尚未建立）。

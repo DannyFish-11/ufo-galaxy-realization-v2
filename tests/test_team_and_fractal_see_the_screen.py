@@ -284,8 +284,9 @@ def test_planner_passes_the_field_to_both_team_and_fractal():
     from core.agent import execution_planner
 
     src = inspect.getsource(execution_planner)
-    assert "multimodal_context=plan.multimodal_context" in src
-    assert src.count("multimodal_context=plan.multimodal_context") == 3, "单个、team、fractal 三处都要传"
+    assert src.count("multimodal_context=plan.multimodal_context") == 1, "单个:前几句的图在历史里,只传这次的"
+    handed = "multimodal_context=with_earlier_pictures(plan.session_id, plan.multimodal_context)"
+    assert src.count(handed) == 2, "team、fractal 看不到历史原文,前几句的图要一起交过去"
     # context 字典里不许出现它
     for block in ("_run_team", "_run_fractal"):
         body = src[src.index(f"async def {block}") :][:4000]

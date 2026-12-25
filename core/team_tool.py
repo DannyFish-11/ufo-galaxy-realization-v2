@@ -21,6 +21,7 @@ from core.agent_specialists import SPECIALIST_ROLE_NAMES
 from core.carry_on import seen_now, words_now
 from core.collaboration_mode_policy import TEAM_MODES
 from core.human_wait import run_within, waiting_on_team
+from core.session_memory_facade import with_earlier_pictures
 
 logger = logging.getLogger("Galaxy.TeamTool")
 
@@ -60,7 +61,7 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
                     },
                     "screen": {
                         "type": "boolean",
-                        "description": "要看着电脑屏幕此刻的画面才做得了时给 true,画面会发给每个人。用户自己发来的图会自动带上,不用管",
+                        "description": "要看着电脑屏幕此刻的画面才做得了时给 true,画面会发给每个人。用户这次和前几句发来的图会自动带上,不用管",
                     },
                     "parts": {
                         "type": "array",
@@ -120,7 +121,8 @@ async def dispatch_team_tool(action: str, arguments: Dict[str, Any], *, session_
     if parts and mode in _SAME_QUESTION:
         mode = "specialized"  # 活已经分好了:照「每人答同一题」去做,分工就白分了
 
-    pictures = seen_now()
+    room = MAX_IMAGES - bool(arguments.get("screen"))
+    pictures = with_earlier_pictures(session_id, seen_now(), room=room)
     if arguments.get("screen"):
         pictures = with_the_screen(pictures)
         if pictures is None:

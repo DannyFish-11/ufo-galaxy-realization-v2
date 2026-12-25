@@ -77,6 +77,10 @@ def native_audio_wanted(multimodal_context: Any = None) -> bool:
         return False
 
 
+#: 图片来源写成它的,是用户之前几句里发的(core.session_memory_facade.with_earlier_pictures),要跟这次发的分开说。
+EARLIER_SOURCE = "earlier"
+
+
 #: 一次请求最多附几段音频。比图像更紧:一段几十秒的录音就能顶掉整个上下文。
 MAX_AUDIO_CLIPS = 2
 
@@ -169,10 +173,16 @@ def build_user_message_content(text: str, multimodal_context: Any) -> Union[str,
         return text
     content: List[dict] = [{"type": "text", "text": text}]
     seen_urls: set = set()
+    said_of_the_last = ""
+    has_earlier = any(getattr(im, "source", "") == EARLIER_SOURCE for im in images[:MAX_IMAGES])
     for im in images[:MAX_IMAGES]:
         mime = getattr(im, "mime", "image/jpeg") or "image/jpeg"
         data = getattr(im, "data", "") or ""
         if data:
+            which = "之前几句里发的图:" if getattr(im, "source", "") == EARLIER_SOURCE else "这一次的图:"
+            if has_earlier and which != said_of_the_last:
+                said_of_the_last = which
+                content.append({"type": "text", "text": which})
             seen_urls.add(f"data:{mime};base64,{data}")
             content.append(_image_part(data, mime, MODEL_IMAGE_EDGE))
     # 视频排在静止图之后:静止图是"此刻",关键帧序列是"这段时间里发生了什么",

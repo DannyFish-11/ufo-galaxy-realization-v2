@@ -34,6 +34,8 @@ def earlier_turns(session_id: str, *, max_turns: int = MAX_TURNS) -> List[str]:
     said = []
     for turn in turns:
         who, text = _WHO.get(str(turn.get("role"))), str(turn.get("content") or "").strip()
+        if who and turn.get("pictures_sent"):
+            text = f"{text[:MAX_CHARS_PER_TURN]} [附图 {turn['pictures_sent']} 张]"
         if who and text:
             said.append(f"{who}:{text[:MAX_CHARS_PER_TURN]}{'……' if len(text) > MAX_CHARS_PER_TURN else ''}")
     return said

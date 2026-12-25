@@ -20,7 +20,7 @@ from core.credential_vault import PLACEHOLDER_PREFIXES
 from core.llm_unavailable_reply import note_nothing_configured
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
-from core.routing_tail import last_resort, unlisted_available
+from core.routing_tail import last_resort, seeing_first, unlisted_available
 
 logger = logging.getLogger("Galaxy.LLMRouter")
 
@@ -3389,8 +3389,8 @@ class MultiLLMRouter:
 
         # 3. 尝试调用（带故障转移）
         tried_providers = []
-        candidates = [f"{decision.provider}:{decision.model}"]
-        candidates.extend(decision.alternatives)
+        candidates = [f"{decision.provider}:{decision.model}", *decision.alternatives]
+        candidates = candidates if provider or model else seeing_first(self, candidates, messages)
 
         # 真流式:failover 换 provider 前作废已流出的半截内容(消费端清屏重来)。
         _sink = kwargs.get("stream")

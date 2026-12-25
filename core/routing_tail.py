@@ -46,6 +46,25 @@ def unlisted_available(router: Any, listed: List[str], task_type: Any, complexit
     return router._order_cloud_by_fit(names, task_type, complexity, purpose)
 
 
+def seeing_first(router: Any, candidates: List[str], messages: List[Any]) -> List[str]:
+    """这批消息带着图时，把核实过看不了图的云端型号挪到后面（``厂商:型号`` 的顺序表，其余次序不变）。
+
+    不挪的话图会在发出前被摘掉，它只能说「没看到」。排在最前的是本地模型时不动：
+    用本地是用户的选择，不能因为一张图就把整段对话改发给云端。
+    """
+    from core.modality import IMAGE, cannot_see, modalities_in
+    from core.multi_llm_router import is_local_provider
+
+    def blind(candidate: str) -> bool:
+        name, _, model = candidate.partition(":")
+        return cannot_see(model, name, router.providers.get(name))
+
+    first = candidates[0].partition(":")[0] if candidates else ""
+    if first not in router.providers or is_local_provider(first, router.providers[first]):
+        return candidates
+    return sorted(candidates, key=blind) if IMAGE in modalities_in(messages) else candidates
+
+
 def last_resort(router: Any, listed: List[str]) -> List[str]:
     """什么都没有时的兜底：有意不自动参与的那几家里，可用的。保持原先「任选一个可用」的语义。"""
     skip = set(listed)

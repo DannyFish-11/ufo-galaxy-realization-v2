@@ -113,6 +113,123 @@ test('自己发起的那一轮不出现两遍；别的界面（语音）说的�
   }
 });
 
+// 2×1 的 PNG：左红右蓝
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC', 'base64');
+
+/** 扮成粘贴 / 拖放：页面里造一个带文件的事件。 */
+const give = (page, how, files) =>
+  page.evaluate(({ how, files }) => {
+    const dt = new DataTransfer();
+    for (const f of files) {
+      if (f.text) dt.setData('text/plain', f.text);
+      else dt.items.add(new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+    }
+    const init = { bubbles: true, cancelable: true };
+    const target = how === 'paste' ? document.querySelector('.field input') : document.body;
+    const ev = how === 'paste'
+      ? new ClipboardEvent('paste', { ...init, clipboardData: dt })
+      : new DragEvent('drop', { ...init, dataTransfer: dt });
+    target.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }, { how, files });
+const image = (name) => ({ name, type: 'image/png', b64: PNG.toString('base64') });
+const tray = (page) => page.$$eval('.pics .pic', (n) => n.length);
+
+test('挑图、粘贴、拖进来的图都跟着这句话一起发；发之前拿得掉；发完在对话里看得见', async (t) => {
+  if (skipped) return;
+  const sent = [];
+  const { ctx, page, calls } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: '' } }),
+    'POST /api/v1/chat/stream': ({ body }) => {
+      sent.push(body);
+      return { sse: [{ type: 'meta', session_id: 's-1' }, { type: 'delta', text: '看到了' }, { type: 'done', response: '看到了' }] };
+    },
+  });
+  try {
+    await page.click('.round[data-kind="plus"]');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.pop-tile >> nth=0')]);
+    await chooser.setFiles({ name: '挑的.png', mimeType: 'image/png', buffer: PNG });
+    await until(page, () => document.querySelectorAll('.pics .pic').length === 1);
+    assert.equal(await page.$eval('.pop[data-side="left"]', (n) => n.dataset.open), 'false', '挑完浮层该收起来');
+    assert.ok(await give(page, 'paste', [image('贴的.png')]));
+    await until(page, () => document.querySelectorAll('.pics .pic').length === 2);
+    assert.ok(await give(page, 'drop', [image('拖的.png')]), '不拦住的话浏览器会离开面板去打开那个文件');
+    await until(page, () => document.querySelectorAll('.pics .pic').length === 3);
+    await page.click('.pics .pic >> nth=1');
+    assert.equal(await tray(page), 2);
+
+    await say(page, '这两张哪里不一样');
+    await until(page, () => document.body.textContent.includes('看到了'));
+    const images = sent[0].multimodal_context.images;
+    assert.deepEqual(images.map((i) => [i.mime, i.source]), [['image/jpeg', 'upload'], ['image/jpeg', 'upload']]);
+    assert.equal(Buffer.from(images[0].data, 'base64').subarray(0, 2).toString('hex'), 'ffd8', '发出去的不是真的 JPEG');
+    assert.equal(await tray(page), 0, '发完还挂着，下一句会再发一遍');
+    assert.equal(await page.$$eval('.thread .attach-img', (ns) => ns.filter((n) => n.naturalWidth === 2).length), 2);
+    assert.ok(!calls.some((c) => c.includes('ingest_turns')), '图又被当成文字喂进对话了');
+
+    await say(page, '没图的一句');
+    await until(page, () => document.querySelectorAll('.turn[data-role="user"]').length === 2);
+    assert.equal(sent[1].multimodal_context, undefined);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('只发图也行；一次最多四张；打不开的说出来；从表格里拷的字照常粘贴', async (t) => {
+  if (skipped) return;
+  const sent = [];
+  const { ctx, page } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: '' } }),
+    'POST /api/v1/chat/stream': ({ body }) => {
+      sent.push(body);
+      return { sse: [{ type: 'done', response: '好' }] };
+    },
+  });
+  try {
+    assert.equal(await give(page, 'paste', [{ text: '单元格' }, image('画面.png')]), false, '带字的粘贴被图抢走了');
+    assert.equal(await tray(page), 0);
+    const broken = { name: '坏的.png', type: 'image/png', b64: Buffer.from('not an image').toString('base64') };
+    await give(page, 'drop', [broken, ...[1, 2, 3, 4, 5].map((i) => image(`${i}.png`))]);
+    await until(page, () => document.querySelectorAll('.pics .pic').length === 4);
+    const told = (await turns(page, 'agent')).join('\n');
+    assert.match(told, /坏的\.png/);
+    assert.match(told, /最多带 4 张/);
+    await page.press('.field input', 'Enter');
+    await until(page, () => document.body.textContent.includes('[图片]'));
+    assert.equal(sent[0].multimodal_context.images.length, 4);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('喂进来的文件：中文编码认得，不是文字的（PDF、压缩包）说读不出，不把乱码记成你说的话', async (t) => {
+  if (skipped) return;
+  let fed = null;
+  const { ctx, page } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: 's-1' } }),
+    'GET /api/v1/sessions/s-1/history': () => ({
+      json: { success: true, history: [{ role: 'user', content: '看这个', timestamp: 1, metadata: { pictures: 2 } }] },
+    }),
+    'POST /api/v1/sessions/ingest_turns': ({ body }) => {
+      fed = body.turns.map((x) => x.content);
+      return { json: { success: true, ingested: fed.length } };
+    },
+  });
+  try {
+    await until(page, () => document.body.textContent.includes('2 张图')); // 图不写盘：重开只说当时有几张
+    const b64 = (bytes) => Buffer.from(bytes).toString('base64');
+    await give(page, 'drop', [
+      { name: '国标.txt', type: 'text/plain', b64: b64([0xc4, 0xe3, 0xba, 0xc3]) }, // GBK 的「你好」
+      { name: '包.zip', type: 'application/zip', b64: b64([0x50, 0x4b, 3, 4, 0, 0, 0xff, 0xfe, 0]) },
+    ]);
+    await until(page, () => document.body.textContent.includes('喂进去 1 个文件'));
+    assert.deepEqual(fed, ['你好']);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('面板关着时说过的话，重开就在：打开时读的是后端的对话主线', async (t) => {
   if (skipped) return;
   const historyCalls = [];

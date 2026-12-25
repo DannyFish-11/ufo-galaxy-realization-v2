@@ -34,7 +34,7 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional
 
 from core.atomic_json import atomic_write_json
@@ -125,25 +125,20 @@ class SessionMessage:
     device_id: str = ""
     timestamp: float = field(default_factory=time.time)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    #: 随这句话发来的图。只在内存,不写盘;``metadata["pictures"]`` 记着当时有几张。
+    pictures: List[Any] = field(default_factory=list, repr=False)
+
+    def for_model(self) -> Dict[str, Any]:
+        sent = self.metadata.get("pictures")
+        extra = {"pictures": list(self.pictures), "pictures_sent": sent} if isinstance(sent, int) and sent else {}
+        return {"role": self.role, "content": self.content, **extra}
 
     def to_dict(self) -> Dict:
-        return {
-            "role": self.role,
-            "content": self.content,
-            "device_id": self.device_id,
-            "timestamp": self.timestamp,
-            "metadata": self.metadata,
-        }
+        return {k: v for k, v in vars(self).items() if k != "pictures"}
 
     @classmethod
     def from_dict(cls, d: Dict) -> "SessionMessage":
-        return cls(
-            role=d.get("role", "user"),
-            content=d.get("content", ""),
-            device_id=d.get("device_id", ""),
-            timestamp=d.get("timestamp", time.time()),
-            metadata=d.get("metadata", {}),
-        )
+        return cls(**{"role": "user", "content": "", **{k: v for k, v in d.items() if k in cls.__dataclass_fields__}})
 
 
 @dataclass
@@ -240,6 +235,7 @@ class SessionManager:
     """
 
     MAX_HISTORY = 200  # 每个会话最大消息数
+    MAX_PICTURES = 4  # 每个会话留着最近几张图;每一轮都要带给模型,留多了又慢又贵
     MAX_SESSIONS = 100  # 最大会话数
     MAX_EVIDENCE = 1000  # 每个会话最多在内存保留的证据 chunk 数（JSONL 文件不截断）
 
@@ -584,6 +580,7 @@ class SessionManager:
         content: str,
         device_id: str = "",
         metadata: Optional[Dict] = None,
+        pictures: Optional[List[Any]] = None,
     ) -> bool:
         """添加消息到会话"""
         async with self._lock:
@@ -595,9 +592,14 @@ class SessionManager:
                 role=role,
                 content=content,
                 device_id=device_id,
-                metadata=metadata or {},
+                metadata={**(metadata or {}), "pictures": len(pictures)} if pictures else metadata or {},
+                pictures=list(pictures or []),
             )
             session.history.append(msg)
+            room = self.MAX_PICTURES
+            for m in reversed(session.history if pictures else []):
+                m.pictures = m.pictures[-room:] if room else []
+                room -= len(m.pictures)
             session.updated_at = time.time()
             if device_id:
                 session.active_device = device_id
@@ -651,8 +653,7 @@ class SessionManager:
         session = self._sessions.get(session_id)
         if not session:
             return []
-        messages = session.history[-max_turns:]
-        return [{"role": m.role, "content": m.content} for m in messages]
+        return [m.for_model() for m in session.history[-max_turns:]]
 
     #: 带给模型的历史:至少最近这么多条,起点每满这么多条才往前挪一次
     WINDOW = 20
@@ -667,8 +668,7 @@ class SessionManager:
             return []
         total = session.trimmed + len(session.history)
         start = max(0, (total - self.WINDOW) // self.WINDOW * self.WINDOW)
-        messages = session.history[max(0, start - session.trimmed) :]
-        return [{"role": m.role, "content": m.content} for m in messages]
+        return [m.for_model() for m in session.history[max(0, start - session.trimmed) :]]
 
     def get_full_history(self, session_id: str) -> List[Dict]:
         """获取完整历史（含设备和时间戳）"""
@@ -858,7 +858,7 @@ class SessionManager:
                 return None
             new_id = f"session_{uuid.uuid4().hex[:12]}"
             hist: List[SessionMessage] = (
-                [SessionMessage.from_dict(m.to_dict()) for m in parent.history] if copy_history else []
+                [replace(m, pictures=list(m.pictures)) for m in parent.history] if copy_history else []
             )
             fork_point = parent.evidence[-1].id if parent.evidence else ""
             child = Session(

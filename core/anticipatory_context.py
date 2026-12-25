@@ -264,7 +264,7 @@ class _Entry:
     query: str
     tokens: set
     normalized: str
-    messages: List[Dict[str, str]]
+    messages: List[Dict[str, Any]]
     turn_epoch: int
     created_at: float
     kind: str  # "topic_continuity"(由上一轮用户问句派生) | "assistant_topic"
@@ -347,7 +347,7 @@ class AnticipatoryContext:
 
     # ── 取(请求路径上,必须极快)────────────────────────────────────────────
 
-    def take(self, session_id: str, query: str) -> Optional[List[Dict[str, str]]]:
+    def take(self, session_id: str, query: str) -> Optional[List[Dict[str, Any]]]:
         """尝试取走一份预取好的上下文。未命中返回 None。
 
         本方法在请求热路径上被调用,只做集合运算,不做任何 I/O。
@@ -404,7 +404,7 @@ class AnticipatoryContext:
         self._stats["miss"] += 1
         return None
 
-    def _consume(self, slot: _SessionSlot, entry: _Entry, stat_key: str) -> List[Dict[str, str]]:
+    def _consume(self, slot: _SessionSlot, entry: _Entry, stat_key: str) -> List[Dict[str, Any]]:
         """闸 4:取走即失效。一份预取绝不喂给两个不同的问题。"""
         slot.entries = [e for e in slot.entries if e is not entry]
         self._stats[stat_key] += 1
@@ -527,7 +527,7 @@ class AnticipatoryContext:
             self._stats["prefetch_entries_cached"] += 1
 
     @staticmethod
-    def _load_context(session_id: str, query: str) -> List[Dict[str, str]]:
+    def _load_context(session_id: str, query: str) -> List[Dict[str, Any]]:
         """在工作线程里跑那段昂贵的同步组装。
 
         惰性 import:``session_memory_facade`` 会 import 本模块(取门),顶层互 import

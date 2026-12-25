@@ -834,14 +834,18 @@ function readHistoryTurn(raw: unknown, i: number): Turn | null {
   if (role === 'system') return null;
   const md = (o['metadata'] ?? {}) as Record<string, unknown>;
   const files = Array.isArray(md['ingested_files']) ? (md['ingested_files'] as unknown[]) : [];
+  const pictures = typeof md['pictures'] === 'number' ? md['pictures'] : 0;
   return {
     id: `h-${i}-${String(o['timestamp'] ?? '')}`,
     role: role === 'user' ? 'user' : 'agent',
     text,
     pending: '',
-    attachments: files
-      .filter((f): f is string => typeof f === 'string')
-      .map((name) => ({ kind: 'file' as const, name, note: '' })),
+    attachments: [
+      ...files
+        .filter((f): f is string => typeof f === 'string')
+        .map((name) => ({ kind: 'file' as const, name, note: '' })),
+      ...(pictures ? [{ kind: 'image' as const, name: `${pictures} 张图`, note: '' }] : []),
+    ],
     // 历史里的每一条都已经说完了 —— streaming 为真会让最后一条永远转圈。
     streaming: false,
   };

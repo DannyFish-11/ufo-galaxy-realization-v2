@@ -8,7 +8,7 @@
  * **那一刻必须留痕。** 声音和文字已经错开了,界面上一声不吭的话,人只会
  * 觉得"节奏怪怪的",查不出所以然。所以脱钩时在流里插一条明确的记号。
  */
-import type { LockstepReason, LockstepState, Revision, Turn } from '../types';
+import type { Attachment, LockstepReason, LockstepState, Revision, Turn } from '../types';
 
 const REASON_TEXT: Record<Exclude<LockstepReason, ''>, string> = {
   no_speaker: '本轮没走语音',
@@ -63,12 +63,28 @@ function paintText(node: HTMLElement, text: string, revisions: readonly Revision
   node.append(document.createTextNode(text.slice(at)));
 }
 
+// 每来一个字整屏重画一次:图只建一次、挪着用,不然会一闪一闪。
+const drawnPictures = new WeakMap<Attachment, HTMLElement>();
+
+function pictureOf(a: Attachment, src: string): HTMLElement {
+  const old = drawnPictures.get(a);
+  if (old) return old;
+  const img = document.createElement('img');
+  img.className = 'attach-img';
+  img.src = src;
+  img.alt = a.name;
+  drawnPictures.set(a, img);
+  return img;
+}
+
 export function createThread(): ThreadHandles {
   const root = document.createElement('div');
   root.className = 'thread';
   // 上一次画了几句。**只有比它多出来的才播进场** —— 这里每次都整组重画(流式时每来一个字就画一遍),
   // 旧的也跟着重放的话,每个字都会让整屏闪一次。第一次(载入历史)也不播:那不是「新来的」。
   let drawn = -1;
+  // 输入条上面多出一排图时这里会变矮:跟着滚到底,别把最后一句挤到看不见
+  new ResizeObserver(() => { root.scrollTop = root.scrollHeight; }).observe(root);
 
   function render(
     turns: readonly Turn[],
@@ -99,6 +115,10 @@ export function createThread(): ThreadHandles {
       root.append(node);
 
       for (const a of t.attachments) {
+        if (a.src) {
+          root.append(pictureOf(a, a.src));
+          continue;
+        }
         const box = document.createElement('div');
         box.className = 'attach';
         const thumb = document.createElement('div');

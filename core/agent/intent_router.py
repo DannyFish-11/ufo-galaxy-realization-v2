@@ -356,7 +356,7 @@ class IntentRouter:
     def __init__(self, llm_router: Optional[Any] = None) -> None:
         self._llm_router = llm_router
 
-    async def route(self, message: str, context: Optional[List[Dict[str, str]]] = None) -> IntentResult:
+    async def route(self, message: str, context: Optional[List[Dict[str, Any]]] = None) -> IntentResult:
         t0 = time.monotonic()
         result = _classify_by_rules(message)
         result.latency_ms = (time.monotonic() - t0) * 1000

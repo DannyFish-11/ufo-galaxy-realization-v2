@@ -27,8 +27,10 @@ def system_text(*, soul: str = "", agents_policy: str = "", user_policy: str = "
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
-def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str, str]], List[str]]:
+def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     """把上下文分成:长期笔记、说过的话、这一轮附带的别的说明。"""
+    from core.agent.multimodal_messages import build_user_message_content
+    from core.schemas.multimodal import MultiModalContext
     from core.session_memory_facade import NOTES_HEADING
 
     notes, said, extra = "", [], []
@@ -37,6 +39,8 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
         if not text:
             continue
         if role in ("user", "assistant"):
+            if item.get("pictures"):  # 前面几句发来的图留在它原来的那句话上
+                text = build_user_message_content(text, MultiModalContext(images=item["pictures"]))
             said.append({"role": role, "content": text})
         elif str(text).startswith(NOTES_HEADING):
             notes = str(text)

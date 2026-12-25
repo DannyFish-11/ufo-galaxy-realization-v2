@@ -61,6 +61,7 @@ import { createIsolatedResults } from './ui/isolated_results';
 import { createPendingDevices } from './ui/pending_devices';
 import { createPendingApprovals } from './ui/pending_approvals';
 import { createDock } from './ui/dock';
+import { asContext, readText, type Picture } from './pictures';
 import { createWired, deriveWired } from './ui/wired';
 import { createSettings } from './ui/settings';
 import { createVendors } from './ui/vendors';
@@ -166,7 +167,8 @@ function mount(host: HTMLElement): void {
   const thread = createThread();
   const rehearsal = createRehearsal();
   const dock = createDock({
-    onSend: (text) => void send(text),
+    onSend: (text, pictures) => void send(text, pictures),
+    onNotice: (text) => pushNotice(text),
     onStop: () => void stop(),
     onFeed: (files) => void feedFiles(files),
     onTogglePopover: (which) =>
@@ -872,10 +874,9 @@ function mount(host: HTMLElement): void {
     const unreadable: string[] = [];
     for (const f of files) {
       try {
-        // 只读得动文本。二进制在这条路上没有意义 —— 补录端点收的是**对话轮次**,
-        // 不是附件存储。图片那条要走多模态注入,那是另一条路,还没接。
-        const text = await f.text();
-        if (text.trim()) readable.push({ name: f.name, text });
+        // 只读得动文本 —— 补录端点收的是**对话轮次**,不是附件存储。图不走这里(见 pictures.ts)。
+        const text = await readText(f);
+        if (text !== null) readable.push({ name: f.name, text });
         else unreadable.push(f.name);
       } catch {
         unreadable.push(f.name);
@@ -1111,11 +1112,12 @@ function mount(host: HTMLElement): void {
     }
   }
 
-  async function send(text: string): Promise<void> {
+  async function send(text: string, pictures: readonly Picture[] = []): Promise<void> {
     const turns = store.state.turns.slice();
     turns.push({
       id: `u-${Date.now()}`, role: 'user', text,
-      pending: '', attachments: [], streaming: false,
+      pending: '', streaming: false,
+      attachments: pictures.map((p) => ({ kind: 'image' as const, name: p.name, note: '', src: p.url })),
     });
     turns.push({
       id: `a-${Date.now()}`, role: 'agent', text: '',
@@ -1153,6 +1155,7 @@ function mount(host: HTMLElement): void {
         message: text,
         session_id: store.state.sessionId,
         client_id: clientId,
+        ...asContext(pictures),
         ...(IN_DESKTOP_SHELL ? { client_surface: 'desktop_shell' } : {}),
       },
       {

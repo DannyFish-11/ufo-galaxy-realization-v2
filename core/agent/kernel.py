@@ -346,7 +346,7 @@ class AgentKernel:
         control_session_id: str = "",
         runtime_attachment_session_id: str = "",
         device_id: str = "",
-        context: Optional[List[Dict[str, str]]] = None,
+        context: Optional[List[Dict[str, Any]]] = None,
         timeout: float = TURN_TIMEOUT_S,
         multimodal_context: Optional[Any] = None,
     ) -> KernelResponse:
@@ -425,7 +425,7 @@ class AgentKernel:
         control_session_id: str,
         runtime_attachment_session_id: str,
         device_id: str,
-        context: List[Dict[str, str]],
+        context: List[Dict[str, Any]],
         multimodal_context: Optional[Any] = None,
     ) -> KernelResponse:
         t0 = time.monotonic()
@@ -672,7 +672,7 @@ class AgentKernel:
     ) -> None:
         """通过统一会话记忆入口记录会话历史（失败不中断主流程）。"""
         try:
-            from core.session_memory_facade import modalities_of, record_session_turn
+            from core.session_memory_facade import modalities_of, record_session_turn, sent_pictures
 
             metadata = {
                 "control_session_id": control_session_id,
@@ -693,6 +693,7 @@ class AgentKernel:
                 content=strip_appended_annotations(user_msg),  # 面板读的就是它：不能带机器注解
                 device_id=device_id,
                 metadata=metadata,
+                pictures=await asyncio.to_thread(sent_pictures, multimodal_context),
             )
             await record_session_turn(
                 conversation_session_id=session_id,
@@ -766,7 +767,7 @@ async def handle_message(
     control_session_id: str = "",
     runtime_attachment_session_id: str = "",
     device_id: str = "",
-    context: Optional[List[Dict[str, str]]] = None,
+    context: Optional[List[Dict[str, Any]]] = None,
     timeout: float = TURN_TIMEOUT_S,
 ) -> KernelResponse:
     """模块级快捷函数：直接调用全局内核处理消息。

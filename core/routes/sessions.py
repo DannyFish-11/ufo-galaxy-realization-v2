@@ -152,6 +152,7 @@ async def reconcile_session_to_canonical(
                 user_id=user_id,
                 device_id=getattr(msg, "device_id", "") or device_id,
                 metadata=md,
+                pictures=getattr(msg, "pictures", None),
             )
             merged += 1
 

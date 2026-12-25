@@ -103,6 +103,8 @@ export interface Revision {
 
 export interface Attachment {
   readonly kind: 'image' | 'file' | 'screen' | 'link';
+  /** 图本身;历史里读回来的没有(图不写盘),只说有几张。 */
+  readonly src?: string;
   readonly name: string;
   readonly note: string;
 }

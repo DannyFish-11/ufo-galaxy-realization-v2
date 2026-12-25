@@ -5061,7 +5061,7 @@ class OpenClawd:
             parsed_intent = await self._parse_intent(message, session_id)
 
             # Step 2b: 记录用户消息到会话记忆
-            await self._record_turn(session_id, "user", message)
+            await self._record_turn(session_id, "user", message, seen=multimodal_context)
 
             # Step 2c: 根据意图路由到对应处理器
             intent_type = parsed_intent.intent if parsed_intent else "chat"
@@ -9599,7 +9599,7 @@ class OpenClawd:
     # 会话记忆管理
     # ========================================================================
 
-    async def _record_turn(self, session_id: str, role: str, content: str, unified: bool = True):
+    async def _record_turn(self, session_id: str, role: str, content: str, unified: bool = True, seen: Any = None):
         """记录对话轮次到内部会话记忆。``unified=False``：统一会话库里已经有这一轮（内核记过），只记进程内这份。"""
         if session_id not in self._session_memory:
             self._session_memory[session_id] = []
@@ -9618,7 +9618,7 @@ class OpenClawd:
         if not unified:
             return
         try:
-            from core.session_memory_facade import record_session_turn
+            from core.session_memory_facade import record_session_turn, sent_pictures
 
             trace_id = getattr(self, "_current_trace_id", "") or ""
             await record_session_turn(
@@ -9627,6 +9627,7 @@ class OpenClawd:
                 content=content,
                 device_id=getattr(self, "_current_device_id", "") or "",
                 trace_id=trace_id,
+                pictures=sent_pictures(seen),
                 metadata={
                     "control_session_id": getattr(self, "_current_control_session_id", "") or "",
                     "runtime_attachment_session_id": getattr(self, "_current_runtime_attachment_session_id", "") or "",

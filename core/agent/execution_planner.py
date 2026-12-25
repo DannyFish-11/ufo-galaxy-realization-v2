@@ -33,6 +33,7 @@ from core.agent.turn import CONVERSATION_KEY, build_turn
 from core.anticipatory_context import strip_appended_annotations
 from core.collaboration_mode_policy import wants_a_team
 from core.human_wait import run_within
+from core.session_memory_facade import with_earlier_pictures
 
 # C阶段 4B: 任务记忆（可选依赖）
 try:
@@ -110,7 +111,7 @@ class ExecutionPlan(BaseModel):
 
     session_id: str = ""
     device_id: str = ""
-    context: List[Dict[str, str]] = Field(default_factory=list)
+    context: List[Dict[str, Any]] = Field(default_factory=list)
     """对话历史"""
 
     tool_schemas: List[Dict[str, Any]] = Field(default_factory=list)
@@ -1076,7 +1077,7 @@ class ExecutionPlanner:
                 team.team_id,
                 plan.message,
                 context,
-                multimodal_context=plan.multimodal_context,
+                multimodal_context=with_earlier_pictures(plan.session_id, plan.multimodal_context),
             )
             exec_step.duration_ms = (time.monotonic() - t1) * 1000
             exec_step.success = team_result.success
@@ -1150,7 +1151,7 @@ class ExecutionPlanner:
             fractal_result = await executor.run(
                 plan.message,
                 context,
-                multimodal_context=plan.multimodal_context,
+                multimodal_context=with_earlier_pictures(plan.session_id, plan.multimodal_context),
             )
             exec_step.duration_ms = (time.monotonic() - t1) * 1000
             exec_step.success = fractal_result.success if hasattr(fractal_result, "success") else True

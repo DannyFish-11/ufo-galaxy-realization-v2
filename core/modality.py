@@ -543,6 +543,12 @@ def prepare(
     return to_native(protocol, messages)
 
 
+def cannot_see(model: str, provider: str, cfg: Any = None) -> bool:
+    """**核实过**这个型号看不了图。没登记过、不知道的不算:多半是用户自己接的模型。"""
+    support = input_modalities(model, provider, cfg)
+    return support.is_known and not support.can(IMAGE)
+
+
 def text_of(content: Any) -> str:
     """取出一条消息的文字部分。content 可能是字符串,也可能是块数组。
 

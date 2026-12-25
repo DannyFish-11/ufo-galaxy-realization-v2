@@ -960,7 +960,22 @@ html[data-shell='desktop'] {
 .attach-name { display: block; font-size: var(--t-small); line-height: 1.55; color: var(--ink); }
 .attach-note { display: block; font-size: var(--t-mini); line-height: 1.55; color: var(--ink-3); }
 
+.attach-img {
+  align-self: flex-end; max-width: min(18rem, 70%); max-height: 11rem;
+  border-radius: 18px; box-shadow: 0 1px 2px rgba(93, 84, 102, 0.12);
+}
+
 /* ── 底:左边一个 + 收文件图片,右下角是设置 ── */
+/* 挂在正要说的这句话上的图:在输入条正上方,点一下拿掉 */
+.pics { display: flex; gap: 8px; padding: 10px 52px; }
+.pics:empty { display: none; }
+.pic {
+  width: 52px; height: 52px; border: 0; border-radius: 14px; cursor: pointer;
+  background: center / cover; box-shadow: 0 1px 3px rgba(93, 84, 102, 0.2);
+  transition: opacity 0.3s var(--ease);
+}
+.pic:hover { opacity: 0.55; }
+.pic:focus-visible { outline: 2px solid var(--a-mid); outline-offset: 2px; }
 .dock { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 2px; }
 .round {
   flex: none; width: 40px; height: 40px;

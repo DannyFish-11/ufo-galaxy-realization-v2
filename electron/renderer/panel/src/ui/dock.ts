@@ -14,6 +14,7 @@
  */
 import type { Bundle, TierView } from '../types';
 import { platform } from '../platform';
+import { MAX_PICTURES, isPicture, toPicture, type Picture } from '../pictures';
 import { modelLabel } from './model_name';
 
 const ICONS = {
@@ -74,7 +75,9 @@ export interface DockHandles {
 }
 
 export interface DockCallbacks {
-  onSend(text: string): void;
+  onSend(text: string, pictures: readonly Picture[]): void;
+  /** 有话要告诉人(图打不开、一次放太多)。 */
+  onNotice(text: string): void;
   /** 让它现在住手。只在发送键变成停止键的时候按得到(见 render 的 stoppable)。 */
   onStop(): void;
   onTogglePopover(which: 'feed' | 'settings'): void;
@@ -170,11 +173,67 @@ export function createDock(cb: DockCallbacks): DockHandles {
   paintSend();
   field.append(input, send);
 
+  // 挂在这句话上、还没发出去的图。发之前看得见、点一下就拿掉。
+  let pictures: readonly Picture[] = [];
+  const tray = document.createElement('div');
+  tray.className = 'pics';
+  function paintTray(): void {
+    tray.replaceChildren(
+      ...pictures.map((p) => {
+        const b = document.createElement('button');
+        b.className = 'pic';
+        b.type = 'button';
+        b.title = `${p.name} · 点一下拿掉`;
+        b.setAttribute('aria-label', `拿掉 ${p.name}`);
+        b.style.backgroundImage = `url("${p.url}")`;
+        b.addEventListener('click', () => {
+          pictures = pictures.filter((q) => q !== p);
+          paintTray();
+        });
+        return b;
+      }),
+    );
+  }
+
+  async function attach(files: readonly File[]): Promise<void> {
+    const read = await Promise.all(files.map(toPicture));
+    const bad = files.filter((_, i) => read[i] === null).map((f) => f.name);
+    if (bad.length) cb.onNotice(`这几张图打不开：${bad.join('、')}`);
+    const all = [...pictures, ...read.filter((p): p is Picture => p !== null)];
+    if (all.length > MAX_PICTURES) cb.onNotice(`一句话最多带 ${MAX_PICTURES} 张图，后面的没放上`);
+    pictures = all.slice(0, MAX_PICTURES);
+    paintTray();
+    input.focus();
+  }
+
+  /** 粘贴、拖进来的:图挂到这句话上,别的文件照喂文件那样走。 */
+  function take(files: readonly File[]): void {
+    const others = files.filter((f) => !isPicture(f));
+    if (files.length > others.length) void attach(files.filter(isPicture));
+    if (others.length) cb.onFeed(others);
+  }
+  input.addEventListener('paste', (e) => {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    // 从 Word、表格里拷的带着字,也顺带一张画面:要的是字
+    if (!files.length || e.clipboardData?.getData('text/plain')) return;
+    e.preventDefault();
+    take(files);
+  });
+  // 整个面板都能放:不接的话,松手那一下浏览器会离开面板去打开那个文件。
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    take(Array.from(e.dataTransfer?.files ?? []));
+  });
+
   function submit(): void {
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !pictures.length) return;
+    const sending = pictures;
     input.value = '';
-    cb.onSend(text);
+    pictures = [];
+    paintTray();
+    cb.onSend(text || '[图片]', sending);
   }
   send.addEventListener('click', () => {
     if (stoppable) cb.onStop();
@@ -242,7 +301,7 @@ export function createDock(cb: DockCallbacks): DockHandles {
           .pickFiles(spec.accept)
           .then((files) => {
             // 用户按了取消 —— 什么都不做是对的,但也不该假装发生了什么。
-            if (files.length) cb.onFeed(files);
+            if (files.length) take(files);
           });
       });
     } else {
@@ -275,7 +334,7 @@ export function createDock(cb: DockCallbacks): DockHandles {
   tierHost.className = 'tier-row';
   settings.append(bundleHost, tierHost, more);
 
-  wrap.append(dock, feed, settings);
+  wrap.append(tray, dock, feed, settings);
 
   /**
    * 第五行:本机模型档位。
