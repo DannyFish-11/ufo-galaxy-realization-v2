@@ -103,6 +103,7 @@ class TestIsLegacyPathPRS7:
                 "authority and must not be classified as LEGACY_COMPATIBILITY"
             )
 
+
 # ===========================================================================
 # 14. PURGE_REGISTRY contains PR-S7 entries
 # ===========================================================================

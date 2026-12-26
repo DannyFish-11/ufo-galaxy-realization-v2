@@ -26,6 +26,7 @@ from typing import Any, Dict, List
 from unittest.mock import MagicMock
 
 import pytest
+
 from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------

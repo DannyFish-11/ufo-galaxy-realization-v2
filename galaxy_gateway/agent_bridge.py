@@ -132,8 +132,8 @@ to_dict() so the runtime POST /handoff endpoint receives the canonical posture
 value.  Paired with HANDOFF_ENVELOPE_V2_POSTURE_ADAPTER_ACTIVE."""
 
 HANDOFF_ENVELOPE_V2_POSTURE_ADAPTER_ACTIVE: str = "pr3_post533_handoff_envelope_v2_posture_adapter_active"
-"""Sentinel: from_legacy_handoff_contract() now propagates source_runtime_posture from HandoffContract into HandoffEnvelopeV2
-so the canonical v2 envelope always reflects the originating posture.  This
+"""Sentinel: from_legacy_handoff_contract() now propagates source_runtime_posture from HandoffContract
+into HandoffEnvelopeV2 so the canonical v2 envelope always reflects the originating posture.  This
 closes the posture-loss gap in the legacy→v2 adapter path (PR-3 main-repo side)."""
 
 NO_POSTURE_SILENT_DROP_POLICY: str = "pr3_post533_no_posture_silent_drop_policy"

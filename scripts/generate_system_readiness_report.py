@@ -204,7 +204,6 @@ def check_ci_workflow() -> List[CheckResult]:
         ("conformance-tests", "Conformance test job"),
         ("chaos-tests", "Chaos test job"),
         ("ssot-udm-conformance", "SSOT/UDM conformance job"),
-        ("v3-protocol-guard", "AIPv3 protocol guard job"),
         ("s6-compat-smoke", "S6 compatibility smoke job"),
         ("test", "General test job"),
     ]

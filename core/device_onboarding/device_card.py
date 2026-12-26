@@ -28,7 +28,6 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core.device_onboarding.taxonomy import FULL_RUNTIME_HOST
-
 from core.smart_home_tools import ACTION_WORDS
 
 logger = logging.getLogger("Galaxy.Onboarding.DeviceCard")

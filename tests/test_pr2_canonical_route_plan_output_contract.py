@@ -510,8 +510,8 @@ class TestJsonSerialisability:
         assert len(serialised) > 0
 
     def test_all_phases_are_json_serialisable(self):
-        from core.model_topology import TopologyRouter
         from core.continuum.types import RuntimeDomain, TriStatePhase
+        from core.model_topology import TopologyRouter
 
         router = TopologyRouter(_make_full_inventory())
         for phase in TriStatePhase:

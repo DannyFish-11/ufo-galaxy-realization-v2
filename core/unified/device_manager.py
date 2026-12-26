@@ -334,9 +334,8 @@ class UnifiedDeviceManager:
         must succeed even if the assimilation layer is unavailable.
         """
         try:
-            from core.capability_assimilation import assimilate_device  # noqa: PLC0415
-
             from core.agent.capability_registry import CapabilityRegistry  # noqa: PLC0415
+            from core.capability_assimilation import assimilate_device  # noqa: PLC0415
 
             caps = CapabilityRegistry.get_instance().device_actions(device.device_id)
             assimilate_device(

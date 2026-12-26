@@ -1129,8 +1129,8 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
     def test_K6_snapshot_reflects_result_events(self):
         """K6. Integrity snapshot reflects recorded result surface events."""
         from core.multi_device_control_integrity import (
-            get_multi_device_integrity_runtime,
             build_result_surface_record,
+            get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 

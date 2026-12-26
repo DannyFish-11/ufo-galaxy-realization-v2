@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from tests.conftest import GALAXY_TEST_API_TOKEN  # noqa: E402
-
 from tests.register_device import leave_no_devices  # noqa: F401 — 本文件每条测试后清设备名册
 
 _AUTH_HEADERS = {"Authorization": f"Bearer {GALAXY_TEST_API_TOKEN}"}  # 这些用例扮演面板 / 主人:写接口要令牌

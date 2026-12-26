@@ -425,7 +425,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """卸载一个技能"""
         try:
             from core.skill_loader import skill_loader
-
             from core.skill_md_loader import skill_md_loader
 
             skill_id = _find_skill_id(name)

@@ -321,8 +321,9 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     from core.routes import hybrid
     from core.routes import modality as modality_route
     from core.routes import models as models_route
-    from core.routes import monitoring, nodes, outside
+    from core.routes import monitoring, nodes
     from core.routes import onboarding as onboarding_routes
+    from core.routes import outside
     from core.routes import pairing as pairing_routes
     from core.routes import perception as perception_routes
     from core.routes import relay

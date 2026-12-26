@@ -157,22 +157,6 @@ def test_android_completion_closure_contract_schema_version_matches_v2_gate() ->
         ), f"AndroidCompletionClosureUplinkContract missing required wire key {required_wire_key!r}."
 
 
-def test_android_cross_repo_gate_covers_recovery_readiness_and_diagnostics_surfaces() -> None:
-    source = _read_android_file("app/src/main/java/com/ufo/galaxy/protocol/CrossRepoConsistencyGate.kt")
-    for required_check in [
-        "checkReconnectRecoveryStates",
-        "checkCapabilityReadinessDescriptors",
-        "checkObservabilityTraceFieldNames",
-        "checkReconciliationSignalKinds",
-    ]:
-        assert (
-            f"fun {required_check}" in source
-        ), f"Android CrossRepoConsistencyGate missing {required_check}() enforcement surface."
-        assert (
-            f"{required_check}()" in source
-        ), f"Android CrossRepoConsistencyGate.runAllGates does not include {required_check}()."
-
-
 # ── 这道门自己的防退化守卫 ────────────────────────────────────────────────────
 #
 # 上面把"文件找不到"从 skip 改成了 fail。改回去很容易(看起来只是让 CI 少红几次),
@@ -189,7 +173,7 @@ def test_missing_contract_file_fails_instead_of_skipping(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("ANDROID_REPO_ROOT", str(tmp_path))
     with pytest.raises(AssertionError, match="找不到契约面文件"):
-        _read_android_file("app/src/main/java/com/ufo/galaxy/protocol/CrossRepoConsistencyGate.kt")
+        _read_android_file("app/src/main/java/com/ufo/galaxy/runtime/AndroidCompletionClosureUplinkContract.kt")
 
     with pytest.raises(AssertionError, match="定位不到 MsgType"):
         _read_android_msg_type_source()

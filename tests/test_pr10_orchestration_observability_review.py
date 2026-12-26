@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import time
 
-
 from core.orchestration_review_surface import (
     ORCHESTRATION_REVIEW_SURFACE_IS_AUTHORITY,
     ORCHESTRATION_REVIEW_SURFACE_PR10_SENTINEL,

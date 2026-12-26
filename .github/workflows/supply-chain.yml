@@ -168,6 +168,7 @@ jobs:
           cosign sign-blob \
             --yes \
             --output-signature "/tmp/${{ matrix.name }}.sbom.sig" \
+            --output-certificate "/tmp/${{ matrix.name }}.sbom.pem" \
             "/tmp/${{ matrix.name }}.sbom.spdx.json"
           echo "✅  SBOM blob signed."
 
@@ -178,6 +179,7 @@ jobs:
         run: |
           cosign verify-blob \
             --signature "/tmp/${{ matrix.name }}.sbom.sig" \
+            --certificate "/tmp/${{ matrix.name }}.sbom.pem" \
             --certificate-identity-regexp "https://github.com/${{ github.repository }}/*" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "/tmp/${{ matrix.name }}.sbom.spdx.json"
@@ -191,6 +193,7 @@ jobs:
           path: |
             /tmp/${{ matrix.name }}.sbom.spdx.json
             /tmp/${{ matrix.name }}.sbom.sig
+            /tmp/${{ matrix.name }}.sbom.pem
           retention-days: 90
 
   # ---------------------------------------------------------------------------

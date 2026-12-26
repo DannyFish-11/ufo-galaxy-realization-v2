@@ -13,7 +13,6 @@ Covers:
 
 from __future__ import annotations
 
-
 from core.schemas.orchestration import SubTask, SubTaskStatus, TaskDecomposition
 
 # ===========================================================================
