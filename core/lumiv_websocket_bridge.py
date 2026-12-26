@@ -173,8 +173,7 @@ class GalaxyPresenceBridge:
     # 另一条线程里起的，占到的那一刻没有任何事件会顺带把它送出去 —— 靠它认出"变了"。
     _stop_key_sent: str = ""
 
-    # 每件事(runtime_session_id)各在哪一相,后进这一相的排在后面。几件事会同时在:对外显示的是最靠前的那一档
-    # (显化 > 阈限 > 静息),一件做完不能把还在做的那件也盖成静息。整体替换,理由同 _acting_sessions。
+    # 每件事各在哪一相(后进的排后面)。对外显示最靠前的一档:一件做完,不能把还在做的那件也盖成静息。
     _session_modes: Dict[str, str] = {}
 
     # 桥接已启动
@@ -422,8 +421,8 @@ class GalaxyPresenceBridge:
     def _is_shown(self, event: Any) -> bool:
         """阈限内容(在想什么、推演了什么)只取正显示着的那件事的;几件都在同一相时取最近进来的。"""
         shown = [k for k, v in self._session_modes.items() if v == self._current_mode]
-        sid = str(getattr(event, "runtime_session_id", "") or "")
-        return not shown or sid not in self._session_modes or sid == shown[-1]
+        sid = getattr(event, "runtime_session_id", "") or ""
+        return sid not in self._session_modes or sid == shown[-1]
 
     def _on_continuum_state(self, event: Any) -> None:
         """吸收 ``continuum.state`` tick 里的阈限内容。
@@ -436,9 +435,6 @@ class GalaxyPresenceBridge:
         这条 tick 里的其它字段（presence_intensity、coherence 等）刻意**不取**：
         它们的权威来源是 ContinuumState 本身，``RenderPosture`` 已经直接从那里读，
         从这里再抄一份只会制造两个可能不一致的副本。
-
-        两条执行链此前也在这条 tick 上（``RuntimeSession._build_chain_views()``
-        每拍都在产），但这个回调只挑了两项，于是它们到此为止、从没上过线。
 
         摘要**不因缺席而清空**：tick 在纯思考期不带 simulation 字段，若那时把
         缓存抹掉，「刚才推演了哪几条候选」在进入表达期之前就消失了。真正的清空
@@ -512,7 +508,7 @@ class GalaxyPresenceBridge:
             self._acting_sessions = self._acting_sessions - {sid}
         # 主体回到静息：阈限内容随之归零。这里是它唯一的清空点 ——
         # continuum tick 在 SILENT 时已经停了，不会再送 liminal_activity="none" 过来，
-        # 不在这清就会把上一次请求的候选路径一直挂到下一次请求。还有别的事在做时,下一拍 tick 会带来它的内容。
+        # 不在这清就会把上一次请求的候选路径一直挂到下一次请求。
         self._liminal_activity = "none"
         self._liminal_simulation = None
         # 执行手法与推演摘要同期归零：下一轮换了目标应用，上一轮选的模式对它没有意义。
