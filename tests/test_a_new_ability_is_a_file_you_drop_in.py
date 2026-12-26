@@ -91,7 +91,8 @@ def test_the_shared_skill_dispatcher_hands_over_the_instructions(data_dir, monke
     assert out["success"] and "先看 list.txt" in out["instructions"]
 
 
-def test_mcp_json_starts_restarts_and_stops_servers(data_dir):
+def test_mcp_json_starts_restarts_and_stops_servers(data_dir, monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")  # 「网不通」用本机没人听的端口,不真的出网去等
     server = data_dir / "server.py"
     server.write_text(SERVER, encoding="utf-8")
     config = data_dir / "mcp.json"
@@ -108,7 +109,7 @@ def test_mcp_json_starts_restarts_and_stops_servers(data_dir):
 
     async def go():
         assert await loader.sync_user_config() == {"changed": False}, "没有这份文件:什么都不起"
-        write({"My Notes": spec, "off": {**spec, "disabled": True}, "remote": {"url": "https://x.invalid"}})
+        write({"My Notes": spec, "off": {**spec, "disabled": True}, "remote": {"url": "http://127.0.0.1:9/mcp"}})
         got = await loader.sync_user_config()
         assert len(got["errors"]) == 1 and "remote" in got["errors"][0], "起不来的要说出来"
         assert got["servers"] == ["My Notes", "remote"], "网不通的记着,过后再试"
