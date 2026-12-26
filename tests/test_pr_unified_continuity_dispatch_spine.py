@@ -66,7 +66,6 @@ try:
         DispatchReadinessResult,
         DispatchReadinessStatus,
         evaluate_dispatch_readiness,
-        reset_dispatch_readiness_gate,
     )
 
     _GATE_AVAILABLE = True
@@ -317,7 +316,6 @@ class TestStaleAttachmentBlocksDispatch:
 
     def setup_method(self) -> None:
         reset_session_registry()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         reset_session_registry()
@@ -444,7 +442,6 @@ class TestRegistrationGapBlocksDispatch:
 
     def setup_method(self) -> None:
         clear_registration_gaps()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         clear_registration_gaps()
@@ -589,7 +586,6 @@ class TestFanOutThroughOrchestrationSpine:
 
     def setup_method(self) -> None:
         clear_registration_gaps()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         clear_registration_gaps()
@@ -673,7 +669,6 @@ class TestWakeHandoffThroughUnifiedSpine:
 
     def setup_method(self) -> None:
         clear_registration_gaps()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         clear_registration_gaps()
@@ -774,7 +769,6 @@ class TestStaleReplayBlocking:
 
     def setup_method(self) -> None:
         reset_session_registry()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         reset_session_registry()
@@ -967,7 +961,6 @@ class TestEndToEndGateAndSpine:
 
     def setup_method(self) -> None:
         clear_registration_gaps()
-        reset_dispatch_readiness_gate()
 
     def teardown_method(self) -> None:
         clear_registration_gaps()

@@ -5,7 +5,8 @@ core/ha_bridge.py — Home Assistant 桥（Matter 接入·阶段0）
 把 Home Assistant 里的智能设备接进本系统的统一设备模型（UDM），并订阅其
 实时事件流喂给状态事件总线。两件事：
 
-1) **设备镜像**：启动时拉 HA ``/api/states``，把每个实体注册成
+1) **设备镜像**：启动时拉 HA ``/api/states``，把家里的设备（``core/smart_home_tools.py``
+   的 ``DEVICE_ACTIONS`` 列着哪些种类算设备；太阳、区域、自动化不算）逐个注册成
    ``UnifiedDevice``（``device_type=iot``，capabilities 按实体 domain 推导）。
    从此智能设备与手机/手表在同一张设备表里，可被 CommandRouter/面板统一
    看见与调度——这是"智能设备进统一设备模型"的落点。
@@ -32,29 +33,13 @@ import json
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional, Set
+
+from core.smart_home_tools import device_actions
 
 logger = logging.getLogger("Galaxy.HABridge")
 
-# 实体 domain → 能力列表（进 UDM 的 capabilities，供能力路由/面板展示）。
-_DOMAIN_CAPABILITIES: Dict[str, List[str]] = {
-    "light": ["turn_on", "turn_off", "toggle", "set_brightness"],
-    "switch": ["turn_on", "turn_off", "toggle"],
-    "climate": ["set_temperature", "turn_on", "turn_off"],
-    "cover": ["open_cover", "close_cover"],
-    "lock": ["lock", "unlock"],
-    "media_player": ["turn_on", "turn_off", "play", "pause", "volume_set"],
-    "scene": ["activate"],
-    "script": ["run"],
-    "vacuum": ["start", "stop", "return_to_base"],
-    "fan": ["turn_on", "turn_off", "set_speed"],
-    "sensor": ["read_state"],
-    "binary_sensor": ["read_state"],
-    "camera": ["read_state", "snapshot"],
-}
-_DEFAULT_CAPABILITIES = ["read_state"]
-
-_UNAVAILABLE_STATES = ("unavailable", "unknown")
+_UNAVAILABLE_STATES = ("unavailable",)  # "unknown" 是「还没有值」:没启动过的场景就是这样,照样能用
 
 
 def ha_bridge_enabled() -> bool:
@@ -78,6 +63,7 @@ class HABridge:
         self.event_count = 0
         self.last_event_ts = 0.0
         self.connected = False
+        self._virtual: Set[str] = set()  # HA 自己标成「服务」的那些设备名下的实体
 
     @property
     def bridge_id(self) -> str:
@@ -126,6 +112,7 @@ class HABridge:
             logger.warning("HA 桥:设备镜像失败(非致命): %s", exc)
             return 0
 
+        self._virtual = await self._virtual_entities()
         count = 0
         for st in states or []:
             if self._mirror_entity(st):
@@ -134,10 +121,28 @@ class HABridge:
         logger.info("HA 桥:已把 %d 个 HA 实体镜像进统一设备模型", count)
         return count
 
+    @staticmethod
+    async def _virtual_entities() -> Set[str]:
+        """「太阳」的日出时间、备份进度这类传感器也叫 sensor.*,可 HA 的设备表里它们归在 entry_type=service
+        名下 —— 不是家里的东西。问不到这张表就当没有,最多多列几个。"""
+        from core.device_onboarding.ha_client import HAUnavailable, ha_ws_command
+
+        try:
+            devices, entities = await asyncio.gather(
+                ha_ws_command({"type": "config/device_registry/list"}, timeout_s=10),
+                ha_ws_command({"type": "config/entity_registry/list"}, timeout_s=10),
+            )
+        except HAUnavailable as exc:
+            logger.info("HA 桥:没问到设备表,只按种类分辨: %s", exc)
+            return set()
+        services = {d["id"] for d in devices or [] if d.get("entry_type") == "service"}
+        return {e["entity_id"] for e in entities or [] if e.get("device_id") in services}
+
     def _mirror_entity(self, st: Dict[str, Any]) -> bool:
         """单实体 → UnifiedDevice(device_type=iot)。已存在则走 SSOT upsert。"""
         entity_id = str(st.get("entity_id", "") or "")
-        if not entity_id or "." not in entity_id:
+        actions = device_actions(entity_id)
+        if not actions or entity_id in self._virtual:
             return False
         domain = entity_id.split(".", 1)[0]
         attrs = st.get("attributes") or {}
@@ -151,7 +156,7 @@ class HABridge:
             patch = {
                 "device_name": attrs.get("friendly_name") or entity_id,
                 "status": "online" if online else "offline",
-                "capabilities": list(_DOMAIN_CAPABILITIES.get(domain, _DEFAULT_CAPABILITIES)),
+                "capabilities": actions,
                 "metadata": {
                     "protocol": "home_assistant",
                     "ha_entity_id": entity_id,

@@ -174,12 +174,7 @@ class UnifiedDeviceManager:
                 },
             )
 
-        # Capability visibility integration (Requirement 4):
-        # Propagate device capabilities into the canonical CapabilityBus so
-        # that consumers of the bus always have an up-to-date view of what
-        # each registered device can do.  This is a best-effort, non-blocking
-        # call — failure to propagate never prevents device registration.
-        self._propagate_capabilities_to_bus(device)
+        self._register_capabilities(device)
 
         # Capability graph integration (PR-B2):
         # Project the device into the CapabilityAssimilationLayer so that the
@@ -271,11 +266,9 @@ class UnifiedDeviceManager:
             )
             return
 
-        # Remove device capabilities from the canonical CapabilityBus before
-        # dropping the device record so the bus stays consistent.
-        caps = self._normalize_capabilities(self._devices[device_id].capabilities)
-        self._remove_capabilities_from_bus(device_id)
-        self._clear_capabilities_from_authority(device_id, caps)
+        from core.agent.capability_registry import CapabilityRegistry
+
+        CapabilityRegistry.get_instance().eject_device(device_id)
 
         leaving = self._devices.pop(device_id)
         if self._is_active(leaving.status):
@@ -313,94 +306,18 @@ class UnifiedDeviceManager:
     # Internal capability helpers
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _normalize_capabilities(raw: Any) -> List[str]:
-        """Return a deduplicated, stripped list of non-empty capability strings."""
-        return [s for s in (str(c).strip() for c in (raw or [])) if s]
-
     # ------------------------------------------------------------------
     # Capability-bus integration helpers (private)
     # ------------------------------------------------------------------
 
-    def _propagate_capabilities_to_bus(self, device: UnifiedDevice) -> None:
-        """Propagate *device* capabilities into the canonical CapabilityBus.
-
-        This is the automatic bridge that ensures capability visibility is
-        updated whenever a device is registered or re-registered through the
-        SSOT path.  Each string capability declared by the device is surfaced
-        as a ``device__<device_id>__<capability>`` entry in the bus with role
-        ``CapabilityBusRole.DEVICE``.
-
-        Failure is logged at DEBUG level and never raises — device registration
-        must succeed even if the bus is unavailable.
-        """
-        caps = self._normalize_capabilities(device.capabilities)
-        if not caps:
-            return
+    def _register_capabilities(self, device: UnifiedDevice) -> None:
+        """设备能做的事进能力表(``device__<id>__<动作>``)。进不去不影响设备登记。"""
         try:
-            from core.capability_bus import get_capability_bus  # noqa: PLC0415
+            from core.agent.capability_registry import CapabilityRegistry  # noqa: PLC0415
 
-            bus = get_capability_bus()
-            for cap_str in caps:
-                bus.register_device_capability(
-                    device_id=device.device_id,
-                    action=cap_str,
-                    description=(
-                        f"Capability '{cap_str}' provided by device "
-                        f"{device.device_name or device.device_id} "
-                        f"(type: {device.device_type})"
-                    ),
-                    metadata={
-                        "device_name": device.device_name or device.device_id,
-                        "device_type": str(device.device_type),
-                        "source": device.source or "udm",
-                    },
-                )
-            logger.debug(
-                "Propagated %d capability/capabilities to CapabilityBus for device %s",
-                len(caps),
-                device.device_id,
-                extra={"event": "capability_bus_propagate", "device_id": device.device_id},
-            )
+            CapabilityRegistry.get_instance().register_device(device)
         except Exception as exc:
-            logger.debug(
-                "CapabilityBus propagation skipped for device %s: %s",
-                device.device_id,
-                exc,
-                extra={"event": "capability_bus_propagate_skip", "device_id": device.device_id},
-            )
-
-    def _remove_capabilities_from_bus(self, device_id: str) -> None:
-        """Remove all capabilities for *device_id* from the canonical CapabilityBus.
-
-        Called automatically before a device is unregistered.  Failure is
-        logged at DEBUG level and never raises.
-        """
-        device = self._devices.get(device_id)
-        if device is None:
-            return
-        caps = self._normalize_capabilities(device.capabilities)
-        if not caps:
-            return
-        try:
-            from core.capability_bus import get_capability_bus  # noqa: PLC0415
-
-            bus = get_capability_bus()
-            for cap_str in caps:
-                bus.unregister(f"device__{device_id}__{cap_str}")
-            logger.debug(
-                "Removed %d capability/capabilities from CapabilityBus for device %s",
-                len(caps),
-                device_id,
-                extra={"event": "capability_bus_remove", "device_id": device_id},
-            )
-        except Exception as exc:
-            logger.debug(
-                "CapabilityBus removal skipped for device %s: %s",
-                device_id,
-                exc,
-                extra={"event": "capability_bus_remove_skip", "device_id": device_id},
-            )
+            logger.debug("设备 %s 的能力没登记上: %s", device.device_id, exc)
 
     def _assimilate_device_to_capability_layer(self, device: UnifiedDevice) -> None:
         """Project *device* into the CapabilityAssimilationLayer.
@@ -419,7 +336,9 @@ class UnifiedDeviceManager:
         try:
             from core.capability_assimilation import assimilate_device  # noqa: PLC0415
 
-            caps = self._normalize_capabilities(device.capabilities)
+            from core.agent.capability_registry import CapabilityRegistry  # noqa: PLC0415
+
+            caps = CapabilityRegistry.get_instance().device_actions(device.device_id)
             assimilate_device(
                 device_id=device.device_id,
                 capabilities=caps,
@@ -449,56 +368,34 @@ class UnifiedDeviceManager:
             )
 
     def _sync_capabilities_to_authority(self, device: UnifiedDevice) -> None:
-        """Update unified capability-plane runtime truth for device capabilities."""
-        caps = self._normalize_capabilities(device.capabilities)
-        if not caps:
-            return
+        """设备在不在线 → 它的动作现在能不能用。没变的不重写(每次心跳都会走到这里)。"""
         try:
+            from core.agent.capability_registry import CapabilityRegistry  # noqa: PLC0415
             from core.capability_runtime.capability_state import CapabilityAvailability  # noqa: PLC0415
             from core.unified.capability_authority import CapabilityAuthority  # noqa: PLC0415
 
-            authority = CapabilityAuthority.get_instance()
-            availability = (
-                CapabilityAvailability.AVAILABLE.value
-                if device.status == UnifiedDeviceStatus.ONLINE
-                else CapabilityAvailability.UNAVAILABLE.value
-            )
-            for cap_str in caps:
-                authority.update_runtime(
-                    f"device__{device.device_id}__{cap_str}",
-                    availability=availability,
+            online = device.status == UnifiedDeviceStatus.ONLINE
+            state = (CapabilityAvailability.AVAILABLE if online else CapabilityAvailability.UNAVAILABLE).value
+            for item in CapabilityRegistry.get_instance().list_items():
+                if item.source_id != device.device_id or item.source not in ("gateway", "autonomous"):
+                    continue
+                if ((item.metadata or {}).get("runtime_state") or {}).get("availability") == state:
+                    continue
+                CapabilityAuthority.get_instance().update_runtime(
+                    item.name,
+                    availability=state,
                     device_bindings=[device.device_id],
                     preferred_device_ids=[device.device_id],
                     metadata={
                         "participant_kind": "device",
-                        "network_reachability": (
-                            "reachable" if device.status == UnifiedDeviceStatus.ONLINE else "offline"
-                        ),
-                        "device_status": (
-                            device.status.value if hasattr(device.status, "value") else str(device.status)
-                        ),
+                        "network_reachability": "reachable" if online else "offline",
+                        "device_status": getattr(device.status, "value", str(device.status)),
                     },
                     mutation_source="unified_device_manager",
                     lifecycle_event="capability_runtime_updated",
                 )
         except Exception as exc:
             logger.debug("CapabilityAuthority device sync skipped for %s: %s", device.device_id, exc)
-
-    def _clear_capabilities_from_authority(self, device_id: str, capabilities: List[str]) -> None:
-        """Remove device capability records from the unified capability plane."""
-        if not capabilities:
-            return
-        try:
-            from core.unified.capability_authority import CapabilityAuthority  # noqa: PLC0415
-
-            authority = CapabilityAuthority.get_instance()
-            for cap_str in capabilities:
-                authority.remove(
-                    f"device__{device_id}__{cap_str}",
-                    mutation_source="unified_device_manager.unregister_device",
-                )
-        except Exception as exc:
-            logger.debug("CapabilityAuthority device removal skipped for %s: %s", device_id, exc)
 
     # ------------------------------------------------------------------
     # PR-DEVICE-WORKER-FUSION: Device → NATS Worker convergence
@@ -744,6 +641,8 @@ class UnifiedDeviceManager:
         # registration (e.g. a separate capability_report message).
         if "capabilities" in fields_changed or "metadata" in fields_changed:
             normalize_device(device, keep_declared_classes=False)
+        if "capabilities" in fields_changed or "metadata" in fields_changed:
+            self._register_capabilities(device)
         if "capabilities" in fields_changed:
             self._assimilate_device_to_capability_layer(device)
             self._sync_capabilities_to_authority(device)

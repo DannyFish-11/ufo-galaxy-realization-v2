@@ -37,10 +37,10 @@ Y  — Singleton: get_contract_durable_store / reset_contract_durable_store.
 Z  — Singleton: get_binding_durable_store / reset_binding_durable_store.
 AA — Singleton: get_flow_entity_durable_store / reset_flow_entity_durable_store.
 AB — Singleton: get_delegated_flow_persistence_bundle / reset.
-AC — Convenience: persist_session_snapshot / restore_sessions round-trip.
-AD — Convenience: persist_contract_snapshot / restore_contracts round-trip.
-AE — Convenience: persist_binding_snapshot / restore_bindings round-trip.
-AF — Convenience: persist_flow_entity_snapshot / restore_flow_entities round-trip.
+AC — Convenience: save / load round-trip.
+AD — Convenience: save / load round-trip.
+AE — Convenience: save / load round-trip.
+AF — Convenience: save / load round-trip.
 AG — DelegatedFlowPersistenceBundle: persist_all writes all four stores.
 AH — DelegatedFlowPersistenceBundle: restore_all reads all four stores.
 AI — DelegatedFlowPersistenceBundle: restore_all returns empty lists when no files.
@@ -84,19 +84,11 @@ from core.delegated_flow_persistence import (  # Sentinels; Data class; Stores; 
     get_delegated_flow_persistence_bundle,
     get_flow_entity_durable_store,
     get_session_durable_store,
-    persist_binding_snapshot,
-    persist_contract_snapshot,
-    persist_flow_entity_snapshot,
-    persist_session_snapshot,
     reset_binding_durable_store,
     reset_contract_durable_store,
     reset_delegated_flow_persistence_bundle,
     reset_flow_entity_durable_store,
     reset_session_durable_store,
-    restore_bindings,
-    restore_contracts,
-    restore_flow_entities,
-    restore_sessions,
 )
 
 # ---------------------------------------------------------------------------
@@ -605,61 +597,61 @@ def test_AB_bundle_singleton():
 
 
 # ---------------------------------------------------------------------------
-# AC — persist_session_snapshot / restore_sessions round-trip
+# AC — save / load round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_AC_persist_restore_sessions(tmp_path):
     store = _make_session_store(tmp_path)
     entry = _make_session_entry("dev-ac")
-    ok = persist_session_snapshot([entry], store=store)
+    ok = store.save([entry])
     assert ok is True
-    restored = restore_sessions(store=store)
+    _, restored = store.load()
     assert len(restored) == 1
     assert restored[0].device_id == "dev-ac"
 
 
 # ---------------------------------------------------------------------------
-# AD — persist_contract_snapshot / restore_contracts round-trip
+# AD — save / load round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_AD_persist_restore_contracts(tmp_path):
     store = _make_contract_store(tmp_path)
     record = _make_contract_record("sess-ad")
-    ok = persist_contract_snapshot([record], store=store)
+    ok = store.save([record])
     assert ok is True
-    restored = restore_contracts(store=store)
+    _, restored = store.load()
     assert len(restored) == 1
     assert restored[0].identity.session_id == "sess-ad"
 
 
 # ---------------------------------------------------------------------------
-# AE — persist_binding_snapshot / restore_bindings round-trip
+# AE — save / load round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_AE_persist_restore_bindings(tmp_path):
     store = _make_binding_store(tmp_path)
     record = _make_binding_record("sess-ae")
-    ok = persist_binding_snapshot([record], store=store)
+    ok = store.save([record])
     assert ok is True
-    restored = restore_bindings(store=store)
+    _, restored = store.load()
     assert len(restored) == 1
     assert restored[0].identity.session_id == "sess-ae"
 
 
 # ---------------------------------------------------------------------------
-# AF — persist_flow_entity_snapshot / restore_flow_entities round-trip
+# AF — save / load round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_AF_persist_restore_flow_entities(tmp_path):
     store = _make_flow_entity_store(tmp_path)
     entity = _make_flow_entity()
-    ok = persist_flow_entity_snapshot([entity], store=store)
+    ok = store.save([entity])
     assert ok is True
-    restored = restore_flow_entities(store=store)
+    _, restored = store.load()
     assert len(restored) == 1
     assert restored[0].delegated_flow_id == entity.delegated_flow_id
 

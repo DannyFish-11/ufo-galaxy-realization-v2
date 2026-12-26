@@ -4,61 +4,21 @@
 core.capability_runtime.capability_registry_runtime
 =====================================================
 
-PR-20 (V4) — Capability Runtime State
+Runtime-state view (availability, device bindings, constraints) over the one
+capability table, :class:`~core.agent.capability_registry.CapabilityRegistry`.
 
-Provides :class:`CapabilityRuntimeRegistry` — a process-level singleton that
-stores and exposes **live runtime state** for named capabilities.
+It stores nothing.  Each entry of that table carries its ``runtime_state``;
+reads here take it from there and writes go through
+:class:`~core.unified.capability_authority.CapabilityAuthority`, so the list
+this returns is always the list every other consumer sees.
 
-Design constraints
-------------------
-* **Additive** — this registry sits *alongside* the existing
-  :class:`~core.agent.capability_registry.CapabilityRegistry`.  It does NOT
-  replace or modify that registry.
-* **Thread-safe** — all writes and reads are protected by a
-  :class:`threading.Lock`.
-* **Graceful degradation** — reads for unknown capabilities return an
-  ``UNKNOWN`` summary rather than raising.
-* **No heavy dependencies** — the registry is a plain in-memory store; it
-  does not connect to NATS, WebSocket, or any external transport.
-
-Public API
-----------
-CapabilityRuntimeRegistry.get_instance()
-    Singleton accessor.
-
-register(state)
-    Register or overwrite the runtime state for a capability.
-
-update(name, **fields)
-    Partial update to an existing state record.  Creates a new UNKNOWN
-    state if the capability has not been registered yet.
-
-get_state(name) → Optional[CapabilityRuntimeState]
-    Retrieve the full runtime state for a capability.
-
-get_summary(name) → CapabilityRuntimeSummary
-    Return a public-safe summary.  Returns ``UNKNOWN_CAPABILITY_SUMMARY``
-    when not found.
-
-list_states() → list[CapabilityRuntimeState]
-    Return all registered states.
-
-list_summaries() → list[CapabilityRuntimeSummary]
-    Return all summaries.
-
-deregister(name)
-    Remove a capability from the runtime registry.
-
-stats() → dict
-    Observability stats (total registered, available count, degraded count,
-    etc.).
+Reads for unknown capabilities return an ``UNKNOWN`` summary rather than raising.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-import time
 from typing import Any, Dict, List, Optional
 
 from .capability_state import CapabilityAvailability, CapabilityRuntimeState
@@ -69,207 +29,73 @@ from .capability_summary import (
 
 logger = logging.getLogger("Galaxy.CapabilityRuntime.Registry")
 
+_RUNTIME_FIELDS = (
+    "availability",
+    "device_bindings",
+    "preferred_device_ids",
+    "constraint_flags",
+    "reliability_flags",
+    "metadata",
+)
+
 
 class CapabilityRuntimeRegistry:
-    """Process-level singleton runtime registry for capability states.
-
-    Thread-safe.  Additive alongside existing capability registries.
-    """
+    """Process-level singleton view of capability runtime states."""
 
     _instance: Optional["CapabilityRuntimeRegistry"] = None
     _instance_lock: threading.Lock = threading.Lock()
-
-    def __new__(cls) -> "CapabilityRuntimeRegistry":
-        with cls._instance_lock:
-            if cls._instance is None:
-                cls._instance = super().__new__(cls)
-                cls._instance._initialised = False
-        return cls._instance
-
-    def __init__(self) -> None:
-        if self._initialised:  # type: ignore[has-type]
-            return
-        self._states: Dict[str, CapabilityRuntimeState] = {}
-        self._lock: threading.Lock = threading.Lock()
-        self._initialised = True
-        logger.debug(
-            "CapabilityRuntimeRegistry initialised",
-            extra={"event": "capability_runtime_registry_init"},
-        )
 
     # ── Singleton accessor ────────────────────────────────────────────────
 
     @classmethod
     def get_instance(cls) -> "CapabilityRuntimeRegistry":
         """Return the process-level singleton."""
-        if cls._instance is None:
-            cls()
-        return cls._instance  # type: ignore[return-value]
+        with cls._instance_lock:
+            if cls._instance is None:
+                cls._instance = cls()
+        return cls._instance
 
-    # ── Write API ─────────────────────────────────────────────────────────
+    @staticmethod
+    def _authority() -> Any:
+        from core.unified.capability_authority import CapabilityAuthority
 
-    def register(
-        self,
-        state: CapabilityRuntimeState,
-        *,
-        _sync_authority: bool = True,
-    ) -> None:
-        """Register or overwrite the runtime state for *state.name*.
+        return CapabilityAuthority.get_instance()
 
-        Parameters
-        ----------
-        state:
-            The :class:`CapabilityRuntimeState` to store.
-        """
+    # ── Write API ─────────────────────────────────────────────────────────────
+
+    def register(self, state: CapabilityRuntimeState) -> None:
+        """Record the runtime state for *state.name* (every field)."""
         if not state.name:
-            logger.warning(
-                "CapabilityRuntimeRegistry.register() called with empty name — ignored",
-                extra={"event": "capability_runtime_register_empty_name"},
-            )
+            logger.warning("CapabilityRuntimeRegistry.register() called with empty name — ignored")
             return
-        with self._lock:
-            self._states[state.name] = state
-        logger.debug(
-            "Registered capability runtime state: %s (availability=%s)",
+        fields = state.to_dict()
+        self._authority().update_runtime(
             state.name,
-            state.availability.value if isinstance(state.availability, CapabilityAvailability) else state.availability,
-            extra={
-                "event": "capability_runtime_registered",
-                "capability_name": state.name,
-                "availability": (
-                    state.availability.value
-                    if isinstance(state.availability, CapabilityAvailability)
-                    else state.availability
-                ),
-            },
+            **{k: fields[k] for k in _RUNTIME_FIELDS},
+            mutation_source="capability_runtime_registry.register",
+            lifecycle_event="capability_runtime_registered",
         )
-        if _sync_authority:
-            try:
-                from core.unified.capability_authority import CapabilityAuthority
 
-                CapabilityAuthority.get_instance().update_runtime(
-                    state.name,
-                    availability=(
-                        state.availability.value
-                        if isinstance(state.availability, CapabilityAvailability)
-                        else str(state.availability)
-                    ),
-                    device_bindings=list(state.device_bindings),
-                    preferred_device_ids=list(state.preferred_device_ids),
-                    constraint_flags=dict(state.constraint_flags),
-                    reliability_flags=dict(state.reliability_flags),
-                    metadata=dict(state.metadata),
-                    mutation_source="capability_runtime_registry.register",
-                    lifecycle_event="capability_runtime_registered",
-                    sync_runtime_registry=False,
-                )
-            except Exception as exc:
-                logger.debug("CapabilityRuntimeRegistry.register authority sync skipped: %s", exc)
-
-    def update(self, name: str, _sync_authority: bool = True, **fields: Any) -> None:
-        """Partially update the runtime state for capability *name*.
-
-        Creates a new ``UNKNOWN`` state if not previously registered.
-        Only the fields explicitly passed are updated; all others are
-        preserved.
-
-        Parameters
-        ----------
-        name:
-            Capability name.
-        **fields:
-            Field names and new values from
-            :class:`~core.capability_runtime.capability_state.CapabilityRuntimeState`.
-        """
-        with self._lock:
-            existing = self._states.get(name)
-            if existing is None:
-                existing = CapabilityRuntimeState(name=name)
-
-            # Build updated state dict
-            state_dict = existing.to_dict()
-            for key, value in fields.items():
-                if key in state_dict:
-                    state_dict[key] = value
-                else:
-                    logger.debug(
-                        "CapabilityRuntimeRegistry.update: unknown field '%s' for '%s' — ignored",
-                        key,
-                        name,
-                    )
-            state_dict["last_updated"] = time.time()
-            updated = CapabilityRuntimeState.from_dict(state_dict)
-            self._states[name] = updated
-
-        logger.debug(
-            "Updated capability runtime state: %s (fields=%s)",
+    def update(self, name: str, **fields: Any) -> None:
+        """Update only the runtime fields passed; creates the entry if needed."""
+        for key in set(fields) - set(_RUNTIME_FIELDS):
+            logger.debug("CapabilityRuntimeRegistry.update: unknown field '%s' for '%s' — ignored", key, name)
+        self._authority().update_runtime(
             name,
-            list(fields.keys()),
-            extra={
-                "event": "capability_runtime_updated",
-                "capability_name": name,
-                "updated_fields": list(fields.keys()),
-            },
+            **{k: v for k, v in fields.items() if k in _RUNTIME_FIELDS},
+            mutation_source="capability_runtime_registry.update",
+            lifecycle_event="capability_runtime_updated",
         )
-        if _sync_authority:
-            try:
-                from core.unified.capability_authority import CapabilityAuthority
 
-                CapabilityAuthority.get_instance().update_runtime(
-                    name,
-                    availability=(
-                        updated.availability.value
-                        if isinstance(updated.availability, CapabilityAvailability)
-                        else str(updated.availability)
-                    ),
-                    device_bindings=list(updated.device_bindings),
-                    preferred_device_ids=list(updated.preferred_device_ids),
-                    constraint_flags=dict(updated.constraint_flags),
-                    reliability_flags=dict(updated.reliability_flags),
-                    metadata=dict(updated.metadata),
-                    mutation_source="capability_runtime_registry.update",
-                    lifecycle_event="capability_runtime_updated",
-                    sync_runtime_registry=False,
-                )
-            except Exception as exc:
-                logger.debug("CapabilityRuntimeRegistry.update authority sync skipped: %s", exc)
+    def deregister(self, name: str) -> bool:
+        """Forget the runtime state of *name*; ``False`` if there was none."""
+        return self._authority().clear_runtime(name, mutation_source="capability_runtime_registry.deregister")
 
-    def deregister(self, name: str, *, _sync_authority: bool = True) -> bool:
-        """Remove capability *name* from the runtime registry.
-
-        Returns
-        -------
-        bool
-            ``True`` if the entry existed and was removed; ``False`` otherwise.
-        """
-        with self._lock:
-            existed = name in self._states
-            self._states.pop(name, None)
-        if existed:
-            logger.debug(
-                "Deregistered capability runtime state: %s",
-                name,
-                extra={"event": "capability_runtime_deregistered", "capability_name": name},
-            )
-            if _sync_authority:
-                try:
-                    from core.unified.capability_authority import CapabilityAuthority
-
-                    CapabilityAuthority.get_instance().clear_runtime(
-                        name,
-                        mutation_source="capability_runtime_registry.deregister",
-                        sync_runtime_registry=False,
-                    )
-                except Exception as exc:
-                    logger.debug("CapabilityRuntimeRegistry.deregister authority sync skipped: %s", exc)
-        return existed
-
-    # ── Read API ──────────────────────────────────────────────────────────
+    # ── Read API ──────────────────────────────────────────────────────────────
 
     def get_state(self, name: str) -> Optional[CapabilityRuntimeState]:
         """Return the full runtime state for *name*, or ``None``."""
-        with self._lock:
-            return self._states.get(name)
+        return self._authority().runtime_state(name)
 
     def get_summary(self, name: str) -> CapabilityRuntimeSummary:
         """Return a public-safe summary for *name*.
@@ -284,8 +110,7 @@ class CapabilityRuntimeRegistry:
 
     def list_states(self) -> List[CapabilityRuntimeState]:
         """Return all registered runtime states (snapshot)."""
-        with self._lock:
-            return list(self._states.values())
+        return self._authority().runtime_states()
 
     def list_summaries(self) -> List[CapabilityRuntimeSummary]:
         """Return public-safe summaries for all registered capabilities."""

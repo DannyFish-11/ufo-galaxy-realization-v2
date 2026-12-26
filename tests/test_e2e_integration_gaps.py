@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.register_device import leave_no_devices  # noqa: F401 — 本文件每条测试后清设备名册
+
 # ──────────────────────────────────────────────────────────────────────────────
 # 辅助工具
 # ──────────────────────────────────────────────────────────────────────────────
@@ -161,17 +163,17 @@ class TestDeviceRegistrationAllPaths:
     def test_v1_register_syncs_capability_registry(self):
         """/api/v1/devices/register 注册后能力必须出现在 CapabilityRegistry。"""
         from core.agent.capability_registry import get_capability_registry
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         suffix = uuid.uuid4().hex[:8]
         info = self._device_info(suffix)
         reg = get_capability_registry()
 
-        synced = _sync_device_to_capability_registry(info)
+        synced = register_device(info)
         assert synced == 2, f"应同步 2 个能力，实际 {synced}"
 
         for cap in ["screen", "touch"]:
-            key = f"gateway__e2e_device_{suffix}__{cap}"
+            key = f"device__e2e_device_{suffix}__{cap}"
             item = reg.get(key)
             assert item is not None, f"能力 {key} 应已注册到 CapabilityRegistry"
             assert item.source == "gateway"
@@ -179,7 +181,7 @@ class TestDeviceRegistrationAllPaths:
 
         # 清理
         for cap in ["screen", "touch"]:
-            reg._items.pop(f"gateway__e2e_device_{suffix}__{cap}", None)
+            reg._items.pop(f"device__e2e_device_{suffix}__{cap}", None)
 
     def test_legacy_register_syncs_capability_registry(self):
         """legacy /api/devices/register 注册后能力必须出现在 CapabilityRegistry。"""
@@ -189,8 +191,8 @@ class TestDeviceRegistrationAllPaths:
         device_id = f"e2e_legacy_{suffix}"
         reg = get_capability_registry()
 
-        # 直接调用 compat.py 中的同步逻辑（通过 _sync_device_to_capability_registry）
-        from core.routes.devices import _sync_device_to_capability_registry
+        # 直接调用 compat.py 中的同步逻辑（通过 设备登记）
+        from tests.register_device import register_device
 
         device_info = {
             "device_id": device_id,
@@ -198,10 +200,10 @@ class TestDeviceRegistrationAllPaths:
             "device_name": f"Legacy Device {suffix}",
             "capabilities": ["camera"],
         }
-        synced = _sync_device_to_capability_registry(device_info)
+        synced = register_device(device_info)
         assert synced == 1
 
-        key = f"gateway__{device_id}__camera"
+        key = f"device__{device_id}__camera"
         item = reg.get(key)
         assert item is not None, f"Legacy 注册后能力 {key} 应同步到 CapabilityRegistry"
 
@@ -225,7 +227,7 @@ class TestDeviceRegistrationAllPaths:
         )
         assert result is True, "register_device 应返回 True"
 
-        key = f"gateway__{device_id}__gps"
+        key = f"device__{device_id}__gps"
         item = reg.get(key)
         assert item is not None, f"Gateway 注册后能力 {key} 应同步到 CapabilityRegistry"
         assert item.source == "gateway"
@@ -263,7 +265,7 @@ class TestDeviceRegistrationAllPaths:
         with patch.object(websocket_handler.device_router, "register_device", return_value=True):
             await websocket_handler.handle_register("conn_id", aip_msg, mock_ws)
 
-        key = f"gateway__{device_id}__microphone"
+        key = f"device__{device_id}__microphone"
         item = reg.get(key)
         assert item is not None, f"WebSocket 注册后能力 {key} 应同步到 CapabilityRegistry"
 

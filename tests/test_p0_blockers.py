@@ -318,7 +318,7 @@ class TestCapabilitySync:
 
         reg = get_capability_registry()
         device_id = "cap_sync_test_device"
-        key = f"gateway__{device_id}__nfc"
+        key = f"device__{device_id}__nfc"
         reg._items.pop(key, None)  # clean up
 
         mock_device = MagicMock()

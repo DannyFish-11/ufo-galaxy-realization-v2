@@ -287,7 +287,7 @@ class TestCapabilityRegistry:
         with (
             patch("core.agent.capability_registry.CapabilityRegistry._load_mcp", new_callable=AsyncMock) as m_mcp,
             patch("core.agent.capability_registry.CapabilityRegistry._load_skills", new_callable=AsyncMock) as m_skill,
-            patch("core.agent.capability_registry.CapabilityRegistry._load_gateway", new_callable=AsyncMock) as m_gw,
+            patch("core.agent.capability_registry.CapabilityRegistry._load_devices", new_callable=AsyncMock) as m_gw,
         ):
             await reg.refresh(force=True)
         # 不抛出异常即通过

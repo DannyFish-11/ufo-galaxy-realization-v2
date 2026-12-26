@@ -11,34 +11,14 @@ built-ins.
 
 Design
 ------
-``CapabilityBus`` is **not** a routing authority and owns no dispatch
-decisions.  Its sole job is:
+``CapabilityBus`` is the *directory*, not the *executor*: dispatch goes through
+:class:`~core.capabilities.CanonicalDispatcher`.  Device registration, loaded
+nodes, MCP/Skill loaders and add-ons all register the same way.
 
-1. Provide a single place to *register* and *discover* all capabilities.
-2. Surface a coherent :class:`CapabilityBusEntry` shape that carries
-   source/role/health/tags/metadata/schema information.
-3. Seed entries from ``config/node_registry.json`` *without hardcoding* node
-   names — the registry file remains the authoritative source for nodes.
-4. Let device-registration paths, runtime-loaded nodes, MCP/Skill loaders, and
-   add-ons all register in the *same* way so callers can reason about
-   capabilities rather than separate subsystem-specific registries.
-
-All dispatch still goes through :class:`~core.capabilities.CanonicalDispatcher`
-— ``CapabilityBus`` is the *directory*, not the *executor*.
-
-Capability Truth Architecture
-------------------------------
-``CapabilityBus`` is a **compat-bridge** layer.  Every call to
-:meth:`CapabilityBus.register` is **forwarded** to the canonical
-:class:`~core.agent.capability_registry.CapabilityRegistry` so that entries
-registered here are visible through
-:class:`~core.unified.capability_resolver.CapabilityResolver` (the canonical
-consumer interface for OpenClawd).
-
-This ensures CapabilityBus does NOT become an isolated parallel truth source.
-
-Sentinel: ``CAPABILITY_BUS_CANONICAL_BRIDGE_ACTIVE``
-  Confirms the bridge to CapabilityRegistry is in effect.
+It keeps no list of its own.  The one table is
+:class:`~core.agent.capability_registry.CapabilityRegistry`; the bus writes to it
+and reads from it, as does
+:class:`~core.unified.capability_resolver.CapabilityResolver`.
 
 Naming convention (aligns with CanonicalDispatcher prefixes)
 -------------------------------------------------------------
@@ -328,22 +308,50 @@ class BusSnapshot:
 
 
 class CapabilityBus:
-    """Single unified capability bus for all callable Galaxy resources.
+    """Registration helpers and typed entries over the one capability table.
+
+    It stores nothing: :meth:`register` writes into
+    :class:`~core.agent.capability_registry.CapabilityRegistry` and every read
+    builds :class:`CapabilityBusEntry` objects from it, so whoever registered a
+    capability — a device, an MCP server, a skill, a node — it is listed here.
 
     All access goes through the singleton returned by :func:`get_capability_bus`.
-    Direct instantiation is allowed only in tests (use :func:`reset_capability_bus`
-    to obtain a fresh instance).
-
-    Thread-safety
-    -------------
-    All mutation methods hold ``_lock`` so that concurrent registrations from
-    multiple loaders (node fabric, skill loader, device registry) are safe.
     """
 
     def __init__(self) -> None:
-        self._entries: Dict[str, CapabilityBusEntry] = {}
-        self._lock = threading.Lock()
         self._bg_tasks: set = set()  # 在飞后台发布任务强引用(防 GC + 取回异常)
+
+    @staticmethod
+    def _table() -> Any:
+        from core.agent.capability_registry import CapabilityRegistry  # noqa: PLC0415
+
+        return CapabilityRegistry.get_instance()
+
+    @classmethod
+    def _entry_of(cls, item: Any) -> CapabilityBusEntry:
+        """One table entry as a :class:`CapabilityBusEntry`."""
+        meta = dict(item.metadata or {})
+        role = meta.get("capability_bus_role")
+        if not role:
+            role = {"device": "device", "gateway": "device", "autonomous": "device"}.get(item.source)
+        health = ((meta.get("runtime_state") or {}).get("metadata") or {}).get("health")
+        try:
+            health = CapabilityHealthStatus(health)
+        except ValueError:
+            health = CapabilityHealthStatus.UNKNOWN if item.available else CapabilityHealthStatus.UNAVAILABLE
+        return CapabilityBusEntry(
+            name=item.name,
+            display_name=meta.get("display_name") or item.name,
+            description=item.description,
+            role=CapabilityBusRole(role) if role else CapabilityBusRole.from_tool_name(item.name),
+            source_id=item.source_id,
+            health=health,
+            tags=list(meta.get("capability_bus_tags") or meta.get("contract_tags") or []),
+            metadata=meta,
+            schema=dict(item.parameters or {}),
+            node_key=meta.get("node_key") or "",
+            registered_at=meta.get("registered_at") or meta.get("contract_created_at") or 0.0,
+        )
 
     # PR-AIPV3-CAP: AIP v3 capability report emission
 
@@ -441,7 +449,6 @@ class CapabilityBus:
                 mutation_source="capability_bus.register",
                 publication_source="capability_bus",
                 lifecycle_event="capability_registered",
-                sync_runtime_registry=False,
             )
             CapabilityAuthority.get_instance().update_runtime(
                 entry.name,
@@ -485,16 +492,12 @@ class CapabilityBus:
         """
         if not entry.name:
             raise ValueError("CapabilityBusEntry.name must not be empty")
-        with self._lock:
-            self._entries[entry.name] = entry
         logger.debug(
             "CapabilityBus.register: %s (role=%s, source_id=%s)",
             entry.name,
             entry.role.value,
             entry.source_id,
         )
-        # Forward to canonical CapabilityRegistry so this entry is visible
-        # through CapabilityResolver (canonical consumer path for OpenClawd).
         self._bridge_entry_to_canonical_registry(entry)
         # PR-AIPV3-CAP: Emit CAPABILITY_REPORT AIP v3 message
         self._emit_aip_v3_capability_report(entry)
@@ -505,31 +508,17 @@ class CapabilityBus:
         Returns ``True`` if the entry existed and was removed, ``False``
         if it was not present.
         """
-        with self._lock:
-            if name in self._entries:
-                del self._entries[name]
-                logger.debug("CapabilityBus.unregister: %s", name)
-                try:
-                    from core.unified.capability_authority import CapabilityAuthority  # noqa: PLC0415
+        from core.unified.capability_authority import CapabilityAuthority  # noqa: PLC0415
 
-                    CapabilityAuthority.get_instance().remove(
-                        name,
-                        mutation_source="capability_bus.unregister",
-                    )
-                except Exception as exc:
-                    logger.debug("CapabilityBus.unregister authority sync failed: %s", exc)
-                return True
-        return False
+        return CapabilityAuthority.get_instance().remove(name, mutation_source="capability_bus.unregister")
 
     def set_health(self, name: str, health: CapabilityHealthStatus) -> bool:
         """Update the :attr:`~CapabilityBusEntry.health` field for *name*.
 
         Returns ``True`` on success, ``False`` if the entry was not found.
         """
-        with self._lock:
-            if name not in self._entries:
-                return False
-            self._entries[name].health = health
+        if not self.contains(name):
+            return False
         try:
             from core.capability_runtime.capability_state import CapabilityAvailability  # noqa: PLC0415
             from core.unified.capability_authority import CapabilityAuthority  # noqa: PLC0415
@@ -553,31 +542,26 @@ class CapabilityBus:
 
     def lookup(self, name: str) -> Optional[CapabilityBusEntry]:
         """Return the entry for *name* or ``None`` if not registered."""
-        with self._lock:
-            return self._entries.get(name)
+        item = self._table().get(name)
+        return self._entry_of(item) if item is not None else None
 
     def list_all(self) -> List[CapabilityBusEntry]:
         """Return a snapshot list of all registered entries."""
-        with self._lock:
-            return list(self._entries.values())
+        return [self._entry_of(item) for item in self._table().list_items()]
 
     def list_by_role(self, role: CapabilityBusRole) -> List[CapabilityBusEntry]:
         """Return entries whose :attr:`~CapabilityBusEntry.role` matches *role*."""
-        with self._lock:
-            return [e for e in self._entries.values() if e.role == role]
+        return [e for e in self.list_all() if e.role == role]
 
     def contains(self, name: str) -> bool:
         """Return ``True`` iff *name* is registered in the bus."""
-        with self._lock:
-            return name in self._entries
+        return self._table().get(name) is not None
 
     # ── Snapshot ─────────────────────────────────────────────────────────────
 
     def bus_snapshot(self) -> BusSnapshot:
         """Return a :class:`BusSnapshot` of the current bus state."""
-        with self._lock:
-            entries = list(self._entries.values())
-
+        entries = self.list_all()
         by_role: Dict[str, int] = {}
         healthy = 0
         for e in entries:
@@ -593,11 +577,6 @@ class CapabilityBus:
             healthy_count=healthy,
             snapshot_at=time.time(),
         )
-
-    def clear(self) -> None:
-        """Remove all entries.  Primarily intended for test isolation."""
-        with self._lock:
-            self._entries.clear()
 
     # ── Device capability registration ───────────────────────────────────────
 
@@ -652,38 +631,6 @@ class CapabilityBus:
         return entry
 
     # ── MCP / Skill / GitHub / Builtin registration helpers ──────────────────
-
-    def register_mcp_tool(
-        self,
-        server_id: str,
-        tool_name: str,
-        description: str = "",
-        *,
-        schema: Optional[Dict[str, Any]] = None,
-        tags: Optional[List[str]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-        health: CapabilityHealthStatus = CapabilityHealthStatus.UNKNOWN,
-    ) -> CapabilityBusEntry:
-        """Register an MCP server tool in the bus."""
-        if server_id == "gateway":
-            canonical = f"mcp__gateway__{tool_name}"
-            role = CapabilityBusRole.MCP_GW
-        else:
-            canonical = f"mcp__{server_id}__{tool_name}"
-            role = CapabilityBusRole.MCP
-        entry = CapabilityBusEntry(
-            name=canonical,
-            display_name=f"{tool_name} (mcp:{server_id})",
-            description=description or f"MCP tool '{tool_name}' from server '{server_id}'",
-            role=role,
-            source_id=server_id,
-            health=health,
-            tags=list(tags or []) + ["mcp"],
-            metadata=dict(metadata or {}),
-            schema=dict(schema or {}),
-        )
-        self.register(entry)
-        return entry
 
     def register_skill(
         self,
@@ -834,12 +781,11 @@ def get_capability_bus() -> CapabilityBus:
 
 
 def reset_capability_bus() -> CapabilityBus:
-    """Reset and return a fresh :class:`CapabilityBus` singleton.
-
-    Intended exclusively for test isolation.  Call this at the start of each
-    test that needs a clean bus state.
-    """
+    """Test helper: empty the capability table and return a fresh bus over it."""
     global _BUS_INSTANCE
+    table = CapabilityBus._table()
+    for item in table.list_items():
+        table.eject(item.name)
     with _BUS_LOCK:
         _BUS_INSTANCE = CapabilityBus()
     return _BUS_INSTANCE

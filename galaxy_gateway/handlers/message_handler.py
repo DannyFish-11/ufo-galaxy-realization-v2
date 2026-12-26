@@ -490,7 +490,7 @@ class MessageHandler:
                         device_id=device_id,
                         action=action.strip(),
                         description=f"Reported by {device_id} via AIP capability_report",
-                        metadata={"source": "aip_capability_report"},
+                        metadata={"source": "aip_capability_report", "exec_mode": "both"},
                     )
                     registered += 1
             except Exception as exc:

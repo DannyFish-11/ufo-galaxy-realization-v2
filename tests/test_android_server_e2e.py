@@ -249,12 +249,12 @@ class TestCapabilityReportSync:
         tool_names = {t.name for t in tools}
 
         for action in ["screenshot", "tap", "swipe", "input_text"]:
-            expected = f"gateway__{device_id}__{action}"
+            expected = f"device__{device_id}__{action}"
             assert expected in tool_names, f"Expected '{expected}' in CapabilityRegistry tool names: {tool_names}"
 
     @pytest.mark.asyncio
     async def test_capability_names_are_stable_and_predictable(self, bridge, fresh_registry):
-        """Capability names must follow the gateway__<device_id>__<action> pattern."""
+        """Capability names must follow the device__<device_id>__<action> pattern."""
         ws = _make_ws()
         device_id = "stable-device-001"
 
@@ -268,7 +268,7 @@ class TestCapabilityReportSync:
             ),
         )
 
-        cap = fresh_registry.get(f"gateway__{device_id}__click")
+        cap = fresh_registry.get(f"device__{device_id}__click")
         assert cap is not None
         assert cap.source == "gateway"
         assert cap.source_id == device_id
@@ -292,7 +292,7 @@ class TestCapabilityReportSync:
 
         schemas = fresh_registry.to_tool_schemas()
         schema_names = {s["function"]["name"] for s in schemas}
-        assert f"gateway__{device_id}__screenshot" in schema_names
+        assert f"device__{device_id}__screenshot" in schema_names
 
     @pytest.mark.asyncio
     async def test_capability_report_semantics_are_normalized_for_v2_consumers(self, bridge, fresh_registry):
@@ -349,8 +349,8 @@ class TestFullE2EPipeline:
         Simulates the complete Android↔Server coordination path:
             1. device_register
             2. capability_report (screenshot, tap)
-            3. CapabilityRegistry contains gateway__ tools
-            4. Mock LLM produces a tool_call for 'gateway__<id>__screenshot'
+            3. CapabilityRegistry contains device__ tools
+            4. Mock LLM produces a tool_call for 'device__<id>__screenshot'
             5. tool_call is dispatched to the device via AndroidBridge.assign_task()
         """
         monkeypatch.setenv("GALAXY_CROSS_DEVICE_ENABLED", "true")  # 往设备下发 = 跨设备;本地模式只用本机
@@ -383,7 +383,7 @@ class TestFullE2EPipeline:
         # ── Step 3: Verify tool schemas ──
         schemas = fresh_registry.to_tool_schemas()
         schema_names = {s["function"]["name"] for s in schemas}
-        screenshot_tool = f"gateway__{device_id}__screenshot"
+        screenshot_tool = f"device__{device_id}__screenshot"
         assert screenshot_tool in schema_names, f"Expected '{screenshot_tool}' in tool schemas: {schema_names}"
 
         # ── Step 4: Mock LLM produces a tool_call for the device capability ──
@@ -443,7 +443,7 @@ class TestFullE2EPipeline:
         assert response["type"] == "capability_report_ack"
 
         # Capability must still appear in registry even without prior register
-        cap = fresh_registry.get(f"gateway__{device_id}__tap")
+        cap = fresh_registry.get(f"device__{device_id}__tap")
         assert cap is not None
         assert cap.available is True
 
@@ -515,7 +515,7 @@ class TestPRS2WSv3Parsing:
         )
         assert response is not None
         assert response["type"] == "capability_report_ack"
-        assert fresh_registry.get(f"gateway__{device_id}__tap") is not None
+        assert fresh_registry.get(f"device__{device_id}__tap") is not None
 
     # --- 5.2  Legacy AIP/1.0 — normalised via compat ---
 

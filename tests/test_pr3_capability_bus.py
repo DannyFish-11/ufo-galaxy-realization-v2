@@ -21,7 +21,6 @@ Validates that:
      canonical ``node__<id>__execute`` name pattern.
   9. CapabilityBus.register_device_capability creates a valid DEVICE entry
      with ``device__<id>__<action>`` naming.
- 10. CapabilityBus.register_mcp_tool creates MCP / MCP_GW entries correctly.
  11. CapabilityBus.register_skill creates SKILL entries correctly.
  12. Thread-safety: concurrent registrations do not corrupt bus state.
  13. CapabilityBus.clear() removes all entries and resets seeded flag.
@@ -57,9 +56,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 def _fresh_bus():
     """Return a fresh CapabilityBus instance (not the singleton)."""
-    from core.capability_bus import CapabilityBus
+    from core.capability_bus import reset_capability_bus
 
-    return CapabilityBus()
+    return reset_capability_bus()
 
 
 def _fresh_entry(
@@ -303,10 +302,15 @@ class TestCapabilityBusRegistration:
             bus.register(_fresh_entry(name=f"node__{i:02d}__execute", source_id=str(i)))
         assert len(bus.list_all()) == 5
 
-    def test_clear_removes_all_entries(self):
+    def test_it_lists_what_others_put_in_the_one_table(self):
+        from core.agent.capability_registry import CapabilityRegistry
+        from core.capability_bus import CapabilityBusRole
+
         bus = _fresh_bus()
-        bus.register(_fresh_entry())
-        bus.clear()
+        CapabilityRegistry.get_instance().inject_mcp_tool("srv", "search", "find things", {"type": "object"})
+        (entry,) = bus.list_all()
+        assert (entry.name, entry.role) == ("mcp__srv__search", CapabilityBusRole.MCP)
+        CapabilityRegistry.get_instance().eject("mcp__srv__search")
         assert bus.list_all() == []
 
 
@@ -522,24 +526,8 @@ class TestDeviceCapabilityRegistration:
 # ===========================================================================
 
 
-class TestMcpAndSkillRegistration:
-    """register_mcp_tool and register_skill helpers."""
-
-    def test_register_mcp_tool(self):
-        from core.capability_bus import CapabilityBusRole
-
-        bus = _fresh_bus()
-        entry = bus.register_mcp_tool("weather_api", "get_forecast", "Get weather forecast")
-        assert entry.name == "mcp__weather_api__get_forecast"
-        assert entry.role == CapabilityBusRole.MCP
-
-    def test_register_mcp_gateway_tool(self):
-        from core.capability_bus import CapabilityBusRole
-
-        bus = _fresh_bus()
-        entry = bus.register_mcp_tool("gateway", "search_web", "Search the web")
-        assert entry.name == "mcp__gateway__search_web"
-        assert entry.role == CapabilityBusRole.MCP_GW
+class TestSkillRegistration:
+    """register_skill helper."""
 
     def test_register_skill(self):
         from core.capability_bus import CapabilityBusRole
@@ -548,11 +536,6 @@ class TestMcpAndSkillRegistration:
         entry = bus.register_skill("hello_world", "Say hello")
         assert entry.name == "skill__hello_world"
         assert entry.role == CapabilityBusRole.SKILL
-
-    def test_mcp_tags_include_mcp(self):
-        bus = _fresh_bus()
-        entry = bus.register_mcp_tool("srv1", "tool1", "Test tool")
-        assert "mcp" in entry.tags
 
     def test_skill_tags_include_skill(self):
         bus = _fresh_bus()

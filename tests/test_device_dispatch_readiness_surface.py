@@ -43,7 +43,6 @@ try:
     from core.unified_dispatch_readiness_gate import (
         DispatchReadinessStatus,
         evaluate_dispatch_readiness,
-        reset_dispatch_readiness_gate,
     )
 
     _GATE_AVAILABLE = True

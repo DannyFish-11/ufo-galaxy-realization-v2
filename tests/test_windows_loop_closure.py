@@ -22,6 +22,8 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+from tests.register_device import leave_no_devices  # noqa: F401 — 本文件每条测试后清设备名册
+
 PROJECT_ROOT = Path(__file__).parent.parent.absolute()
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -179,38 +181,22 @@ class TestPeriodicHeartbeat:
 class TestCapabilityBusSync:
     """Loop A-3: CapabilityRegistry receives Windows capabilities after registration."""
 
-    def test_sync_device_to_capability_registry(self):
-        """_sync_device_to_capability_registry must add gateway__ entries for each cap."""
-        from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
+    def testregister_device(self):
+        """设备登记 must add device__ entries for each cap."""
+        from core.agent.capability_registry import CapabilityRegistry
+        from tests.register_device import register_device
 
-        # Create a fresh registry for the test
         reg = CapabilityRegistry.get_instance()
-        initial_count = len(reg._items)
-
-        device_info = {
-            "device_id": "win_test_device",
+        info = {
             "device_name": "TestPC",
             "device_type": "windows_desktop",
             "capabilities": ["screenshot", "click", "type"],
         }
-
-        # Use the same sync logic as devices.py
-        for cap in device_info["capabilities"]:
-            key = f"gateway__{device_info['device_id']}__{cap}"
-            reg.register(
-                CapabilityItem(
-                    name=key,
-                    description=f"[Gateway:TestPC(windows_desktop)] 设备能力: {cap}",
-                    source="gateway",
-                    source_id=device_info["device_id"],
-                    available=True,
-                    metadata={"device_name": "TestPC", "device_type": "windows_desktop"},
-                )
-            )
+        assert register_device({"device_id": "win_test_device", **info}) == 3
 
         # All three capabilities must be present
         for cap in ["screenshot", "click", "type"]:
-            key = f"gateway__win_test_device__{cap}"
+            key = f"device__win_test_device__{cap}"
             item = reg.get(key)
             assert item is not None, f"Missing capability: {key}"
             assert item.source == "gateway"
@@ -221,7 +207,7 @@ class TestCapabilityBusSync:
         from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
 
         reg = CapabilityRegistry.get_instance()
-        key = "gateway__win_idem_test__screenshot"
+        key = "device__win_idem_test__screenshot"
         item = CapabilityItem(
             name=key,
             description="test cap",
@@ -235,15 +221,9 @@ class TestCapabilityBusSync:
         matching = [i for i in reg.list_tools() if i.name == key]
         assert len(matching) == 1
 
-    def test_devices_route_sync_function_exists(self):
-        """_sync_device_to_capability_registry function must exist in devices route."""
-        from core.routes.devices import _sync_device_to_capability_registry
-
-        assert callable(_sync_device_to_capability_registry)
-
     def test_devices_route_sync_returns_count(self):
-        """_sync_device_to_capability_registry must return number of synced caps."""
-        from core.routes.devices import _sync_device_to_capability_registry
+        """设备登记 must return number of synced caps."""
+        from tests.register_device import register_device
 
         device_info = {
             "device_id": "win_sync_count_test",
@@ -251,7 +231,7 @@ class TestCapabilityBusSync:
             "device_type": "windows_desktop",
             "capabilities": ["screenshot", "click"],
         }
-        count = _sync_device_to_capability_registry(device_info)
+        count = register_device(device_info)
         assert count == 2
 
 
@@ -264,14 +244,14 @@ class TestOpenClawdCallablePath:
     """Loop A-4: registered Windows device is reachable via OpenClawd tool path."""
 
     def test_windows_caps_are_listable_from_registry(self):
-        """After registration, gateway__ Windows caps appear in list_tools()."""
+        """After registration, device__ Windows caps appear in list_tools()."""
         from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
 
         reg = CapabilityRegistry.get_instance()
         # Register a test Windows capability
         reg.register(
             CapabilityItem(
-                name="gateway__windows_callable_test__screenshot",
+                name="device__windows_callable_test__screenshot",
                 description="Windows screenshot capability",
                 source="gateway",
                 source_id="windows_callable_test",
@@ -282,14 +262,14 @@ class TestOpenClawdCallablePath:
 
         tools = reg.list_tools(source="gateway")
         names = [t.name for t in tools]
-        assert "gateway__windows_callable_test__screenshot" in names
+        assert "device__windows_callable_test__screenshot" in names
 
     def test_windows_caps_appear_in_tool_schemas(self):
         """Windows gateway capabilities must produce valid tool schemas for LLM."""
         from core.agent.capability_registry import CapabilityItem
 
         item = CapabilityItem(
-            name="gateway__win_schema_test__click",
+            name="device__win_schema_test__click",
             description="Click at coordinates",
             source="gateway",
             source_id="win_schema_test",
@@ -297,7 +277,7 @@ class TestOpenClawdCallablePath:
         )
         schema = item.to_tool_schema()
         assert schema["type"] == "function"
-        assert schema["function"]["name"] == "gateway__win_schema_test__click"
+        assert schema["function"]["name"] == "device__win_schema_test__click"
         assert "description" in schema["function"]
 
     def test_windows_caps_main_module_list(self):

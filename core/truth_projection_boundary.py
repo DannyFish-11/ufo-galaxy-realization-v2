@@ -256,7 +256,7 @@ def build_truth_projection_boundary_catalog() -> List[TruthProjectionBoundaryEnt
             surface_id="device_capability_sync_mapping",
             plane=AuthorityPlane.CAPABILITY,
             role=BoundaryRole.SYNCHRONIZATION_MAPPING,
-            module_path="core.routes.devices._sync_device_to_capability_registry",
+            module_path="core.agent.capability_registry.CapabilityRegistry.register_device",
             lifecycle_owner=False,
             canonical_truth_source="capability_registry",
             rationale="Registration sync maps device facts into capability catalog.",

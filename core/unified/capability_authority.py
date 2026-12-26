@@ -95,23 +95,6 @@ class CapabilityAuthority:
         }
         return CapabilityRuntimeState.from_dict(payload)
 
-    def _sync_runtime_registry(
-        self,
-        state: CapabilityRuntimeState,
-        *,
-        deregister: bool = False,
-    ) -> None:
-        try:
-            from core.capability_runtime.capability_registry_runtime import CapabilityRuntimeRegistry
-
-            runtime_registry = CapabilityRuntimeRegistry.get_instance()
-            if deregister:
-                runtime_registry.deregister(state.name, _sync_authority=False)
-            else:
-                runtime_registry.register(state, _sync_authority=False)
-        except Exception as exc:
-            logger.debug("runtime registry projection sync skipped for %s: %s", state.name, exc)
-
     def upsert_contract(
         self,
         capability: Any,
@@ -119,7 +102,6 @@ class CapabilityAuthority:
         mutation_source: str = "unknown",
         publication_source: str = "",
         lifecycle_event: str = "capability_registered",
-        sync_runtime_registry: bool = True,
     ) -> UnifiedCapabilityRecord:
         contract = self._coerce_contract(capability)
         registry = self._get_registry()
@@ -169,8 +151,6 @@ class CapabilityAuthority:
             created_at=contract.created_at,
         )
         registry.register(updated_contract)
-        if runtime_state is not None and sync_runtime_registry:
-            self._sync_runtime_registry(runtime_state)
         self._invalidate_resolver()
         return self.get_record(contract.name)  # type: ignore[return-value]
 
@@ -186,7 +166,6 @@ class CapabilityAuthority:
         metadata: Optional[Dict[str, Any]] = None,
         mutation_source: str = "runtime_update",
         lifecycle_event: str = "capability_updated",
-        sync_runtime_registry: bool = True,
     ) -> Optional[UnifiedCapabilityRecord]:
         registry = self._get_registry()
         existing = registry.get(name)
@@ -205,7 +184,6 @@ class CapabilityAuthority:
                 mutation_source=mutation_source,
                 publication_source="runtime",
                 lifecycle_event="capability_runtime_placeholder_registered",
-                sync_runtime_registry=False,
             )
             existing = registry.get(name)
             if existing is None:
@@ -272,8 +250,6 @@ class CapabilityAuthority:
             metadata=merged_metadata,
         )
         registry.register(updated_contract)
-        if sync_runtime_registry:
-            self._sync_runtime_registry(runtime_state)
         self._invalidate_resolver()
         return self.get_record(name)
 
@@ -282,7 +258,6 @@ class CapabilityAuthority:
         name: str,
         *,
         mutation_source: str = "runtime_clear",
-        sync_runtime_registry: bool = True,
     ) -> bool:
         registry = self._get_registry()
         existing = registry.get(name)
@@ -290,6 +265,8 @@ class CapabilityAuthority:
             return False
 
         existing_metadata = dict(existing.metadata or {})
+        if existing_metadata.get("runtime_only_placeholder"):  # 只为记运行状态才有的条目,状态没了它也没了
+            return self.remove(name, mutation_source=mutation_source)
         plane = dict(existing_metadata.get("capability_plane") or {})
         existing_metadata.pop("runtime_state", None)
         existing_metadata["capability_plane"] = {
@@ -317,8 +294,6 @@ class CapabilityAuthority:
                 metadata=existing_metadata,
             )
         )
-        if sync_runtime_registry:
-            self._sync_runtime_registry(CapabilityRuntimeState(name=name), deregister=True)
         self._invalidate_resolver()
         return True
 
@@ -327,18 +302,24 @@ class CapabilityAuthority:
         name: str,
         *,
         mutation_source: str = "remove",
-        sync_runtime_registry: bool = True,
     ) -> bool:
         registry = self._get_registry()
         existing = registry.get(name)
         registry.eject(name)
-        if sync_runtime_registry:
-            self._sync_runtime_registry(CapabilityRuntimeState(name=name), deregister=True)
         self._invalidate_resolver()
         if existing is not None:
             logger.debug("CapabilityAuthority.remove: %s via %s", name, mutation_source)
             return True
         return False
+
+    def runtime_state(self, name: str) -> Optional[CapabilityRuntimeState]:
+        item = self._get_registry().get(name)
+        payload = dict((item.metadata or {}).get("runtime_state") or {}) if item is not None else {}
+        return self._build_runtime_state(name, payload) if payload else None
+
+    def runtime_states(self) -> List[CapabilityRuntimeState]:
+        states = (self.runtime_state(item.name) for item in self._get_registry().list_items())
+        return [state for state in states if state is not None]
 
     def get_record(self, name: str) -> Optional[UnifiedCapabilityRecord]:
         from core.unified.capability_resolver import CapabilityResolver
@@ -358,7 +339,7 @@ class CapabilityAuthority:
 
     def list_records(self, source: Optional[CapabilitySource] = None) -> List[UnifiedCapabilityRecord]:
         registry = self._get_registry()
-        items = list(getattr(registry, "_items", {}).values())
+        items = registry.list_items()
         names = sorted(getattr(item, "name", "") for item in items if getattr(item, "name", ""))
         records = [self.get_record(name) for name in names]
         filtered = [record for record in records if record is not None]

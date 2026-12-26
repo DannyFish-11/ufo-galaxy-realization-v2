@@ -47,11 +47,10 @@ import pytest
 
 
 def _reset_registry() -> None:
-    """Reset the CapabilityRuntimeRegistry singleton between tests."""
-    from core.capability_runtime.capability_registry_runtime import CapabilityRuntimeRegistry
+    """Empty the capability table the runtime registry reads from."""
+    from core.capability_bus import reset_capability_bus
 
-    with CapabilityRuntimeRegistry._instance_lock:
-        CapabilityRuntimeRegistry._instance = None
+    reset_capability_bus()
 
 
 @pytest.fixture(autouse=True)

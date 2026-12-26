@@ -17,6 +17,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.register_device import leave_no_devices  # noqa: F401 — 本文件每条测试后清设备名册
+
 # ──────────────────────────────────────────────────────────────────────────────
 # 辅助工具
 # ──────────────────────────────────────────────────────────────────────────────
@@ -338,9 +340,9 @@ class TestDeviceRegistrationCapabilitySync:
     """设备注册事件应立即同步能力到 CapabilityRegistry。"""
 
     def test_sync_device_registers_capabilities_to_registry(self):
-        """_sync_device_to_capability_registry 应为每个能力创建 gateway 条目。"""
+        """设备登记 应为每个能力创建 gateway 条目。"""
         from core.agent.capability_registry import CapabilityRegistry, get_capability_registry
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         # 重置注册表
         reg = get_capability_registry()
@@ -354,12 +356,12 @@ class TestDeviceRegistrationCapabilitySync:
             "capabilities": ["screen", "camera", "gps"],
         }
 
-        synced = _sync_device_to_capability_registry(device_info)
+        synced = register_device(device_info)
         assert synced == 3
 
         # 验证能力已注册
         for cap in ["screen", "camera", "gps"]:
-            key = f"gateway__phone_pr88_test__{cap}"
+            key = f"device__phone_pr88_test__{cap}"
             item = reg.get(key)
             assert item is not None, f"能力 {key} 应已注册"
             assert item.source == "gateway"
@@ -368,12 +370,12 @@ class TestDeviceRegistrationCapabilitySync:
 
         # 清理（避免污染其他测试）
         for cap in ["screen", "camera", "gps"]:
-            key = f"gateway__phone_pr88_test__{cap}"
+            key = f"device__phone_pr88_test__{cap}"
             reg._items.pop(key, None)
 
     def test_sync_device_empty_capabilities_returns_zero(self):
         """无能力设备同步应返回 0。"""
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         device_info = {
             "device_id": "empty_device",
@@ -381,13 +383,13 @@ class TestDeviceRegistrationCapabilitySync:
             "device_name": "空设备",
             "capabilities": [],
         }
-        synced = _sync_device_to_capability_registry(device_info)
+        synced = register_device(device_info)
         assert synced == 0
 
     def test_sync_device_capability_metadata(self):
         """同步的能力条目应包含 device_name 和 device_type 元数据。"""
         from core.agent.capability_registry import get_capability_registry
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         reg = get_capability_registry()
         device_info = {
@@ -396,15 +398,15 @@ class TestDeviceRegistrationCapabilitySync:
             "device_name": "MetaTest Tablet",
             "capabilities": ["touch"],
         }
-        _sync_device_to_capability_registry(device_info)
+        register_device(device_info)
 
-        item = reg.get("gateway__tablet_meta_test__touch")
+        item = reg.get("device__tablet_meta_test__touch")
         assert item is not None
         assert item.metadata.get("device_name") == "MetaTest Tablet"
-        assert item.metadata.get("device_type") == "android_tablet"
+        assert item.metadata.get("device_type") == "android"
 
         # 清理
-        reg._items.pop("gateway__tablet_meta_test__touch", None)
+        reg._items.pop("device__tablet_meta_test__touch", None)
 
     def test_openclawd_sync_device_capabilities_uses_capability_registry(self):
         """OpenClawd.sync_device_capabilities 应将设备能力注册到 CapabilityRegistry。"""
@@ -450,7 +452,7 @@ class TestDeviceRegistrationCapabilitySync:
     def test_new_device_immediately_callable_after_registration(self):
         """注册设备后其能力应立即可通过 CapabilityRegistry.get() 获取。"""
         from core.agent.capability_registry import get_capability_registry
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         reg = get_capability_registry()
 
@@ -462,19 +464,19 @@ class TestDeviceRegistrationCapabilitySync:
         }
 
         # 模拟注册流程
-        _sync_device_to_capability_registry(device_info)
+        register_device(device_info)
 
         # 立即可通过 CapabilityRegistry 查询
-        item = reg.get("gateway__instant_tool_device__nfc")
+        item = reg.get("device__instant_tool_device__nfc")
         assert item is not None
         assert item.available is True
 
         # find 也应能搜索到
         results = reg.find("instant_tool_device")
-        assert any(r.name == "gateway__instant_tool_device__nfc" for r in results)
+        assert any(r.name == "device__instant_tool_device__nfc" for r in results)
 
         # 清理
-        reg._items.pop("gateway__instant_tool_device__nfc", None)
+        reg._items.pop("device__instant_tool_device__nfc", None)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -670,20 +672,3 @@ class TestProtocolRouteEndpoints:
 
         src = Path("core/routes/protocols.py").read_text(encoding="utf-8")
         assert "load-status" in src or "load_status" in src, "protocols.py 应定义 load-status 端点"
-
-    def test_device_sync_helper_in_devices_route(self):
-        """core/routes/devices.py 应包含 CapabilityRegistry 同步辅助函数。"""
-        from pathlib import Path
-
-        src = Path("core/routes/devices.py").read_text(encoding="utf-8")
-        assert "_sync_device_to_capability_registry" in src, "devices.py 应实现 _sync_device_to_capability_registry"
-        assert "CapabilityRegistry" in src, "devices.py 应引用 CapabilityRegistry"
-
-    def test_device_registration_calls_sync(self):
-        """devices.py 的 register_device 端点应调用能力同步函数。"""
-        from pathlib import Path
-
-        src = Path("core/routes/devices.py").read_text(encoding="utf-8")
-        assert (
-            "_sync_device_to_capability_registry" in src
-        ), "devices.py 的注册端点应调用 _sync_device_to_capability_registry"

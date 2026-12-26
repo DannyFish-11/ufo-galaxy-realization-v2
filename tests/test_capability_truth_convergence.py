@@ -20,7 +20,7 @@ Validates that:
      sinks.
   7. NodeFabricRegistry.sync_capabilities_to_registry() entries reach the
      resolver (pre-existing path, regression-check).
-  8. Device-capability entries (simulate _sync_device_to_capability_registry)
+  8. Device-capability entries (simulate 设备登记)
      reach the resolver (pre-existing path, regression-check).
 """
 
@@ -172,17 +172,6 @@ class TestCapabilityBusCanonicalBridge:
             description="A test skill for convergence",
         )
         assert "skill__test_skill_01" in _resolver_names()
-
-    def test_bus_register_mcp_visible_via_resolver(self):
-        from core.capability_bus import get_capability_bus
-
-        bus = get_capability_bus()
-        bus.register_mcp_tool(
-            server_id="srv_test",
-            tool_name="list_files",
-            description="List files in a directory",
-        )
-        assert "mcp__srv_test__list_files" in _resolver_names()
 
     def test_bus_register_device_visible_via_resolver(self):
         from core.capability_bus import get_capability_bus
@@ -497,12 +486,10 @@ class TestCapabilityBusIsNotIsolatedSink:
         bus = get_capability_bus()
         bus.register_skill("s1", description="Skill one")
         bus.register_skill("s2", description="Skill two")
-        bus.register_mcp_tool("srv", "tool_a", description="MCP tool A")
 
         names = _resolver_names()
         assert "skill__s1" in names
         assert "skill__s2" in names
-        assert "mcp__srv__tool_a" in names
 
 
 # ---------------------------------------------------------------------------

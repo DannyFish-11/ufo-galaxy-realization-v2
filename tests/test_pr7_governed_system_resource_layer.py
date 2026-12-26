@@ -1098,9 +1098,9 @@ class TestNoParallelRegistry:
 
     def test_capability_bus_resource_role_routes_through_bus(self):
         """resource__ capabilities go through CapabilityBus, not a parallel store."""
-        from core.capability_bus import CapabilityBus, CapabilityBusRole
+        from core.capability_bus import CapabilityBusRole, reset_capability_bus
 
-        bus = CapabilityBus()
+        bus = reset_capability_bus()
         bus.register_resource_capability("list")
         bus.register_resource_capability("status")
         bus.register_resource_capability("health")

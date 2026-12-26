@@ -60,14 +60,6 @@ async def test_device_registry():
         mobile_devices = await device_registry.discover(group="mobile")
         print(f"  mobile 分组设备: {len(mobile_devices)} 个")
 
-        # 4. 能力协商
-        print("\n4. 能力协商")
-        device = device_registry.negotiate_capability("camera")
-        if device:
-            print(f"  找到有 camera 能力的设备: {device.device_id}")
-        else:
-            print("  未找到有 camera 能力的设备")
-
         # 5. 分组和标签
         print("\n5. 分组和标签")
         print(f"  分组: {list(device_registry.groups.keys())}")

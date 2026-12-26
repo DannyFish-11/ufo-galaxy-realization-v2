@@ -139,7 +139,6 @@ class CapabilityOrchestrator:
     _instance = None
 
     def __init__(self):
-        self.capabilities: Dict[str, Capability] = {}
         self._initialized = False
 
         logger.info("能力编排器初始化")
@@ -150,11 +149,17 @@ class CapabilityOrchestrator:
             cls._instance = CapabilityOrchestrator()
         return cls._instance
 
-    async def reinitialize(self):
-        """重新加载所有能力（MCP/Skill 变更后调用）"""
-        self.capabilities.clear()
-        self._initialized = False
-        await self.initialize()
+    @staticmethod
+    def _table() -> Any:
+        from core.agent.capability_registry import CapabilityRegistry
+
+        return CapabilityRegistry.get_instance()
+
+    @property
+    def capabilities(self) -> Dict[str, Capability]:
+        """能力主表里能直接执行的那几类（MCP / 技能 / 节点 / 内置），每次现读，不留副本。"""
+        found = (self._item_to_capability(item) for item in self._table().list_items() if item.available)
+        return {cap.id: cap for cap in found if cap is not None}
 
     def _register_canonical_contract(
         self,
@@ -188,7 +193,6 @@ class CapabilityOrchestrator:
             mutation_source="capability_orchestrator._register_canonical_contract",
             publication_source="capability_orchestrator",
             lifecycle_event="capability_registered",
-            sync_runtime_registry=False,
         )
 
     async def _seed_static_node_contracts(self) -> None:
@@ -306,88 +310,30 @@ class CapabilityOrchestrator:
                 },
             )
 
-    @staticmethod
-    def _contract_to_compat_capability(contract: Any) -> Optional[Capability]:
-        source = getattr(contract, "source", None)
-        source_value = source.value if hasattr(source, "value") else str(source or "unknown")
-        metadata = dict(getattr(contract, "metadata", {}) or {})
-        legacy_id = str(metadata.get("legacy_capability_id") or getattr(contract, "id", getattr(contract, "name", "")))
-        legacy_name = str(metadata.get("legacy_name") or getattr(contract, "name", ""))
-        tags = list(getattr(contract, "tags", []) or [])
-        priority = int(metadata.get("priority", 5) or 5)
-        enabled = bool(getattr(contract, "enabled", getattr(contract, "available", True)))
-        description = getattr(contract, "description", "") or ""
-
-        if source_value == "mcp":
-            cap_type = CapabilityType.MCP_TOOL
-            source_id = getattr(contract, "source_id", "")
-            contract_name = getattr(contract, "name", "")
-            # Canonical MCP names are either:
-            #   - `mcp__<server_id>__<tool_name>`
-            #   - `mcp__gateway__<tool_name>`
-            # The legacy orchestrator surface keeps only `<tool_name>`.
-            if contract_name.startswith("mcp__gateway__"):
-                tool_name = contract_name.split("__", 2)[-1]
-            else:
-                tool_name = contract_name.split("__", 2)[-1]
-            return Capability(
-                id=legacy_id or getattr(contract, "name", ""),
-                name=legacy_name or tool_name or getattr(contract, "name", ""),
-                description=description,
-                type=cap_type,
-                source=source_id,
-                parameters=getattr(contract, "parameters", {}) or {},
-                tags=tags or ["mcp"],
-                priority=priority,
-                enabled=enabled,
-            )
-        if source_value == "skill":
-            return Capability(
-                id=legacy_id or f"skill_{getattr(contract, 'source_id', '')}",
-                name=legacy_name or getattr(contract, "source_id", "") or getattr(contract, "name", ""),
-                description=description,
-                type=CapabilityType.SKILL,
-                source=getattr(contract, "source_id", ""),
-                parameters=getattr(contract, "parameters", {}) or {},
-                tags=tags or ["skill"],
-                priority=priority,
-                enabled=enabled,
-            )
-        if source_value == "node":
-            return Capability(
-                id=legacy_id,
-                name=legacy_name,
-                description=description,
-                type=CapabilityType.NODE,
-                source=getattr(contract, "source_id", ""),
-                parameters=getattr(contract, "parameters", {}) or {},
-                tags=tags or ["node"],
-                priority=priority,
-                enabled=enabled,
-            )
-        if source_value == "builtin":
-            return Capability(
-                id=legacy_id,
-                name=legacy_name,
-                description=description,
-                type=CapabilityType.BUILTIN,
-                source=getattr(contract, "source_id", ""),
-                parameters=getattr(contract, "parameters", {}) or {},
-                tags=tags,
-                priority=priority,
-                enabled=enabled,
-            )
-        return None
-
-    def _refresh_capability_projection(self) -> None:
-        from core.unified.capability_resolver import get_capability_resolver
-
-        projected: Dict[str, Capability] = {}
-        for contract in get_capability_resolver().resolve_all():
-            compat = self._contract_to_compat_capability(contract)
-            if compat is not None:
-                projected[compat.id] = compat
-        self.capabilities = projected
+    @classmethod
+    def _item_to_capability(cls, item: Any) -> Optional[Capability]:
+        """主表条目 → 本类对外的旧格式；不能由本类直接执行的来源返回 None。"""
+        kind, short_name, tags = {
+            "mcp": (CapabilityType.MCP_TOOL, item.name.split("__", 2)[-1], ["mcp"]),
+            "skill": (CapabilityType.SKILL, item.source_id, ["skill"]),
+            "node": (CapabilityType.NODE, "", ["node"]),
+            "builtin": (CapabilityType.BUILTIN, "", []),
+        }.get(item.source, (None, "", []))
+        if kind is None:
+            return None
+        metadata = item.metadata or {}
+        default_id = f"skill_{item.source_id}" if kind is CapabilityType.SKILL else item.name
+        return Capability(
+            id=metadata.get("legacy_capability_id") or default_id,
+            name=metadata.get("legacy_name") or short_name or item.name,
+            description=item.description or "",
+            type=kind,
+            source=item.source_id,
+            parameters=item.parameters or {},
+            tags=list(metadata.get("contract_tags") or tags),
+            priority=int(metadata.get("priority", 5) or 5),
+            enabled=cls._table().is_enabled(item.name),
+        )
 
     async def initialize(self):
         """初始化 - 加载所有能力"""
@@ -399,23 +345,8 @@ class CapabilityOrchestrator:
         with get_network_graph_runtime().batched_persistence():  # 一百多次登记，拓扑图只落盘一次
             self._seed_builtin_contracts()
             await self._seed_static_node_contracts()
-        self._refresh_capability_projection()
         self._initialized = True
         logger.info(f"已加载 {len(self.capabilities)} 个能力")
-
-    async def _load_mcp_tools(self):
-        self._refresh_capability_projection()
-
-    async def _load_skills(self):
-        self._refresh_capability_projection()
-
-    async def _load_nodes(self):
-        await self._seed_static_node_contracts()
-        self._refresh_capability_projection()
-
-    def _load_builtins(self):
-        self._seed_builtin_contracts()
-        self._refresh_capability_projection()
 
     # ========================================================================
     # 能力发现
@@ -745,22 +676,31 @@ class CapabilityOrchestrator:
     # ========================================================================
 
     def list_capabilities(self) -> List[Dict]:
-        """列出所有能力"""
-        return [cap.to_dict() for cap in self.capabilities.values()]
+        """能力主表的全部条目：能直接执行的四类按旧格式，设备与系统动作照表里的来源列。"""
+        listed = []
+        for item in self._table().list_items():
+            cap = self._item_to_capability(item)
+            shown = cap.to_dict() if cap else {"id": item.name, "name": item.name, "description": item.description}
+            if cap is None:
+                shown |= {"type": item.source, "source": item.source_id, "parameters": item.parameters or {}}
+                shown |= {"tags": [], "priority": 5, "enabled": self._table().is_enabled(item.name)}
+            listed.append(shown | {"available": item.available})
+        return listed
+
+    def _set_enabled(self, id: str, on: bool) -> bool:
+        for item in self._table().list_items():
+            cap = self._item_to_capability(item)
+            if id in (item.name, cap.id if cap else ""):
+                return self._table().set_enabled(item.name, on)
+        return False
 
     def enable_capability(self, id: str) -> bool:
         """启用能力"""
-        if id in self.capabilities:
-            self.capabilities[id].enabled = True
-            return True
-        return False
+        return self._set_enabled(id, True)
 
     def disable_capability(self, id: str) -> bool:
-        """禁用能力"""
-        if id in self.capabilities:
-            self.capabilities[id].enabled = False
-            return True
-        return False
+        """停用能力：模型的工具表里也不再有它"""
+        return self._set_enabled(id, False)
 
 
 # ============================================================================

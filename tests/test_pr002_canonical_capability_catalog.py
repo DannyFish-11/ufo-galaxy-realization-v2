@@ -97,13 +97,13 @@ class TestCapabilityContractValidation:
     def test_device_contract_valid(self):
         from core.unified.capability_contract import validate_capability_contract
 
-        contract = _make_contract("gateway__device1__tap", source="device", source_id="device1")
+        contract = _make_contract("device__device1__tap", source="device", source_id="device1")
         validate_capability_contract(contract)
 
     def test_gateway_contract_valid(self):
         from core.unified.capability_contract import validate_capability_contract
 
-        contract = _make_contract("gateway__gw1__act", source="gateway", source_id="gw1")
+        contract = _make_contract("device__gw1__act", source="gateway", source_id="gw1")
         validate_capability_contract(contract)
 
     def test_node_contract_valid(self):
@@ -276,10 +276,10 @@ class TestCapabilityResolverNormalisation:
     def test_resolve_gateway_contract(self):
         from core.unified.capability_resolver import CapabilityResolver
 
-        item = _make_capability_item("gateway__gw1__action", source="gateway", source_id="gw1")
+        item = _make_capability_item("device__gw1__action", source="gateway", source_id="gw1")
         registry = self._make_registry_with_items([item])
         resolver = CapabilityResolver(registry=registry, cache_ttl_seconds=0)
-        contract = resolver.resolve("gateway__gw1__action")
+        contract = resolver.resolve("device__gw1__action")
         assert contract is not None
         assert contract.source.value == "gateway"
 
@@ -640,7 +640,7 @@ class TestMetadataConsistency:
         from core.unified.capability_contract import CapabilityContract, CapabilitySource
 
         contract = CapabilityContract(
-            name="gateway__dev1__tap",
+            name="device__dev1__tap",
             description="Tap on device screen",
             source=CapabilitySource.DEVICE,
             source_id="dev1",

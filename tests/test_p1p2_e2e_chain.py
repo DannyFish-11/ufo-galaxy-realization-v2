@@ -280,19 +280,19 @@ class TestFullChainE2E:
     @pytest.mark.asyncio
     async def test_intent_to_capability_to_node_dispatch(self):
         """意图 → 能力 → 节点调度的路由逻辑。"""
-        from core.capability_orchestrator import Capability, CapabilityOrchestrator, CapabilityType
+        from core.agent.capability_registry import CapabilityItem, CapabilityRegistry
+        from core.capability_orchestrator import CapabilityOrchestrator
 
         orch = CapabilityOrchestrator()
-        # Manually register a node capability
-        node_cap = Capability(
-            id="node_e2e_test",
-            name="E2E测试节点",
-            description="端到端测试用节点",
-            type=CapabilityType.NODE,
-            source="Node_04_Router",
-            tags=["node", "e2e"],
+        CapabilityRegistry.get_instance().register(
+            CapabilityItem(
+                name="node__e2e__execute",
+                description="端到端测试用节点",
+                source="node",
+                source_id="Node_04_Router",
+                metadata={"legacy_capability_id": "node_e2e_test", "legacy_name": "E2E测试节点"},
+            )
         )
-        orch.capabilities[node_cap.id] = node_cap
         orch._initialized = True
 
         with patch.object(orch, "_execute_node", new_callable=AsyncMock) as mock_node:

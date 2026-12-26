@@ -14,8 +14,7 @@ Architecture contract
     - MCP tools     → ``mcp_loader`` calls ``inject_mcp_tool()`` after loading a server
     - Skills         → ``skill_loader`` calls ``inject_skill()`` after loading a skill
     - Node caps      → ``NodeFabricRegistry`` calls ``inject_item()`` after node sync
-    - Gateway caps   → registered via ``_load_gateway()`` / ``inject_item()``
-    - Device caps    → ``core.routes.devices._sync_device_to_capability_registry()``
+    - Device caps    → ``register_device()`` (UnifiedDeviceManager calls it)
     - CapabilityBus  → **bridged automatically** (CAPABILITY_BUS_CANONICAL_BRIDGE_ACTIVE)
     - CapabilityManager → **bridged automatically** (CAPABILITY_MANAGER_CANONICAL_BRIDGE_ACTIVE)
     - AutonomousCoder → registers directly via ``inject_item()`` (canonical path)
@@ -60,7 +59,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 _BACKGROUND_TASKS: set = set()  # 事件循环只弱引用任务,这里攥着免得半路被回收
 logger = logging.getLogger("Galaxy.Agent.CapabilityRegistry")
@@ -86,6 +85,17 @@ CAPABILITY_REGISTRY_IS_CANONICAL_TRUTH_SOURCE = True
 # ──────────────────────────────────────────────────────────────────────────────
 # 数据模型
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+#: 设备登记时能声明的自治能力(metadata 里的键) → 一句说明。
+AUTONOMOUS_CAPABILITIES = {
+    "goal_execution_enabled": "设备支持高层目标执行（自然语言→端侧自主规划执行）",
+    "local_task_planning": "设备支持本地任务规划（无需服务端逐步指令）",
+    "local_ui_reasoning": "设备支持本地 UI 语义理解与推理",
+    "cross_device_coordination": "设备支持跨设备协同执行",
+    "parallel_execution_enabled": "设备支持并行任务执行",
+    "local_model_enabled": "设备搭载本地推理模型",
+}
 
 
 @dataclass
@@ -157,6 +167,7 @@ class CapabilityRegistry:
         self._last_refresh: float = 0.0
         self._refresh_interval: float = 120.0  # 2 分钟自动刷新
         self._validation_errors: list = []  # schema 校验错误记录
+        self._off: Set[str] = set()  # 人关掉的能力,重新加载来源也不会自己打开
         logger.info("CapabilityRegistry 已初始化")
 
     @classmethod
@@ -169,10 +180,14 @@ class CapabilityRegistry:
 
     def list_tools(self, source: Optional[str] = None) -> List[CapabilityItem]:
         """返回所有（或指定来源的）可用能力列表。"""
-        items = [i for i in self._items.values() if i.available]
+        items = [i for i in self._items.values() if i.available and i.name not in self._off]
         if source:
             items = [i for i in items if i.source == source]
         return items
+
+    def list_items(self) -> List[CapabilityItem]:
+        """登记过的全部条目,不可用的、关掉的也在内。"""
+        return list(self._items.values())
 
     def get(self, name: str) -> Optional[CapabilityItem]:
         """根据名称获取能力条目。"""
@@ -181,7 +196,25 @@ class CapabilityRegistry:
     def find(self, query: str) -> List[CapabilityItem]:
         """关键词搜索能力（名称 + 描述匹配）。"""
         q = query.lower()
-        return [i for i in self._items.values() if i.available and (q in i.name.lower() or q in i.description.lower())]
+        return [i for i in self.list_tools() if q in i.name.lower() or q in i.description.lower()]
+
+    def set_enabled(self, name: str, on: bool) -> bool:
+        """人开关一个能力:关掉后模型的工具表里就没有它。没登记过返回 False。"""
+        if name not in self._items:
+            return False
+        (self._off.discard if on else self._off.add)(name)
+        self._changed()
+        return True
+
+    def is_enabled(self, name: str) -> bool:
+        return name not in self._off
+
+    @staticmethod
+    def _changed() -> None:
+        """模型的工具表读 CapabilityResolver 的缓存;表一变就让它重读,不等缓存过期。"""
+        from core.unified.capability_resolver import get_capability_resolver
+
+        get_capability_resolver().invalidate_cache()
 
     # 这里曾有一个 ``find_by_system_integration_id(integration_id)`` —— 按
     # ``metadata["system_integration_id"]`` 做**反向**查找。
@@ -221,6 +254,7 @@ class CapabilityRegistry:
         if not self._validate_via_contract(item):
             return
         self._items[item.name] = item
+        self._changed()
         # PR-C04: project into CapabilityAssimilationLayer so the capability
         # graph, task graph, and network graph see this entry.
         self._assimilate_to_capability_layer(item)
@@ -325,10 +359,8 @@ class CapabilityRegistry:
 
             if source in ("gateway", "autonomous", "device"):
                 # Map device-type sources → assimilate_device
-                caps = []
-                if source == "gateway":
-                    cap_name = name.split("__")[-1] if "__" in name else name
-                    caps = [cap_name] if cap_name else []
+                # 一台设备在图里是一个点:每写一条都带上它全部的动作,否则后写的把先写的盖掉
+                caps = self.device_actions(source_id)
                 meta = dict(getattr(item, "metadata", {}) or {})
                 meta.setdefault("capability_registry_source", source)
                 meta.setdefault("capability_registry_name", name)
@@ -525,6 +557,7 @@ class CapabilityRegistry:
         if not self._validate_via_contract(item):
             return
         self._items[key] = item
+        self._changed()
         # PR-C04: project MCP tool into CapabilityAssimilationLayer
         self._assimilate_to_capability_layer(item)
         logger.debug("MCP 工具已注入能力总线: %s", key)
@@ -555,6 +588,7 @@ class CapabilityRegistry:
         if not self._validate_via_contract(item):
             return
         self._items[key] = item
+        self._changed()
         # PR-C04: project Skill into CapabilityAssimilationLayer
         self._assimilate_to_capability_layer(item)
         logger.debug("Skill 已注入能力总线: %s", key)
@@ -563,13 +597,14 @@ class CapabilityRegistry:
         """从能力总线移除一个条目（用于 MCP/Skill 卸载时清理）。"""
         removed = self._items.pop(name, None)
         if removed:
-            try:
-                from core.capability_runtime.capability_registry_runtime import CapabilityRuntimeRegistry
-
-                CapabilityRuntimeRegistry.get_instance().deregister(name, _sync_authority=False)
-            except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
+            self._changed()
             logger.debug("能力已从总线移除: %s", name)
+
+    def eject_device(self, device_id: str) -> None:
+        """设备注销:它带来的能力全部拿掉(自己声明的、网关上报的、自治的)。"""
+        for item in self.list_items():
+            if item.source_id == device_id and item.source in ("device", "gateway", "autonomous"):
+                self.eject(item.name)
 
     def inject_item(self, item: CapabilityItem) -> None:
         """
@@ -587,6 +622,7 @@ class CapabilityRegistry:
         if not self._validate_via_contract(item):
             return
         self._items[item.name] = item
+        self._changed()
         # PR-C04: project injected item into CapabilityAssimilationLayer
         self._assimilate_to_capability_layer(item)
         logger.debug("CapabilityItem injected: %s (source=%s)", item.name, item.source)
@@ -618,8 +654,7 @@ class CapabilityRegistry:
             await asyncio.gather(
                 self._load_mcp(new_items),
                 self._load_skills(new_items),
-                self._load_gateway(new_items),
-                self._load_autonomous(new_items),
+                self._load_devices(new_items),
                 return_exceptions=True,
             )
 
@@ -643,10 +678,7 @@ class CapabilityRegistry:
             new_items.update(_preserved)
             self._items = new_items
             self._last_refresh = time.monotonic()
-            # 模型的工具表读的是 CapabilityResolver 的缓存:不让它重读,这次刷新出来的要等缓存过期才看得见
-            from core.unified.capability_resolver import get_capability_resolver
-
-            get_capability_resolver().invalidate_cache()
+            self._changed()
             logger.info(
                 "CapabilityRegistry: 刷新完成，共 %d 项能力 (mcp=%d skill=%d gateway=%d autonomous=%d)",
                 len(new_items),
@@ -757,98 +789,79 @@ class CapabilityRegistry:
         except Exception as exc:
             logger.warning("Skill 能力加载失败: %s", exc)
 
-    async def _load_gateway(self, target: Dict[str, CapabilityItem]) -> None:
-        """从 UnifiedDeviceManager 加载 Gateway 设备能力（Priority A: SSOT）。"""
-        try:
-            from core.unified.device_manager import get_unified_device_manager
+    def register_device(self, device: Any) -> int:
+        """一台设备能做的事进表;返回条数。表里已经是这样的不重写。"""
+        items = self._device_items(device)
+        now = {i.name for i in items}
+        for old in self.list_items():
+            if old.source_id == device.device_id and old.source in ("gateway", "autonomous") and old.name not in now:
+                self.eject(old.name)
+        for item in items:
+            old = self._items.get(item.name)
+            if old is None or old.description != item.description:
+                self.register(item)
+        return len(items)
 
-            udm = get_unified_device_manager()
-            devices = udm.list_devices()
-            if not devices:
-                return
+    def device_items(self, device_id: str) -> List[CapabilityItem]:
+        """这台设备现在在表里的动作。"""
+        prefix = f"device__{device_id}__"
+        return [i for i in self.list_items() if i.name.startswith(prefix)]
 
-            for device in devices:
-                device_id = device.device_id
-                d_name = device.device_name or device_id
-                for cap in device.capabilities or []:
-                    key = f"gateway__{device_id}__{cap}"
-                    target[key] = CapabilityItem(
-                        name=key,
-                        description=f"[Gateway:{d_name}] 设备能力: {cap}",
-                        source="gateway",
-                        source_id=device_id,
-                        available=True,
-                        metadata={
-                            "device_name": d_name,
-                            "device_type": str(device.device_type),
-                        },
-                    )
-            logger.debug(
-                "Gateway 能力加载: %d 项",
-                sum(1 for i in target.values() if i.source == "gateway"),
-            )
-        except Exception as exc:
-            logger.warning("Gateway 能力加载失败: %s", exc)
+    def device_actions(self, device_id: str) -> List[str]:
+        """这台设备能做的事:表里的动作 + 登记时说的能力(粗的,如 camera;派活时按它挑设备)。"""
+        from core.unified.device_manager import get_unified_device_manager
 
-    async def _load_autonomous(self, target: Dict[str, CapabilityItem]) -> None:
-        """从 UnifiedDeviceManager 加载高层自治能力（Priority C）。
+        device = get_unified_device_manager().get_device(device_id)
+        said = [str(c).strip() for c in (device.capabilities if device else None) or []]
+        prefix = len(f"device__{device_id}__")
+        return list(dict.fromkeys([*(i.name[prefix:] for i in self.device_items(device_id)), *filter(None, said)]))
 
-        自治能力由设备在注册时通过 metadata 声明，例如：
-          metadata.goal_execution_enabled = true
-          metadata.local_task_planning = true
-          metadata.local_ui_reasoning = true
-          metadata.cross_device_coordination = true
-          metadata.parallel_execution_enabled = true
+    def _device_items(self, device: Any) -> List[CapabilityItem]:
+        """设备登记时说的能力 + 自治能力(metadata 里声明的)。
+
+        设备后来自己报过动作单的(capability_report),以那份为准:登记时的粗略能力不再往里添 ——
+        人在手机上收回的动作,不能下一轮对话又冒出来。
         """
-        _AUTONOMOUS_CAPABILITY_KEYS = (
-            "goal_execution_enabled",
-            "local_task_planning",
-            "local_ui_reasoning",
-            "cross_device_coordination",
-            "parallel_execution_enabled",
-            "local_model_enabled",
-        )
-        _AUTONOMOUS_DESCRIPTIONS = {
-            "goal_execution_enabled": "设备支持高层目标执行（自然语言→端侧自主规划执行）",
-            "local_task_planning": "设备支持本地任务规划（无需服务端逐步指令）",
-            "local_ui_reasoning": "设备支持本地 UI 语义理解与推理",
-            "cross_device_coordination": "设备支持跨设备协同执行",
-            "parallel_execution_enabled": "设备支持并行任务执行",
-            "local_model_enabled": "设备搭载本地推理模型",
-        }
+        did = device.device_id
+        info = {"device_name": device.device_name or did, "device_type": str(device.device_type)}
+        reported = [i for i in self.device_items(did) if (i.metadata or {}).get("exec_mode")]
+        caps = [c if isinstance(c, str) else str((c or {}).get("name") or "") for c in device.capabilities or []]
+        items = reported or [
+            CapabilityItem(
+                name=f"device__{did}__{cap}",
+                description=f"[Gateway:{info['device_name']}] 设备能力: {cap}",
+                source="gateway",
+                source_id=did,
+                available=True,
+                metadata=dict(info),
+            )
+            for cap in dict.fromkeys(c.strip() for c in caps)
+            if cap
+        ]
+        meta = device.metadata or {}
+        return items + [
+            CapabilityItem(
+                name=f"autonomous__{did}__{key}",
+                description=f"[Autonomous:{info['device_name']}] {said}",
+                source="autonomous",
+                source_id=did,
+                available=True,
+                metadata={"device_id": did, **info, "capability_key": key},
+            )
+            for key, said in AUTONOMOUS_CAPABILITIES.items()
+            if meta.get(key)
+        ]
+
+    async def _load_devices(self, target: Dict[str, CapabilityItem]) -> None:
+        """设备名册(UnifiedDeviceManager)里的每一台;表里已有的原样留着(带着在线状态和设备给的说明)。"""
         try:
             from core.unified.device_manager import get_unified_device_manager
 
-            udm = get_unified_device_manager()
-            devices = udm.list_devices()
-
-            for device in devices:
-                meta = device.metadata or {}
-                for cap_key in _AUTONOMOUS_CAPABILITY_KEYS:
-                    if meta.get(cap_key):
-                        key = f"autonomous__{device.device_id}__{cap_key}"
-                        target[key] = CapabilityItem(
-                            name=key,
-                            description=(
-                                f"[Autonomous:{device.device_name}] "
-                                f"{_AUTONOMOUS_DESCRIPTIONS.get(cap_key, cap_key)}"
-                            ),
-                            source="autonomous",
-                            source_id=device.device_id,
-                            available=True,
-                            metadata={
-                                "device_id": device.device_id,
-                                "device_name": device.device_name,
-                                "device_type": str(device.device_type),
-                                "capability_key": cap_key,
-                            },
-                        )
-            logger.debug(
-                "Autonomous 能力加载: %d 项",
-                sum(1 for i in target.values() if i.source == "autonomous"),
-            )
+            for device in get_unified_device_manager().list_devices():
+                for item in self._device_items(device):
+                    target[item.name] = self._items.get(item.name) or item
         except Exception as exc:
-            logger.warning("Autonomous 能力加载失败: %s", exc)
+            logger.warning("设备能力加载失败: %s", exc)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

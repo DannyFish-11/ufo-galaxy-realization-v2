@@ -239,7 +239,7 @@ class TestDeviceRegistrationVisible:
 
         # 构造一个包含设备能力的 mock DeviceRegistry
         # 新契约:device_id 在记录【内部】(收口后 devices 是记录列表,不再以
-        # dict 键当 id;缺 device_id 会注册成 "gateway____cap" 空 id 键——本测试
+        # dict 键当 id;缺 device_id 会注册成 "device____cap" 空 id 键——本测试
         # 此前基线红的根因)。
         mock_device = {
             "device_id": "device_001",

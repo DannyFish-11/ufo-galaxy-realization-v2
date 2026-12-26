@@ -5,6 +5,7 @@ Node 27: SmartHome - 智能家居控制服务节点
 支持 Home Assistant 直连（长尾厂商如 Tuya 经 HA 集成桥接），并提供本地
 in-memory 设备回退。
 """
+
 import logging
 import os
 from datetime import datetime
@@ -18,6 +19,7 @@ from nodes.common.cors_config import get_cors_origins
 
 try:
     import httpx
+
     HTTPX_AVAILABLE = True
 except ImportError:
     HTTPX_AVAILABLE = False
@@ -67,6 +69,7 @@ _require = action_guard("Node_27_SmartHome")
 
 # ─── 工具函数 ─────────────────────────────────────────────────────────────────
 
+
 def _ha_headers() -> Dict[str, str]:
     return {
         "Authorization": f"Bearer {HA_TOKEN}",
@@ -105,9 +108,7 @@ async def _ha_post(path: str, payload: Dict[str, Any]) -> Any:
     _require_ha()
     stats["ha_calls"] += 1
     async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"{HA_URL}/api{path}", headers=_ha_headers(), json=payload, timeout=15.0
-        )
+        response = await client.post(f"{HA_URL}/api{path}", headers=_ha_headers(), json=payload, timeout=15.0)
     if response.status_code >= 400:
         stats["error_count"] += 1
         raise HTTPException(
@@ -118,6 +119,7 @@ async def _ha_post(path: str, payload: Dict[str, Any]) -> Any:
 
 
 # ─── 请求模型 ────────────────────────────────────────────────────────────────
+
 
 class RegisterDeviceRequest(BaseModel):
     device_id: str
@@ -145,6 +147,7 @@ class HACallRequest(BaseModel):
 
 
 # ─── 端点 ─────────────────────────────────────────────────────────────────────
+
 
 @app.get("/health")
 async def health():
@@ -236,11 +239,18 @@ async def control_device(request: ControlDeviceRequest):
         action_map = {
             "on": ("homeassistant", "turn_on"),
             "off": ("homeassistant", "turn_off"),
+            "turn_on": ("homeassistant", "turn_on"),
+            "turn_off": ("homeassistant", "turn_off"),
             "toggle": ("homeassistant", "toggle"),
             "set_brightness": ("light", "turn_on"),
-            "set_temperature": ("climate", "set_temperature"),
+            "set_temperature": (
+                "water_heater" if request.device_id.startswith("water_heater.") else "climate",
+                "set_temperature",
+            ),
         }
-        domain_service = action_map.get(request.action)
+        kind = request.device_id.split(".", 1)[0]
+        named = kind.isidentifier() and request.action.isidentifier()  # 要拼进网址,只收名字
+        domain_service = action_map.get(request.action) or ((kind, request.action) if named else None)
         if domain_service:
             domain, service = domain_service
             payload: Dict[str, Any] = {"entity_id": request.device_id}
@@ -271,7 +281,13 @@ async def control_device(request: ControlDeviceRequest):
     device["state"]["last_action"] = request.action
     device["state"]["updated_at"] = datetime.now().isoformat()
 
-    return {"success": True, "device_id": request.device_id, "action": request.action, "state": device["state"], "source": "in_memory"}
+    return {
+        "success": True,
+        "device_id": request.device_id,
+        "action": request.action,
+        "state": device["state"],
+        "source": "in_memory",
+    }
 
 
 @app.get("/scenes")
@@ -295,7 +311,12 @@ async def trigger_scene(request: TriggerSceneRequest):
             status_code=404,
             detail={"error": f"Scene '{request.scene_id}' not found", "success": False},
         )
-    return {"success": True, "scene_id": request.scene_id, "triggered_at": datetime.now().isoformat(), "source": "in_memory"}
+    return {
+        "success": True,
+        "scene_id": request.scene_id,
+        "triggered_at": datetime.now().isoformat(),
+        "source": "in_memory",
+    }
 
 
 @app.post("/ha/call")
@@ -318,6 +339,7 @@ async def ha_states():
 
 
 # ─── 融合入口服务(fusion_entry 统一调用) ────────────────────────────────────
+
 
 def _reload_ha_config() -> None:
     global HA_URL, HA_TOKEN
@@ -367,22 +389,22 @@ class SmartHomeService:
                     "online": st.get("state") not in ("unavailable", "unknown"),
                     "registered_at": datetime.now().isoformat(),
                 }
-            return {"success": True, "source": "home_assistant",
-                    "devices": list(_devices.values()), "count": len(_devices)}
-        return {"success": True, "source": "in_memory",
-                "devices": list(_devices.values()), "count": len(_devices)}
+            return {
+                "success": True,
+                "source": "home_assistant",
+                "devices": list(_devices.values()),
+                "count": len(_devices),
+            }
+        return {"success": True, "source": "in_memory", "devices": list(_devices.values()), "count": len(_devices)}
 
     async def devices(self) -> Dict[str, Any]:
         _reload_ha_config()
         return await list_devices()
 
-    async def control(self, device_id: str, action: str,
-                      params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def control(self, device_id: str, action: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         _reload_ha_config()
         try:
-            return await control_device(
-                ControlDeviceRequest(device_id=device_id, action=action, params=params or {})
-            )
+            return await control_device(ControlDeviceRequest(device_id=device_id, action=action, params=params or {}))
         except HTTPException as exc:
             return _http_exc_to_dict(exc)
 
@@ -393,14 +415,12 @@ class SmartHomeService:
         except HTTPException as exc:
             return _http_exc_to_dict(exc)
 
-    async def ha_call(self, domain: str, service: str,
-                      entity_id: Optional[str] = None,
-                      data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def ha_call(
+        self, domain: str, service: str, entity_id: Optional[str] = None, data: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         _reload_ha_config()
         try:
-            return await ha_call(
-                HACallRequest(domain=domain, service=service, entity_id=entity_id, data=data or {})
-            )
+            return await ha_call(HACallRequest(domain=domain, service=service, entity_id=entity_id, data=data or {}))
         except HTTPException as exc:
             return _http_exc_to_dict(exc)
 
@@ -414,4 +434,5 @@ class SmartHomeService:
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=PORT)

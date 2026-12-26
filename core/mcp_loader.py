@@ -453,10 +453,7 @@ class MCPLoader:
             server = self.servers.get(server_id)
             if not server:
                 return
-            from core.capability_bus import get_capability_bus
-
             reg = CapabilityRegistry.get_instance()
-            bus = get_capability_bus()
             for tool in getattr(server, "tools", []):
                 reg.inject_mcp_tool(
                     server_id=server_id,
@@ -465,8 +462,6 @@ class MCPLoader:
                     parameters=tool.inputSchema or {},
                     server_name=server.name,
                 )
-                # 统一能力总线里同样登记（此前那里只有技能与设备，MCP 工具缺席）
-                bus.register_mcp_tool(server_id, tool.name, tool.description, schema=tool.inputSchema or {})
             logger.info(
                 "MCP 服务器 %s (%s) 的 %d 个工具已注入能力总线",
                 server.name,
@@ -480,13 +475,10 @@ class MCPLoader:
         """从能力总线移除 MCP 服务器的所有工具。"""
         try:
             from core.agent.capability_registry import CapabilityRegistry
-            from core.capability_bus import get_capability_bus
 
             reg = CapabilityRegistry.get_instance()
-            bus = get_capability_bus()
             for tool in getattr(server, "tools", []):
                 reg.eject(f"mcp__{server_id}__{tool.name}")
-                bus.unregister(f"mcp__{server_id}__{tool.name}")
             logger.info("MCP 服务器 %s 的工具已从能力总线移除", server_id)
         except Exception as exc:
             logger.debug("MCP 工具从能力总线移除失败: %s", exc)

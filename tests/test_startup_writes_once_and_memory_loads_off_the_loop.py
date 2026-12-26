@@ -6,7 +6,7 @@ import core.memory.unified as unified
 import core.network_graph_runtime as graph
 
 
-def test_loading_the_saved_capabilities_writes_the_graph_once(tmp_path, monkeypatch):
+def test_loading_the_saved_list_registers_nothing(tmp_path, monkeypatch):
     from core.capability_manager import CapabilityManager
 
     names = [f"cap_{i}_{tmp_path.name}" for i in range(20)]
@@ -17,7 +17,11 @@ def test_loading_the_saved_capabilities_writes_the_graph_once(tmp_path, monkeypa
     monkeypatch.setattr(graph, "write_json_atomically", lambda path, payload: writes.append(path))
     manager = CapabilityManager(config_dir=tmp_path)
     assert set(names) <= set(manager.capabilities)
-    assert len(writes) == 1
+    assert writes == []
+    from core.agent.capability_registry import CapabilityRegistry
+
+    # 上次存盘的清单不是现在的能力;搬进主表会让每个节点以「不可用」多占一条
+    assert not [n for n in names if CapabilityRegistry.get_instance().get(n)]
 
 
 def test_asking_whether_memory_is_on_does_not_build_it(monkeypatch):

@@ -134,27 +134,25 @@ class TestTierPersistence:
 
 
 class TestModalityBridge:
-    def test_A_tier_listens_via_asr_bridge(self, monkeypatch):
+    def test_A_tier_speaks_via_tts_bridge(self, monkeypatch):
         # 状态文件已由 autouse fixture 隔离补丁,这里直接用。
         mc.save_tier("A")
-        from core.modality_bridge import resolve_audio_in, resolve_audio_out
+        from core.modality_bridge import resolve_audio_out
 
-        assert resolve_audio_in() == "asr_bridge"  # Ollama 不管原生音频 → 桥
         assert resolve_audio_out() == "tts_bridge"
 
     def test_native_audio_gate_off_stays_bridge_even_for_B(self, monkeypatch):
         mc.save_tier("B")
         monkeypatch.setenv("GALAXY_NATIVE_AUDIO", "0")
-        from core.modality_bridge import resolve_audio_in
+        from core.modality_bridge import resolve_audio_out
 
-        assert resolve_audio_in() == "asr_bridge"  # 不自欺：服务层没接就走桥
+        assert resolve_audio_out() == "tts_bridge"  # 不自欺：服务层没接就走桥
 
     def test_native_audio_gate_on_enables_native_for_B(self, monkeypatch):
         mc.save_tier("B")
         monkeypatch.setenv("GALAXY_NATIVE_AUDIO", "1")
-        from core.modality_bridge import resolve_audio_in, resolve_audio_out
+        from core.modality_bridge import resolve_audio_out
 
-        assert resolve_audio_in() == "native"
         assert resolve_audio_out() == "native"
 
     def test_transcribe_empty_returns_none(self):

@@ -94,21 +94,14 @@ class TestExtensionsReachTheCapabilityBus:
         finally:
             loader.servers.pop("probe-srv", None)
 
-    @pytest.mark.asyncio
-    async def test_load_or_unload_refreshes_the_orchestrator_and_skill_registry(self, monkeypatch):
-        import core.capability_orchestrator as co
+    def test_an_unloaded_skill_leaves_the_skill_registry(self, monkeypatch):
         from core.routes import protocols
         from core.skill_registry import get_skill_registry
 
-        refreshed, removed = [], []
-
-        async def _reinit():
-            refreshed.append(1)
-
-        monkeypatch.setattr(co.capability_orchestrator, "reinitialize", _reinit)
-        monkeypatch.setattr(get_skill_registry(), "unregister_skill", lambda name: removed.append(name))
-        await protocols._capabilities_changed(removed_skill="gone-skill")
-        assert refreshed == [1] and removed == ["gone-skill"]
+        removed = []
+        monkeypatch.setattr(get_skill_registry(), "unregister_skill", removed.append)
+        protocols._forget_skill("gone-skill")
+        assert removed == ["gone-skill"]
 
     def test_scheduler_execute_code_tool_comes_from_the_executor(self):
         from core.safe_executor import SafeExecutor

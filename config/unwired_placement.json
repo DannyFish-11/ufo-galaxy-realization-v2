@@ -41,12 +41,6 @@
     "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
-  "core/capability_bus.py": {
-   "CapabilityBusRole.from_tool_name": [
-    "object",
-    "随下面的 register_* 一起：登记时按工具名推断角色"
-   ]
-  },
   "core/capability_enforcement_hardener.py": {
    "audit_capability_override": [
     "delete",

@@ -359,14 +359,16 @@ async def _remove(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
 
 
 async def _invoke_home_assistant(d: Any, action: str, params: Dict[str, Any], session_id: str) -> Dict[str, Any]:
-    from core.smart_home_tools import CONTROL_ACTIONS, dispatch_home_tool
+    from core.smart_home_tools import device_actions, dispatch_home_tool
 
     entity = str((d.metadata or {}).get("ha_entity_id") or d.device_id.removeprefix("ha_"))
     if entity.startswith("scene.") or action in ("activate", "scene"):
         return await dispatch_home_tool("scene", {"scene": entity}, session_id=session_id)
+    if action == "read_state":
+        return await dispatch_home_tool("devices", {"query": entity}, session_id=session_id)
     act = {"turn_on": "on", "turn_off": "off"}.get(action, action)
-    if act not in CONTROL_ACTIONS:
-        return {"success": False, "error": f"经 Home Assistant 的设备支持:{', '.join(CONTROL_ACTIONS)}"}
+    if action not in device_actions(entity) and act not in ("on", "off"):
+        return {"success": False, "error": f"这个设备能做的是:{', '.join(device_actions(entity))}"}
     return await dispatch_home_tool(
         "control", {"device": entity, "action": act, "params": params}, session_id=session_id
     )

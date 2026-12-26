@@ -16,14 +16,16 @@ import pytest
 
 from tests.conftest import GALAXY_TEST_API_TOKEN  # noqa: E402
 
+from tests.register_device import leave_no_devices  # noqa: F401 — 本文件每条测试后清设备名册
+
 _AUTH_HEADERS = {"Authorization": f"Bearer {GALAXY_TEST_API_TOKEN}"}  # 这些用例扮演面板 / 主人:写接口要令牌
 
 
 def _reset_udm():
     """重置 UnifiedDeviceManager 单例，确保测试隔离。"""
-    from core.unified import device_manager as _udm_mod
+    from core.unified.device_manager import reset_unified_device_manager
 
-    _udm_mod.UnifiedDeviceManager._instance = None
+    reset_unified_device_manager()
 
 
 def _reset_cap_registry():
@@ -612,11 +614,7 @@ class TestRESTRegistrationWritesToUDM:
         """REST 注册后，CapabilityRegistry 应能看到设备能力。"""
         _reset_udm()
         _reset_cap_registry()
-        from core.unified.device_manager import get_unified_device_manager
-
-        udm = get_unified_device_manager()
-
-        from core.routes.devices import _sync_device_to_capability_registry
+        from tests.register_device import register_device
 
         device_info = {
             "device_id": "cap_reg_test_01",
@@ -625,11 +623,8 @@ class TestRESTRegistrationWritesToUDM:
             "capabilities": ["screen", "keyboard"],
         }
 
-        # 先手动同步到 UDM（模拟注册流程）
-        udm.register_device_from_dict("cap_reg_test_01", device_info)
-
         # 调用能力同步
-        count = _sync_device_to_capability_registry(device_info)
+        count = register_device(device_info)
         assert count >= 2, "至少应同步 screen 和 keyboard 两个能力"
 
         from core.agent.capability_registry import CapabilityRegistry

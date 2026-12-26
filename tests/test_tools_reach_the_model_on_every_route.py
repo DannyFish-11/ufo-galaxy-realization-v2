@@ -78,13 +78,12 @@ def _upstream(monkeypatch, has_responses):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("call", ["chat", "chat_cascade"])
-async def test_tools_arrive_over_responses_when_the_model_needs_it(monkeypatch, router, call):
+async def test_tools_arrive_over_responses_when_the_model_needs_it(monkeypatch, router):
     up = _upstream(monkeypatch, has_responses=True)
     monkeypatch.setattr(router, "_cost_ordered_ladder", lambda *_a, **_k: [("openai", "gpt-6-astra")])
     from core.llm_types import TaskType
 
-    await getattr(router, call)(ASK, task_type=TaskType.REASONING, tools=TOOLS)
+    await router.chat(ASK, task_type=TaskType.REASONING, tools=TOOLS)
     assert up.sent and up.sent[-1] == ("/responses", "gpt-6-astra", 1), up.sent
 
 

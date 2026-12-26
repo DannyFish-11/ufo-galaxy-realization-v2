@@ -263,7 +263,7 @@ class TestCrossModuleConsistency:
 
         # 直接注入模拟 gateway 能力（不依赖 UDM 异步刷新）
         item = CapabilityItem(
-            name="gateway__dev-001__screen",
+            name="device__dev-001__screen",
             description="[Gateway:dev-001] 设备能力: screen",
             source="gateway",
             source_id="dev-001",
@@ -272,7 +272,7 @@ class TestCrossModuleConsistency:
         reg.inject_item(item)
 
         results = reg.find("screen")
-        assert any(r.name == "gateway__dev-001__screen" for r in results)
+        assert any(r.name == "device__dev-001__screen" for r in results)
 
     def test_eject_removes_item(self) -> None:
         from core.agent.capability_registry import CapabilityItem, CapabilityRegistry

@@ -36,10 +36,58 @@ logger = logging.getLogger("Galaxy.SmartHomeTools")
 
 NODE_ID = "Node_27_SmartHome"
 
-#: Node_27 在 HA 模式下认识的动作(nodes/Node_27_SmartHome/main.py control_device 的 action_map)。
-CONTROL_ACTIONS = ("on", "off", "toggle", "set_brightness", "set_temperature")
+_POWER = {"turn_on": "打开", "turn_off": "关掉", "toggle": "切换"}
 
-_ACTION_WORDS = {"on": "打开", "off": "关掉", "toggle": "切换", "set_brightness": "调亮度", "set_temperature": "调温度"}
+#: Home Assistant 里算「家里的设备」的种类,和每种能做的动作(说明里带上要给的参数)。
+#: 动作名就是 HA 的服务名,节点照 ``<种类>/<动作>`` 发过去;新种类、新动作在这里加一行就行。
+#: 不在这里的(太阳、区域、人、自动化、对话……)不是设备,不进设备列表。
+DEVICE_ACTIONS: Dict[str, Dict[str, str]] = {
+    "light": {**_POWER, "set_brightness": "调亮度(brightness_pct 0–100)"},
+    "switch": _POWER,
+    "fan": {**_POWER, "set_percentage": "调风速(percentage 0–100)"},
+    "humidifier": {**_POWER, "set_humidity": "调湿度(humidity 0–100)"},
+    "siren": _POWER,
+    "climate": {**_POWER, "set_temperature": "调温度(temperature)"},
+    "water_heater": {**_POWER, "set_temperature": "调温度(temperature)"},
+    "cover": {
+        "open_cover": "拉开",
+        "close_cover": "拉上",
+        "stop_cover": "停住",
+        "set_cover_position": "调开合(position 0–100)",
+    },
+    "valve": {"open_valve": "打开", "close_valve": "关上"},
+    "lock": {"lock": "锁上", "unlock": "开锁"},
+    "media_player": {
+        **_POWER,
+        "media_play": "播放",
+        "media_pause": "暂停",
+        "media_next_track": "下一首",
+        "volume_set": "调音量(volume_level 0–1)",
+    },
+    "vacuum": {"start": "开始清扫", "stop": "停下", "return_to_base": "回去充电"},
+    "scene": {"activate": "启动场景"},
+    "script": {"run": "运行"},
+    "sensor": {},
+    "binary_sensor": {},
+    "camera": {},
+}
+
+#: 不分种类的短名(手表、旧提示词在用) → 上表里的名字。
+_SHORT = {"on": "turn_on", "off": "turn_off", "run": "turn_on"}
+
+CONTROL_ACTIONS = ("on", "off") + tuple(
+    dict.fromkeys(a for acts in DEVICE_ACTIONS.values() for a in acts if a not in ("turn_on", "turn_off", "activate"))
+)
+
+#: 动作 → 一句说明(设备卡、审批那一问共用)。
+ACTION_WORDS: Dict[str, str] = {a: w for acts in DEVICE_ACTIONS.values() for a, w in acts.items()}
+
+
+def device_actions(entity_id: str) -> List[str]:
+    """这个 HA 实体能做的动作;只能读状态的给 read_state,不是设备返回空表。"""
+    acts = DEVICE_ACTIONS.get(entity_id.split(".", 1)[0])
+    return [] if acts is None else list(acts) or ["read_state"]
+
 
 #: 一次列给模型的设备上限。HA 里常有几百个实体(传感器、更新项……),全塞进上下文没有意义。
 MAX_LISTED = 80
@@ -58,7 +106,8 @@ HOME_BUILTIN_TOOLS: List[Dict[str, Any]] = [
             "description": (
                 "List smart-home devices (lights, switches, climate, covers, scenes…) from Home Assistant, "
                 "with their current state. Call this first to find the entity_id of the device the user means "
-                "(match on the friendly name, e.g. '客厅灯'). Optional 'query' filters by name or entity_id."
+                "(match on the friendly name, e.g. '客厅灯'). Optional 'query' filters by name or entity_id, and also "
+                "finds what is not a device (weather, sun, who is home…)."
             ),
             "parameters": {
                 "type": "object",
@@ -71,7 +120,8 @@ HOME_BUILTIN_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": "home__control",
             "description": (
-                "Turn a smart-home device on/off/toggle, or set brightness/temperature. 'device' is the "
+                "Operate a smart-home device: on/off/toggle, brightness, temperature, open or close covers, "
+                "lock/unlock, media playback, vacuum. 'device' is the "
                 "entity_id from home__devices (e.g. 'light.living_room'); a friendly name also works when it "
                 "matches exactly one device. The user may be asked to approve on their watch first."
             ),
@@ -84,7 +134,8 @@ HOME_BUILTIN_TOOLS: List[Dict[str, Any]] = [
                         "type": "object",
                         "description": (
                             "Extra service data, e.g. {'brightness_pct': 40} for set_brightness, "
-                            "{'temperature': 24} for set_temperature."
+                            "{'temperature': 24} for set_temperature, {'position': 50} for set_cover_position, "
+                            "{'volume_level': 0.3} for volume_set."
                         ),
                     },
                 },
@@ -147,6 +198,10 @@ async def _states() -> Dict[str, Any]:
     return {"success": True, "devices": devices}
 
 
+def _only_devices(entities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [e for e in entities if device_actions(e["entity_id"])]
+
+
 def _filter(devices: List[Dict[str, Any]], query: str) -> List[Dict[str, Any]]:
     q = query.strip().lower()
     if not q:
@@ -160,7 +215,10 @@ async def _resolve_entity(device: str) -> Dict[str, Any]:
     if dev.startswith("ha_") and "." in dev:  # 设备列表里 HA 实体的 device_id 形如 ha_<entity_id>
         dev = dev[3:]
     if "." in dev:
-        return {"success": True, "entity_id": dev, "name": dev}
+        from core.unified.device_manager import get_unified_device_manager
+
+        known = get_unified_device_manager().get_device(f"ha_{dev}")  # 问人时说「开锁 大门」,不说 lock.door
+        return {"success": True, "entity_id": dev, "name": known.device_name if known else dev}
     listed = await _states()
     if not listed["success"]:
         return listed
@@ -195,7 +253,8 @@ async def dispatch_home_tool(action: str, arguments: Dict[str, Any], *, session_
         listed = await _states()
         if not listed["success"]:
             return listed
-        found = _filter(listed["devices"], str(args.get("query") or ""))
+        query = str(args.get("query") or "")
+        found = _filter(listed["devices"], query) if query.strip() else _only_devices(listed["devices"])
         return {
             "success": True,
             "count": len(found),
@@ -216,8 +275,13 @@ async def dispatch_home_tool(action: str, arguments: Dict[str, Any], *, session_
         target = await _resolve_entity(str(args.get("device") or ""))
         if not target["success"]:
             return target
-        params = {"device_id": target["entity_id"], "action": act, "params": dict(args.get("params") or {})}
-        out = await _invoke_asking("control", params, f"{_ACTION_WORDS[act]} {target['name']}")
+        service, can = _SHORT.get(act, act), DEVICE_ACTIONS.get(target["entity_id"].split(".", 1)[0], _POWER)
+        starts = service == "turn_on" and ("activate" in can or "run" in can)  # 场景、脚本:「打开」就是启动它
+        if act not in can and service not in can and not starts:
+            return {"success": False, "error": f"{target['name']} 能做的是:{', '.join(can) or '只能读状态'}"}
+        params = {"device_id": target["entity_id"], "action": service, "params": dict(args.get("params") or {})}
+        word = (can.get(act) or can.get(service) or "启动").split("(")[0]
+        out = await _invoke_asking("control", params, f"{word} {target['name']}")
         if out["success"]:
             out["entity_id"] = target["entity_id"]
         return out

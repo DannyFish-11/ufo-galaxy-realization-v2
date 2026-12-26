@@ -297,7 +297,7 @@ _REAL_X = all(shutil.which(t) for t in ("Xvfb", "xdotool", "scrot", "xclip"))
 
 
 @pytest.fixture
-def xvfb(monkeypatch):
+def xvfb(monkeypatch, tmp_path):
     if not _REAL_X:
         pytest.skip("本机没有 Xvfb / xdotool / scrot / xclip")
     xlib = pytest.importorskip("Xlib.display")
@@ -307,6 +307,9 @@ def xvfb(monkeypatch):
     )
     time.sleep(1.0)
     monkeypatch.setenv("DISPLAY", disp)
+    # 这台 Xvfb 不要钥匙;指到一份空的,免得有没有 ~/.Xauthority 决定测试过不过
+    (tmp_path / "xauth").touch()
+    monkeypatch.setenv("XAUTHORITY", str(tmp_path / "xauth"))
     try:
         yield xlib.Display(disp)
     finally:

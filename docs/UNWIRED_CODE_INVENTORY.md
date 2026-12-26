@@ -256,7 +256,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 <!-- BEGIN GENERATED: scripts/unwired_inventory.py --write -->
 
-未接线公开能力 **217** 条，分布在 **123** 个文件。
+未接线公开能力 **217** 条，分布在 **122** 个文件。
 
 | 维度 | 数 |
 |---|---|
@@ -270,13 +270,13 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 角色 | 合计 | 其中只有测试引用 | 其中连测试都没有 |
 |---|---|---|---|
 | 测试复位钩子 | 5 | 5 | 0 |
-| 序列化/转换 | 14 | 8 | 6 |
+| 序列化/转换 | 13 | 7 | 6 |
 | 事件回调 | 3 | 3 | 0 |
 | 判定谓词 | 51 | 44 | 7 |
 | 只读查询 | 36 | 31 | 5 |
 | 计算/构造 | 23 | 21 | 2 |
 | 动作/变更 | 82 | 51 | 31 |
-| 其他 | 3 | 3 | 0 |
+| 其他 | 4 | 4 | 0 |
 
 ### 按用途
 
@@ -289,8 +289,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 架构治理：权威声明、边界断言与自检 | 13 | 12 | 1 | 8 |
 | 多设备编组、协同网络与拓扑 | 21 | 15 | 6 | 15 |
 | 设备与节点：注册、发现、连接、通信、传输 | 25 | 13 | 12 | 12 |
-| 能力、模型与执行路由 | 28 | 22 | 6 | 16 |
-| 智能体、认知与记忆 | 23 | 19 | 4 | 14 |
+| 能力、模型与执行路由 | 27 | 21 | 6 | 15 |
+| 智能体、认知与记忆 | 24 | 20 | 4 | 14 |
 | 语音、桌面在场与感知 | 9 | 9 | 0 | 7 |
 | 配置、启动、安全、扩展与通用基础件 | 14 | 9 | 5 | 8 |
 
@@ -319,8 +319,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 架构治理：权威声明、边界断言与自检 | 0 | 0 | 2 | 11 | 0 | 0 | 0 | 13 |
 | 多设备编组、协同网络与拓扑 | 6 | 0 | 1 | 12 | 0 | 0 | 2 | 21 |
 | 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 2 | 16 | 0 | 0 | 1 | 25 |
-| 能力、模型与执行路由 | 0 | 0 | 5 | 23 | 0 | 0 | 0 | 28 |
-| 智能体、认知与记忆 | 0 | 0 | 1 | 22 | 0 | 0 | 0 | 23 |
+| 能力、模型与执行路由 | 0 | 0 | 5 | 22 | 0 | 0 | 0 | 27 |
+| 智能体、认知与记忆 | 0 | 0 | 1 | 23 | 0 | 0 | 0 | 24 |
 | 语音、桌面在场与感知 | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 9 |
 | 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
 
@@ -373,8 +373,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `CanonicalTaskRuntime.list_allocation_records`：分配记录的只读列举；测试靠它核对落盘与重载
 - `core/capability_assimilation.py`
   - `CapabilityAssimilationLayer.mark_stale_if_expired`：按心跳年龄判 STALE 需要真实的心跳来源：本机 MCP / 技能提供方、启动器节点从不往同化层发心跳，直接按时扫会在 60 秒后把它们全判 STALE（query_routable_executors 只认 ONLINE，路由随之失效）。设备的离线已经经 UDM 的在线翻转写进同化层（core/unified/presence_fanout.py）。等这些提供方有了心跳再挂进 core/periodic_maintenance.py
-- `core/capability_bus.py`
-  - `CapabilityBusRole.from_tool_name`：随下面的 register_* 一起：登记时按工具名推断角色
 - `core/capability_graph_selection.py`
   - `explain_selection`：选路解释的人话生成器，操作者检查端点目前只给结构化选路结果；要人话时由调用方直接调它（有测试钉住输出）
 - `core/capability_network_bridge.py`
@@ -387,8 +385,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `CapabilityPreference.has_preference`：值对象上的判断方法，随 capability_runtime 这一对象被消费时一起用
 - `core/cognitive/cognitive_activation_budget.py` — `ActivationBudget.is_narrow`、`ActivationBudget.is_moderate`、`ActivationBudget.is_broad`：值对象判定方法，随 kernel/execution_planner 读预算时用
 - `core/cognitive/cognitive_execution_policy.py` — `CognitiveExecutionHint.is_manifest`、`CognitiveExecutionHint.is_liminal`、`CognitiveExecutionHint.is_passive`：值对象判定方法（is_liminal / is_manifest / is_passive），调用方目前直接比枚举
-- `core/cognitive/liminal_dynamics.py`
-  - `LiminalDynamics.can_transition_to_manifest`：can_transition_to_manifest 刻意不接，理由与实测写在 core/cognitive/state_interpreter.py::_apply_hysteresis 的 docstring：驻留闸在转移那一刻分不出「越界后会掉回来」和「越界是对的」，会把分数稳定高的请求一起压成 planning/0.6。阈值调整与转移记账两半已接；驻留闸的取值域留在配置 cognitive_liminal_min_dwell_s，等有能区分两种情形的判据再开
+- `core/cognitive/liminal_dynamics.py` — `LiminalDynamics.can_transition_to_manifest`、`LiminalDynamics.state_dict`：can_transition_to_manifest 刻意不接，理由与实测写在 core/cognitive/state_interpreter.py::_apply_hysteresis 的 docstring：驻留闸在转移那一刻分不出「越界后会掉回来」和「越界是对的」，会把分数稳定高的请求一起压成 planning/0.6。阈值调整与转移记账两半已接；驻留闸的取值域留在配置 cognitive_liminal_min_dwell_s，等有能区分两种情形的判据再开
 - `core/cognitive/long_term_memory.py`
   - `LongTermMemory.retrieve_entry`：单条取回，随长期记忆被按 id 读取时用
 - `core/cognitive/memory_bias_layer.py` — `MemoryBias.is_continuity`、`MemoryBias.is_retrieval`、`MemoryBias.is_novelty`：值对象判定方法，随 execution_planner 消费偏置时用
@@ -528,16 +525,16 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 |---|---|---|
 | `core/（其余单文件）` | 40 | 28 |
 | `core/android_*` | 20 | 13 |
-| `core/cognitive/` | 13 | 6 |
+| `core/cognitive/` | 14 | 6 |
 | `galaxy_gateway/` | 12 | 6 |
 | `core/model_topology/` | 11 | 4 |
 | `core/node_*` | 11 | 3 |
 | `core/unified/` | 11 | 5 |
 | `core/attached_runtime_*` | 10 | 5 |
 | `nodes/Node_71_MultiDeviceCoordination/` | 8 | 2 |
-| `core/capability_*` | 7 | 6 |
 | `core/flow_*` | 7 | 1 |
 | `core/mesh/` | 7 | 4 |
+| `core/capability_*` | 6 | 5 |
 | `core/delegated_*` | 6 | 2 |
 | `core/device_*` | 6 | 4 |
 | `core/execution_observability/` | 4 | 3 |
@@ -835,13 +832,11 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>能力、模型与执行路由 — 28 条</summary>
+<details><summary>能力、模型与执行路由 — 27 条</summary>
 
 - `core/capability_assimilation.py`
   - `CapabilityAssimilationLayer.assimilate_from_node_info` T — Assimilate a :class:`~core.nodes.node_fabric_registry.NodeInfo`-compatible object.
   - `CapabilityAssimilationLayer.mark_stale_if_expired` T — Mark all nodes whose heartbeat is older than *heartbeat_ttl_secs* as STALE.
-- `core/capability_bus.py`
-  - `CapabilityBusRole.from_tool_name` T — Infer :class:`CapabilityBusRole` from a canonical tool name.
 - `core/capability_enforcement_hardener.py`
   - `audit_capability_override` T — Record an explicit capability gate override with a mandatory audit token.
 - `core/capability_graph_selection.py`
@@ -884,7 +879,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>智能体、认知与记忆 — 23 条</summary>
+<details><summary>智能体、认知与记忆 — 24 条</summary>
 
 - `core/agent/policy_loader.py`
   - `reload_policies` T — 强制重新从磁盘加载所有策略文件。
@@ -900,6 +895,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `CognitiveExecutionHint.is_passive` — — Return True when the cognitive region is passive / silent.
 - `core/cognitive/liminal_dynamics.py`
   - `LiminalDynamics.can_transition_to_manifest` T — Return *True* if the system has dwelt long enough in liminal.
+  - `LiminalDynamics.state_dict` T — Return an observable state snapshot.
 - `core/cognitive/long_term_memory.py`
   - `LongTermMemory.retrieve_entry` T — Retrieve the full :class:`LongTermMemoryEntry` dict or *None*.
 - `core/cognitive/memory_bias_layer.py`

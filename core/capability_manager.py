@@ -240,7 +240,6 @@ class CapabilityManager:
                 mutation_source="capability_manager.register_capability",
                 publication_source="capability_manager",
                 lifecycle_event="capability_registered",
-                sync_runtime_registry=False,
             )
             CapabilityAuthority.get_instance().update_runtime(
                 capability.name,
@@ -555,25 +554,23 @@ class CapabilityManager:
             with open(self.config_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
-            from core.network_graph_runtime import get_network_graph_runtime
-
+            # 只是上次存盘的清单:节点这次登记或报状态时才写进能力主表。整份搬进去的话,
+            # 每个节点会以「不可用」再占一条(主表里已有 node__<id>__execute)。
             capabilities_data = data.get("capabilities", [])
-            with get_network_graph_runtime().batched_persistence():  # 两百来次登记，拓扑图只落盘一次
-                for cap_data in capabilities_data:
-                    cap = Capability.from_dict(cap_data)
-                    self.capabilities[cap.name] = cap
-                    self._bridge_to_canonical_registry(cap)
+            for cap_data in capabilities_data:
+                cap = Capability.from_dict(cap_data)
+                self.capabilities[cap.name] = cap
 
-                    # 重建索引
-                    node_id = cap.node_id
-                    if node_id not in self.node_capabilities:
-                        self.node_capabilities[node_id] = set()
-                    self.node_capabilities[node_id].add(cap.name)
+                # 重建索引
+                node_id = cap.node_id
+                if node_id not in self.node_capabilities:
+                    self.node_capabilities[node_id] = set()
+                self.node_capabilities[node_id].add(cap.name)
 
-                    category = cap.category
-                    if category not in self.category_index:
-                        self.category_index[category] = set()
-                    self.category_index[category].add(cap.name)
+                category = cap.category
+                if category not in self.category_index:
+                    self.category_index[category] = set()
+                self.category_index[category].add(cap.name)
 
             logger.info(f"已加载 {len(self.capabilities)} 个能力")
 

@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional
 
 from core.device_onboarding.taxonomy import FULL_RUNTIME_HOST
 
+from core.smart_home_tools import ACTION_WORDS
+
 logger = logging.getLogger("Galaxy.Onboarding.DeviceCard")
 
 MAX_ACTIONS = 24
@@ -57,8 +59,8 @@ ACTION_GLOSSARY: Dict[str, str] = {
     "write_file": "往设备上写一个文件",
     "speak": "让设备把一段文字念出来",
     "play_audio": "在设备上播放一段声音",
-    "turn_on": "打开(灯、插座等)",
-    "turn_off": "关闭(灯、插座等)",
+    **ACTION_WORDS,
+    "read_state": "读它现在的状态",
     "goal_execution": "把一个完整目标交给设备自己规划完成",
 }
 
@@ -100,7 +102,7 @@ def can_take_agent(view: Dict[str, Any], metadata: Optional[Dict[str, Any]] = No
 def _actions(
     device_id: str, raw_capabilities: List[str], described: Optional[Dict[str, Dict[str, Any]]] = None
 ) -> List[Dict[str, Any]]:
-    """设备自己报的动作(能力权威面里 ``gateway__<id>__<action>``),附一句说明;
+    """设备自己报的动作(能力权威面里 ``device__<id>__<action>``),附一句说明;
     设备在自述里说了做了会怎样(``effect``)、要不要人在设备上点(``needs_human``)的,一并带上。"""
     described = described or {}
     out: List[Dict[str, Any]] = []
@@ -109,7 +111,7 @@ def _actions(
 
         authority = CapabilityAuthority.get_instance()
         registry = authority._get_registry()
-        prefix = f"gateway__{device_id}__"
+        prefix = f"device__{device_id}__"
         names = sorted(n for n in getattr(registry, "_items", {}) if str(n).startswith(prefix))
         for name in names[:MAX_ACTIONS]:
             rec = authority.get_record(name)
