@@ -26,11 +26,7 @@ async def test_mcp_call_tool_requires_declared_tool_capability():
     assert blocked["capability_checked"] is True
     assert blocked["runtime_semantics"] == "formal_mcp_tool_call"
 
-    with patch.object(
-        loader,
-        "_send_request",
-        new=AsyncMock(return_value=type("Resp", (), {"error": None, "result": {"isError": False}})()),
-    ):
+    with patch.object(loader, "_ask", new=AsyncMock(return_value={"content": [], "isError": False})):
         ok = await loader.call_tool("s1", "declared_tool", {})
     assert ok["success"] is True
     assert ok["capability_checked"] is True

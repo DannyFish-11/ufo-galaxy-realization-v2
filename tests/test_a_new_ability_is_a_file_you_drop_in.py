@@ -110,18 +110,18 @@ def test_mcp_json_starts_restarts_and_stops_servers(data_dir):
         assert await loader.sync_user_config() == {"changed": False}, "没有这份文件:什么都不起"
         write({"My Notes": spec, "off": {**spec, "disabled": True}, "remote": {"url": "https://x.invalid"}})
         got = await loader.sync_user_config()
-        assert got["servers"] == ["My Notes"]
         assert len(got["errors"]) == 1 and "remote" in got["errors"][0], "起不来的要说出来"
-        assert set(loader._user_servers) == {"My Notes"}
+        assert got["servers"] == ["My Notes", "remote"], "网不通的记着,过后再试"
         server_id = loader._user_servers["My Notes"][0]
         assert server_id == "my-notes", "id 就是名字,重启后工具名不变"
-        pid = loader.servers[server_id].process.pid
+        first = loader.servers[server_id].connection
+        assert first is not None
         assert (await loader.sync_user_config()) == {"changed": False}
 
         write({"My Notes": {**spec, "env": {"A": "1"}}})
         await loader.sync_user_config()
         server_id = loader._user_servers["My Notes"][0]
-        assert loader.servers[server_id].process.pid != pid, "改过配置就重起"
+        assert loader.servers[server_id].connection not in (None, first), "改过配置就重起"
 
         config.write_text("{ 坏的", encoding="utf-8")
         _touch_later(config)

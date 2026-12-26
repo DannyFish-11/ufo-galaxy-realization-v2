@@ -151,7 +151,7 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 加一样本事就是往数据目录里放一份文件，下一句话就能用，不改代码、不重启（写法见 `skills/README.md`）：
 
 - 技能：`<数据目录>/skills/<名字>/SKILL.md`。平时只有一句介绍在模型眼前，要用时才给全文（`core/skill_md_loader.py`）。
-- MCP 服务器：`<数据目录>/mcp.json`，与 Claude Desktop / Cursor 同格式（`core/mcp_loader.py`）；也可走 `/api/v1/protocols/mcp/*`。
+- MCP 服务器：`<数据目录>/mcp.json`，与 Claude Desktop / Cursor 同格式（`core/mcp_loader.py`）——本机的写 `command`，远程的写 `url`；也可走 `/api/v1/protocols/mcp/*`。
 - 少用的内置工具不直接列给模型，它用 `tools__find` 按需取（`core/agent/toolbox.py`）。
 - 带 Python 处理函数的 `skill.json` 包仍可用（`core/skill_loader.py`）。
 

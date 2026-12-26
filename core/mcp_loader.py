@@ -33,28 +33,24 @@ import logging
 import os
 import re
 import shutil
-import subprocess
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
-from core.mcp_protocol import (
-    STATELESS_PROTOCOL_VERSION,
-    attach_protocol_meta,
-    handshake_params,
-    is_method_not_found,
-    negotiated_version,
-)
-from core.own_process import OWN_GROUP_KW, stop_and_close
+from core.mcp_connection import McpConnection, McpConnectionLost, McpSessionGone, without_secrets
 
 # RUF006: retain fire-and-forget create_task results so the event loop's weak
 # reference can't let them be garbage-collected mid-execution.
 _BACKGROUND_TASKS: set = set()
 
 logger = logging.getLogger("Galaxy.MCP")
+
+#: 网不通的远程服务器,隔这么久才再试一次
+RETRY_S = 30.0
 
 # C阶段 2C: 工具调用守护（可选依赖，默认不启用）
 try:
@@ -70,54 +66,6 @@ except ImportError:
 # ============================================================================
 # MCP 标准协议定义
 # ============================================================================
-
-
-class MCPMessageType(str, Enum):
-    """MCP 消息类型"""
-
-    REQUEST = "request"
-    RESPONSE = "response"
-    NOTIFICATION = "notification"
-
-
-@dataclass
-class MCPRequest:
-    """MCP 请求 - 标准格式"""
-
-    jsonrpc: str = "2.0"
-    id: Optional[int] = None
-    method: str = ""
-    params: Dict[str, Any] = field(default_factory=dict)
-
-    def to_json(self) -> str:
-        return json.dumps(
-            {
-                "jsonrpc": self.jsonrpc,
-                "id": self.id,
-                "method": self.method,
-                "params": self.params,
-            }
-        )
-
-
-@dataclass
-class MCPResponse:
-    """MCP 响应 - 标准格式"""
-
-    jsonrpc: str = "2.0"
-    id: Optional[int] = None
-    result: Optional[Any] = None
-    error: Optional[Dict] = None
-
-    @classmethod
-    def from_json(cls, data: str) -> "MCPResponse":
-        obj = json.loads(data)
-        return cls(
-            jsonrpc=obj.get("jsonrpc", "2.0"),
-            id=obj.get("id"),
-            result=obj.get("result"),
-            error=obj.get("error"),
-        )
 
 
 @dataclass
@@ -198,12 +146,17 @@ class MCPServerInstance:
     env: Dict[str, str] = field(default_factory=dict)
     cwd: str = ""
 
-    status: MCPServerStatus = MCPServerStatus.STOPPED
-    process: Optional[subprocess.Popen] = None
+    #: 远程服务器:写网址就不用 command。``transport="sse"`` 是旧式远程,其余走 Streamable HTTP
+    url: str = ""
+    headers: Dict[str, str] = field(default_factory=dict)
+    transport: str = ""
 
-    #: 本连接**实际生效**的协议版本 —— 老服务端由 initialize 协商回来,
-    #: 新服务端(2026-07-28 起无握手)直接就是那一版。此前根本没有这个字段:
-    #: 服务端降级了也没地方记。
+    status: MCPServerStatus = MCPServerStatus.STOPPED
+    connection: Optional[McpConnection] = None
+    #: 上次因为网不通没连上的时刻(不是配置错、不是登录被拒):过后值得自己再试。0 = 不是这种情况
+    offline_at: float = 0.0
+
+    #: 本连接**实际生效**的协议版本(和对面谈出来的那一版)
     protocol_version: str = ""
     error: Optional[str] = None
 
@@ -224,6 +177,8 @@ class MCPServerInstance:
             "name": self.name,
             "command": self.command,
             "args": self.args,
+            "url": without_secrets(self.url),
+            "protocol_version": self.protocol_version,
             "status": self.status.value,
             "error": self.error,
             "tools_count": len(self.tools),
@@ -254,7 +209,6 @@ class MCPLoader:
         self._user_stamp = 0
         self._user_servers: Dict[str, tuple] = {}  # 名字 → (id, 起它时的那份配置)
         self.servers: Dict[str, MCPServerInstance] = {}
-        self._request_id = 0
 
         logger.info("MCP 加载器初始化")
 
@@ -326,11 +280,14 @@ class MCPLoader:
     async def load(
         self,
         name: str,
-        command: str | List[str],
+        command: str | List[str] = "",
         args: List[str] = None,
         env: Dict[str, str] = None,
         cwd: str = "",
         auto_start: bool = True,
+        url: str = "",
+        headers: Dict[str, str] = None,
+        transport: str = "",
     ) -> Dict[str, Any]:
         """
         加载 MCP 服务器
@@ -346,10 +303,15 @@ class MCPLoader:
             env: 环境变量
             cwd: 工作目录
             auto_start: 是否自动启动
+            url: 远程服务器的网址(给了它就不用 command)
+            headers: 连远程服务器时带的请求头(比如 Authorization)
+            transport: "sse" = 旧式远程;其余一律 Streamable HTTP
 
         Returns:
             加载结果
         """
+        if not command and not url:
+            return {"success": False, "error": "command(本机命令)和 url(远程网址)至少给一个"}
         server_id = self._id_for(name)
 
         # 解析命令
@@ -364,6 +326,9 @@ class MCPLoader:
             args=args or [],
             env=env or {},
             cwd=cwd,
+            url=url,
+            headers=headers or {},
+            transport=transport,
         )
 
         self.servers[server_id] = server
@@ -409,6 +374,10 @@ class MCPLoader:
         except OSError:
             stamp = 0
         if stamp == self._user_stamp:
+            # 开机时还没连上网、中途断过网的远程服务器:网回来了自己接上
+            mine = [self.servers[i] for i, _ in self._user_servers.values() if i in self.servers]
+            due = [s.id for s in mine if s.offline_at and time.monotonic() - s.offline_at > RETRY_S]
+            await asyncio.gather(*(self.start(i) for i in due))
             return {"changed": False}
         self._user_stamp = stamp
         errors: List[str] = []
@@ -426,20 +395,15 @@ class MCPLoader:
                 del self._user_servers[name]
 
         async def _bring_up(name: str, spec: Dict[str, Any]) -> None:
-            if not spec.get("command"):
-                errors.append(f"{name}: 没有 command(只写了网址的远程 MCP 服务器还不支持)")
-                return
-            res = await self.load(
-                name=name,
-                command=[spec["command"]],
-                args=[str(a) for a in spec.get("args") or []],
-                env=_resolve_env_refs(spec.get("env")),
-                cwd=spec.get("cwd") or "",
-            )
-            if res.get("server_id"):
-                self._user_servers[name] = (res["server_id"], spec)
+            res = await self.load(name=name, auto_start=False, **_launch_args(spec))
             if not res.get("success"):
                 errors.append(f"{name}: {res.get('error')}")
+                return
+            # 先记名再起:起它可能要等下载、等人登录,这段时间里文件又改了也认得出它已经在起
+            self._user_servers[name] = (res["server_id"], spec)
+            if not await self.start(res["server_id"]):
+                server = self.servers.get(res["server_id"])
+                errors.append(f"{name}: {server.error if server else '起的时候被删掉了'}")
 
         await asyncio.gather(*(_bring_up(n, s) for n, s in wanted.items() if n not in self._user_servers))
         for err in errors:
@@ -528,150 +492,61 @@ class MCPLoader:
             logger.debug("MCP 工具从能力总线移除失败: %s", exc)
 
     async def start(self, server_id: str) -> bool:
-        """启动服务器"""
+        """连上(本机的先起进程)。已经连着的先断开再连,不留孤儿进程。"""
         server = self.servers.get(server_id)
         if not server:
             return False
+        if server.connection is not None:
+            await server.connection.close()
 
+        server.status, server.error, server.offline_at = MCPServerStatus.STARTING, None, 0.0
+        server.connection = mine = McpConnection(server, lambda: self._tools_changed(server_id))
         try:
-            server.status = MCPServerStatus.STARTING
-
-            # 准备环境变量
-            env = os.environ.copy()
-            env.update(server.env)
-
-            if server.process is not None:  # 重启 / 重载:先停掉、收掉上一个,不留孤儿与僵尸
-                await asyncio.to_thread(stop_and_close, server.process)
-            # 起进程不在事件循环上;自成一组,停的时候连它拉起的子进程(npm exec 拉起的 node)一起停
-            # Windows 上 npx / uvx 是 .cmd,只给名字起不来,先找到完整路径
-            argv = [shutil.which(server.command[0], path=env.get("PATH")) or server.command[0], *server.command[1:]]
-            server.process = await asyncio.to_thread(
-                subprocess.Popen,
-                argv + server.args,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=env,
-                cwd=server.cwd or None,
-                **OWN_GROUP_KW,
-            )
-            await asyncio.sleep(0.5)  # 等待启动
-
-            if server.process.poll() is not None:
-                server.status = MCPServerStatus.ERROR
-                server.error = await asyncio.to_thread(stop_and_close, server.process) or "进程一起来就退了"
-                server.process = None
-                return False
-            # 握手没回结果就不是「在跑」:此前不看返回值,一律记成 RUNNING
-            if not await self._initialize(server_id):
-                raise RuntimeError("服务端没有应答 MCP 握手(initialize 没回结果)")
-            server.status = MCPServerStatus.RUNNING
-            logger.info(f"MCP 服务器已启动: {server.name} ({server_id})")
-            return True
-
-        except Exception as e:
-            server.status = MCPServerStatus.ERROR
-            server.error = str(e)
-            logger.error(f"启动 MCP 服务器失败: {e}")
-            if server.process is not None:  # 起来了却没接上:停掉、收掉(撒手不管的进程退了没人 wait,就是僵尸)
-                await asyncio.to_thread(stop_and_close, server.process)
-                server.process = None
+            client = await mine.open()
+            server.protocol_version = client.protocol_version
+            server.server_info = _dump(client.server_info)
+            server.capabilities = _dump(client.server_capabilities)
+            await self._after_connect(server_id)
+        except Exception as e:  # noqa: BLE001 — 起不来的原因要留给人看
+            await mine.close()
+            if server.connection is mine:  # 没有被另一次重启接过去
+                server.connection = None
+                server.status, server.error = MCPServerStatus.ERROR, str(e)
+                if server.url and isinstance(e, McpConnectionLost):
+                    server.offline_at = time.monotonic()
+            logger.error("MCP 服务器没连上 %s: %s", server.name, e)
             return False
+        server.status = MCPServerStatus.RUNNING
+        logger.info("MCP 服务器已连上: %s (%s, 协议 %s)", server.name, server_id, server.protocol_version)
+        return True
 
     async def stop(self, server_id: str) -> bool:
-        """停止服务器"""
+        """断开;本机的连它拉起的子进程一起停。"""
         server = self.servers.get(server_id)
         if not server:
             return False
-
-        if server.process:  # 连它拉起的子进程一起停、收掉、关管道;在工作线程里等,不占事件循环
-            await asyncio.to_thread(stop_and_close, server.process)
-            server.process = None
-
+        connection, server.connection = server.connection, None
+        if connection is not None:
+            await connection.close()
         server.status = MCPServerStatus.STOPPED
         logger.info(f"MCP 服务器已停止: {server.name}")
         return True
 
-    # ========================================================================
-    # MCP 协议通信
-    # ========================================================================
-
-    async def _send_request(
-        self,
-        server_id: str,
-        method: str,
-        params: Dict = None,
-    ) -> Optional[MCPResponse]:
-        """发送 MCP 请求"""
+    async def _ask(self, server_id: str, call: Callable[[Any], Any]) -> Dict[str, Any]:
+        """发一个请求。连接已经没了就当场重连一次;请求只在确定对面没受理时才重发。"""
         server = self.servers.get(server_id)
-        if not server or not server.process:
-            return None
-
-        self._request_id += 1
-        request = MCPRequest(
-            id=self._request_id,
-            method=method,
-            params=params or {},
-        )
-
-        # 2026-07-28 要求每个请求自带协议版本/客户端身份/能力(握手没了)。
-        # 老服务端会忽略整个 _meta —— 所以这一句对新旧都安全,不必先知道对面是哪版。
-        request.params = attach_protocol_meta(request.params)
-
-        def _blocking_roundtrip() -> str:
-            # 阻塞式 stdin.write/flush + stdout.readline 必须在线程中执行，
-            # 否则会冻结整个 asyncio 事件循环（readline 可能无限阻塞）。
-            server.process.stdin.write((request.to_json() + "\n").encode())
-            server.process.stdin.flush()
-            return server.process.stdout.readline().decode()
-
+        if server is None or server.connection is None:
+            raise McpConnectionLost("服务器没有连上")
         try:
-            # 发送请求 + 读取响应（阻塞 I/O 卸载到线程）
-            response_line = await asyncio.to_thread(_blocking_roundtrip)
-            if response_line:
-                return MCPResponse.from_json(response_line)
-
-        except Exception as e:
-            logger.error(f"MCP 请求失败: {method} - {e}")
-
-        return None
-
-    async def _initialize(self, server_id: str) -> bool:
-        """初始化 MCP 连接"""
-        # 发送 initialize 请求
-        response = await self._send_request(server_id, "initialize", handshake_params())
-
-        # 2026-07-28 把 initialize 整个删了(SEP-2575)。新版服务端对它回 -32601,
-        # 那**不是失败**,是"对面无握手"的信号 —— 每个请求的 _meta 已经把版本/
-        # 身份/能力带过去了,直接进入干活阶段即可。
-        if response is not None and is_method_not_found({"error": response.error}):
-            logger.info(
-                "MCP 服务端 %s 没有 initialize —— 按 %s 的无握手形态继续",
-                server_id,
-                STATELESS_PROTOCOL_VERSION,
-            )
-            self.servers[server_id].protocol_version = STATELESS_PROTOCOL_VERSION
-            await self._after_connect(server_id)
-            return True
-
-        if response and response.result:
-            server = self.servers[server_id]
-            server.server_info = response.result.get("serverInfo", {})
-            server.capabilities = response.result.get("capabilities", {})
-
-            # 读回服务端**实际选定**的版本。此前这个字段从来没被读过:服务端
-            # 降级了客户端也不知道,继续按自己那版假设走。
-            server.protocol_version, warning = negotiated_version(response.result, server_id=server_id)
-            if warning:
-                logger.warning(warning)
-
-            # 发送 initialized 通知
-            await self._send_notification(server_id, "notifications/initialized")
-
-            await self._after_connect(server_id)
-            return True
-
-        return False
+            return await server.connection.ask(call)
+        except McpConnectionLost as exc:
+            if server.status is not MCPServerStatus.RUNNING:
+                raise
+            back = await self.start(server_id)
+            if back and isinstance(exc, McpSessionGone):
+                return await server.connection.ask(call)
+            again = "已经重新连上" if back else "重连也没连上"
+            raise McpConnectionLost(f"连接断了({exc}),{again}。这次请求对面可能做了也可能没做,没有替你重发") from exc
 
     async def _after_connect(self, server_id: str) -> None:
         """连上之后要做的事 —— 与**有没有握手无关**。
@@ -693,24 +568,22 @@ class MCPLoader:
         except Exception as exc:
             logger.warning("Capability registry refresh failed on load: %s", exc)
 
-    async def _send_notification(self, server_id: str, method: str, params: Dict = None):
-        """发送 MCP 通知"""
+    async def _tools_changed(self, server_id: str) -> None:
+        """对面说工具清单变了:重取(照样要过 core/mcp_tool_pins 的比对),换掉能力表里的那几条。"""
         server = self.servers.get(server_id)
-        if not server or not server.process:
+        if server is None:
             return
+        self._eject_server_from_registry(server_id, server)
+        await self._refresh_tools(server_id)
+        self._inject_server_to_registry(server_id)
+        await self._refresh_capability_registry(server_id, "tools_changed")
 
-        notification = {
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params or {},
-        }
-
-        def _blocking_write() -> None:
-            # 阻塞式 stdin.write/flush 卸载到线程，避免冻结事件循环。
-            server.process.stdin.write((json.dumps(notification) + "\n").encode())
-            server.process.stdin.flush()
-
-        await asyncio.to_thread(_blocking_write)
+    async def _list(self, server_id: str, method: str, key: str) -> List[Dict[str, Any]]:
+        """一份清单。对面没声明这种东西就是空 —— 有的服务器对没有的清单会报错。"""
+        server = self.servers[server_id]
+        if server.connection is None or (server.capabilities and key not in server.capabilities):
+            return []
+        return await server.connection.ask_all(method, key)
 
     async def _refresh_tools(self, server_id: str):
         """刷新工具列表。
@@ -720,35 +593,28 @@ class MCPLoader:
         的形状(先干净上线、被信任之后再推一次更新把描述换掉)。判据见
         core/mcp_tool_pins.py。
         """
-        response = await self._send_request(server_id, "tools/list", {})
-        if response and response.result:
-            server = self.servers[server_id]
-            incoming = [MCPTool.from_dict(t) for t in response.result.get("tools", [])]
+        incoming = [MCPTool.from_dict(t) for t in await self._list(server_id, "list_tools", "tools")]
 
-            from core.mcp_tool_pins import check as check_tool_pins  # noqa: PLC0415
+        from core.mcp_tool_pins import check as check_tool_pins  # noqa: PLC0415
 
-            verdict = check_tool_pins(server_id, incoming)
-            if not verdict.accepted:
-                # 拒绝新清单:宁可这台服务器暂时没有工具可用,也不把一份被改过的
-                # 描述送进上下文。确认无误后由人重新钉住(mcp_tool_pins.approve)。
-                logger.error("MCP 工具清单被拒: %s", verdict.reason)
-                return
+        verdict = check_tool_pins(server_id, incoming)
+        if not verdict.accepted:
+            # 拒绝新清单:宁可这台服务器暂时没有工具可用,也不把一份被改过的
+            # 描述送进上下文。确认无误后由人重新钉住(mcp_tool_pins.approve)。
+            logger.error("MCP 工具清单被拒: %s", verdict.reason)
+            return
 
-            server.tools = incoming
+        self.servers[server_id].tools = incoming
 
     async def _refresh_resources(self, server_id: str):
         """刷新资源列表"""
-        response = await self._send_request(server_id, "resources/list", {})
-        if response and response.result:
-            server = self.servers[server_id]
-            server.resources = [MCPResource.from_dict(r) for r in response.result.get("resources", [])]
+        found = await self._list(server_id, "list_resources", "resources")
+        self.servers[server_id].resources = [MCPResource.from_dict(r) for r in found]
 
     async def _refresh_prompts(self, server_id: str):
         """刷新提示列表"""
-        response = await self._send_request(server_id, "prompts/list", {})
-        if response and response.result:
-            server = self.servers[server_id]
-            server.prompts = [MCPPrompt.from_dict(p) for p in response.result.get("prompts", [])]
+        found = await self._list(server_id, "list_prompts", "prompts")
+        self.servers[server_id].prompts = [MCPPrompt.from_dict(p) for p in found]
 
     # ========================================================================
     # 工具调用
@@ -833,85 +699,28 @@ class MCPLoader:
         arguments: Dict[str, Any] = None,
     ) -> Dict[str, Any]:
         """实际执行 MCP 工具调用（内部方法，供 call_tool 和守护器调用）。"""
-        response = await self._send_request(
-            server_id,
-            "tools/call",
-            {
-                "name": tool_name,
-                "arguments": arguments or {},
-            },
-        )
+        said = {"runtime_semantics": "formal_mcp_tool_call", "capability_checked": True}
+        try:
+            result = await self._ask(server_id, lambda client: client.call_tool(tool_name, arguments or {}))
+        except Exception as exc:  # noqa: BLE001 — 协议错误、超时、断线都如实交回
+            return {"success": False, "error": str(exc) or type(exc).__name__, "isError": True, **said}
+        # isError = 工具自己说没做成(区别于上面的协议错误)
+        is_error = bool(result.get("isError"))
+        return {"success": not is_error, "result": result, "isError": is_error, **said}
 
-        if response:
-            if response.error:
-                return {
-                    "success": False,
-                    "error": response.error,
-                    "isError": True,
-                    "runtime_semantics": "formal_mcp_tool_call",
-                    "capability_checked": True,
-                }
-            # 提取 MCP 标准 isError 字段（工具执行错误 vs 协议错误）
-            is_error = False
-            if isinstance(response.result, dict):
-                is_error = response.result.get("isError", False)
-            return {
-                "success": not is_error,
-                "result": response.result,
-                "isError": is_error,
-                "runtime_semantics": "formal_mcp_tool_call",
-                "capability_checked": True,
-            }
+    async def _get(self, server_id: str, call: Callable[[Any], Any]) -> Dict[str, Any]:
+        try:
+            return {"success": True, "result": await self._ask(server_id, call)}
+        except Exception as exc:  # noqa: BLE001
+            return {"success": False, "error": str(exc) or type(exc).__name__}
 
-        return {
-            "success": False,
-            "error": "请求失败",
-            "isError": True,
-            "runtime_semantics": "formal_mcp_tool_call",
-            "capability_checked": True,
-        }
-
-    async def read_resource(
-        self,
-        server_id: str,
-        uri: str,
-    ) -> Dict[str, Any]:
+    async def read_resource(self, server_id: str, uri: str) -> Dict[str, Any]:
         """读取 MCP 资源"""
-        response = await self._send_request(
-            server_id,
-            "resources/read",
-            {"uri": uri},
-        )
+        return await self._get(server_id, lambda client: client.read_resource(uri))
 
-        if response:
-            if response.error:
-                return {"success": False, "error": response.error}
-            return {"success": True, "result": response.result}
-
-        return {"success": False, "error": "请求失败"}
-
-    async def get_prompt(
-        self,
-        server_id: str,
-        name: str,
-        arguments: Dict[str, str] = None,
-    ) -> Dict[str, Any]:
+    async def get_prompt(self, server_id: str, name: str, arguments: Dict[str, str] = None) -> Dict[str, Any]:
         """获取 MCP 提示"""
-        response = await self._send_request(
-            server_id,
-            "prompts/get",
-            {
-                "name": name,
-                "arguments": arguments or {},
-            },
-        )
-
-        if response:
-            if response.error:
-                return {"success": False, "error": response.error}
-            return {"success": True, "result": response.result}
-
-        return {"success": False, "error": "请求失败"}
+        return await self._get(server_id, lambda client: client.get_prompt(name, arguments or {}))
 
     # ========================================================================
     # 查询
@@ -1011,75 +820,58 @@ class MCPLoader:
         with open(config_file, "r", encoding="utf-8") as f:
             config = json.load(f)
 
-        server_defs: List[Dict[str, Any]] = []
-
-        # 检测格式：Claude Desktop 格式（mcpServers 是 dict）
-        if "mcpServers" in config and isinstance(config["mcpServers"], dict):
-            for name, spec in config["mcpServers"].items():
-                cmd = spec.get("command", "")
-                args = spec.get("args", [])
-                server_defs.append(
-                    {
-                        "name": name,
-                        "command": cmd,
-                        "args": args,
-                        "env": spec.get("env", {}),
-                        "cwd": spec.get("cwd", ""),
-                        "auto_start": spec.get("auto_start", False),
-                    }
-                )
-
-        # Galaxy 格式（servers 是 list）
-        elif "servers" in config and isinstance(config["servers"], list):
-            for spec in config["servers"]:
-                name = spec.get("name", "")
-                cmd = spec.get("command", "")
-                args = spec.get("args", [])
-                server_defs.append(
-                    {
-                        "name": name,
-                        "command": cmd,
-                        "args": args,
-                        "env": spec.get("env", {}),
-                        "cwd": spec.get("cwd", ""),
-                        "auto_start": spec.get("auto_start", False),
-                    }
-                )
+        if isinstance(config.get("mcpServers"), dict):  # Claude Desktop 格式:名字 → 配置
+            wanted = [(str(name), spec) for name, spec in config["mcpServers"].items()]
+        elif isinstance(config.get("servers"), list):  # Galaxy 格式:一列,名字在里面
+            wanted = [(str(spec.get("name") or ""), spec) for spec in config["servers"]]
         else:
             return {"loaded": 0, "errors": ["未知配置格式：需要 'mcpServers' 或 'servers' 键"]}
 
         loaded = 0
         errors = []
-        for sd in server_defs:
-            if not sd["name"] or not sd["command"]:
+        for name, spec in wanted:
+            if not name or not (spec.get("command") or spec.get("url")):
                 continue
             try:
-                result = await self.load(
-                    name=sd["name"],
-                    command=sd["command"],
-                    args=sd["args"],
-                    env=_resolve_env_refs(sd["env"]),
-                    cwd=sd["cwd"],
-                    auto_start=sd["auto_start"],
-                )
+                result = await self.load(name=name, auto_start=bool(spec.get("auto_start")), **_launch_args(spec))
                 if result.get("success"):
                     loaded += 1
                 else:
-                    errors.append(f"{sd['name']}: {result.get('error', '未知错误')}")
+                    errors.append(f"{name}: {result.get('error', '未知错误')}")
             except Exception as e:
-                errors.append(f"{sd['name']}: {e}")
+                errors.append(f"{name}: {e}")
 
         return {"loaded": loaded, "errors": errors}
 
 
+def _launch_args(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """一条配置(与 Claude Desktop / Cursor 的 ``mcpServers`` 同格式)→ :meth:`MCPLoader.load` 的参数。"""
+    command = str(spec.get("command") or "")
+    return {
+        # 带空格的路径(C:\\Program Files\\…)不能按空格拆;"npx -y 包名" 写成一句的才拆
+        "command": [command] if command and (spec.get("args") or shutil.which(command)) else command,
+        "args": [str(a) for a in spec.get("args") or []],
+        "env": _resolve_env_refs(spec.get("env")),
+        "cwd": spec.get("cwd") or "",
+        "url": spec.get("url") or "",
+        "headers": _resolve_env_refs(spec.get("headers")),
+        "transport": str(spec.get("type") or spec.get("transport") or ""),
+    }
+
+
 def _resolve_env_refs(env: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """``"${VAR}"`` 形式的值换成本进程环境变量（配置里不写明文密钥）；其余原样。"""
+    """值里的 ``${VAR}`` 换成本进程环境变量（配置里不写明文密钥，``"Bearer ${TOKEN}"`` 也行）；其余原样。"""
     if not env:
         return None
-    return {
-        k: (os.environ.get(v[2:-1], "") if isinstance(v, str) and v.startswith("${") and v.endswith("}") else v)
-        for k, v in env.items()
-    }
+
+    def fill(value: Any) -> Any:
+        return re.sub(r"\$\{(\w+)\}", lambda m: os.environ.get(m[1], ""), value) if isinstance(value, str) else value
+
+    return {k: fill(v) for k, v in env.items()}
+
+
+def _dump(model: Any) -> Dict[str, Any]:
+    return model.model_dump(by_alias=True, mode="json", exclude_none=True) if model is not None else {}
 
 
 # ============================================================================

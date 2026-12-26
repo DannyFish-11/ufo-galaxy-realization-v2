@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.auth import require_auth
 from core.schemas.task_envelope import envelope_from_mcp_call
@@ -48,7 +48,10 @@ class MCPLoadRequest(BaseModel):
     """加载 MCP 服务器的请求体"""
 
     name: str = Field(..., description="MCP 服务器名称")
-    command: str = Field(..., description="启动命令，如 'node /path/to/server.js'")
+    command: str = Field(default="", description="启动命令，如 'node /path/to/server.js'")
+    url: str = Field(default="", description="远程 MCP 服务器的网址（给了它就不用 command）")
+    headers: Dict[str, str] = Field(default_factory=dict, description="连远程服务器时带的请求头")
+    transport: str = Field(default="", description="'sse' = 旧式远程；其余走 Streamable HTTP")
     args: List[str] = Field(default_factory=list, description="命令行参数")
     env: Dict[str, str] = Field(default_factory=dict, description="环境变量")
     cwd: str = Field(default="", description="工作目录")
@@ -66,6 +69,19 @@ class MCPLoadRequest(BaseModel):
         if _SHELL_METACHAR_RE.search(v):
             raise ValueError("Command contains disallowed shell metacharacters")
         return v
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, v: str) -> str:
+        if v and not v.startswith(("https://", "http://")):
+            raise ValueError("url must start with https:// or http://")
+        return v
+
+    @model_validator(mode="after")
+    def one_of_command_or_url(self) -> "MCPLoadRequest":
+        if bool(self.command) == bool(self.url):
+            raise ValueError("Give either command (local) or url (remote)")
+        return self
 
 
 class MCPToolCallRequest(BaseModel):
@@ -166,6 +182,9 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 env=req.env,
                 cwd=req.cwd,
                 auto_start=req.auto_start,
+                url=req.url,
+                headers=req.headers,
+                transport=req.transport,
             )
 
             logger.info(f"MCP 服务器加载: {req.name} -> {result.get('server_id', 'N/A')}")

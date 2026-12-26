@@ -142,8 +142,12 @@ for line in sys.stdin:
     if missing and rid is not None:
         # 严格:少一个保留字段就拒 —— 这样"注入了 _meta"才是被真校验过的
         send({"jsonrpc":"2.0","id":rid,"error":{"code":-32602,"message":"missing "+str(missing)}}); continue
-    if m == "tools/list":
-        send({"jsonrpc":"2.0","id":rid,"result":{"tools":[
+    if m == "server/discover":
+        send({"jsonrpc":"2.0","id":rid,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"public",
+             "supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},
+             "serverInfo":{"name":"fake-new","version":"1.0"}}})
+    elif m == "tools/list":
+        send({"jsonrpc":"2.0","id":rid,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"public","tools":[
             {"name":"echo","description":"echo","inputSchema":{"type":"object"}},
             {"name":"__seen_version__","description":str(meta.get(PV)),
              "inputSchema":{"type":"object"}}]}})
@@ -155,11 +159,12 @@ for line in sys.stdin:
 
 
 @pytest.fixture()
-def servers(tmp_path):
+def servers(tmp_path, monkeypatch):
     old = tmp_path / "srv_old.py"
     new = tmp_path / "srv_new.py"
     old.write_text(textwrap.dedent(_OLD_SERVER), encoding="utf-8")
     new.write_text(textwrap.dedent(_NEW_SERVER), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)  # 工具清单的钉子写在当前目录的 runtime/ 下
     return f"{sys.executable} {old}", f"{sys.executable} {new}"
 
 
