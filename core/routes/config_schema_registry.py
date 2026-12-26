@@ -1953,7 +1953,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "off",
         "type": "select",
         "category": "meta",
-        "description": "自我改进循环（off=不跑 / shadow=只在隔离区验证、永不生效 / on=跑的时候，通过验证的补丁直接生效 · 默认 off）",
+        "description": "自我改进循环（off=不跑 / shadow=只在隔离区验证、永不生效 / on=跑的时候，通过验证的补丁直接生效 · 不会自己跑，每轮手动运行 scripts/meta_rsi.py run · 默认 off）",
         "options": ["off", "shadow", "on"],
     },
     "GALAXY_ENGINEERING_VERIFY_TIMEOUT_S": {
