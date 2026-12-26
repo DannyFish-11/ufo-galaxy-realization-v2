@@ -368,6 +368,11 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
 - `GET /api/v1/devices/discover` - 发现设备
 - `DELETE /api/v1/devices/{id}` - 注销设备
 
+### 对外入口(别的智能体来找它做事,`core/routes/outside.py` + `core/outside_agents.py`)
+- `/mcp` - MCP 服务端,三件工具:`send` / `read` / `stop`
+- `/a2a`、`/.well-known/agent-card.json` - A2A 1.0(兼容 0.3)
+- 每个智能体一把自己的令牌(只能进这扇门):对它说「让 Cursor 能来找你」,在给出的网页上点「允许」;`devices__remove agent:<名字>` 收回
+
 ### MCP 管理
 - `GET /api/v1/protocols/mcp` - 列出服务器
 - `POST /api/v1/protocols/mcp/load` - 加载服务器

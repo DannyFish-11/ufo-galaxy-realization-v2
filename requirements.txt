@@ -21,6 +21,7 @@ aiohttp>=3.9.0
 websockets>=11.0
 requests>=2.31.0
 mcp>=2.4.0; python_version >= "3.11"   # MCP 官方开发包:连别人的 MCP 服务器(core/mcp_connection.py)、把自己开放出去
+a2a-sdk[http-server]>=1.4.0            # A2A 官方开发包:别的智能体来找它做事(core/routes/outside.py),有人敲门才载入
 
 # ============================================================================
 # Databases

@@ -18,8 +18,13 @@ _STYLE = (
     "input{width:100%;box-sizing:border-box;padding:.6rem .7rem;margin:.3rem 0 .9rem;border-radius:.5rem;"
     "border:1px solid #39405a;background:#191c29;color:inherit;font:inherit}button{padding:.55rem 1.3rem;border:0;"
     "border-radius:.5rem;background:#5b8cff;color:#fff;font:inherit;cursor:pointer}a{color:#9dbcff}"
-    ".bad{color:#ffb3a8}small{opacity:.7}code{word-break:break-all}</style><body><main>"
+    ".bad{color:#ffb3a8}pre{background:#191c29;padding:.8rem;border-radius:.5rem;white-space:pre-wrap;"
+    "word-break:break-all;user-select:all}small{opacity:.7}code{word-break:break-all}</style><body><main>"
 )
+
+
+def page(body: str) -> str:
+    return _STYLE + body
 
 
 def connect_page(service: str, ticket: str, problem: str = "") -> str:
@@ -66,4 +71,4 @@ def connected_page(service: str, res: Dict[str, Any]) -> str:
     )
 
 
-__all__ = ["connect_page", "connected_page"]
+__all__ = ["connect_page", "connected_page", "page"]

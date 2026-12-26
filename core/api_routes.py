@@ -321,7 +321,7 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     from core.routes import hybrid
     from core.routes import modality as modality_route
     from core.routes import models as models_route
-    from core.routes import monitoring, nodes
+    from core.routes import monitoring, nodes, outside
     from core.routes import onboarding as onboarding_routes
     from core.routes import pairing as pairing_routes
     from core.routes import perception as perception_routes
@@ -456,6 +456,7 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     # OAuth 连接器的浏览器导航端点(authorize 弹窗 / IdP 回调)——不可能携带
     # Bearer 头,必须免鉴权,否则生产模式下授权流程结构性死锁。见 nodes.py。
     router.include_router(nodes.create_oauth_router())
+    router.include_router(outside.create_router())  # 外面的智能体来的门(MCP / A2A),自己认令牌
     router.include_router(config_route.router, dependencies=_auth_deps)
     router.include_router(models_route.router, dependencies=_auth_deps)
     router.include_router(user_providers_route.router, dependencies=_auth_deps)  # 「我的模型服务」(用户自加的端点)

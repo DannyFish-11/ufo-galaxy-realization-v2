@@ -27,9 +27,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from core import nats_dispatch_bridge
+from core import nats_dispatch_bridge, outside_agents
 from core.device_boundaries import one_at_a_time
 from core.device_onboarding.gateway_address import gateway_http_base
 from core.device_onboarding.models import CandidateStatus, HumanStep
@@ -179,9 +180,12 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
         "out whole goals there (files in its own work folder, code only in a sandbox) — returns a pairing command; "
         "once it connects you can devices__delegate to it. worker: a headless machine with Docker that only runs "
         "code jobs in a sandbox — returns a pairing command; once approved it shows up under 'workers' in "
-        "devices__list and takes jobs through devices__invoke / devices__plan. Needs 任务派发 switched on.",
+        "devices__list and takes jobs through devices__invoke / devices__plan. Needs 任务派发 switched on. "
+        "agent: another AI program (Cursor, Claude Code, someone's A2A agent) that should be able to hand you work — "
+        "returns a page to open on this computer; give its name.",
         {
-            "kind": {"type": "string", "enum": ["app", "client", "carrier", "worker"]},
+            "kind": {"type": "string", "enum": ["app", "client", "carrier", "worker", "agent"]},
+            "name": {"type": "string", "description": "agent only: what to call it, e.g. cursor"},
             "network": {"type": "boolean", "description": "app only: also return the private-network join steps"},
         },
         ["kind"],
@@ -294,6 +298,12 @@ def _list(args: Dict[str, Any]) -> Dict[str, Any]:
         "members": cards,
         "candidates": [_brief_candidate(c) for c in ov["candidates"]],
     }
+    outside = outside_agents.granted()
+    if outside:
+        out["outside_agents"] = [
+            {"device_id": f"agent:{n}", "token_expires": time.strftime("%Y-%m-%d", time.localtime(t))}
+            for n, t in outside.items()
+        ]
     workers = nats_dispatch_bridge.worker_cards()
     if workers:
         out["workers"] = workers
@@ -330,6 +340,12 @@ async def _remove(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
             f"移除执行端「{did.removeprefix(nats_dispatch_bridge.PREFIX)}」(收回它领活的凭据)", session_id
         )
         return stop or await nats_dispatch_bridge.remove_worker(did)
+    if did.startswith("agent:"):
+        name = did.removeprefix("agent:")
+        if name not in outside_agents.granted():
+            return {"success": False, "error": f"没有给「{name}」发过令牌"}
+        stop = await _ask(f"收回外面的智能体「{name}」的令牌(它就不能再来了)", session_id)
+        return stop or {"success": outside_agents.revoke(name)}
     d = get_unified_device_manager().get_device(did)
     if d is None and get_onboarding_service().roster.get(did) is None:
         return {"success": False, "error": f"没有这个成员:{did}"}
@@ -447,6 +463,19 @@ _INVITE_ALIASES = {"phone": "app", "watch": "app", "laptop": "client", "computer
 def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
     kind = str(args.get("kind") or "").lower()
     kind = _INVITE_ALIASES.get(kind, kind)
+    if kind == "agent":
+        from core.oauth_connectors import ticket_url
+
+        name = outside_agents.clean_name(str(args.get("name") or ""))
+        if not name:
+            return {"success": False, "error": "给它起个名字(name),比如 cursor"}
+        # 令牌不经过模型:在这台电脑的网页上由人点了才发,也只在那一页上看得到
+        url = ticket_url(f"/api/v1/outside-agents/{name}/connect", f"agent:{name}")
+        return {
+            "success": True,
+            "url": url,
+            "tell_user": f"在这台电脑上打开 {url} ,点「允许」,照页面上写的填进「{name}」",
+        }
     from core.agent_card import build_local_card, get_pairing_code_registry, to_link
     from core.headscale_join import JoinUnavailable, issue_join_key
     from core.tailnet_self_join import STARTUP_WAIT_S, ensure_joined
@@ -550,7 +579,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
                 "它得能连到这台电脑:同一个局域网,或者两边都在内网里。它只领代码任务,在不联网的沙箱里跑;连上时我会在这里告诉你。"
             ),
         }
-    return {"success": False, "error": "kind 只能是 app / client / carrier / worker"}
+    return {"success": False, "error": "kind 只能是 app / client / carrier / worker / agent"}
 
 
 # ── 驱动:获取与绑定 ─────────────────────────────────────────────────────────────

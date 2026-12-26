@@ -484,6 +484,10 @@ SELF_AUTHENTICATING_ENDPOINTS: dict = {
     # 凭签给本设备的配对令牌收发文件(端点内核验,core/routes/files.py)
     "/api/v1/files/transfer": {"GET", "PUT", "POST"},
     "/api/v1/files/transfer/state": {"GET", "POST"},
+    # 外面的智能体凭签给它自己的令牌来(端点内核验,core/routes/outside.py);名片是公开的,只说有这么个智能体
+    "/mcp": {"GET", "POST", "DELETE"},
+    "/a2a": {"POST"},
+    "/.well-known/agent-card.json": {"GET"},
 }
 
 

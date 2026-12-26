@@ -70,6 +70,7 @@ SIDE_SESSION_PREFIXES = (
     "android_vision_",
     "voice_duplex:",
     "device_call:",
+    "outside:",
 )
 
 

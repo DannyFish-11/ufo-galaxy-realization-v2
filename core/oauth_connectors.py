@@ -453,14 +453,18 @@ def has_app(service: str) -> bool:
     return bool(entry.get("client_id") and entry.get("client_secret"))
 
 
-def connect_url(service: str) -> str:
-    """一次性的连接页网址。页面在开放路由上(浏览器带不了 Bearer),凭网址里这张票认人,半小时作废。"""
+def ticket_url(path: str, purpose: str) -> str:
+    """一次性的网页网址。页面在开放路由上(浏览器带不了 Bearer),凭网址里这张票认人,半小时作废。"""
     now = time.time()
     for old in [t for t, (_s, until) in _tickets.items() if until < now]:
         _tickets.pop(old, None)
     ticket = _secrets.token_urlsafe(24)
-    _tickets[ticket] = (service, now + _TICKET_S)
-    return f"{_base_url()}/api/v1/connectors/{service}/connect?ticket={ticket}"
+    _tickets[ticket] = (purpose, now + _TICKET_S)
+    return f"{_base_url()}{path}?ticket={ticket}"
+
+
+def connect_url(service: str) -> str:
+    return ticket_url(f"/api/v1/connectors/{service}/connect", service)
 
 
 def ticket_ok(service: str, ticket: str) -> bool:

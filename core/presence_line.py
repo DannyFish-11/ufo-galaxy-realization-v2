@@ -86,6 +86,7 @@ logger = logging.getLogger("Galaxy.PresenceLine")
 
 #: 入口本身就说明请求来自别的设备,不分设备是什么。``device_voice``:设备上的语音问答;``device_decision``:设备上答的决定;
 #: ``device_chat``:设备上的桥接 Agent 转来的人话(core/phone_bridge.py);
+#: ``outside_agent``:外面的智能体经 MCP / A2A 交来的事(core/outside_agents.py);
 #: ``device_call``:设备打来的通话里交给智能体的事,哪种设备都一样(core/voice_call_agent.py)。
 REMOTE_SOURCES: FrozenSet[str] = frozenset(
     {
@@ -96,6 +97,7 @@ REMOTE_SOURCES: FrozenSet[str] = frozenset(
         "android_vision",
         "participant_task",
         "device_chat",
+        "outside_agent",
     }
 )
 

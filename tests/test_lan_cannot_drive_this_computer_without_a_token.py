@@ -67,6 +67,10 @@ GUARDED = [
     ("POST", "/api/v1/presence/stop"),
     ("GET", "/api/v1/memory/cards"),
     ("POST", "/api/v1/github/context"),
+    # 外面的智能体来的门:自己核令牌,没有一样进不来
+    ("POST", "/mcp"),
+    ("GET", "/mcp"),
+    ("POST", "/a2a"),
 ]
 
 #: 不带共享令牌也得进得来的写接口 —— 每一类都有自己的凭据或本来就是拿令牌的地方。
@@ -87,6 +91,9 @@ OPEN_BY_DESIGN = {
     ("POST", "/api/v1/pair/renew"),
     ("POST", "/api/v1/pair/leave"),
     # OAuth 登录面:登录本身就是拿令牌的地方
+    # 在这台电脑上打开的网页(浏览器带不了 Bearer):凭网址里半小时作废的一次性票(core.oauth_connectors.ticket_url)
+    ("POST", "/api/v1/connectors/{service}/connect"),
+    ("POST", "/api/v1/outside-agents/{name}/connect"),
 }
 
 
@@ -174,6 +181,11 @@ PUBLIC_READS = {
     "/api/v1/config",
     "/api/v1/connectors/{service}/authorize",
     "/api/v1/connectors/{service}/callback",
+    # A2A 名片:协议规定公开,只说有这么个智能体、怎么敲门
+    "/.well-known/agent-card.json",
+    # 凭一次性票打开的网页,没票只显示「已失效」
+    "/api/v1/connectors/{service}/connect",
+    "/api/v1/outside-agents/{name}/connect",
 }
 
 
