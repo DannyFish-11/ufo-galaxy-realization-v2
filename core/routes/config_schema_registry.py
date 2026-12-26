@@ -1966,7 +1966,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "auto",
         "type": "string",
         "category": "agent",
-        "description": "空闲预演（闲时提前想可能被问到的事 · auto=自动 / 1 / 0 · 默认 auto）",
+        "description": "动手前先在沙盘里推演一遍（auto=特别复杂的事才做 / 1=每次 / 0=不做 · 默认 auto）",
     },
     "GALAXY_REHEARSAL_CANDIDATES": {
         "default": "2",

@@ -17,6 +17,7 @@ core.asr.whisper_asr — 本地语音识别（faster-whisper）
 
 from __future__ import annotations
 
+import difflib
 import logging
 import os
 from typing import Optional
@@ -55,6 +56,10 @@ def _to_simplified(text: str) -> str:
         except Exception:  # noqa: BLE001
             return text
     return text
+
+
+def _is_the_prompt(text: str, prompt: str) -> bool:
+    return difflib.SequenceMatcher(None, text, prompt).ratio() > 0.7
 
 
 def _cached(size: str, root: Optional[str]) -> bool:
@@ -270,6 +275,11 @@ class WhisperASR:
 
         segments, info = self.model.transcribe(audio_np, **transcribe_kwargs)
         text = " ".join([s.text for s in segments]).strip()
+        prompt = transcribe_kwargs.get("initial_prompt") or ""
+        if text and prompt and _is_the_prompt(text, prompt):
+            # 声音短或轻时它会把提示语当成听到的话吐出来。不给提示语再听一次,听不出就是听不出
+            segments, info = self.model.transcribe(audio_np, **{**transcribe_kwargs, "initial_prompt": None})
+            text = " ".join([s.text for s in segments]).strip()
 
         # 繁体→简体兜底:initial_prompt 偏置不总生效;装了 opencc 就【确保】输出简体
         # (pip install opencc-python-reimplemented)。没装则仅靠上面的偏置。

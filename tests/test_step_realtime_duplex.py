@@ -128,9 +128,8 @@ class TestFromEnvWiresTheWholeThing:
         monkeypatch.delenv("GALAXY_REALTIME_API_KEY", raising=False)
         monkeypatch.delenv("GALAXY_REALTIME_URL", raising=False)
         monkeypatch.setenv("GALAXY_SECRET_BACKEND", "env")
-        from core.credential_vault import reset_vault
-
-        reset_vault()  # 它在第一次用到时把环境里的 key 记下来,上一个用例设的还留在里面
+        # 面板那一层在第一次用到时把环境里的 key 记下来,上一个用例设的还留在里面
+        monkeypatch.setattr("core.secret_resolution._from_panel", lambda name: "")
         assert DuplexSessionConfig.from_env() is None
 
 

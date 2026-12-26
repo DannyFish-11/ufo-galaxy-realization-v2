@@ -305,3 +305,42 @@ def test_restart_does_not_leave_two_streams(_fake_sounddevice) -> None:
     total, running = asyncio.run(_run())
     assert total == 2, f"重启后开流次数异常: {total}"
     assert running is True, "重启后流没真的活起来"
+
+
+def test_a_stopped_service_hears_nothing_more_while_others_still_listen() -> None:
+    """停了就不能再听写:流还开着(常驻感知在听),没摘下来的那个会接着听、接着回答 —— 换成实时语音后两个声音一起答。"""
+    from core.multimodal.audio_capture_service import AudioCaptureService
+
+    shared = acquire_shared_audio_pipeline()
+    svc = AudioCaptureService()
+    assert len(shared._callbacks) == 1
+    asyncio.run(svc.stop())
+    assert shared._callbacks == []
+    asyncio.run(svc.stop())  # 停两次不多还一次引用
+    assert shared_audio_pipeline_refcount() == 1
+
+
+def test_the_stream_outlives_whoever_opened_it(monkeypatch) -> None:
+    """头一个来开流的走了,别人还在听:流不能跟着关。"""
+
+    async def _scenario():
+        p = acquire_shared_audio_pipeline()
+        alive = []
+
+        async def _capture():
+            while p._running:
+                alive.append(1)
+                await asyncio.sleep(0.01)
+
+        monkeypatch.setattr(p, "_run_capture", _capture)
+        first, second = asyncio.ensure_future(p.run()), asyncio.ensure_future(p.run())
+        await asyncio.sleep(0.05)
+        first.cancel()
+        await asyncio.sleep(0.05)
+        seen = len(alive)
+        await asyncio.sleep(0.05)
+        assert len(alive) > seen and not second.done()
+        p.stop()
+        await asyncio.wait_for(second, 2)
+
+    asyncio.run(_scenario())

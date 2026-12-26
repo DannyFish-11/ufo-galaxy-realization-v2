@@ -508,3 +508,77 @@ class LiminalRehearsal:
             {"label": sel.label if sel else None, "success": sel.outcome.success if sel else False},
         )
         return result
+
+
+def _publish_summary(summary: Dict[str, Any]) -> None:
+    """推演摘要给面板:先过规范 builder(取值域校验、is_committed 推导只在那一处),再一次性发出 + 挂进本次请求
+    (前者错过就没了,后者由 200ms 的 tick 一直带着,面板中途连上来也看得见)。"""
+    from core.liminal_activity import note_liminal_activity
+    from core.liminal_space_mapping import build_simulation_summary
+
+    summary = build_simulation_summary(**summary).to_dict()
+    _emit_rehearsal_event("simulation_summary", summary)
+    note_liminal_activity("rehearsing", summary)
+
+
+async def rehearse_first(
+    task: str,
+    messages: List[Dict[str, Any]],
+    tools: Optional[List[Dict[str, Any]]],
+    *,
+    router: Any,
+    dispatch: Any,
+    complexity: Optional[float] = None,
+) -> Dict[str, Any]:
+    """动手之前:该推演就先在沙盘里走一遍,走通的步骤(或没走通的教训)写进 ``messages``。返回观测信息。
+
+    所有对着人说话的路都调这一个。不该推演时立刻返回;推演出错就当没推演过,绝不挡住正事。
+    """
+    try:
+        if complexity is None:
+            measure = getattr(router, "compute_complexity_vector", None)
+            complexity = float(measure(messages, tools or None).weighted_score) if measure else 0.5
+        if not should_rehearse(complexity, tools):
+            return {}
+        from core.liminal_activity import note_liminal_activity
+
+        note_liminal_activity("rehearsing")
+        rehearsal = LiminalRehearsal(router=router, real_dispatch=dispatch, tools=tools)
+        label = task[:60]
+        meta: Dict[str, Any] = {"rehearsed": True}
+        if n_candidates() > 1:
+            options = await rehearsal.rehearse_options(task, candidates=n_candidates())
+            outcome, chosen = options.outcome, options.selected
+            meta["rehearsal_candidates"] = [c.label for c in options.candidates]
+            meta["rehearsal_committed"] = chosen.label if chosen and outcome.success else None
+            _publish_summary(options.simulation_summary_kwargs(is_active=True, scenario_label=label))
+        else:
+            outcome = await rehearsal.rehearse(task)
+            _publish_summary(
+                {
+                    "is_active": True,
+                    "simulation_kind": "sandbox",
+                    "candidate_paths": [],
+                    "committed_path": None,
+                    "scenario_label": label,
+                    "step_count": len(outcome.trajectory),
+                }
+            )
+        meta.update(
+            rehearsal_success=outcome.success,
+            rehearsal_attempts=outcome.attempts,
+            rehearsal_steps=len(outcome.trajectory),
+        )
+        note_liminal_activity("thinking")  # 摘要留着:进表达期后面板仍要能显示「按哪条走的」
+        hint = outcome.guidance_text()
+        if not hint and outcome.feedback_history:
+            hint = (
+                "[阈限态预演·未跑通提示] 模拟推演未能确认任务完成,"
+                f"最后反馈: {outcome.feedback_history[-1][:300]}。真实执行时请特别核对这一点。"
+            )
+        if hint:
+            messages.append({"role": "system", "content": hint})
+        return meta
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("动手前的推演跳过(非致命): %s", exc)
+        return {}

@@ -132,3 +132,37 @@ def test_stop_leaves_someone_elses_process_alone(system, tmp_path):
     finally:
         other.kill()
         other.wait()
+
+
+@posix_only
+def test_a_second_ctrl_c_in_the_middle_of_the_first_still_stops():
+    """双击 Ctrl+C:第二下打断了对第一下的处理。此前看护的那个会把自己锁死,谁也停不掉。"""
+    code = """
+        import os, signal, sys
+        from launcher import keep_alive as k
+        k._command = lambda: [sys.executable, "-c", "import time; print('up', flush=True); time.sleep(30)"]
+        k._write_pid = k._clear_pid = lambda: None
+        left = [20]
+
+        def trace(frame, event, arg):
+            if event == "call":
+                inside = frame.f_code.co_name == "_stop" or frame.f_back.f_trace is trace
+                return trace if inside and "subprocess" not in frame.f_code.co_filename else None
+            if left[0] and event == "line":
+                left[0] -= 1
+                os.kill(os.getpid(), signal.SIGTERM)
+            return trace
+
+        sys.settrace(trace)
+        sys.exit(k.watch())
+    """
+    p = subprocess.Popen([sys.executable, "-c", textwrap.dedent(code)], cwd=REPO, stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline() == "up\n"
+    p.send_signal(signal.SIGTERM)
+    try:
+        assert p.wait(5) == 143
+    finally:
+        if p.poll() is None:
+            for child in psutil.Process(p.pid).children():
+                child.kill()
+            p.kill()

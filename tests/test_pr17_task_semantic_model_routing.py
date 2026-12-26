@@ -149,7 +149,7 @@ class TestTextPathTaskHintThreading:
         assert result.success is True
 
     @pytest.mark.asyncio
-    async def test_b07_every_turn_asks_the_same_tool_using_brain(self):
+    async def test_b07_every_turn_asks_the_same_tool_using_brain(self, monkeypatch):
         """B07. A chat turn reaches the model in one call, and as the same task type as any other turn.
 
         Every turn has tools in hand, so it asks for a brain that uses tools well; picking a different one per
@@ -158,6 +158,8 @@ class TestTextPathTaskHintThreading:
         """
         from core.agent.intent_router import IntentMode, IntentResult
 
+        # 假路由器的复杂度恒为 1,会触发「动手前先推演」多调几次;这里数的是一轮正事调几次
+        monkeypatch.setenv("GALAXY_LIMINAL_REHEARSAL", "0")
         router = _make_mock_router(reply_content="分析结果")
         router.chat.return_value.tool_calls = None
         kernel = _make_kernel_with_router(router)

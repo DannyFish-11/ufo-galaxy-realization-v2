@@ -79,11 +79,12 @@ def _leave_with(parent: int) -> None:
 
 def watch(say: Any = print) -> int:
     """外面那个进程:起一个后端看着,返回它最后的退出码。"""
-    asked_to_stop = threading.Event()
+    asked_to_stop = False  # 不用 threading.Event:信号会打断信号处理,连来两下(双击 Ctrl+C)它就锁死自己
     backend: List[Optional[subprocess.Popen]] = [None]
 
     def _stop(signum: int, _frame: Any) -> None:
-        asked_to_stop.set()
+        nonlocal asked_to_stop
+        asked_to_stop = True
         # Ctrl+C 里面那个自己也收到了;别的停机信号只到这里,转过去
         if signum != signal.SIGINT and backend[0] is not None and backend[0].poll() is None:
             backend[0].terminate()
@@ -100,19 +101,22 @@ def watch(say: Any = print) -> int:
             env = {**os.environ, _PARENT: str(os.getpid())}
             started = time.monotonic()
             backend[0] = subprocess.Popen(_command(), env=env)
-            if asked_to_stop.is_set():
+            if asked_to_stop:
                 backend[0].terminate()
             code = _wait(backend[0])
             up_s = time.monotonic() - started
-            if asked_to_stop.is_set() or not crashed(code, up_s):
+            if asked_to_stop or not crashed(code, up_s):
                 return code if code >= 0 else 128 - code
             tries = 1 if up_s >= STEADY_S else tries + 1
             if tries > len(WAITS_S):
                 say(f"后端连着崩了 {tries} 次(最后一次退出码 {code}),不再自动拉起;看 logs/ 里的日志")
                 return code if code >= 0 else 128 - code
             say(f"后端意外退出(退出码 {code},运行了 {int(up_s)} 秒),{WAITS_S[tries - 1]:.0f} 秒后重新拉起")
-            if asked_to_stop.wait(WAITS_S[tries - 1]):
-                return 130
+            again_at = time.monotonic() + WAITS_S[tries - 1]
+            while time.monotonic() < again_at:
+                if asked_to_stop:
+                    return 130
+                time.sleep(0.1)
     finally:
         _clear_pid()
 

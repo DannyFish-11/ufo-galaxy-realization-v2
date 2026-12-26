@@ -322,6 +322,76 @@ async def test_the_voice_loop_goes_back_to_listening_turn_by_turn(monkeypatch):
     assert calls == ["turn_based"], "被中心叫停就是停,不换个方式接着听"
 
 
+async def _a_loop(monkeypatch, *, duplex_works=True):
+    """真的 VoiceLoop,只把「起一问一答」「接实时」换成记账;``url`` 是现在该用的实时地址(空 = 没有)。"""
+    import core.voice_duplex_session as session_mod
+    from core.voice_loop import VoiceLoop
+
+    t = types.SimpleNamespace(url="", calls=[], loop=VoiceLoop(object(), speak_responses=False))
+
+    class _Mic:
+        async def stop(self):
+            t.calls.append("mic off")
+
+    async def _turn_based():
+        t.calls.append("turn_based")
+        t.loop.capture, t.loop._running = _Mic(), True
+
+    async def _duplex(*_):
+        t.calls.append("realtime")
+        if not duplex_works:
+            return False
+
+        async def _close():
+            t.calls.append("hang up")
+
+        t.loop._duplex = types.SimpleNamespace(
+            session=types.SimpleNamespace(config=types.SimpleNamespace(url=t.url)), close=_close
+        )
+        t.loop.capture, t.loop._running = _Mic(), True
+        return True
+
+    monkeypatch.setattr(t.loop, "_start_turn_based", _turn_based)
+    monkeypatch.setattr(t.loop, "_try_start_duplex", _duplex)
+    monkeypatch.setattr(session_mod, "duplex_enabled", lambda: bool(t.url))
+    monkeypatch.setattr(session_mod.DuplexSessionConfig, "from_env", lambda: types.SimpleNamespace(url=t.url))
+    t.loop._home = asyncio.get_running_loop()
+    await _turn_based()
+    t.calls.clear()
+    return t
+
+
+async def test_it_moves_to_realtime_when_the_omni_server_shows_up_and_back_when_it_leaves(monkeypatch):
+    """全模态服务起来得晚、用着用着没了、换档:语音跟着换,不用重启。先接通新的再放下旧的。"""
+    t = await _a_loop(monkeypatch)
+    t.url = "ws://127.0.0.1:1"
+    await asyncio.to_thread(t.loop._omni_changed)  # 真实情况是后台线程来报的
+    await until(lambda: t.calls == ["realtime", "mic off"])
+    await t.loop._rechoose()
+    assert t.calls == ["realtime", "mic off"], "没变就别折腾"
+    t.url = ""
+    await t.loop._rechoose()
+    assert t.calls[2:] == ["mic off", "hang up", "turn_based"]
+
+
+async def test_a_server_without_realtime_leaves_the_working_way_alone(monkeypatch):
+    t = await _a_loop(monkeypatch, duplex_works=False)
+    t.url = "ws://127.0.0.1:1"
+    await t.loop._rechoose()
+    assert t.calls == ["realtime"] and t.loop._running
+
+
+async def test_after_falling_back_it_tries_realtime_again_later(monkeypatch):
+    import core.voice_loop as voice_loop
+
+    monkeypatch.setattr(voice_loop, "_BACK_TO_REALTIME_S", (0.01, 0.01, 0.01))
+    t = await _a_loop(monkeypatch)
+    t.url = "wss://example.invalid"
+    t.loop._duplex_ended(False)
+    await until(lambda: "realtime" in t.calls)
+    assert t.calls.index("turn_based") < t.calls.index("realtime"), "先保证有人在听"
+
+
 async def test_it_sees_the_screen_while_being_talked_to(talk):
     from core.perception.desktop_perception_store import get_desktop_perception_store
 

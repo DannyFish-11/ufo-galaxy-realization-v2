@@ -24,6 +24,8 @@ import os
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from core.liminal_activity import commit_to_manifest
+
 logger = logging.getLogger("Galaxy.Agent.ReactLoop")
 
 
@@ -233,6 +235,7 @@ async def run_react_tool_loop(
             if check is not None and not check.valid:
                 result = {"success": False, "error": check.feedback_text()}  # 不派发:错误在校验里死,不在真实世界死
             else:
+                commit_to_manifest(tc_name)  # 想完了,开始动手(重复调用无害;不在一次请求里时什么都不做)
                 result = await dispatch_tool(tc_name, tc_args)
             # 这一轮真实做了什么(边说边核拿它核「做好了」,core/live_check.py)—— 与主循环同一本账
             from core.live_check import note_tool_outcome

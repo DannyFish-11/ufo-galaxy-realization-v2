@@ -248,7 +248,7 @@ class TestLiveCaptureLoopListensNatively:
         cb = svc._asr_callbacks[-1]
         quality = SignalQuality.ok(freshness_ms=10.0)
         cb(_state(True, pcm), quality)
-        cb(_state(False, np.zeros(1, dtype=np.float32)), quality)
+        cb(_state(False, np.zeros(9600, dtype=np.float32)), quality)
 
     @staticmethod
     async def _collect(svc):

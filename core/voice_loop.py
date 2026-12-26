@@ -29,6 +29,10 @@ from typing import Any, Callable, Dict, Optional
 logger = logging.getLogger("Galaxy.VoiceLoop")
 
 
+#: 实时语音断了先换回一问一答,隔这么久各再试一次能不能换回去。
+_BACK_TO_REALTIME_S = (10.0, 20.0, 40.0, 80.0, 160.0, 300.0, 600.0)
+
+
 class VoiceLoop:
     """语音交互闭环协调器。
 
@@ -91,6 +95,8 @@ class VoiceLoop:
         self._duplex: Optional[Any] = None
         self._ending: Optional[asyncio.Future] = None  # 实时对话自己结束后的善后
         self._duplex_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._home: Optional[asyncio.AbstractEventLoop] = None  # 起在哪个事件循环上
+        self._rechoosing: Optional[asyncio.Lock] = None
 
     async def start(self) -> None:
         """启动语音闭环。
@@ -130,9 +136,11 @@ class VoiceLoop:
         warm_speech_engine()
 
         # 上次选的档位若由全模态模型自己听和说,先接上它的服务(没起来就在后台等,这里最多两秒)
-        from core.native_modal import resume_for_saved_tier
+        from core.native_modal import follow, resume_for_saved_tier
 
         await asyncio.to_thread(resume_for_saved_tier)
+        self._home = asyncio.get_running_loop()
+        follow(self._omni_changed)
 
         # 0. 双工优先:开关打开且会话建得起来 → 走持续上下行链路,不再初始化
         #    ASR/TTS(那是回合制的部件)。建不起来则如实退回回合制,原因已在
@@ -150,7 +158,8 @@ class VoiceLoop:
         # 1. 初始化 ASR —— 在工作线程里。它要探下载源、import torch、首次还要下 145MB 的模型再载入:
         #    放在事件循环里做的话,这几秒到几十秒里所有接口一起停住(所有者真机日志:一批请求同时
         #    以 3 秒 / 5 秒完成,感知帧一条 9.8 秒)。
-        self.asr = await asyncio.to_thread(WhisperASR, model_size=self.model_size)
+        if self.asr is None:  # 从实时对话换回来时模型还在,不用再载一遍
+            self.asr = await asyncio.to_thread(WhisperASR, model_size=self.model_size)
         logger.info("ASR initialized: %s", self.asr)
 
         # 2. 初始化 TTS
@@ -169,6 +178,7 @@ class VoiceLoop:
 
         # 5. 注册语音输入处理回调
         self.capture.on_voice_input = self._on_voice_input
+        self.capture.on_talking_over = self._on_talking_over
 
         # 6. 启动捕获
         await self.capture.start()
@@ -271,6 +281,30 @@ class VoiceLoop:
         logger.info("VoiceLoop 已以【双工】模式启动(持续上行 + 持续下行)")
         return True
 
+    def _omni_changed(self) -> None:
+        """全模态服务接上或断开了(后台线程里来的):一问一答和边听边说之间该换就换。"""
+        if self._running and self._home is not None and not self._home.is_closed():
+            asyncio.run_coroutine_threadsafe(self._rechoose(), self._home)
+
+    async def _rechoose(self) -> None:
+        from core.multimodal.audio_capture_service import AudioCaptureConfig, AudioCaptureService
+        from core.voice_duplex_session import DuplexSessionConfig, duplex_enabled
+
+        self._rechoosing = self._rechoosing or asyncio.Lock()
+        async with self._rechoosing:
+            cfg = await asyncio.to_thread(lambda: DuplexSessionConfig.from_env() if duplex_enabled() else None)
+            using = self._duplex.session.config.url if self._duplex is not None else ""
+            if not self._running or (cfg.url if cfg else "") == using:
+                return
+            if not using:  # 一问一答 → 实时:先接通再放下旧的,接不通就什么都没变
+                old = self.capture
+                if await self._try_start_duplex(AudioCaptureConfig, AudioCaptureService) and old is not None:
+                    await old.stop()
+                return
+            await self.stop()
+            if cfg is None or not await self._try_start_duplex(AudioCaptureConfig, AudioCaptureService):
+                await self._start_turn_based()
+
     async def _duplex_stop_current(self) -> None:
         """人按了「停」:让正在说的这一句停下,会话留着。
 
@@ -289,6 +323,49 @@ class VoiceLoop:
             await self._start_turn_based()
         except Exception as exc:  # noqa: BLE001 — 没人在等这个任务,不记下来就没人知道
             logger.error("实时语音断了,回合制语音也没起来: %s", exc)
+            return
+        again = asyncio.ensure_future(self._back_to_realtime())
+        self._bg_tasks.add(again)
+        again.add_done_callback(self._bg_tasks.discard)
+
+    async def _back_to_realtime(self) -> None:
+        for wait_s in _BACK_TO_REALTIME_S:
+            await asyncio.sleep(wait_s)
+            if not self._running or self._duplex is not None:
+                return
+            await self._rechoose()
+
+    @staticmethod
+    def _stop_for(text: str) -> bool:
+        """它正在念的时候人出了声:真要说话就停下来;只是应一声就接着念,返回 True(这一声不用再处理)。"""
+        try:
+            from core.speech_output import interrupt_speech, is_speaking
+            from core.voice_dialog_policy import (
+                BARGE_IN_BACKCHANNEL,
+                backchannel_tolerance_enabled,
+                get_dialog_policy,
+            )
+
+            if not is_speaking():
+                return False
+            if backchannel_tolerance_enabled() and get_dialog_policy().classify_barge_in(text) == BARGE_IN_BACKCHANNEL:
+                # 不把这声"嗯"当成一个用户回合送进大脑 —— 那会让 AI 对一句语义空的应答另起一段回复。
+                logger.info("应答(非打断),继续朗读: %s", text[:20])
+                return True
+            interrupt_speech()
+            logger.info("Barge-in: 用户开口，打断 AI 朗读")
+        except Exception as _exc:  # noqa: BLE001
+            logger.debug("barge-in 跳过(非致命): %s", _exc)
+        return False
+
+    def _on_talking_over(self, text: str) -> bool:
+        """它正在念、人还没说完:先看听到的这半句。是它自己的声音绕回来的 → 返回 True,这段丢掉。"""
+        from core.voice_echo_guard import VERDICT_SELF_ECHO, classify_asr_text
+
+        if classify_asr_text(text)[0] == VERDICT_SELF_ECHO:
+            return True
+        self._stop_for(text)
+        return False
 
     async def _on_voice_input(self, text: str) -> None:
         """处理语音识别结果。
@@ -331,26 +408,8 @@ class VoiceLoop:
         # 原先是"ASR 一出词就掐断"。但人在听别人说话时会一直出声("嗯""对""好""哦")
         # —— 那是积极倾听,不是抢话。全当打断的结果是 AI 每讲两句就被"嗯"一声掐断,
         # 对话根本进行不下去。所以:应答 → 继续说、且不送大脑;真打断 → 立刻掐断。
-        try:
-            from core.speech_output import interrupt_speech, is_speaking
-            from core.voice_dialog_policy import (
-                BARGE_IN_BACKCHANNEL,
-                backchannel_tolerance_enabled,
-            )
-
-            if is_speaking():
-                from core.voice_dialog_policy import get_dialog_policy as _gp
-
-                kind = _gp().classify_barge_in(text) if backchannel_tolerance_enabled() else "interrupt"
-                if kind == BARGE_IN_BACKCHANNEL:
-                    # 继续说下去,也不把这声"嗯"当成一个用户回合送进大脑 ——
-                    # 那会让 AI 对一句语义空的应答另起一段回复。
-                    logger.info("应答(非打断),继续朗读: %s", text[:20])
-                    return
-                interrupt_speech()
-                logger.info("Barge-in: 用户开口，打断 AI 朗读")
-        except Exception as _exc:  # noqa: BLE001
-            logger.debug("barge-in 跳过(非致命): %s", _exc)
+        if self._stop_for(text):
+            return
 
         # ── 对话政策(GPT-Live 借鉴,政策集中在 core.voice_dialog_policy)──
         from core.voice_dialog_policy import delegation_enabled, get_dialog_policy

@@ -127,6 +127,7 @@ class AudioIngestPipeline:
         # 新的等待结束就返回了 —— **流从此再也没开，日志里一个字都没有**。
         # 代次让每一轮驱动只清自己那一代的认领，与 core/native_modal.py 的 _gen 同款。
         self._run_session = 0
+        self._driver: Optional[asyncio.Task] = None
         self._dsp_executor: Optional[_futures.ThreadPoolExecutor] = None
 
     # ------------------------------------------------------------------
@@ -141,6 +142,10 @@ class AudioIngestPipeline:
     def add_callback(self, cb: Callable[[AudioState, SignalQuality], None]) -> None:
         """Register a callback invoked with each new AudioState."""
         self._callbacks.append(cb)
+
+    def remove_callback(self, cb: Callable[[AudioState, SignalQuality], None]) -> None:
+        if cb in self._callbacks:
+            self._callbacks.remove(cb)
 
     def get_latest(self) -> tuple:
         """Return (AudioState | None, SignalQuality) for the most recent frame."""
@@ -176,7 +181,8 @@ class AudioIngestPipeline:
             else:
                 self._run_session += 1
                 my_session = self._run_session
-                self._run_claimed = True
+                # 认领和「在跑」同一刻生效:采集任务要到下一拍才真的动,中间来的第二个订阅方得看得见
+                self._run_claimed = self._running = True
         if riding:
             logger.debug("共享麦克风采集已有驱动方，本次 run() 不再开流，改为等待其结束")
             while True:
@@ -184,6 +190,12 @@ class AudioIngestPipeline:
                     if not self._run_claimed or self._run_session != watched_session:
                         return
                 await asyncio.sleep(0.2)
+        # 采集自己是一个任务,不挂在头一个来的订阅方身上:那一方走了(任务被取消),别人还在听,流不能跟着关。
+        # 真正停下只有一条路:没人听了 → stop()。
+        self._driver = asyncio.ensure_future(self._drive(my_session))
+        await asyncio.shield(self._driver)
+
+    async def _drive(self, my_session: int) -> None:
         try:
             await self._run_capture()
         finally:
@@ -191,7 +203,7 @@ class AudioIngestPipeline:
                 # 只清自己那一代：若期间已被新一轮驱动接手，清掉就等于把活着的那轮
                 # 标记成"没人驱动"，下一个 run() 会再开一路流。
                 if self._run_session == my_session:
-                    self._run_claimed = False
+                    self._run_claimed = self._running = False
 
     async def _run_capture(self) -> None:
         """真正开流并跑采集循环。只由 :meth:`run` 的第一个调用方进入。"""

@@ -173,6 +173,10 @@ class GalaxyPresenceBridge:
     # 另一条线程里起的，占到的那一刻没有任何事件会顺带把它送出去 —— 靠它认出"变了"。
     _stop_key_sent: str = ""
 
+    # 每件事(runtime_session_id)各在哪一相,后进这一相的排在后面。几件事会同时在:对外显示的是最靠前的那一档
+    # (显化 > 阈限 > 静息),一件做完不能把还在做的那件也盖成静息。整体替换,理由同 _acting_sessions。
+    _session_modes: Dict[str, str] = {}
+
     # 桥接已启动
     _started: bool = False
 
@@ -399,6 +403,28 @@ class GalaxyPresenceBridge:
             self._previous_lifecycle = life
         return posture.to_dict()
 
+    def _broadcast_soon(self, job: Any = None) -> None:
+        _bt = asyncio.get_running_loop().create_task((job or self._broadcast_state)())
+        _BACKGROUND_TASKS.add(_bt)
+        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+
+    def _enter_mode(self, event: Any, mode: str) -> str:
+        """记下这件事进了哪一相,返回现在该显示哪一相(所有事里最靠前的)。"""
+        sid = str(getattr(event, "runtime_session_id", "") or "")
+        modes = {k: v for k, v in self._session_modes.items() if k != sid}
+        if mode != "static":
+            modes[sid] = mode
+        self._session_modes = modes
+        self._current_mode = next((m for m in ("manifest", "liminal") if m in modes.values()), "static")
+        self._apply_posture(self._current_mode)
+        return self._current_mode
+
+    def _is_shown(self, event: Any) -> bool:
+        """阈限内容(在想什么、推演了什么)只取正显示着的那件事的;几件都在同一相时取最近进来的。"""
+        shown = [k for k, v in self._session_modes.items() if v == self._current_mode]
+        sid = str(getattr(event, "runtime_session_id", "") or "")
+        return not shown or sid not in self._session_modes or sid == shown[-1]
+
     def _on_continuum_state(self, event: Any) -> None:
         """吸收 ``continuum.state`` tick 里的阈限内容。
 
@@ -426,11 +452,12 @@ class GalaxyPresenceBridge:
             # 取值域读契约，不手抄：抄一份就多一个会漂的定义。
             from core.phase_contract import LIMINAL_ACTIVITIES
 
+            shown = self._is_shown(event)
             act = payload.get("liminal_activity")
-            if isinstance(act, str) and act in LIMINAL_ACTIVITIES:
+            if shown and isinstance(act, str) and act in LIMINAL_ACTIVITIES:
                 self._liminal_activity = act
             sim = payload.get("simulation")
-            if isinstance(sim, dict):
+            if shown and isinstance(sim, dict):
                 self._liminal_simulation = sim
             # 执行链与摘要同样「不因缺席而清空」：零态本身是有意义的信号
             # （「这条链还没跑过」），而缺席只表示这一拍没带上来。真正的清空
@@ -442,7 +469,7 @@ class GalaxyPresenceBridge:
             if isinstance(cross, dict):
                 self._cross_device_chain = cross
             hybrid = payload.get("hybrid_execution")
-            if isinstance(hybrid, dict):
+            if shown and isinstance(hybrid, dict):
                 self._hybrid_execution = hybrid
             # 此刻在不在动手。按会话记（见 _acting_sessions 的注释）。
             if "acting" in payload:
@@ -472,23 +499,20 @@ class GalaxyPresenceBridge:
         if now_acting != was or key != self._stop_key_sent:
             self._stop_key_sent = key
             try:
-                _bt = asyncio.get_running_loop().create_task(self._broadcast_state())
-                _BACKGROUND_TASKS.add(_bt)
-                _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+                self._broadcast_soon()
             except RuntimeError:
                 pass  # 不在事件循环里（同步测试）—— 下一次广播会带上
 
     def _on_phase_silent(self, payload: Dict[str, Any]) -> None:
-        self._current_mode = "static"
-        self._apply_posture("static")
-        self._intent = 0.0
+        now = self._enter_mode(payload, "static")
+        self._intent = {"static": 0.0, "manifest": 1.0}.get(now, self._intent)
         # 回到静息的那个会话不可能还在动手（tick 在 SILENT 已停，不会再送 false 来）。
         sid = str(getattr(payload, "runtime_session_id", "") or "")
         if sid:
             self._acting_sessions = self._acting_sessions - {sid}
         # 主体回到静息：阈限内容随之归零。这里是它唯一的清空点 ——
         # continuum tick 在 SILENT 时已经停了，不会再送 liminal_activity="none" 过来，
-        # 不在这清就会把上一次请求的候选路径一直挂到下一次请求。
+        # 不在这清就会把上一次请求的候选路径一直挂到下一次请求。还有别的事在做时,下一拍 tick 会带来它的内容。
         self._liminal_activity = "none"
         self._liminal_simulation = None
         # 执行手法与推演摘要同期归零：下一轮换了目标应用，上一轮选的模式对它没有意义。
@@ -496,28 +520,19 @@ class GalaxyPresenceBridge:
         # 两条执行链**刻意不清**。推演摘要是「这一次请求推演了什么」，随请求结束；
         # 执行链是会话级累计（总次数 / 规范次数 / 最近走到第几步），清掉会让静息期
         # 显示成「一次都没跑过」，而 tick 在 SILENT 已停、不会再送新值来纠正它。
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._broadcast_soon()
 
     def _on_phase_liminal(self, event: Any) -> None:
         p = self._payload_of(event)
-        self._current_mode = "liminal"
-        self._apply_posture("liminal")
         # intent 从 payload 中提取，如果没有则默认 0.5
-        self._intent = p.get("intent_strength", 0.5)
+        self._intent = 1.0 if self._enter_mode(event, "liminal") == "manifest" else p.get("intent_strength", 0.5)
         self._speaking = p.get("speaking", self._speaking)
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._broadcast_soon()
 
     def _on_phase_manifest(self, payload: Dict[str, Any]) -> None:
-        self._current_mode = "manifest"
-        self._apply_posture("manifest")
+        self._enter_mode(payload, "manifest")
         self._intent = 1.0
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._broadcast_soon()
 
     def _on_intent_update(self, event: Any) -> None:
         """意图强度持续更新 —— 刷新意图与姿态，**不再自己算深度**。
@@ -544,10 +559,8 @@ class GalaxyPresenceBridge:
         self._intent = p.get("intent_strength", 0.5)
         # 走与三个相位事件同一条路：深度由实算的连续量导出，姿态同步更新。
         self._apply_posture("liminal")
-        self._speaking = p.get("speaking", False)
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._speaking = p.get("speaking", self._speaking)
+        self._broadcast_soon()
 
     @staticmethod
     def _payload_of(event: Any) -> Dict[str, Any]:
@@ -588,15 +601,9 @@ class GalaxyPresenceBridge:
                 return
             if not self._clients:
                 return
-            asyncio.get_running_loop()
+            self._broadcast_soon(self._debounced_feed_push)
         except Exception:  # noqa: BLE001
             return
-        try:
-            _bt = asyncio.create_task(self._debounced_feed_push())
-            _BACKGROUND_TASKS.add(_bt)
-            _bt.add_done_callback(_BACKGROUND_TASKS.discard)
-        except Exception:  # noqa: BLE001
-            pass
 
     async def _debounced_feed_push(self) -> None:
         """防抖:同一时刻至多一个待推任务;攒一小撮突发事件合并成一次推送,
@@ -671,9 +678,7 @@ class GalaxyPresenceBridge:
         self._ambient_seeing = bool(p.get("has_frame"))
         self._ambient_hearing = bool(p.get("has_audio"))
         self._ambient_ts = _t.time()
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._broadcast_soon()
 
     def _on_ambient_decision(self, event: Any) -> None:
         """自发注意力：三选一决策（speak/silent/delegate）+ 理由。"""
@@ -683,9 +688,7 @@ class GalaxyPresenceBridge:
         self._ambient_action = str(p.get("action", ""))
         self._ambient_rationale = str(p.get("rationale") or p.get("utterance") or p.get("task") or "")
         self._ambient_ts = _t.time()
-        _bt = asyncio.create_task(self._broadcast_state())
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
+        self._broadcast_soon()
 
     # ── WebSocket 客户端管理 ──
 

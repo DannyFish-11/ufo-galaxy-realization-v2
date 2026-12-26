@@ -301,7 +301,7 @@ LABELS: Dict[str, str] = {
     # ── meta ──
     "GALAXY_META_RSI": "自我改进循环",
     # ── agent ──
-    "GALAXY_LIMINAL_REHEARSAL": "空闲预演",
+    "GALAXY_LIMINAL_REHEARSAL": "动手前先推演",
     "GALAXY_REHEARSAL_CANDIDATES": "每次预演准备几个候选",
     "GALAXY_REHEARSAL_COMPLEXITY_FLOOR": "值得预演的复杂度下限",
     # ── devices ──
@@ -515,8 +515,8 @@ HINTS: Dict[str, str] = {
     "GALAXY_AMBIENT_ASR_SIZE": "后台环境聆听的听写模型大小。它一直在跑，宜小不宜大。默认「小」。",
     "GALAXY_TOOLS_STICKY": "自动＝已选本地模型时保留，否则按相关性挑；保留；不保留。默认自动。",
     "GALAXY_LIMINAL_REHEARSAL": (
-        "闲时提前想可能被问到的事。自动＝按复杂度门槛、且有工具可调才做；强制＝凡有工具就做"
-        "（时机已过时仍不做）；关闭。默认自动。"
+        "动手之前先在沙盘里走一遍，不碰真东西，走通了再照着做；会多花几次模型调用。"
+        "自动＝只有特别复杂的事才做；强制＝每次都做；关闭。默认自动。"
     ),
     "GALAXY_SECRET_BACKEND": "密钥放在哪里保管。默认本地加密文件。",
     "GALAXY_CANONICAL_DISPATCH_AUTHORITY_MODE": "派发任务时是否只认规范来源。严格＝不接受旁路；默认严格。",

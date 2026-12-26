@@ -21,7 +21,7 @@ import logging
 import os
 import re
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core.derived_env import export as export_env
 
@@ -148,7 +148,7 @@ def _connect(be: MiniCPMNativeBackend, stop: threading.Event) -> bool:
             return True
         export_env("GALAXY_NATIVE_AUDIO", "1")  # 本次在线,不是人配的(不进 .env)
         _active_backend, _waiting = be, None
-    _reselect_voice()
+    _tell()
     logger.info("原生听/说已接上:%s(%s)", be.model or "全模态服务", be.base_url)
     return True
 
@@ -197,7 +197,7 @@ def deactivate() -> None:
         if had is not None and os.environ.get("GALAXY_NATIVE_AUDIO") == "1":
             os.environ.pop("GALAXY_NATIVE_AUDIO", None)
     if had is not None:
-        _reselect_voice()
+        _tell()
 
 
 def _lost(be: MiniCPMNativeBackend) -> None:
@@ -208,10 +208,21 @@ def _lost(be: MiniCPMNativeBackend) -> None:
         activate(be)
 
 
-def _reselect_voice() -> None:
+#: 接上或断开时要跟着换的(语音回路:一问一答 ⇄ 边听边说)。会从后台线程里调。
+_followers: List[Callable[[], None]] = []
+
+
+def follow(changed: Callable[[], None]) -> None:
+    if changed not in _followers:
+        _followers.append(changed)
+
+
+def _tell() -> None:
     from core.speech_output import reselect_engine
 
     reselect_engine()
+    for changed in list(_followers):
+        changed()
 
 
 def _auto_activation_allowed() -> bool:
@@ -275,6 +286,7 @@ __all__ = [
     "SERVED_MODEL_TAG",
     "activate",
     "deactivate",
+    "follow",
     "get_active_backend",
     "on_tier_changed",
     "resume_for_saved_tier",

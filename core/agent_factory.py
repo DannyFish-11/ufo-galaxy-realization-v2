@@ -1097,6 +1097,15 @@ class AgentFactory:
                     )
                 )
 
+            if agent.speaks:  # 对着人说话的那一个;派出去的子任务由它统筹,不各自再推演一遍
+                from core.liminal_activity import note_liminal_activity
+                from core.liminal_rehearsal import rehearse_first
+
+                note_liminal_activity("thinking")
+                await rehearse_first(
+                    str(task.get("description") or ""), messages, tools, router=self.llm_router, dispatch=_dispatch
+                )
+
             async def _reflect_cb(content):
                 if not worth_checking(content, tool_records):
                     return None

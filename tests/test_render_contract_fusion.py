@@ -455,7 +455,7 @@ def test_cognition_commits_before_the_react_loop():
     commit_lines = [
         n.lineno
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_commit_manifest"
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "commit_to_manifest"
     ]
     react_lines = [
         n.lineno
