@@ -160,33 +160,6 @@ class TestMultiDeviceResultsClose:
         await callbacks[0](SimpleNamespace(selected_device_id="tablet-9"))
         assert shifts == [{"tablet-9": True}]
 
-    @pytest.mark.asyncio
-    async def test_dag_run_is_projected_into_the_task_graph(self, monkeypatch):
-        import core.task_graph as tg
-        from core.e2e_orchestrator import compile_and_run_dag
-        from core.task_graph_runtime import GraphNodeState, get_task_graph_runtime
-
-        class _Graph:
-            async def execute(self, **_kw):
-                return SimpleNamespace(
-                    success=False,
-                    graph_id="g-proj",
-                    trace_id="t-proj",
-                    done_nodes=1,
-                    failed_nodes=1,
-                    skipped_nodes=0,
-                    elapsed_ms=1.0,
-                    node_statuses={"dag-node-ok": "done", "dag-node-bad": "failed"},
-                    error="",
-                )
-
-        monkeypatch.setattr(tg, "compile_subtasks_to_graph", lambda *a, **k: _Graph())
-        out = await compile_and_run_dag([], trace_id="t-proj", runtime_session_id="s-proj")
-        assert out["graph_id"] == "g-proj"
-        runtime = get_task_graph_runtime()
-        assert runtime.get_node_by_task_id("dag-node-ok").state == GraphNodeState.COMPLETED
-        assert runtime.get_node_by_task_id("dag-node-bad").state == GraphNodeState.FAILED
-
 
 # ---------------------------------------------------------------------------
 # 智能体小件

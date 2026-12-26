@@ -33,8 +33,6 @@ Test groups
   Z) compile_subtasks_to_graph() resolves depends_on by name
   AA) compile_subtasks_to_graph() propagates trace_id / runtime_session_id
   AB) GraphExecutionResult fields
-  AC) compile_and_run_dag() public API (e2e_orchestrator)
-  AD) compile_and_run_dag() returns error dict on cycle
 """
 
 from __future__ import annotations
@@ -678,56 +676,11 @@ class TestGraphExecutionResult:
 
 
 # ===========================================================================
-# AC) compile_and_run_dag() — e2e_orchestrator public API
+# AD) cycle via compile_subtasks_to_graph
 # ===========================================================================
 
 
-class TestCompileAndRunDag:
-    def _make_subtask(self, task_id: str, name: str, depends_on=None):
-        obj = MagicMock()
-        obj.task_id = task_id
-        obj.name = name
-        obj.description = name
-        obj.depends_on = depends_on or []
-        obj.device_id = ""
-        obj.device_type = ""
-        return obj
-
-    async def test_basic_success(self):
-        from core.e2e_orchestrator import compile_and_run_dag
-
-        sts = [self._make_subtask("a", "step_a"), self._make_subtask("b", "step_b")]
-        # Nodes have no handler, so they succeed by default (empty result)
-        result = await compile_and_run_dag(
-            sts,
-            trace_id="e2e_trace",
-            runtime_session_id="sess",
-        )
-        assert result["success"] is True
-        assert result["trace_id"] == "e2e_trace"
-        assert result["done"] == 2
-
-    async def test_returns_error_on_cycle(self):
-        from core.e2e_orchestrator import compile_and_run_dag
-
-        # cyclic dependency: compile_subtasks_to_graph succeeds but execute() fails
-        sts = [
-            self._make_subtask("x", "x", depends_on=["y"]),
-            self._make_subtask("y", "y", depends_on=["x"]),
-        ]
-        result = await compile_and_run_dag(sts)
-        assert result["success"] is False
-        # error should be reported either in the "error" key or via failed nodes
-        has_error = bool(result.get("error")) or result.get("failed", 0) > 0
-        assert has_error
-
-
-# ===========================================================================
-# AD) compile_and_run_dag() — cycle via compile_subtasks_to_graph
-# ===========================================================================
-
-
-class TestCompileAndRunDagCycle:
+class TestCompileCycle:
     def _make_subtask(self, task_id: str, name: str, depends_on=None):
         obj = MagicMock()
         obj.task_id = task_id

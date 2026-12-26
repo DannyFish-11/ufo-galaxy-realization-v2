@@ -195,7 +195,7 @@ class NodeParticipantKind(str, Enum):
     the capability graph so the planner can reason about device capabilities."""
 
     MCP_PROVIDER = "mcp_provider"
-    """MCP-protocol tool/skill provider absorbed from mcp_bridge / mcp_loader.
+    """MCP-protocol tool/skill provider absorbed from mcp_loader.
     Surfaces MCP tools as first-class capabilities to the capability selection
     plane."""
 
@@ -649,68 +649,6 @@ class CapabilityAssimilationLayer:
         )
         return record
 
-    def assimilate_from_node_info(self, node_info: Any) -> AssimilationRecord:
-        """Assimilate a :class:`~core.nodes.node_fabric_registry.NodeInfo`-compatible object.
-
-        Reads the following attributes from *node_info* (all optional with
-        sensible defaults so that any NodeInfo-like dict or object works):
-
-        - ``node_id`` (str)
-        - ``capabilities`` (list of objects with ``.name`` attribute, OR list
-          of str)
-        - ``role`` (NodeRole or str)
-        - ``architectural_class`` (NodeArchitecturalClass or str)
-        - ``host`` (str)
-        - ``port`` (int)
-        - ``metadata`` (dict)
-        - ``dependencies`` (list of str)
-
-        Args:
-            node_info: A NodeInfo-compatible object or dict.
-
-        Returns:
-            The canonical :class:`AssimilationRecord`.
-        """
-        if isinstance(node_info, dict):
-            node_id = node_info.get("node_id", "")
-            caps_raw = node_info.get("capabilities", [])
-            host = node_info.get("host", "localhost")
-            port = node_info.get("port", 0)
-            role_str = str(node_info.get("role", "worker"))
-            arch_str = str(node_info.get("architectural_class", "capability_node"))
-            meta = dict(node_info.get("metadata", {}))
-        else:
-            node_id = getattr(node_info, "node_id", "")
-            caps_raw = getattr(node_info, "capabilities", [])
-            host = getattr(node_info, "host", "localhost")
-            port = getattr(node_info, "port", 0)
-            role_str = str(getattr(getattr(node_info, "role", None), "value", "worker"))
-            arch_str = str(getattr(getattr(node_info, "architectural_class", None), "value", "capability_node"))
-            meta = dict(getattr(node_info, "metadata", {}) or {})
-
-        # Normalise capability names from either str or objects with .name
-        caps: List[str] = []
-        for c in caps_raw:
-            if isinstance(c, str):
-                caps.append(c)
-            else:
-                name = getattr(c, "name", None)
-                if name:
-                    caps.append(str(name))
-
-        # Map architectural class → NodeParticipantKind
-        participant_kind = _arch_class_to_participant_kind(arch_str)
-
-        return self.assimilate(
-            node_id=node_id,
-            capabilities=caps,
-            participant_kind=participant_kind,
-            host=host,
-            port=port,
-            tags=[role_str],
-            metadata=meta,
-        )
-
     # ── Heartbeat / presence ──────────────────────────────────────────────
 
     def heartbeat(
@@ -971,42 +909,6 @@ class CapabilityAssimilationLayer:
             details=dict(details or {}),
         )
         self._event_log.append(event)
-
-
-# ---------------------------------------------------------------------------
-# Internal helper: architectural class → participant kind mapping
-# ---------------------------------------------------------------------------
-
-
-def _arch_class_to_participant_kind(arch_str: str) -> NodeParticipantKind:
-    """Map a NodeArchitecturalClass string value to a :class:`NodeParticipantKind`."""
-    _MAP: Dict[str, NodeParticipantKind] = {
-        "capability_node": NodeParticipantKind.CAPABILITY_PROVIDER,
-        "service_node": NodeParticipantKind.SPECIALIST,
-        "legacy_orchestrator_node": NodeParticipantKind.LEGACY_FACADE,
-        "experimental_node": NodeParticipantKind.FABRIC_PARTICIPANT,
-        "archived_node": NodeParticipantKind.FABRIC_PARTICIPANT,
-        "worker": NodeParticipantKind.WORKER,
-        "worker_endpoint": NodeParticipantKind.WORKER,
-        "agent": NodeParticipantKind.CAPABILITY_PROVIDER,
-        "gateway": NodeParticipantKind.FABRIC_PARTICIPANT,
-        "scheduler": NodeParticipantKind.FABRIC_PARTICIPANT,
-        "storage": NodeParticipantKind.SPECIALIST,
-        "tool": NodeParticipantKind.CAPABILITY_PROVIDER,
-        "monitor": NodeParticipantKind.FABRIC_PARTICIPANT,
-        # PR-D: extended provider classifications
-        "device": NodeParticipantKind.DEVICE,
-        "android_device": NodeParticipantKind.DEVICE,
-        "iot_device": NodeParticipantKind.DEVICE,
-        "desktop_device": NodeParticipantKind.DEVICE,
-        "mcp_provider": NodeParticipantKind.MCP_PROVIDER,
-        "mcp_server": NodeParticipantKind.MCP_PROVIDER,
-        "mcp_tool": NodeParticipantKind.MCP_PROVIDER,
-        "skill": NodeParticipantKind.SKILL,
-        "skill_provider": NodeParticipantKind.SKILL,
-        "specialist_executor": NodeParticipantKind.SPECIALIST,
-    }
-    return _MAP.get(arch_str.lower(), NodeParticipantKind.UNKNOWN)
 
 
 # ---------------------------------------------------------------------------

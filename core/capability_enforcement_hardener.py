@@ -24,8 +24,6 @@ progression by providing:
 3. An **audit trail** that records every enforcement decision — whether the
    gate was passed, bypassed under strict mode, or rejected — so that the
    capability reality always matches the dispatch reality.
-4. An **override mechanism** that requires an explicit ``override_reason`` token
-   so that capability bypasses are never silent, only audited.
 
 Design principles
 -----------------
@@ -34,8 +32,7 @@ Design principles
 - **Hard reject by default on mainline** — the canonical mainline dispatch path
   uses ``EnforcementMode.STRICT`` by default; soft paths may downgrade to
   ``EnforcementMode.AUDIT``.
-- **No silent bypass** — any route that bypasses the gate must supply an
-  ``override_reason`` token that is persisted in the enforcement audit log.
+- **No silent bypass** — there is no call that skips the gate.
 - **Observable** — every gate decision produces an
   :class:`HardenedEnforcementRecord` that callers can attach to response
   metadata.
@@ -48,7 +45,6 @@ Sentinels::
     CAPABILITY_ENFORCEMENT_HARDENER_PR_SENTINEL
     MAINLINE_REQUIRES_STRICT_CAPABILITY_ENFORCEMENT_POLICY
     SILENT_BYPASS_PROHIBITED_ON_MAINLINE_POLICY
-    OVERRIDE_REQUIRES_EXPLICIT_AUDIT_POLICY
 
 Enumerations::
 
@@ -66,7 +62,6 @@ Data class::
 Functions::
 
     enforce_mainline_capability_gate(...)  -> HardenedEnforcementRecord
-    audit_capability_override(...)         -> HardenedEnforcementRecord
 """
 
 from __future__ import annotations
@@ -89,7 +84,6 @@ __all__ = [
     "CAPABILITY_ENFORCEMENT_HARDENER_PR_SENTINEL",
     "MAINLINE_REQUIRES_STRICT_CAPABILITY_ENFORCEMENT_POLICY",
     "SILENT_BYPASS_PROHIBITED_ON_MAINLINE_POLICY",
-    "OVERRIDE_REQUIRES_EXPLICIT_AUDIT_POLICY",
     # Enumerations
     "EnforcementMode",
     "HardenedVerdict",
@@ -99,7 +93,6 @@ __all__ = [
     "HardenedEnforcementRecord",
     # Functions
     "enforce_mainline_capability_gate",
-    "audit_capability_override",
 ]
 
 # ---------------------------------------------------------------------------
@@ -129,8 +122,6 @@ MAINLINE_REQUIRES_STRICT_CAPABILITY_ENFORCEMENT_POLICY: str = (
     "register, capability_report, task_result, continuation) MUST use "
     "EnforcementMode.STRICT.  STRICT mode raises CapabilityHardRejectError "
     "when a required capability is absent from the target device.  "
-    "Callers that need to bypass must supply a non-empty override_reason "
-    "token, which is persisted in the enforcement audit log."
 )
 
 SILENT_BYPASS_PROHIBITED_ON_MAINLINE_POLICY: str = (
@@ -140,15 +131,6 @@ SILENT_BYPASS_PROHIBITED_ON_MAINLINE_POLICY: str = (
     "is raised, or an explicit audited override is recorded.  "
     "There is no code path that can silently ignore a capability mismatch "
     "on the canonical mainline path."
-)
-
-OVERRIDE_REQUIRES_EXPLICIT_AUDIT_POLICY: str = (
-    "POLICY::OVERRIDE_REQUIRES_EXPLICIT_AUDIT_V1: "
-    "Any capability gate override must supply a non-empty override_reason "
-    "string.  The reason is stored in HardenedEnforcementRecord.override_reason "
-    "and logged at WARNING level.  An empty override_reason causes "
-    "audit_capability_override() to raise ValueError, ensuring overrides "
-    "are never accidentally silent."
 )
 
 
@@ -189,9 +171,6 @@ class HardenedVerdict(str, Enum):
     REJECTED
         One or more required capabilities absent; in STRICT mode this
         triggers :class:`CapabilityHardRejectError`.
-    AUDITED_OVERRIDE
-        Gate would have rejected but an explicit override_reason was provided;
-        execution proceeds with an audit record.
     INSUFFICIENT_DATA
         Device capability data unavailable; verdict deferred to caller.
     NO_REQUIREMENTS
@@ -202,7 +181,6 @@ class HardenedVerdict(str, Enum):
 
     PASSED = "passed"
     REJECTED = "rejected"
-    AUDITED_OVERRIDE = "audited_override"
     INSUFFICIENT_DATA = "insufficient_data"
     NO_REQUIREMENTS = "no_requirements"
     DISABLED = "disabled"
@@ -252,8 +230,7 @@ class CapabilityHardRejectError(Exception):
             f"{self.required_capabilities!r}.  "
             f"audit_id={self.audit_id!r}.  "
             f"Resolve by ensuring the device advertises all required capabilities "
-            f"before dispatch, or supply an explicit override_reason via "
-            f"audit_capability_override()."
+            f"before dispatch."
         )
 
 
@@ -285,8 +262,6 @@ class HardenedEnforcementRecord:
         :class:`EnforcementMode` applied during this evaluation.
     calling_site
         Human-readable name of the code that invoked the gate.
-    override_reason
-        Non-empty only for :attr:`HardenedVerdict.AUDITED_OVERRIDE` records.
     timestamp_ms
         Unix time in milliseconds when the record was created.
     """
@@ -299,7 +274,6 @@ class HardenedEnforcementRecord:
     verdict: str = HardenedVerdict.NO_REQUIREMENTS
     enforcement_mode: str = EnforcementMode.STRICT
     calling_site: str = "unknown"
-    override_reason: str = ""
     timestamp_ms: int = field(default_factory=lambda: int(time.time() * 1000))
 
     def to_dict(self) -> dict:
@@ -312,7 +286,6 @@ class HardenedEnforcementRecord:
             "verdict": self.verdict,
             "enforcement_mode": self.enforcement_mode,
             "calling_site": self.calling_site,
-            "override_reason": self.override_reason,
             "timestamp_ms": self.timestamp_ms,
         }
 
@@ -471,79 +444,3 @@ def enforce_mainline_capability_gate(
 # ---------------------------------------------------------------------------
 # Override path
 # ---------------------------------------------------------------------------
-
-
-def audit_capability_override(
-    device_id: str,
-    required_capabilities: Sequence[str],
-    device_capabilities: Sequence[str],
-    override_reason: str,
-    *,
-    calling_site: str = "unknown",
-) -> HardenedEnforcementRecord:
-    """Record an explicit capability gate override with a mandatory audit token.
-
-    Use this function when dispatch must proceed despite a capability mismatch,
-    and the caller can provide a documented justification.  The override is
-    logged at WARNING level and captured in the returned record.
-
-    Parameters
-    ----------
-    device_id:
-        Target device.
-    required_capabilities:
-        Required capabilities (for audit logging).
-    device_capabilities:
-        Device's reported capabilities.
-    override_reason:
-        **Mandatory** non-empty human-readable justification for the override.
-        Raises :exc:`ValueError` when empty, ensuring overrides are never silent.
-    calling_site:
-        Human-readable label for the dispatch code invoking the override.
-
-    Returns
-    -------
-    HardenedEnforcementRecord
-        Record with ``verdict=AUDITED_OVERRIDE`` and the supplied
-        ``override_reason``.
-
-    Raises
-    ------
-    ValueError
-        When ``override_reason`` is empty.
-    """
-    if not override_reason or not override_reason.strip():
-        raise ValueError(
-            "audit_capability_override() requires a non-empty override_reason.  "
-            "An empty reason would make the capability bypass silent, violating "
-            "OVERRIDE_REQUIRES_EXPLICIT_AUDIT_POLICY.  "
-            "Supply a short, human-readable justification string."
-        )
-
-    req_caps = [c for c in required_capabilities if c]
-    dev_caps = list(device_capabilities)
-    dev_caps_set = set(dev_caps)
-    missing = [c for c in req_caps if c not in dev_caps_set]
-
-    audit_id = f"her_{uuid.uuid4().hex[:12]}"
-    record = HardenedEnforcementRecord(
-        audit_id=audit_id,
-        device_id=device_id,
-        required_capabilities=req_caps,
-        device_capabilities=dev_caps,
-        missing_capabilities=missing,
-        verdict=HardenedVerdict.AUDITED_OVERRIDE,
-        enforcement_mode=EnforcementMode.AUDIT,
-        calling_site=calling_site,
-        override_reason=override_reason.strip(),
-    )
-
-    logger.warning(
-        "[%s] capability gate AUDITED OVERRIDE: device=%s missing=%s " "reason=%r audit_id=%s",
-        calling_site,
-        device_id,
-        missing,
-        override_reason.strip(),
-        audit_id,
-    )
-    return record

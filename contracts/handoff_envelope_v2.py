@@ -887,8 +887,7 @@ def from_bridge_inputs(
     """Build a :class:`HandoffEnvelopeV2` directly from bridge call-site inputs.
 
     Intended for use in ``AgentBridge.handoff()`` or any caller that has
-    the raw bridge parameters available (e.g. after calling
-    ``handoff_contract_from_envelope``).
+    the raw bridge parameters available.
 
     Parameters
     ----------

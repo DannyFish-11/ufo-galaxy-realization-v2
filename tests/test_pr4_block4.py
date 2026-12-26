@@ -6,7 +6,6 @@ Block-4: Body Mesh + Presence Projection + Health/Cancel/HITL + Manifest Mesh Co
 Tests covering:
 
 1.  BodyMeshRegistry — register, unregister, get_by_role, compute_assignment, score_entry
-2.  DeviceRoleAllocator — infer_roles, allocate, allocate_all (mocked UDM)
 3.  DeviceHealthScorer — update, heartbeat, score (latency/error/jitter/heartbeat)
 4.  CommandEnvelope — verb field, cancel/interrupt factories, to_dict/from_dict round-trip
 5.  TaskGraph — cancel() / interrupt() propagation to CANCELLED/INTERRUPTED nodes
@@ -30,7 +29,6 @@ import asyncio
 def _reset_all() -> None:
     """Reset all Block-4 singletons."""
     from core.mesh.body_mesh_registry import reset_body_mesh_registry
-    from core.mesh.device_role_allocator import reset_device_role_allocator
     from core.policy.hitl_policy import reset_hitl_policy
     from core.presence.presence_director import reset_presence_director
     from core.presence.presence_projection import reset_presence_projection
@@ -38,7 +36,6 @@ def _reset_all() -> None:
     from core.unified.device_health import reset_device_health_scorer
 
     reset_body_mesh_registry()
-    reset_device_role_allocator()
     reset_device_health_scorer()
     reset_hitl_policy()
     reset_presence_projection()
@@ -182,82 +179,6 @@ class TestBodyMeshRegistry:
         r1 = get_body_mesh_registry()
         r2 = get_body_mesh_registry()
         assert r1 is r2
-
-
-# ===========================================================================
-# 2. DeviceRoleAllocator
-# ===========================================================================
-
-
-class TestDeviceRoleAllocator:
-    def setup_method(self):
-        _reset_all()
-
-    def test_infer_roles_camera(self):
-        from core.mesh.body_mesh_registry import DeviceRole
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        roles = alloc.infer_roles(["camera", "microphone"])
-        assert DeviceRole.PERCEPTION in roles
-
-    def test_infer_roles_touch(self):
-        from core.mesh.body_mesh_registry import DeviceRole
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        roles = alloc.infer_roles(["touch", "keyboard"])
-        assert DeviceRole.ACTION in roles
-
-    def test_infer_roles_screen(self):
-        from core.mesh.body_mesh_registry import DeviceRole
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        roles = alloc.infer_roles(["screen", "speaker"])
-        assert DeviceRole.PRESENCE in roles
-
-    def test_infer_roles_empty(self):
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        assert alloc.infer_roles([]) == []
-
-    def test_infer_roles_unknown(self):
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        assert alloc.infer_roles(["flux_capacitor"]) == []
-
-    def test_allocate_writes_to_registry(self):
-        from core.mesh.body_mesh_registry import DeviceRole, get_body_mesh_registry
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        result = alloc.allocate("dev_x", capabilities=["camera", "screen"], health_score=0.9)
-
-        assert DeviceRole.PERCEPTION in result.roles_assigned
-        assert DeviceRole.PRESENCE in result.roles_assigned
-        assert result.body_score > 0
-
-        entry = get_body_mesh_registry().get("dev_x")
-        assert entry is not None
-
-    def test_allocation_result_to_dict(self):
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        result = alloc.allocate("dev_y", capabilities=["keyboard"])
-        d = result.to_dict()
-        assert d["device_id"] == "dev_y"
-        assert isinstance(d["roles_assigned"], list)
-
-    def test_singleton(self):
-        from core.mesh.device_role_allocator import get_device_role_allocator
-
-        a1 = get_device_role_allocator()
-        a2 = get_device_role_allocator()
-        assert a1 is a2
 
 
 # ===========================================================================

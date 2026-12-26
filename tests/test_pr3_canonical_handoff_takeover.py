@@ -9,7 +9,6 @@ A  — Canonicalization sentinel presence and non-empty values.
 B  — HandoffContract.source_runtime_posture field and to_dict() inclusion.
 C  — from_legacy_handoff_contract posture propagation.
 D  — AgentBridge.build_envelope_v2 posture propagation.
-E  — handoff_contract_from_envelope posture extraction from TaskEnvelope.
 F  — DeviceRouter HandoffContract construction carries posture.
 G  — Round-trip: HandoffContract → HandoffEnvelopeV2 posture consistency.
 H  — Graceful degradation: unknown / missing posture falls back to control_only.
@@ -240,64 +239,6 @@ class TestFromLegacyHandoffContractPosturePropagation:
 
 
 # ---------------------------------------------------------------------------
-# E — handoff_contract_from_envelope posture extraction
-# ---------------------------------------------------------------------------
-
-
-class TestHandoffContractFromEnvelopePostureExtraction:
-    """handoff_contract_from_envelope extracts source_runtime_posture from TaskEnvelope metadata."""
-
-    def test_extracts_join_runtime_from_metadata(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        envelope = _make_mock_task_envelope(source_runtime_posture="join_runtime")
-        contract = handoff_contract_from_envelope(envelope)
-        assert contract.source_runtime_posture == "join_runtime"
-
-    def test_extracts_control_only_from_metadata(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        envelope = _make_mock_task_envelope(source_runtime_posture="control_only")
-        contract = handoff_contract_from_envelope(envelope)
-        assert contract.source_runtime_posture == "control_only"
-
-    def test_defaults_to_control_only_when_missing(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        m = MagicMock()
-        m.trace_id = "t"
-        m.task_id = ""
-        m.tool_name = "screenshot"
-        m.args = {}
-        m.targets = []
-        m.source = "device_router"
-        m.metadata = {}  # no source_runtime_posture key
-        contract = handoff_contract_from_envelope(m)
-        assert contract.source_runtime_posture == "control_only"
-
-    def test_invalid_posture_in_metadata_falls_back_to_control_only(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        envelope = _make_mock_task_envelope(source_runtime_posture="UNKNOWN_VALUE")
-        contract = handoff_contract_from_envelope(envelope)
-        assert contract.source_runtime_posture == "control_only"
-
-    def test_route_mode_still_extracted(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        envelope = _make_mock_task_envelope(route_mode="broadcast", source_runtime_posture="join_runtime")
-        contract = handoff_contract_from_envelope(envelope)
-        assert contract.route_mode == "broadcast"
-
-    def test_trace_id_still_extracted(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        envelope = _make_mock_task_envelope(trace_id="trace_env_xyz")
-        contract = handoff_contract_from_envelope(envelope)
-        assert contract.trace_id == "trace_env_xyz"
-
-
-# ---------------------------------------------------------------------------
 # F — DeviceRouter HandoffContract construction carries posture
 # ---------------------------------------------------------------------------
 
@@ -493,19 +434,6 @@ class TestNoPostureSilentDropPolicyEndToEnd:
         for posture in ("control_only", "join_runtime"):
             c = HandoffContract(trace_id="t", task={}, source_runtime_posture=posture)
             assert c.to_dict()["source_runtime_posture"] == posture
-
-    def test_handoff_contract_from_envelope_join_runtime_end_to_end(self):
-        """TaskEnvelope join_runtime posture propagates through to HandoffContract."""
-        from contracts.handoff_envelope_v2 import from_legacy_handoff_contract
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env_mock = _make_mock_task_envelope(source_runtime_posture="join_runtime")
-        contract = handoff_contract_from_envelope(env_mock)
-        assert contract.source_runtime_posture == "join_runtime"
-
-        # And then through to HandoffEnvelopeV2
-        envelope = from_legacy_handoff_contract(contract)
-        assert envelope.source_runtime_posture == "join_runtime"
 
 
 # ---------------------------------------------------------------------------
@@ -705,59 +633,6 @@ class TestFromLegacyHandoffContractAuthorityPropagation:
         assert env.coordination_role == "joined_runtime_participant"
         assert env.source.source_runtime_posture == "join_runtime"
         assert env.source.coordination_role == "joined_runtime_participant"
-
-
-# ---------------------------------------------------------------------------
-# O — coordination_role extraction from TaskEnvelope via handoff_contract_from_envelope
-# ---------------------------------------------------------------------------
-
-
-class TestHandoffContractFromEnvelopeAuthorityExtraction:
-    """handoff_contract_from_envelope extracts coordination_role (PR-3)."""
-
-    def test_extracts_source_controller_from_metadata(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env = _make_mock_task_envelope()
-        env.metadata["coordination_role"] = "source_controller"
-        contract = handoff_contract_from_envelope(env)
-        assert contract.coordination_role == "source_controller"
-
-    def test_extracts_joined_runtime_participant_from_metadata(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env = _make_mock_task_envelope()
-        env.metadata["coordination_role"] = "joined_runtime_participant"
-        contract = handoff_contract_from_envelope(env)
-        assert contract.coordination_role == "joined_runtime_participant"
-
-    def test_defaults_to_empty_when_coordination_role_missing(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env = _make_mock_task_envelope()
-        # Remove coordination_role from metadata
-        env.metadata.pop("coordination_role", None)
-        contract = handoff_contract_from_envelope(env)
-        assert contract.coordination_role == ""
-
-    def test_posture_and_role_both_extracted(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env = _make_mock_task_envelope(source_runtime_posture="join_runtime")
-        env.metadata["coordination_role"] = "joined_runtime_participant"
-        contract = handoff_contract_from_envelope(env)
-        assert contract.source_runtime_posture == "join_runtime"
-        assert contract.coordination_role == "joined_runtime_participant"
-
-    def test_trace_id_and_task_id_still_extracted(self):
-        from galaxy_gateway.agent_bridge import handoff_contract_from_envelope
-
-        env = _make_mock_task_envelope(trace_id="trace_o_001", task_id="task_o_001")
-        env.metadata["coordination_role"] = "observer_only"
-        contract = handoff_contract_from_envelope(env)
-        assert contract.trace_id == "trace_o_001"
-        assert contract.task_id == "task_o_001"
-        assert contract.coordination_role == "observer_only"
 
 
 # ---------------------------------------------------------------------------

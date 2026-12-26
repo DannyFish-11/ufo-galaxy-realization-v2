@@ -25,7 +25,7 @@ Roles
 |                             | (TaskGraph)                                    |
 +-----------------------------+------------------------------------------------+
 | ORCHESTRATION_COORDINATOR   | core.e2e_orchestrator                          |
-|                             | (process_wake_event, compile_and_run_dag)      |
+|                             | (process_wake_event)                           |
 +-----------------------------+------------------------------------------------+
 | LEGACY_COMPATIBILITY        | galaxy_gateway.orchestrator.task_orchestrator  |
 |                             | nodes.Node_110_SmartOrchestrator.*             |
@@ -167,10 +167,9 @@ ROLE_CATALOG: Dict[AuthorityRole, Dict[str, Any]] = {
         "label": "Orchestration Coordinator (convenience wrapper)",
         "canonical_module": "core.e2e_orchestrator",
         "canonical_class": None,
-        "canonical_factory": "core.e2e_orchestrator.compile_and_run_dag",
+        "canonical_factory": "core.e2e_orchestrator.process_wake_event",
         "description": (
-            "Convenience coordinator that exposes process_wake_event() and "
-            "compile_and_run_dag() as stable top-level APIs.  Internally "
+            "Convenience coordinator that exposes process_wake_event() as a stable top-level API.  Internally "
             "delegates to DesktopPresenceRuntime (control-plane) → "
             "ConstellationRuntime (runtime delegate)."
         ),

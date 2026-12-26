@@ -104,7 +104,6 @@ M) CapabilityAssimilationLayer — snapshot
    - snapshot contains by_presence_state
    - snapshot authority matches sentinel
 
-N) assimilate_from_node_info — dict input
    - accepts a dict with node_id key
    - capabilities from dict are extracted
 
@@ -661,51 +660,6 @@ def test_m05_snapshot_authority_matches_sentinel():
     layer = _layer()
     snap = layer.snapshot()
     assert snap.get("authority") == CAPABILITY_ASSIMILATION_AUTHORITY
-
-
-# ===========================================================================
-# N) assimilate_from_node_info — dict input
-# ===========================================================================
-
-
-def test_n01_from_node_info_dict_input():
-    layer = _layer()
-    rec = layer.assimilate_from_node_info({"node_id": "dict-node", "capabilities": ["foo"]})
-    assert rec.node_id == "dict-node"
-
-
-def test_n02_from_node_info_dict_capabilities_extracted():
-    layer = _layer()
-    rec = layer.assimilate_from_node_info({"node_id": "dict-node2", "capabilities": ["bar", "baz"]})
-    assert "bar" in rec.capability_descriptor.capabilities
-
-
-# ===========================================================================
-# O) assimilate_node convenience helper
-# ===========================================================================
-
-
-def test_o01_assimilate_node_dict():
-    rec = get_capability_assimilation_layer().assimilate_from_node_info(
-        {"node_id": "helper-node", "capabilities": ["x"]}
-    )
-    assert isinstance(rec, AssimilationRecord)
-    assert rec.node_id == "helper-node"
-
-
-def test_o02_assimilate_node_object():
-    class FakeNode:
-        node_id = "obj-node"
-        capabilities = []
-        host = "localhost"
-        port = 0
-        role = type("R", (), {"value": "worker"})()
-        architectural_class = type("A", (), {"value": "capability_node"})()
-        metadata = {}
-
-    rec = get_capability_assimilation_layer().assimilate_from_node_info(FakeNode())
-    assert isinstance(rec, AssimilationRecord)
-    assert rec.node_id == "obj-node"
 
 
 # ===========================================================================

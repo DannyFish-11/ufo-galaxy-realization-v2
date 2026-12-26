@@ -11,15 +11,10 @@ Covers:
 1.  :class:`MainlineChainStage` enum values and membership
 2.  :class:`MainlineChainAuthority` enum values and STAGE_AUTHORITY mapping
 3.  :class:`MainlinePathClass` enum values
-4.  CANONICAL_METADATA_FIELDS completeness
 5.  OPENCLAWD_AUTHORITY_ROLE constant
-6.  :class:`MainlineMetadataFrame` dataclass: construction, to_dict, from_dict,
-    is_mainline, covered_fields, coverage_ratio
 7.  :class:`MainlineExecutionTrace` dataclass: construction, add_stage, close,
     elapsed_ms, is_open, visits_* properties, to_dict, from_dict
 8.  :class:`MainlineConvergenceSnapshot` dataclass: construction, to_dict
-9.  :func:`normalize_cross_subsystem_metadata`: field extraction, fallback chain,
-    resource_type inference from source prefix, authority_role promotion, edge cases
 10. :func:`build_mainline_trace`: defaults, entry_stage recording, authority_role
     defaulting for OPENCLAWD_AUTHORITY stage, path_class
 11. :func:`record_mainline_execution`: builds + closes + records in one call
@@ -44,8 +39,6 @@ Covers:
     a) Mainline chain: request → OpenClawd → capability/resource →
        execution → knowledge writeback is representable and coherent
     b) Subsystems have registered canonical stages without hidden bypasses
-    c) Metadata normalization covers all required fields from any subsystem
-       response shape
     d) Compatibility / legacy paths remain secondary (path_class ≠ mainline)
        and are detected by the registry
 """
@@ -173,37 +166,6 @@ class TestMainlinePathClass:
 
 
 # ===========================================================================
-# 4. CANONICAL_METADATA_FIELDS
-# ===========================================================================
-
-
-class TestCanonicalMetadataFields:
-    def test_all_required_fields_present(self):
-        from core.mainline_convergence import CANONICAL_METADATA_FIELDS
-
-        required = {
-            "authority_role",
-            "execution_path",
-            "trace_id",
-            "task_id",
-            "session_id",
-            "source",
-            "resource_type",
-            "capability_source",
-            "knowledge_source",
-            "mainline_stage",
-            "path_class",
-        }
-        for f in required:
-            assert f in CANONICAL_METADATA_FIELDS, f"Missing canonical field: {f}"
-
-    def test_no_duplicates(self):
-        from core.mainline_convergence import CANONICAL_METADATA_FIELDS
-
-        assert len(CANONICAL_METADATA_FIELDS) == len(set(CANONICAL_METADATA_FIELDS))
-
-
-# ===========================================================================
 # 5. OPENCLAWD_AUTHORITY_ROLE constant
 # ===========================================================================
 
@@ -218,92 +180,6 @@ class TestOpenClawdAuthorityRole:
         from core.mainline_convergence import OPENCLAWD_AUTHORITY_ROLE
 
         assert isinstance(OPENCLAWD_AUTHORITY_ROLE, str)
-
-
-# ===========================================================================
-# 6. MainlineMetadataFrame
-# ===========================================================================
-
-
-class TestMainlineMetadataFrame:
-    def test_default_construction(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame()
-        assert f.authority_role is None
-        assert f.execution_path is None
-        assert f.trace_id is None
-
-    def test_explicit_construction(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame(
-            authority_role="subject_decision_authority",
-            trace_id="abc",
-            session_id="s1",
-            execution_path="local",
-        )
-        assert f.authority_role == "subject_decision_authority"
-        assert f.trace_id == "abc"
-
-    def test_to_dict_contains_all_canonical_fields(self):
-        from core.mainline_convergence import CANONICAL_METADATA_FIELDS, MainlineMetadataFrame
-
-        d = MainlineMetadataFrame().to_dict()
-        for field in CANONICAL_METADATA_FIELDS:
-            assert field in d
-
-    def test_from_dict_round_trip(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        original = MainlineMetadataFrame(
-            authority_role="subject_decision_authority",
-            trace_id="t1",
-            session_id="s1",
-            execution_path="local",
-            resource_type="github",
-        )
-        d = original.to_dict()
-        restored = MainlineMetadataFrame.from_dict(d)
-        assert restored.authority_role == original.authority_role
-        assert restored.trace_id == original.trace_id
-        assert restored.resource_type == original.resource_type
-
-    def test_from_dict_ignores_unknown_keys(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame.from_dict({"unknown_key": "value", "trace_id": "x"})
-        assert f.trace_id == "x"
-
-    def test_covered_fields_partial(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame(trace_id="t1", session_id="s1")
-        covered = f.covered_fields
-        assert "trace_id" in covered
-        assert "session_id" in covered
-        assert "authority_role" not in covered
-
-    def test_coverage_ratio_zero(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame()
-        assert f.coverage_ratio == 0.0
-
-    def test_coverage_ratio_full(self):
-        from core.mainline_convergence import CANONICAL_METADATA_FIELDS, MainlineMetadataFrame
-
-        kwargs = {field: "x" for field in CANONICAL_METADATA_FIELDS}
-        f = MainlineMetadataFrame(**kwargs)
-        assert f.coverage_ratio == 1.0
-
-    def test_coverage_ratio_partial(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        # Set 2 out of 11 fields
-        f = MainlineMetadataFrame(trace_id="t", session_id="s")
-        ratio = f.coverage_ratio
-        assert 0.0 < ratio < 1.0
 
 
 # ===========================================================================
@@ -447,161 +323,6 @@ class TestMainlineConvergenceSnapshot:
             "snapshotted_at",
         ):
             assert key in d, f"Missing key: {key}"
-
-
-# ===========================================================================
-# 9. normalize_cross_subsystem_metadata
-# ===========================================================================
-
-
-class TestNormalizeCrossSubsystemMetadata:
-    def test_empty_dict_returns_empty_frame(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({})
-        assert frame.trace_id is None
-        assert frame.authority_role is None
-
-    def test_non_dict_returns_empty_frame(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata(None)  # type: ignore[arg-type]
-        assert frame.trace_id is None
-
-    def test_authority_role_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"authority_role": "subject_decision_authority"})
-        assert frame.authority_role == "subject_decision_authority"
-
-    def test_authority_role_openclawd_promoted(self):
-        from core.mainline_convergence import OPENCLAWD_AUTHORITY_ROLE, normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"authority_role": "openclawd"})
-        assert frame.authority_role == OPENCLAWD_AUTHORITY_ROLE
-
-    def test_trace_id_direct(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"trace_id": "abc123"})
-        assert frame.trace_id == "abc123"
-
-    def test_trace_id_fallback_to_runtime_session_id(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"runtime_session_id": "rse1"})
-        assert frame.trace_id == "rse1"
-
-    def test_trace_id_fallback_to_request_id(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"request_id": "req1"})
-        assert frame.trace_id == "req1"
-
-    def test_trace_id_prefers_trace_id_over_fallbacks(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata(
-            {
-                "trace_id": "primary",
-                "runtime_session_id": "fallback1",
-                "request_id": "fallback2",
-            }
-        )
-        assert frame.trace_id == "primary"
-
-    def test_execution_path_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"execution_path": "local"})
-        assert frame.execution_path == "local"
-
-    def test_resource_type_inferred_from_github_source(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"source": "github__ingest"})
-        assert frame.resource_type == "github"
-
-    def test_resource_type_inferred_from_academic_source(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"source": "academic__search"})
-        assert frame.resource_type == "academic"
-
-    def test_resource_type_inferred_from_engineering_source(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"source": "engineering__apply"})
-        assert frame.resource_type == "engineering"
-
-    def test_explicit_resource_type_not_overwritten(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata(
-            {
-                "source": "github__ingest",
-                "resource_type": "custom",
-            }
-        )
-        assert frame.resource_type == "custom"
-
-    def test_session_id_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"session_id": "sess_abc"})
-        assert frame.session_id == "sess_abc"
-
-    def test_capability_source_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"capability_source": "github"})
-        assert frame.capability_source == "github"
-
-    def test_knowledge_source_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"knowledge_source": "rag_memory"})
-        assert frame.knowledge_source == "rag_memory"
-
-    def test_mainline_stage_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"mainline_stage": "openclawd_authority"})
-        assert frame.mainline_stage == "openclawd_authority"
-
-    def test_path_class_passed_through(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"path_class": "mainline"})
-        assert frame.path_class == "mainline"
-
-    def test_unknown_keys_ignored(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata(
-            {
-                "totally_unknown_field": "value",
-                "trace_id": "t1",
-            }
-        )
-        assert frame.trace_id == "t1"
-        assert not hasattr(frame, "totally_unknown_field")
-
-    def test_full_openclawd_kernel_response_metadata(self):
-        """Normalise a metadata dict that mirrors the kernel response shape."""
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        meta = {
-            "trace_id": "ker_001",
-            "session_id": "s1",
-            "execution_path": "local",
-            "authority_role": "subject_decision_authority",
-            "handler": "agent_kernel",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.trace_id == "ker_001"
-        assert frame.authority_role == "subject_decision_authority"
-        assert frame.execution_path == "local"
 
 
 # ===========================================================================
@@ -1120,97 +841,6 @@ class TestAcceptanceCriteriaB_NoHiddenBypasses:
         known = set(MainlineChainAuthority)
         for stage, authority in STAGE_AUTHORITY.items():
             assert authority in known, f"Unknown authority {authority} for stage {stage}"
-
-
-class TestAcceptanceCriteriaC_MetadataNormalization:
-    """AC-c: Metadata and trace semantics are sufficiently normalized across
-    the mainline — normalize_cross_subsystem_metadata can coerce any
-    subsystem response shape into a canonical frame."""
-
-    def test_openclawd_kernel_response_normalized(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        # Typical kernel-path metadata
-        meta = {
-            "trace_id": "k1",
-            "session_id": "s1",
-            "execution_path": "local",
-            "authority_role": "subject_decision_authority",
-            "handler": "agent_kernel",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.trace_id == "k1"
-
-    def test_openclawd_direct_response_normalized(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        # Typical direct-path metadata
-        meta = {
-            "trace_id": "d1",
-            "session_id": "s2",
-            "execution_path": "cross_device",
-            "authority_role": "subject_decision_authority",
-            "handler": "direct",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.execution_path == "cross_device"
-
-    def test_github_tool_response_normalized(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        meta = {
-            "trace_id": "gh1",
-            "source": "github__ingest",
-            "capability_source": "github",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.trace_id == "gh1"
-        assert frame.resource_type == "github"
-
-    def test_engineering_response_normalized(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        meta = {
-            "trace_id": "eng1",
-            "source": "engineering__apply",
-            "resource_type": "engineering",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.resource_type == "engineering"
-
-    def test_coverage_ratio_for_normalized_openclawd_response(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        meta = {
-            "trace_id": "full",
-            "session_id": "s1",
-            "task_id": "t1",
-            "execution_path": "local",
-            "authority_role": "subject_decision_authority",
-            "source": "openclawd",
-            "resource_type": "builtin",
-            "capability_source": "builtin",
-            "knowledge_source": "rag_memory",
-            "mainline_stage": "openclawd_authority",
-            "path_class": "mainline",
-        }
-        frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.coverage_ratio == 1.0
-
-    def test_partial_metadata_still_normalizes_without_error(self):
-        from core.mainline_convergence import normalize_cross_subsystem_metadata
-
-        # Minimal metadata dict (e.g., from a legacy node)
-        frame = normalize_cross_subsystem_metadata({"runtime_session_id": "legacy_rs"})
-        assert frame.trace_id == "legacy_rs"
-
-    def test_frame_to_dict_includes_all_canonical_fields(self):
-        from core.mainline_convergence import CANONICAL_METADATA_FIELDS, normalize_cross_subsystem_metadata
-
-        frame = normalize_cross_subsystem_metadata({"trace_id": "check"})
-        d = frame.to_dict()
-        for field in CANONICAL_METADATA_FIELDS:
-            assert field in d
 
 
 class TestAcceptanceCriteriaD_CompatLayersSecondary:

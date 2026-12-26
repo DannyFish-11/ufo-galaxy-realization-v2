@@ -1971,7 +1971,7 @@ def project_workflow_to_graph(
     """Project a workflow execution record dict onto the task graph runtime.
 
     This is the convenience function for legacy orchestrators that produce a
-    result dict (e.g. from ``compile_and_run_dag`` or ``TaskOrchestrator``)
+    result dict (e.g. from ``TaskOrchestrator``)
     and want to register the implied nodes/edges without restructuring their
     internal flow.
 

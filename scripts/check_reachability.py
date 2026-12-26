@@ -72,7 +72,6 @@ ENTRY_ROOTS = (
     "launcher.",
     "tools.",
     "system_integration.",
-    "mcp_bridge.",
     "daemon.",
     "windows_service.",
     "installer.",

@@ -2,12 +2,12 @@
 core/model_topology/provider_inventory.py
 ==========================================
 ProviderInventory – a typed, queryable collection of NormalizedTopologyEntry
-objects produced by the ConfigBridge.
+objects.
 
 Design goals
 ------------
 - Act as the *single source of truth* for the current provider/model supply
-  after bridge normalization.
+  after normalization.
 - Provide lookups by provider_id, by category, by role hint, and by
   availability/multimodal flags.
 - Be serialisable to a plain dict for transport (status board, future
@@ -125,10 +125,7 @@ class ProviderInventory:
 
     Typical lifecycle::
 
-        bridge = ConfigBridge()
-        inventory = ProviderInventory(
-            entries=[ProviderInventoryEntry(entry=bridge.bridge_provider(s)) for s in snapshots]
-        )
+        inventory = build_inventory_from_config_authority()
         # … later …
         multimodal = inventory.multimodal_entries()
         available  = inventory.available_entries()

@@ -87,49 +87,38 @@ if _REPO_ROOT not in sys.path:
 
 def _make_full_inventory():
     """Build a multi-provider ProviderInventory for contract tests."""
-    from core.model_topology import LegacyLLMProviderSnapshot
-    from core.model_topology.config_bridge import ConfigBridge
-
-    bridge = ConfigBridge()
-    snapshots = [
-        LegacyLLMProviderSnapshot.from_dict(
-            {
-                "provider": "openai",
-                "model": "gpt-5.5",
-                "models": ["gpt-5.5", "gpt-4o"],
-                "speed_score": 8,
-                "quality_score": 9,
-                "available": True,
-                "multimodal": True,
-                "env_keys": ["OPENAI_API_KEY"],
-            }
-        ),
-        LegacyLLMProviderSnapshot.from_dict(
-            {
-                "provider": "anthropic",
-                "model": "claude-opus-4-8-20250529",
-                "models": ["claude-opus-4-8-20250529"],
-                "speed_score": 6,
-                "quality_score": 10,
-                "available": True,
-                "multimodal": True,
-                "env_keys": ["ANTHROPIC_API_KEY"],
-            }
-        ),
-        LegacyLLMProviderSnapshot.from_dict(
-            {
-                "provider": "groq",
-                "model": "llama-3.1-70b",
-                "models": ["llama-3.1-70b"],
-                "speed_score": 10,
-                "quality_score": 7,
-                "available": True,
-                "multimodal": False,
-                "env_keys": ["GROQ_API_KEY"],
-            }
-        ),
-    ]
-    return inventory_of(bridge, snapshots)
+    return inventory_of(
+        {
+            "provider": "openai",
+            "model": "gpt-5.5",
+            "models": ["gpt-5.5", "gpt-4o"],
+            "speed_score": 8,
+            "quality_score": 9,
+            "available": True,
+            "multimodal": True,
+            "env_keys": ["OPENAI_API_KEY"],
+        },
+        {
+            "provider": "anthropic",
+            "model": "claude-opus-4-8-20250529",
+            "models": ["claude-opus-4-8-20250529"],
+            "speed_score": 6,
+            "quality_score": 10,
+            "available": True,
+            "multimodal": True,
+            "env_keys": ["ANTHROPIC_API_KEY"],
+        },
+        {
+            "provider": "groq",
+            "model": "llama-3.1-70b",
+            "models": ["llama-3.1-70b"],
+            "speed_score": 10,
+            "quality_score": 7,
+            "available": True,
+            "multimodal": False,
+            "env_keys": ["GROQ_API_KEY"],
+        },
+    )
 
 
 def _make_full_router():

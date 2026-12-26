@@ -79,45 +79,26 @@ DEEPSEEK_DICT = {
 
 
 @pytest.fixture
-def bridge():
-    from core.model_topology import ConfigBridge
-
-    return ConfigBridge()
+def full_inventory():
+    return inventory_of(OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT)
 
 
 @pytest.fixture
-def full_inventory(bridge):
-    from core.model_topology import LegacyLLMProviderSnapshot
-
-    snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT]]
-    return inventory_of(bridge, snaps)
-
-
-@pytest.fixture
-def mm_only_inventory(bridge):
+def mm_only_inventory():
     """Inventory with only natively multimodal providers."""
-    from core.model_topology import LegacyLLMProviderSnapshot
-
-    snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT]]
-    return inventory_of(bridge, snaps)
+    return inventory_of(OPENAI_DICT, ANTHROPIC_DICT)
 
 
 @pytest.fixture
-def non_mm_inventory(bridge):
+def non_mm_inventory():
     """Inventory with no natively multimodal providers."""
-    from core.model_topology import LegacyLLMProviderSnapshot
-
-    snaps = [LegacyLLMProviderSnapshot.from_dict(GROQ_DICT)]
-    return inventory_of(bridge, snaps)
+    return inventory_of(GROQ_DICT)
 
 
 @pytest.fixture
-def unavailable_inventory(bridge):
+def unavailable_inventory():
     """Inventory where all providers are unavailable."""
-    from core.model_topology import LegacyLLMProviderSnapshot
-
-    snaps = [LegacyLLMProviderSnapshot.from_dict(DEEPSEEK_DICT)]
-    return inventory_of(bridge, snaps)
+    return inventory_of(DEEPSEEK_DICT)
 
 
 def _make_mock_router(provider_specs: List[Dict]) -> Any:
@@ -992,7 +973,7 @@ class TestSupplySummary:
         if state.primary_provider_id:
             assert state.primary_provider_id in state.supply_summary
 
-    def test_supply_summary_empty_inventory(self, bridge) -> None:
+    def test_supply_summary_empty_inventory(self) -> None:
         from core.model_topology import ProviderInventory, build_canonical_model_supply_state
 
         empty_inv = ProviderInventory()
@@ -1008,7 +989,7 @@ class TestSupplySummary:
 class TestEdgeCases:
     """Edge case coverage: empty inventory, all unavailable, all non-multimodal."""
 
-    def test_empty_inventory_produces_valid_state(self, bridge) -> None:
+    def test_empty_inventory_produces_valid_state(self) -> None:
         from core.model_topology import ProviderInventory, build_canonical_model_supply_state
 
         empty_inv = ProviderInventory()
@@ -1018,7 +999,7 @@ class TestEdgeCases:
         assert state.fallback_candidates == []
         assert state.to_dict()["stats"]["total_providers"] == 0
 
-    def test_empty_inventory_serialisable(self, bridge) -> None:
+    def test_empty_inventory_serialisable(self) -> None:
         from core.model_topology import ProviderInventory, build_canonical_model_supply_state
 
         empty_inv = ProviderInventory()
@@ -1064,13 +1045,8 @@ class TestEdgeCases:
 
     def test_preferred_multimodal_provider_respects_availability(self) -> None:
         """preferred_multimodal_provider_id must only return available providers."""
-        from core.model_topology import (
-            ConfigBridge,
-            LegacyLLMProviderSnapshot,
-            build_canonical_model_supply_state,
-        )
+        from core.model_topology import build_canonical_model_supply_state
 
-        bridge = ConfigBridge()
         # Make an inventory with a multimodal but unavailable provider, and an available non-mm one
         mm_unavail_dict = {
             "provider": "openai",
@@ -1093,11 +1069,7 @@ class TestEdgeCases:
             "multimodal": False,
             "env_keys": ["GROQ_API_KEY"],
         }
-        snaps = [
-            LegacyLLMProviderSnapshot.from_dict(mm_unavail_dict),
-            LegacyLLMProviderSnapshot.from_dict(groq_avail_dict),
-        ]
-        inv = inventory_of(bridge, snaps)
+        inv = inventory_of(mm_unavail_dict, groq_avail_dict)
         state = build_canonical_model_supply_state(inv)
 
         preferred = state.preferred_multimodal_provider_id()

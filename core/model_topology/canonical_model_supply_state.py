@@ -635,7 +635,7 @@ def build_canonical_model_supply_state(
     ----------
     inventory:
         A :class:`~core.model_topology.provider_inventory.ProviderInventory`
-        instance, as produced by :class:`~core.model_topology.config_bridge.ConfigBridge`.
+        instance.
     snapshot_id:
         Optional correlation identifier for the produced snapshot.
     topology_route_plan:

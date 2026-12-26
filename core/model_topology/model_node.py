@@ -4,8 +4,7 @@ core/model_topology/model_node.py
 ModelNode — the atomic unit of the V2 model supply graph.
 
 A ``ModelNode`` represents one provider/model slot in the topology graph.
-It is constructible directly from a ``NormalizedTopologyEntry`` produced by
-the PR-1 ConfigBridge, and carries the full data needed by the weight-field
+It is constructible directly from a ``NormalizedTopologyEntry`` and carries the full data needed by the weight-field
 and routing-policy layers.
 
 Design

@@ -51,8 +51,7 @@ build_inventory_from_config_authority(config_service=None) -> ProviderInventory
 
 merge_config_authority_into_inventory(inventory, config_service=None) -> ProviderInventory
     Apply config-authority ``config_enabled`` / ``config_has_key`` flags to
-    the entries of an *existing* ``ProviderInventory`` (e.g. from
-    ``ConfigBridge.bridge_provider`` entries).  Returns the same inventory object
+    the entries of an *existing* ``ProviderInventory``.  Returns the same inventory object
     with entries mutated in-place.
 
 build_candidate_pool(inventory) -> list[ProviderInventoryEntry]
@@ -210,7 +209,7 @@ def _make_minimal_entry(
 ) -> ProviderInventoryEntry:
     """Construct a minimal ``ProviderInventoryEntry`` from config-authority data.
 
-    This is used when no richer inventory (built by ``ConfigBridge``) is
+    This is used when no richer inventory is
     available.  The resulting entry carries all required topology fields at
     sensible defaults so that routing and diagnostics code can consume it
     without special-casing.
@@ -344,8 +343,7 @@ def merge_config_authority_into_inventory(
 ) -> ProviderInventory:
     """Apply config-authority flags to an *existing* ``ProviderInventory``.
 
-    Use this when you have a richer inventory (built by ``ConfigBridge`` from
-    dashboard-era snapshots) and want to overlay the unified config authority's
+    Use this when you have a richer inventory and want to overlay the unified config authority's
     enable/disable and key-presence state without discarding the richer
     topology metadata.
 

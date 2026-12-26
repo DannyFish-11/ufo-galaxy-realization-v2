@@ -11,7 +11,6 @@ Validates that:
 5. DeviceRouter.route_task constructs a TaskEnvelope at entry.
 6. NATS adapter builds a TaskEnvelope in ``_handle_task_dispatch``.
 7. HandoffContract accepts ``task_id`` (PR-1 field) without error.
-8. ``handoff_contract_from_envelope`` helper produces a valid contract.
 """
 
 from __future__ import annotations
@@ -20,10 +19,7 @@ import asyncio
 
 import pytest
 
-from core.schemas.task_envelope import (
-    TaskEnvelope,
-    envelope_from_command_request,
-)
+from core.schemas.task_envelope import TaskEnvelope
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -353,41 +349,3 @@ class TestHandoffContractTaskId:
         d = contract.to_dict()
         # task_id should NOT appear in legacy payload when empty
         assert "task_id" not in d
-
-
-# ---------------------------------------------------------------------------
-# 8. handoff_contract_from_envelope helper
-# ---------------------------------------------------------------------------
-
-
-class TestHandoffContractFromEnvelope:
-    def test_builds_contract_from_envelope(self):
-        """handoff_contract_from_envelope should populate all expected fields."""
-        from galaxy_gateway.agent_bridge import (
-            HandoffContract,
-            handoff_contract_from_envelope,
-        )
-
-        envelope = TaskEnvelope(
-            task_id="env-task-bridge",
-            trace_id="trace-bridge-1",
-            source="test",
-            targets=["dev_bridge"],
-            tool_name="tap",
-            args={"x": 5, "y": 10},
-            metadata={"route_mode": "broadcast"},
-        )
-        contract = handoff_contract_from_envelope(
-            envelope,
-            capability="touch",
-            exec_mode="remote",
-        )
-        assert isinstance(contract, HandoffContract)
-        assert contract.trace_id == "trace-bridge-1"
-        assert contract.task_id == "env-task-bridge"
-        assert contract.capability == "touch"
-        assert contract.exec_mode == "remote"
-        assert contract.route_mode == "broadcast"
-        d = contract.to_dict()
-        assert d["task_id"] == "env-task-bridge"
-        assert d["trace_id"] == "trace-bridge-1"

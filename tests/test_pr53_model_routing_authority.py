@@ -92,25 +92,18 @@ if _REPO_ROOT not in sys.path:
 
 def _make_minimal_inventory():
     """Build a minimal ProviderInventory for TopologyRouter tests."""
-    from core.model_topology import LegacyLLMProviderSnapshot
-    from core.model_topology.config_bridge import ConfigBridge
-
-    bridge = ConfigBridge()
-    snapshots = [
-        LegacyLLMProviderSnapshot.from_dict(
-            {
-                "provider": "openai",
-                "model": "gpt-4o",
-                "models": ["gpt-4o"],
-                "speed_score": 8,
-                "quality_score": 9,
-                "available": True,
-                "multimodal": True,
-                "env_keys": ["OPENAI_API_KEY"],
-            }
-        ),
-    ]
-    return inventory_of(bridge, snapshots)
+    return inventory_of(
+        {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "models": ["gpt-4o"],
+            "speed_score": 8,
+            "quality_score": 9,
+            "available": True,
+            "multimodal": True,
+            "env_keys": ["OPENAI_API_KEY"],
+        },
+    )
 
 
 def _make_route_plan():

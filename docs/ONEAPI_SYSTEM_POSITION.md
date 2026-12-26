@@ -158,8 +158,8 @@ OneAPI is structurally distinct from direct providers because:
 
 4. **The `ProviderCategory.ONEAPI` enum value encodes this distinction.**
    In `core/model_topology/topology_types.py`, `ProviderCategory.ONEAPI` is
-   explicitly separated from `ProviderCategory.DIRECT`.  The config bridge
-   (`core/model_topology/config_bridge.py`) maps OneAPI node entries to
+   explicitly separated from `ProviderCategory.DIRECT`.  The inventory builder
+   (`core/model_topology/inventory_from_config.py`) gives OneAPI the
    `ROUTING` topology role — reflecting that it acts as an aggregator, not
    a native multimodal endpoint.
 
@@ -264,7 +264,7 @@ Rules for this representation:
 |---|---|
 | `nodes/Node_01_OneAPI/main.py` | Node service that proxies requests to upstream providers via an external OneAPI-compatible gateway |
 | `core/model_topology/topology_types.py` | `ProviderCategory.ONEAPI` — canonical category enum value |
-| `core/model_topology/config_bridge.py` | Maps OneAPI entries to `ProviderCategory.ONEAPI` and `TopologyRole.ROUTING` |
+| `core/model_topology/inventory_from_config.py` | Maps OneAPI entries to `ProviderCategory.ONEAPI` and `TopologyRole.ROUTING` |
 | `core/model_topology/canonical_model_supply_state.py` | Maps `ProviderCategory.ONEAPI` to `ProviderLocalityClass.CLOUD` |
 | `core/multi_llm_router.py` | Registers `oneapi` as a provider when `ONEAPI_BASE_URL`/`ONEAPI_API_KEY` are set |
 | `core/oneapi_system_position.py` | Sentinel + registry module; canonical source of truth for OneAPI's system position |

@@ -161,22 +161,9 @@ class AvailabilityStatus:
     missing_env_key: Optional[str] = None  # First required env-var if unavailable
     all_env_keys: List[str] = field(default_factory=list)  # All required env-vars
 
-    @classmethod
-    def from_dashboard_entry(
-        cls,
-        available: bool,
-        missing_env_key: Optional[str],
-        env_keys: Optional[List[str]] = None,
-    ) -> "AvailabilityStatus":
-        return cls(
-            available=available,
-            missing_env_key=None if available else missing_env_key,
-            all_env_keys=list(env_keys or ([] if missing_env_key is None else [missing_env_key])),
-        )
-
 
 # ---------------------------------------------------------------------------
-# Normalized topology entry  (main output of the bridge)
+# Normalized topology entry
 # ---------------------------------------------------------------------------
 
 
@@ -185,8 +172,7 @@ class NormalizedTopologyEntry:
     """Single fully-normalized record representing one provider+model slot in
     the topology supply graph.
 
-    This is the canonical output type of ``ConfigBridge``; downstream V2 PRs
-    (topology core, routing policy, projection surface) consume this type.
+    The topology core, routing policy and projection surface consume this type.
     """
 
     provider: ProviderIdentity

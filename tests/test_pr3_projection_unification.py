@@ -65,8 +65,6 @@ import os
 import sys
 from typing import Any, Dict, List, Optional
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # Path setup
 # ---------------------------------------------------------------------------
@@ -427,11 +425,6 @@ def test_23_build_runtime_projection_none_provider_status_summary():
 
 
 # ---------------------------------------------------------------------------
-# Tests — projection_helpers module
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Tests — canonical authority reconfirmations
 # ---------------------------------------------------------------------------
 
@@ -515,35 +508,27 @@ def test_47_build_runtime_projection_route_plan_no_oneapi():
     fn = _import_build_runtime_projection()
     ContinuumState, ContinuumPhase = _import_continuum_state()
 
-    try:
-        from core.continuum.types import RuntimeDomain
-        from core.model_topology import LegacyLLMProviderSnapshot, ProviderInventory, TopologyRouter
-        from core.model_topology.config_bridge import ConfigBridge
+    from core.continuum.types import RuntimeDomain
+    from core.model_topology import TopologyRouter
+    from tests.provider_inventory import inventory_of
 
-        bridge = ConfigBridge()
-        snapshots = [
-            LegacyLLMProviderSnapshot.from_dict(
-                {
-                    "key": "openai",
-                    "models": ["gpt-4o"],
-                    "is_multimodal": True,
-                    "base_url": None,
-                    "api_key": "test_key",
-                }
-            )
-        ]
-        inventory = ProviderInventory.from_snapshots(snapshots, bridge)
-        router = TopologyRouter(inventory)
-        plan = router.route(
-            ContinuumState(phase=ContinuumPhase.FORMLESS).tri_state_phase,
-            RuntimeDomain.LOCAL,
-        )
-        state = ContinuumState(phase=ContinuumPhase.FORMLESS)
-        projection = fn(state, route_plan=plan, oneapi_summary=None)
-        # openai is a direct provider; oneapi_summary auto-derivation should yield None
-        assert projection.oneapi_summary is None
-    except Exception as exc:
-        pytest.skip(f"TopologyRouter setup unavailable: {exc}")
+    inventory = inventory_of(
+        {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "models": ["gpt-4o"],
+            "speed_score": 8,
+            "quality_score": 9,
+            "available": True,
+            "multimodal": True,
+            "env_keys": ["OPENAI_API_KEY"],
+        }
+    )
+    state = ContinuumState(phase=ContinuumPhase.FORMLESS)
+    plan = TopologyRouter(inventory).route(state.tri_state_phase, RuntimeDomain.LOCAL)
+    projection = fn(state, route_plan=plan, oneapi_summary=None)
+    # openai is a direct provider; oneapi_summary auto-derivation should yield None
+    assert projection.oneapi_summary is None
 
 
 def test_48_explicit_oneapi_summary_overrides_auto():

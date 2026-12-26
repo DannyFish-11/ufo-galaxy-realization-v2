@@ -426,40 +426,6 @@ class TestCapabilityEnforcementOnExecutionPath:
         assert record.missing_capabilities == []
 
     @pytest.mark.asyncio
-    async def test_override_requires_explicit_reason(self) -> None:
-        """Capability override with empty reason raises ValueError."""
-        from core.capability_enforcement_hardener import audit_capability_override
-
-        with pytest.raises(ValueError, match="override_reason"):
-            audit_capability_override(
-                device_id="device",
-                required_capabilities=["screenshot"],
-                device_capabilities=[],
-                override_reason="",  # empty — should raise
-                calling_site="test_e2e",
-            )
-
-    @pytest.mark.asyncio
-    async def test_audited_override_records_reason(self) -> None:
-        """Explicit override with non-empty reason produces an audit record."""
-        from core.capability_enforcement_hardener import (
-            HardenedVerdict,
-            audit_capability_override,
-        )
-
-        record = audit_capability_override(
-            device_id="partial-device",
-            required_capabilities=["screenshot"],
-            device_capabilities=[],
-            override_reason="legacy-device exemption for debugging session",
-            calling_site="test_e2e",
-        )
-
-        assert record.verdict == HardenedVerdict.AUDITED_OVERRIDE
-        assert record.override_reason == "legacy-device exemption for debugging session"
-        assert "screenshot" in record.missing_capabilities
-
-    @pytest.mark.asyncio
     async def test_audit_mode_does_not_raise_on_mismatch(self) -> None:
         """AUDIT mode records the mismatch but does not raise."""
         from core.capability_enforcement_hardener import (

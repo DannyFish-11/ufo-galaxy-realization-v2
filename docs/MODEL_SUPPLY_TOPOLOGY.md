@@ -30,10 +30,10 @@ Key design principles:
 
 ```
 ProviderInventory ──────────────────────────────────────┐
-  (from PR-1 ConfigBridge)                              │
+                                                        │
                                                         ▼
 AggregatorRouterHint[] ─────────────────▶  TopologyRouter
-  (from PR-1 ConfigBridge)                      │
+                                                │
                                                 │ builds
                                                 ▼
                                        ModelSupplyGraph
@@ -231,9 +231,8 @@ AggregatorRouterHint[]  ──▶ _infer_edges_from_hints()
                            └── AGGREGATE + SUPPORT edges
 ```
 
-The topology core never calls `ConfigBridge` directly; it only consumes the
-stable `ProviderInventory` / `NormalizedTopologyEntry` / `AggregatorRouterHint`
-contracts defined in PR-1.
+The topology core only consumes the `ProviderInventory` / `NormalizedTopologyEntry` /
+`AggregatorRouterHint` contracts.
 
 ---
 
@@ -253,18 +252,10 @@ contracts defined in PR-1.
 ## Quick Start
 
 ```python
-from core.model_topology import (
-    ConfigBridge,
-    LegacyLLMProviderSnapshot,
-    TopologyRouter,
-)
+from core.model_topology import TopologyRouter, build_inventory_from_config_authority
 from core.continuum.types import TriStatePhase, RuntimeDomain
 
-bridge = ConfigBridge()
-snapshots = [LegacyLLMProviderSnapshot.from_dict(d) for d in raw_provider_list]
-inventory = bridge.build_inventory(snapshots)
-
-router = TopologyRouter(inventory)
+router = TopologyRouter(build_inventory_from_config_authority())
 
 # Route for the current system phase
 plan = router.route(TriStatePhase.LIMINAL, RuntimeDomain.LOCAL)

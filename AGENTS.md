@@ -64,7 +64,7 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
   「混合」不是模式，是一个请求的走法（入口判定 `resolve_entry_mode`，跟着电脑的开关走）；`core/hybrid_executor.py` 的「混合执行」是单台设备内部的降级链，别混。
 - **模型看的是每台设备的「整体卡」，不是固定角色**（`core/device_onboarding/device_card.py`，`devices__list` 与 `GET /api/v1/onboarding/cards` 同一份）：
   是什么（分类认不出的别家生态 / 新种类照它自己报的原话，`core/device_onboarding/service.py::_type_of`，不往分类表里加种类）/ 能做什么（设备自己报的动作 + 一句说明：`capability_report` 的 `capability_schemas[].description` 或 `action_descriptions`）/ 现在怎么样（在线、电量、网络路径、忙不忙、手表能否打扰）/
-  能否接派来的 Agent（`can_take_agent`）/ 最近做过什么（任务流程图）。谁做什么由模型定，规则只过滤；「感知 / 动作 / 在场」（`core/mesh/device_role_allocator.py`）只是观测标签，
+  能否接派来的 Agent（`can_take_agent`）/ 最近做过什么（任务流程图）。谁做什么由模型定，规则只过滤；「感知 / 动作 / 在场」（`core/mesh/body_mesh_registry.py`）只是观测标签，
   **别让派发路径读它**（`tests/test_the_model_sees_each_device_as_a_whole.py` 守着）。每次单动作下发都记进任务流程图（`device_card.record_dispatch`）。
 - **内部 Agent 之间说话**（同一个进程里、中心派出来的几个人）：`core/agent_bus.py` 的 `Crew`，工具 `crew__send` / `crew__wait`，来信经 `run_react_tool_loop(inbox=…)` 自动送到；只接在各干各的活的地方，要各自独立回答的队形不接。别和下面的对外 A2A 混用。
 - **叫几个 Agent 一起做**:主智能体的工具 `team__work`(`core/team_tool.py`),方式的说明只有一份:`core/collaboration_mode_policy.py` 的 `TEAM_MODES`。别往关键词表里加新说法,换了说法的由模型看意思。

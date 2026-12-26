@@ -294,7 +294,6 @@ jobs:
               CAPABILITY_ENFORCEMENT_HARDENER_AUTHORITY,
               SILENT_BYPASS_PROHIBITED_ON_MAINLINE_POLICY,
               enforce_mainline_capability_gate,
-              audit_capability_override,
               CapabilityHardRejectError,
               EnforcementMode,
               HardenedVerdict,
@@ -320,13 +319,6 @@ jobs:
               assert "screenshot" in e.missing_capabilities
               assert e.audit_id
           assert rejected, "STRICT mode must raise CapabilityHardRejectError"
-
-          # Empty override reason must raise ValueError
-          try:
-              audit_capability_override("d", ["screenshot"], [], override_reason="")
-              assert False, "Should have raised ValueError"
-          except ValueError:
-              pass
 
           print("✅ Capability enforcement hardener: all checks passed.")
           EOF

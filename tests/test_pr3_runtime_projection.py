@@ -37,11 +37,9 @@ from core.continuum.types import (
     TriStatePhase,
 )
 from core.model_topology import (
-    LegacyLLMProviderSnapshot,
     ProviderInventory,
     TopologyRouter,
 )
-from core.model_topology.config_bridge import ConfigBridge
 from core.projection import ExecutionSummary, RuntimeProjection, build_runtime_projection
 from tests.provider_inventory import inventory_of
 
@@ -84,13 +82,7 @@ _LOCAL_DICT = {
 
 
 def _make_inventory() -> ProviderInventory:
-    bridge = ConfigBridge()
-    snapshots = [
-        LegacyLLMProviderSnapshot.from_dict(_OPENAI_DICT),
-        LegacyLLMProviderSnapshot.from_dict(_ANTHROPIC_DICT),
-        LegacyLLMProviderSnapshot.from_dict(_LOCAL_DICT),
-    ]
-    return inventory_of(bridge, snapshots)
+    return inventory_of(_OPENAI_DICT, _ANTHROPIC_DICT, _LOCAL_DICT)
 
 
 def _liminal_state(

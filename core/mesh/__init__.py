@@ -19,12 +19,6 @@ from .body_mesh_registry import (
     get_body_mesh_registry,
     reset_body_mesh_registry,
 )
-from .device_role_allocator import (
-    AllocationResult,
-    DeviceRoleAllocator,
-    get_device_role_allocator,
-    reset_device_role_allocator,
-)
 from .live_mesh_session_coordinator import (
     BARRIER_TRACKS_ACROSS_EVENTS_PR_J_POLICY,
     COORDINATOR_FINALIZE_PRODUCES_STABLE_RESULT_PR_J_POLICY,
@@ -70,10 +64,6 @@ __all__ = [
     "BodyAssignment",
     "get_body_mesh_registry",
     "reset_body_mesh_registry",
-    "DeviceRoleAllocator",
-    "AllocationResult",
-    "get_device_role_allocator",
-    "reset_device_role_allocator",
     # Persistence
     "SnapshotRecord",
     "MeshSessionPersistenceStore",

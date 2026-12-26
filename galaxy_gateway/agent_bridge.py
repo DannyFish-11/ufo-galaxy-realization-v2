@@ -614,66 +614,6 @@ def get_agent_bridge() -> AgentBridge:
 # ---------------------------------------------------------------------------
 
 
-def handoff_contract_from_envelope(
-    envelope: Any,
-    *,
-    capability: str = "",
-    exec_mode: str = "both",
-    session: Optional[Dict[str, Any]] = None,
-    callback_channel: str = "ws",
-) -> "HandoffContract":
-    """Build a :class:`HandoffContract` from a TaskEnvelope (PR-1 helper).
-
-    Extracts ``trace_id``, ``task_id``, ``route_mode``, and the task payload
-    from the envelope so that bridge callers that already hold a TaskEnvelope
-    don't need to unpack it manually.  Legacy callers that build
-    HandoffContract directly are unaffected.
-
-    PR-3 (post-533 dual-repo unification): also extracts
-    ``source_runtime_posture`` from the envelope's ``metadata`` dict so that
-    posture flows through the entire handoff pipeline without silent reset
-    (NO_POSTURE_SILENT_DROP_POLICY).
-
-    Args:
-        envelope:         A :class:`~core.schemas.task_envelope.TaskEnvelope`.
-        capability:       Primary capability required by the task.
-        exec_mode:        Execution mode: "local" | "remote" | "both".
-        session:          Session context forwarded to the runtime.
-        callback_channel: Preferred response channel: "ws" | "webrtc" | "nats".
-
-    Returns:
-        A fully populated :class:`HandoffContract`.
-    """
-    _meta: Dict[str, Any] = {}
-    if hasattr(envelope, "metadata") and isinstance(envelope.metadata, dict):
-        _meta = envelope.metadata
-    route_mode = _meta.get("route_mode", "direct")
-    # PR-3: extract source_runtime_posture from envelope metadata (preserves posture).
-    _posture_raw = _meta.get("source_runtime_posture", "control_only") or "control_only"
-    _posture = _posture_raw if _posture_raw in ("control_only", "join_runtime") else "control_only"
-    # PR-3: extract coordination_role from envelope metadata (NO_AUTHORITY_SILENT_DROP_POLICY).
-    _coordination_role = str(_meta.get("coordination_role", "") or "")
-    task_payload: Dict[str, Any] = {
-        "task_id": envelope.task_id,
-        "tool_name": envelope.tool_name,
-        "args": envelope.args,
-        "targets": envelope.targets,
-        "source": envelope.source,
-    }
-    return HandoffContract(
-        trace_id=envelope.trace_id,
-        task_id=envelope.task_id,
-        task=task_payload,
-        capability=capability,
-        exec_mode=exec_mode,
-        route_mode=route_mode,
-        session=session or {},
-        callback_channel=callback_channel,
-        source_runtime_posture=_posture,
-        coordination_role=_coordination_role,
-    )
-
-
 __all__ = [
     "AgentBridge",
     "AgentBridgeConfig",
@@ -681,7 +621,6 @@ __all__ = [
     "HandoffContract",
     "LocalFallback",
     "get_agent_bridge",
-    "handoff_contract_from_envelope",
     # PR-3 canonicalization sentinels
     "CANONICAL_HANDOFF_POSTURE_PROPAGATION_ACTIVE",
     "HANDOFF_CONTRACT_IS_POSTURE_AWARE",

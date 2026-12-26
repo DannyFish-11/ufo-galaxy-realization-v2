@@ -24,10 +24,8 @@ import pytest
 
 from core.continuum.types import RuntimeDomain, TriStatePhase
 from core.model_topology import (
-    ConfigBridge,
     EdgeKind,
     GraphEdge,
-    LegacyLLMProviderSnapshot,
     LocalityHint,
     ModelNode,
     ModelSupplyGraph,
@@ -104,14 +102,8 @@ DEEPSEEK_DICT = {
 
 
 @pytest.fixture
-def bridge():
-    return ConfigBridge()
-
-
-@pytest.fixture
-def full_inventory(bridge):
-    snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT]]
-    return inventory_of(bridge, snaps)
+def full_inventory():
+    return inventory_of(OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT)
 
 
 @pytest.fixture
@@ -506,17 +498,9 @@ class TestTopologyRouter:
         plan = full_router.route(TriStatePhase.MANIFEST, RuntimeDomain.CROSS_DEVICE)
         assert "cross_device" in plan.route_reason
 
-    def test_manifest_cross_device_includes_cd_specialists(self, bridge):
+    def test_manifest_cross_device_includes_cd_specialists(self):
         """MANIFEST + CROSS_DEVICE must include cross-device capable nodes in support."""
-        snaps = [
-            LegacyLLMProviderSnapshot.from_dict(d)
-            for d in [
-                OPENAI_DICT,
-                ANTHROPIC_DICT,
-                GROQ_DICT,
-            ]
-        ]
-        inventory = inventory_of(bridge, snaps)
+        inventory = inventory_of(OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT)
 
         # Manually inject a cross-device node
         from core.model_topology.topology_types import (

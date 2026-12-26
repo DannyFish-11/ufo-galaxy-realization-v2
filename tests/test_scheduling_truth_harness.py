@@ -7,24 +7,18 @@ Tests for core/scheduling_truth_harness.py
 
 Coverage:
   1.  Module sentinels are importable strings.
-  2.  ConvergenceAssertionResult construction and to_dict.
   3.  SchedulingTruthHarness — ensure_task_registered with no backing runtime.
   4.  SchedulingTruthHarness — ensure_task_registered with mock backing runtime.
   5.  SchedulingTruthHarness — query_routable_executors with no backing policy.
   6.  SchedulingTruthHarness — query_routable_executors with mock policy.
-  7.  SchedulingTruthHarness — assert_convergence returns result.
-  8.  SchedulingTruthHarness — assert_convergence notes divergence.
   9.  Module-level ensure_task_registered function.
   10. Module-level query_routable_executors_for_task function.
-  11. Module-level assert_scheduling_truth_convergence function.
   12. get_scheduling_truth_harness returns singleton.
   13. reset_scheduling_truth_harness clears singleton.
   14. ensure_task_registered with dict task.
   15. ensure_task_registered with None task.
   16. GAP_512_002_CLOSED_SENTINEL references GAP-512-002.
   17. GAP_512_004_ADDRESSED_SENTINEL references GAP-512-004.
-  18. ConvergenceAssertionResult is_convergent True when all available.
-  19. ConvergenceAssertionResult divergence_notes populated when task unregistered.
   20. SchedulingTruthHarness never raises.
 """
 
@@ -77,36 +71,6 @@ class TestSentinels:
         from core.scheduling_truth_harness import ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY
 
         assert isinstance(ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY, str)
-
-
-# ---------------------------------------------------------------------------
-# 2: ConvergenceAssertionResult
-# ---------------------------------------------------------------------------
-
-
-class TestConvergenceAssertionResult:
-    def test_construction(self):
-        from core.scheduling_truth_harness import ConvergenceAssertionResult
-
-        r = ConvergenceAssertionResult(task_id="t1", task_registered=True)
-        assert r.task_id == "t1"
-        assert r.task_registered is True
-        assert r.is_convergent is False  # default
-
-    def test_to_dict(self):
-        from core.scheduling_truth_harness import ConvergenceAssertionResult
-
-        r = ConvergenceAssertionResult(
-            task_id="t2",
-            task_registered=True,
-            routable_executors_consulted=True,
-            scheduling_basis_available=True,
-            is_convergent=True,
-        )
-        d = r.to_dict()
-        assert d["task_id"] == "t2"
-        assert d["is_convergent"] is True
-        assert "divergence_notes" in d
 
 
 # ---------------------------------------------------------------------------
@@ -164,26 +128,6 @@ class TestSchedulingTruthHarness:
         result = harness.query_routable_executors(_make_task())
         assert result == ["device-a", "device-b"]
 
-    def test_assert_convergence_returns_result(self):
-        from core.scheduling_truth_harness import SchedulingTruthHarness
-
-        harness = SchedulingTruthHarness()
-        result = harness.assert_convergence(_make_task())
-        assert result is not None
-        assert hasattr(result, "is_convergent")
-
-    def test_assert_convergence_notes_task_unregistered(self):
-        from core.scheduling_truth_harness import SchedulingTruthHarness
-
-        harness = SchedulingTruthHarness()
-        mock_tgr = MagicMock()
-        mock_tgr.get_node_by_task_id.return_value = None
-        harness._task_graph_runtime = mock_tgr
-        result = harness.assert_convergence(_make_task("unregistered-task"))
-        # Should note that task is not registered
-        assert any("not" in n or "unregistered" in n for n in result.divergence_notes)
-        assert result.task_registered is False
-
     def test_harness_never_raises(self):
         from core.scheduling_truth_harness import SchedulingTruthHarness
 
@@ -192,7 +136,6 @@ class TestSchedulingTruthHarness:
         try:
             harness.ensure_task_registered(None)
             harness.query_routable_executors(None)
-            harness.assert_convergence(None)
         except Exception as exc:
             pytest.fail(f"SchedulingTruthHarness raised unexpectedly: {exc}")
 
@@ -291,32 +234,3 @@ class TestSentinelContent:
         from core.scheduling_truth_harness import GAP_512_004_ADDRESSED_SENTINEL
 
         assert any(kw in GAP_512_004_ADDRESSED_SENTINEL for kw in ["executor", "routing", "512-004", "GAP_512_004"])
-
-
-# ---------------------------------------------------------------------------
-# 18–19: ConvergenceAssertionResult details
-# ---------------------------------------------------------------------------
-
-
-class TestConvergenceDetails:
-    def test_is_convergent_true_when_all_available(self):
-        from core.scheduling_truth_harness import ConvergenceAssertionResult
-
-        r = ConvergenceAssertionResult(
-            task_id="t",
-            task_registered=True,
-            routable_executors_consulted=True,
-            scheduling_basis_available=True,
-            is_convergent=True,
-        )
-        assert r.is_convergent is True
-
-    def test_divergence_notes_populated(self):
-        from core.scheduling_truth_harness import ConvergenceAssertionResult
-
-        r = ConvergenceAssertionResult(
-            task_id="t",
-            task_registered=False,
-            divergence_notes=["task not registered"],
-        )
-        assert len(r.divergence_notes) > 0

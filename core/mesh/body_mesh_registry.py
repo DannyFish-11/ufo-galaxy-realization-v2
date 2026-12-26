@@ -303,9 +303,6 @@ class BodyMeshRegistry:
         """Update the *body_score* for a device.
 
         ``body_score = role_weight × health_score``
-
-        This is called by :class:`~core.mesh.device_role_allocator.DeviceRoleAllocator`
-        whenever health scores are refreshed.
         """
         with self._lock:
             entry = self._entries.get(device_id)

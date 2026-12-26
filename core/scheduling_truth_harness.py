@@ -69,7 +69,6 @@ Public API
 ----------
 Classes:
     :class:`SchedulingTruthHarness`
-    :class:`ConvergenceAssertionResult`
 
 Functions:
     :func:`ensure_task_registered`
@@ -81,8 +80,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 __all__ = [
     # Sentinels
@@ -93,7 +91,6 @@ __all__ = [
     "ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY",
     # Classes
     "SchedulingTruthHarness",
-    "ConvergenceAssertionResult",
     # Functions
     "ensure_task_registered",
     "get_scheduling_truth_harness",
@@ -137,54 +134,6 @@ ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY: str = (
     "capability/network truth sources (CapabilityNetworkRuntimePolicy or "
     "CanonicalCapabilitySchedulingBasis) before choosing a dispatch target."
 )
-
-
-# ---------------------------------------------------------------------------
-# ConvergenceAssertionResult
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class ConvergenceAssertionResult:
-    """Result of :meth:`SchedulingTruthHarness.assert_convergence`.
-
-    Attributes
-    ----------
-    task_id:
-        The task identifier that was checked.
-    task_registered:
-        Whether the task is present in TaskGraphRuntime.
-    routable_executors_consulted:
-        Whether the capability/network truth query was executed.
-    routable_executor_ids:
-        IDs returned by the network-path query.
-    scheduling_basis_available:
-        Whether the scheduling-basis truth was accessible.
-    is_convergent:
-        ``True`` when all truth sources agree (task registered, executors
-        consultable, scheduling basis available).
-    divergence_notes:
-        List of human-readable notes about any divergence found.
-    """
-
-    task_id: str = ""
-    task_registered: bool = False
-    routable_executors_consulted: bool = False
-    routable_executor_ids: List[str] = field(default_factory=list)
-    scheduling_basis_available: bool = False
-    is_convergent: bool = False
-    divergence_notes: List[str] = field(default_factory=list)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "task_id": self.task_id,
-            "task_registered": self.task_registered,
-            "routable_executors_consulted": self.routable_executors_consulted,
-            "routable_executor_ids": list(self.routable_executor_ids),
-            "scheduling_basis_available": self.scheduling_basis_available,
-            "is_convergent": self.is_convergent,
-            "divergence_notes": list(self.divergence_notes),
-        }
 
 
 # ---------------------------------------------------------------------------
@@ -378,71 +327,6 @@ class SchedulingTruthHarness:
         except Exception as exc:
             logger.warning("query_routable_executors: 查询失败(%s);按空结果返回", exc)
             return []
-
-    def assert_convergence(
-        self,
-        canonical_task: Any,
-        *,
-        candidate_device_ids: Optional[List[str]] = None,
-    ) -> ConvergenceAssertionResult:
-        """Assert that the three scheduling truth sources are convergent.
-
-        Checks:
-        1. The task is registered in TaskGraphRuntime.
-        2. The routable-executor query succeeds (returns non-error).
-        3. The scheduling-basis truth is accessible.
-
-        Parameters
-        ----------
-        canonical_task:
-            A ``CanonicalTask`` or compatible dict.
-        candidate_device_ids:
-            Optional candidate device IDs to check for routability.
-
-        Returns
-        -------
-        ConvergenceAssertionResult
-        """
-        task_id = self._extract_task_id(canonical_task)
-        notes: List[str] = []
-
-        # 1. Check task registration
-        tgr = self._get_task_graph_runtime()
-        task_registered = False
-        if tgr is None:
-            notes.append("TaskGraphRuntime unavailable — registration cannot be verified")
-        else:
-            try:
-                existing = tgr.get_node_by_task_id(task_id) if task_id else None
-                task_registered = existing is not None
-                if not task_registered and task_id:
-                    notes.append(f"task {task_id!r} not yet registered in TaskGraphRuntime")
-            except Exception as exc:
-                notes.append(f"TaskGraphRuntime.get_node_by_task_id() error: {exc}")
-
-        # 2. Check routable-executor query
-        routable_ids = self.query_routable_executors(canonical_task, candidate_device_ids=candidate_device_ids)
-        executors_consulted = self._get_capability_policy() is not None
-        if not executors_consulted:
-            notes.append("CapabilityNetworkRuntimePolicy unavailable — executor query skipped")
-
-        # 3. Check scheduling-basis availability
-        scheduling_basis = self._get_scheduling_basis()
-        scheduling_basis_available = scheduling_basis is not None
-        if not scheduling_basis_available:
-            notes.append("CanonicalCapabilitySchedulingBasis unavailable")
-
-        is_convergent = task_registered and executors_consulted and scheduling_basis_available
-
-        return ConvergenceAssertionResult(
-            task_id=task_id,
-            task_registered=task_registered,
-            routable_executors_consulted=executors_consulted,
-            routable_executor_ids=routable_ids,
-            scheduling_basis_available=scheduling_basis_available,
-            is_convergent=is_convergent,
-            divergence_notes=notes,
-        )
 
     # ------------------------------------------------------------------
     # Internal helpers

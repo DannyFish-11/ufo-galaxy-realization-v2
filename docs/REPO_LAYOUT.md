@@ -120,7 +120,6 @@ Supporting directories that are not part of the active runtime code path.
 | `external/` | Drop-in chat channels (`external/channels/`) |
 | `installer/` | Installation packaging assets |
 | `knowledge_db/` | Knowledge database assets |
-| `mcp_bridge/` | MCP (Model Context Protocol) bridge |
 | `skills/` | Skill packages (SKILL.md format) |
 | `tools/` | Developer tooling |
 | `examples/` | Usage examples and sample configurations |

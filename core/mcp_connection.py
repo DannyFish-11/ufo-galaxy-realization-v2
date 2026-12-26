@@ -18,8 +18,6 @@ import shutil
 import threading
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from core.mcp_protocol import client_info
-
 logger = logging.getLogger("Galaxy.MCP")
 
 #: 连上最多等多久:npx / uvx 第一次要先下载
@@ -120,7 +118,7 @@ class McpConnection:
                     transport,
                     cache=None,  # 清单由加载器自己存着,变了会重取
                     read_timeout_seconds=CALL_S,
-                    client_info=Implementation(**client_info()),
+                    client_info=Implementation(name="Galaxy", version="2.0.0"),
                     message_handler=self._on_message,
                 )
             )

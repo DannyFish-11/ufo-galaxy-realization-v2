@@ -83,7 +83,7 @@ M) TaskGraph integration
 
 N) run_multi_device_via_task_graph integration
    - observe_only policy → cross_device_not_allowed result
-   - full_execute policy + cross_device_allowed → proceeds to compile_and_run_dag
+   - full_execute policy + cross_device_allowed → proceeds
    - empty subtasks with policy → early return (unchanged from PR-2)
    - no policy (None) → unchanged behavior
 

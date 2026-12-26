@@ -214,7 +214,5 @@ metrics to drive their animation/geometry:
   continuum protocol and `ContinuumState` schema.
 - [`docs/MODEL_SUPPLY_TOPOLOGY.md`](MODEL_SUPPLY_TOPOLOGY.md) — model supply
   topology core (PR-2), `TopologyRoutePlan`, `ModelWeightField`.
-- [`docs/MODEL_TOPOLOGY_BRIDGE.md`](MODEL_TOPOLOGY_BRIDGE.md) — legacy-to-V2
-  bridge for provider snapshots.
 - [`docs/PANEL_SURFACE_CONVERGENCE.md`](PANEL_SURFACE_CONVERGENCE.md) — desktop surface
   board (v1); v2 will consume `RuntimeProjection`.

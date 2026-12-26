@@ -12,8 +12,7 @@ handled gracefully so that callers do not need to guard every path.
 Covered source paths
 --------------------
 * ``core/e2e_orchestrator.py``
-    Context dicts and DAG result dicts produced by
-    ``compile_and_run_dag()``.
+    Context dicts and DAG result dicts.
 
 * ``galaxy_gateway/orchestrator/task_orchestrator.py``
     ``TaskEnvelope`` / ``TaskOrchestrator`` trace fields and execution

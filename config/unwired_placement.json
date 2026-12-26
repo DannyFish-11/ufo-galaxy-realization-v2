@@ -35,16 +35,6 @@
    "CapabilityAssimilationLayer.mark_stale_if_expired": [
     "object",
     "按心跳年龄判 STALE 需要真实的心跳来源：本机 MCP / 技能提供方、启动器节点从不往同化层发心跳，直接按时扫会在 60 秒后把它们全判 STALE（query_routable_executors 只认 ONLINE，路由随之失效）。设备的离线已经经 UDM 的在线翻转写进同化层（core/unified/presence_fanout.py）。等这些提供方有了心跳再挂进 core/periodic_maintenance.py"
-   ],
-   "CapabilityAssimilationLayer.assimilate_from_node_info": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ]
-  },
-  "core/capability_enforcement_hardener.py": {
-   "audit_capability_override": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/capability_graph_selection.py": {
@@ -231,12 +221,6 @@
     "只读属性，随 voice_loop / conversation_mainline 需要在场句柄时读"
    ]
   },
-  "core/e2e_orchestrator.py": {
-   "compile_and_run_dag": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ]
-  },
   "core/execution/decision_executor.py": {
    "PolicyGate.check_action_level": [
     "object",
@@ -285,22 +269,14 @@
     "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
    ]
   },
-  "core/mainline_convergence.py": {
-   "normalize_cross_subsystem_metadata": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ]
-  },
   "core/mesh/body_mesh_registry.py": {
    "BodyEntry.has_role": [
     "object",
     "条目自带判定；core/routes/panel.py 等读 BodyEntry 的地方按角色筛选时用"
-   ]
-  },
-  "core/mesh/device_role_allocator.py": {
-   "DeviceRoleAllocator.allocate": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
+   ],
+   "BodyMeshRegistry.score_entry": [
+    "object",
+    "设备排名的计分入口；按关键词分角色的那一块删掉后没人喂分，排名按登记先后"
    ]
   },
   "core/mesh/live_mesh_session_coordinator.py": {
@@ -313,20 +289,6 @@
    "*": [
     "object",
     "登记能力记录的批量版，随 NativeMultimodalCapabilityRegistry 被批量填充时用"
-   ]
-  },
-  "core/model_topology/config_bridge.py": {
-   "ConfigBridge.bridge_provider": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ],
-   "ConfigBridge.bridge_node_api": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ],
-   "ConfigBridge.extract_aggregator_hints": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/model_topology/model_supply_graph.py": {
@@ -469,12 +431,6 @@
     "core/routes/operator.py 已读就绪矩阵；需要布尔时用"
    ]
   },
-  "core/scheduling_truth_harness.py": {
-   "SchedulingTruthHarness.assert_convergence": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ]
-  },
   "core/slo_metrics.py": {
    "SLOMetrics.startup_duration_ms": [
     "object",
@@ -517,10 +473,20 @@
     "上下文变量访问器：HTTP 请求自己的上下文里永远没有在途账单，挂成端点恒为 null；结清的账单已由 GET /api/v1/cost/tasks 给出"
    ]
   },
+  "core/task_graph.py": {
+   "compile_subtasks_to_graph": [
+    "delete",
+    "只有已删掉的 compile_and_run_dag / submit_dag_task 调过它；在跑的任务拆分排序是 core/orchestrator_engine.py 的 DAGScheduler。整块 core/task_graph.py 留还是删，等所有者定"
+   ]
+  },
   "core/task_graph_runtime.py": {
    "TaskGraphRuntime.register_fanout": [
     "object",
     "任务图的并行分支登记；现在并行派发走子任务链，图上只在要画扇出边时用"
+   ],
+   "project_workflow_to_graph": [
+    "delete",
+    "同 core/task_graph.py，一起定"
    ]
   },
   "core/unified/capability_resolver.py": {
@@ -579,18 +545,6 @@
    "VoiceLoop.process_once": [
     "object",
     "所有者决定保留：VoiceLoop 的非流式一次性处理入口（预录音频）。实时路径 VoiceLoop.start() → AudioCaptureService.add_whisper_callback 已改走 modality_bridge.transcribe_pcm（原生听优先、回落 Whisper）；一次性转写的 HTTP 面是 /v1/audio/transcriptions"
-   ]
-  },
-  "galaxy_gateway/agent_bridge.py": {
-   "handoff_contract_from_envelope": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
-   ]
-  },
-  "galaxy_gateway/orchestrator/task_orchestrator.py": {
-   "TaskOrchestrator.submit_dag_task": [
-    "delete",
-    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "galaxy_gateway/ssot.py": {

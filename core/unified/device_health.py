@@ -21,8 +21,7 @@ Integration
 -----------
 - :meth:`DeviceHealthScorer.update` is called from heartbeat handlers and
   command-result callbacks.
-- :meth:`DeviceHealthScorer.score` is called by the
-  :class:`~core.mesh.device_role_allocator.DeviceRoleAllocator` and any routing
+- :meth:`DeviceHealthScorer.score` is called by routing
   logic that needs to rank devices.
 - Scores are also exposed via dashboard APIs added in Block-4.
 

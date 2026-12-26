@@ -1,4 +1,4 @@
-# HiClaw 改进 + 多语言 MCP Bridge 文档
+# HiClaw 改进 + 多语言 MCP Server 文档
 
 > 版本：v2.4.0  
 > 日期：2026-03-04
@@ -14,7 +14,7 @@
 3. [外部渠道插件框架（Channel Plugins）](#3-外部渠道插件框架channel-plugins)
 4. [多实例联邦协作（Galaxy Federation）](#4-多实例联邦协作galaxy-federation)
 5. [成本可观测性（Cost Tracking）](#5-成本可观测性cost-tracking)
-6. [多语言 MCP Bridge（Node.js 示例）](#6-多语言-mcp-bridgenodejs-示例)
+6. [多语言 MCP Server](#6-多语言-mcp-server)
 
 ---
 
@@ -396,85 +396,14 @@ GET /api/v1/cost/summary
 
 ---
 
-## 6. 多语言 MCP Bridge（Node.js 示例）
+## 6. 多语言 MCP Server
 
-### 功能概述
-
-`mcp_bridge/` 目录提供多语言 MCP Server 桥接层：
-
-- 任何语言实现的 MCP Server（符合 JSON-RPC over stdio 规范）均可被加载
-- 通过 `mcp_bridge/bridge.py` 管理子进程生命周期
-- 加载后自动注册到 `core/mcp_loader`，与现有系统无缝集成
-- 支持通过 `/api/v1/mcp/load` 加载（复用现有 MCP API）
-
-### MCP Server 规范
-
-外部 MCP Server 须满足：
-
-1. **通信协议**：JSON-RPC 2.0 over stdio（每行一个 JSON 对象）
-2. **必须实现的方法**：
-   - `initialize` → 返回 `{protocolVersion, capabilities, serverInfo}`
-   - `tools/list` → 返回 `{tools: [{name, description, inputSchema}]}`
-   - `tools/call` → 接收 `{name, arguments}`，返回 `{content: [{type, text}]}`
-3. **启动方式**：通过命令行参数传递配置（如 `node server.js --port 0`）
-
-### Node.js 示例服务器
-
-位置：`mcp_bridge/examples/node_demo/server.js`
-
-提供两个演示工具：
-- `echo`：回显输入消息
-- `timestamp`：返回当前时间戳
-
-#### 直接运行
+任何语言写的 MCP Server 都由 `core/mcp_loader.py` 加载（底下是官方 SDK，见 `core/mcp_connection.py`），不需要单独的桥接层：
 
 ```bash
-cd mcp_bridge/examples/node_demo
-node server.js
-# 然后在 stdin 输入 JSON-RPC 消息：
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' | node server.js
-```
-
-#### 通过 Galaxy 加载
-
-**方法 1：使用 Python mcp_bridge API**
-
-```python
-from mcp_bridge import MCPBridgeSpec, load_bridge_server
-
-spec = MCPBridgeSpec(
-    server_id="node-demo",
-    command="node /path/to/mcp_bridge/examples/node_demo/server.js",
-    description="Node.js demo MCP server",
-)
-result = await load_bridge_server(spec)
-# {"success": true, "server_id": "node-demo", "tools": ["echo", "timestamp"]}
-
-# 调用工具
-from mcp_bridge import get_bridge_loader
-bridge = get_bridge_loader()
-result = await bridge.call_tool("node-demo", "echo", {"message": "Hello from Python!"})
-# {"content": [{"type": "text", "text": "Echo: Hello from Python!"}]}
-```
-
-**方法 2：通过 REST API（复用现有 `/api/v1/mcp/load`）**
-
-```bash
-curl -X POST http://localhost:8000/api/v1/mcp/load \
+curl -X POST http://localhost:9000/api/v1/protocols/mcp/load \
   -H "Content-Type: application/json" \
-  -d '{
-    "server_id": "node-demo",
-    "command": "node /abs/path/to/mcp_bridge/examples/node_demo/server.js"
-  }'
-
-# 调用工具
-curl -X POST http://localhost:8000/api/v1/mcp/call \
-  -H "Content-Type: application/json" \
-  -d '{
-    "server_id": "node-demo",
-    "tool_name": "timestamp",
-    "arguments": {"format": "iso"}
-  }'
+  -d '{"name": "my-server", "command": "node /abs/path/to/server.js"}'
 ```
 
 ### 使用 TypeScript 编写 MCP Server
@@ -508,6 +437,4 @@ await server.connect(transport);
 - `core/rag_memory.py` — 新增命名空间支持（`namespace` 参数、`get_rag_memory_for_device/worker`）
 - `core/multi_llm_router.py` — 集成 Vault 密钥读取、自动记录调用成本
 - `core/api_routes.py` — 新增 vault/cost/channel/federation 路由
-- `mcp_bridge/` — 新增多语言 MCP Bridge 框架
-- `mcp_bridge/examples/node_demo/` — Node.js MCP Server 示例
 - `external/channels/mock_http/` — 外部渠道插件示例

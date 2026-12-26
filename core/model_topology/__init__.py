@@ -3,36 +3,14 @@ core/model_topology/__init__.py
 ================================
 Public surface of the V2 Model Topology Bridge package.
 
-This package provides the bridge layer between the existing dashboard-era
-provider/router/node concepts and the new V2 model-topology-ready schema.
+Provider inventory, supply graph and router over the normalized topology types.
 
 Quick start::
 
-    from core.model_topology import (
-        ConfigBridge,
-        LegacyLLMProviderSnapshot,
-        LegacyNodeAPIEntry,
-        NormalizedTopologyEntry,
-        ProviderInventory,
-        ProviderCategory,
-        TopologyRole,
-        AggregatorKind,
-        AggregatorRouterHint,
-    )
+    from core.model_topology import TopologyRouter, build_inventory_from_config_authority
 
-    bridge = ConfigBridge()
-    snapshot = LegacyLLMProviderSnapshot.from_dict({
-        "provider": "openai",
-        "model": "gpt-5.6",
-        "models": ["gpt-5.6", "gpt-5.6-luna", "gpt-5.6-terra"],
-        "speed_score": 8,
-        "quality_score": 9,
-        "available": True,
-        "multimodal": True,
-    })
-    entry = bridge.bridge_provider(snapshot)
+    router = TopologyRouter(build_inventory_from_config_authority())
 
-See ``docs/MODEL_TOPOLOGY_BRIDGE.md`` for the bridge design rationale.
 See ``docs/MODEL_SUPPLY_TOPOLOGY.md`` for the topology core design.
 """
 
@@ -47,7 +25,6 @@ from .canonical_model_supply_state import (
     build_canonical_model_supply_state,
     build_canonical_model_supply_state_from_router,
 )
-from .config_bridge import ConfigBridge
 
 # --- Config-authority-driven inventory (PR-4) ---
 from .inventory_from_config import (
@@ -56,13 +33,6 @@ from .inventory_from_config import (
     build_inventory_from_config_authority,
     get_oneapi_candidate_state,
     merge_config_authority_into_inventory,
-)
-from .legacy_dashboard_schema import (
-    LegacyLLMProviderSnapshot,
-    LegacyNodeAPIEntry,
-    LegacyNodeAPIKeySpec,
-    LegacyProviderHealthDetail,
-    LegacyRouterSemantics,
 )
 
 # --- Topology core (PR-2) ---
@@ -97,14 +67,6 @@ from .topology_types import (
 )
 
 __all__ = [
-    # Bridge
-    "ConfigBridge",
-    # Legacy schema mirrors
-    "LegacyLLMProviderSnapshot",
-    "LegacyNodeAPIEntry",
-    "LegacyNodeAPIKeySpec",
-    "LegacyProviderHealthDetail",
-    "LegacyRouterSemantics",
     # Inventory
     "ProviderInventory",
     "ProviderInventoryEntry",

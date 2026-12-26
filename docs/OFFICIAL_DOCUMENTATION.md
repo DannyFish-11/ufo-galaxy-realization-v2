@@ -266,7 +266,6 @@ ufo-galaxy/
 ├── config/                          # 配置
 ├── data/                            # 数据目录
 ├── external/                        # 外部集成
-├── mcp_bridge/                      # MCP桥接
 └── enhancements/                    # 增强模块
 ```
 
