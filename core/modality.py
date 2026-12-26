@@ -40,7 +40,10 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -72,40 +75,38 @@ MODEL_MODALITIES: Dict[str, Tuple[str, ...]] = {
     # 摘出去,免得带图的请求选中一个看不见图的型号 —— 那时上游要么报错、要么
     # 干脆忽略图像正常作答,而后者**不会有任何人发现**。
     "gpt-5.3-codex": (TEXT,),
-    "qwen3.8-coder": (TEXT,),
-    "qwen3.7-coder": (TEXT,),
+    "openai/gpt-oss-120b": (TEXT,),
+    "openai/gpt-oss-20b": (TEXT,),
     # Perplexity 的 sonar 系是检索问答,收文本、给带引文的文本。
     "sonar": (TEXT,),
     "sonar-pro": (TEXT,),
     "sonar-reasoning-pro": (TEXT,),
     "sonar-deep-research": (TEXT,),
-    # DeepSeek 的对话线一直是纯文本(它的视觉能力在另一条产品线 deepseek-ocr,
-    # 本仓走 core/vision_pipeline.py 那条,不在这张表里)。
+    # deepseek-flash 从 V4.1 起能看图(api-docs.deepseek.com/guides/vision),v4-pro 仍是纯文本。
+    "deepseek-flash": (TEXT, IMAGE),
     "deepseek-v4-pro": (TEXT,),
-    "deepseek-v4-flash": (TEXT,),
     # ── 能收音频的那几个 ────────────────────────────────────────────
     #
     # 依据不是我记得,是**这个仓库自己已经在跑的代码**:
     #
-    #   core/audio_pipeline.py 的 build_openai_audio_payload() 对
-    #   ``gpt-4o-audio-preview``(OPENAI_AUDIO_MODEL 的默认值)发的就是
+    #   core/audio_pipeline.py 的 build_openai_audio_payload() 发
     #   ``{"type":"input_audio","input_audio":{"data","format"}}``;
-    #   build_gemini_payload() 对 ``gemini-2.0-flash``(GEMINI_AUDIO_MODEL 的
-    #   默认值)发的是 ``inline_data{mime_type,data}``。
+    #   build_gemini_payload() 发 ``inline_data{mime_type,data}``。
     #
-    # 那两条是真的在工作的路径,所以这两个型号收音频是**已被本仓验证过的事实**,
-    # 不是从型号名字猜的。
-    "gpt-4o-audio-preview": (TEXT, IMAGE, AUDIO),
-    "gemini-2.0-flash": (TEXT, IMAGE, AUDIO),
+    # 型号收不收音频的依据是两家的型号页(2026-12-26)。gpt-audio 只收文字和声音,不收图。
+    "gpt-audio-1.5": (TEXT, AUDIO),
+    "gemini-4-hydrogen": (TEXT, IMAGE, AUDIO),
+    "gemini-4-carbon": (TEXT, IMAGE, AUDIO),
+    "gemini-3.8-flash": (TEXT, IMAGE, AUDIO),
     # 全双工那条线上的型号本身就是音频原生(它们的整个存在意义就是听和说)。
     # 登记它们不是为了让主链对话去调 —— 那条走 WebSocket、语义完全不同 ——
     # 而是为了**任何一处问到它们时得到的是真话**。
     "gpt-realtime": (TEXT, AUDIO),
     "gpt-realtime-2": (TEXT, AUDIO),
     "gpt-realtime-2.1": (TEXT, AUDIO),
-    "gemini-2.5-flash-native-audio-preview-12-2025": (TEXT, AUDIO),
+    "gemini-4-live": (TEXT, AUDIO),
+    "gemini-live-1": (TEXT, AUDIO),
     "gemini-3.8-live": (TEXT, AUDIO),
-    "gemini-3.1-flash-live-preview": (TEXT, AUDIO),
 }
 
 #: **这条传输装不装得下这种模态。**
@@ -116,7 +117,7 @@ MODEL_MODALITIES: Dict[str, Tuple[str, ...]] = {
 #:   型号能收 + 传输装不下 → 降级(比如 Anthropic 上的音频)
 #:   型号收不了            → 降级
 #:
-#: 分开的理由很实在:同一个型号在不同传输上能力不一样。``gpt-4o-audio-preview``
+#: 分开的理由很实在:同一个型号在不同传输上能力不一样。``gpt-audio-1.5``
 #: 在 chat/completions 上收 ``input_audio``,而本仓的 Responses 适配器**没有**
 #: 实现音频部件 —— 那不是型号的问题,是我们这一侧的问题,两者不该混成一个判断。
 #:
@@ -316,70 +317,179 @@ def _part_image_url(part: Dict[str, Any]) -> str:
     return part.get("data") or part.get("image") or ""
 
 
-def _to_anthropic(messages: Sequence[Any]) -> List[Any]:
-    """规范表示 → Anthropic Messages 的 content 块。
+#: 模型的思考与「这是哪家说的」挂在这一轮第一个工具调用上,跟着它进历史:各处循环都把 tool_calls
+#: 原样抄回历史,所以一处都不用改。发出去之前由下面几个翻译函数取走,绝不发给上游。
+REASONING_KEY = "reasoning_content"
+OWNER_KEY = "_from"
 
-    这条以前是**炸的**:``AnthropicAdapter`` 抽 system 时写的是
-    ``system_text += m["content"]``,content 是数组时当场 TypeError;就算不炸,
-    Anthropic 也不认 ``image_url`` 这种块类型,图会被上游拒。
+
+#: Gemini 要求每一步的第一个工具调用带它自己的思考签名。别家做的那几步没有签名,官方给的替代值是这个
+#: (ai.google.dev/gemini-api/docs/thought-signatures#faqs),不带就 400。
+_NO_SIGNATURE = {"google": {"thought_signature": base64.b64encode(b"skip_thought_signature_validator").decode()}}
+
+
+def _tool_call_id(raw: Any) -> str:
+    """Claude 只收字母、数字、下划线和短横;别家给的 id(如 ``functions.read:0``)换过来接着办时要归一。"""
+    return re.sub(r"[^a-zA-Z0-9_-]", "_", str(raw or ""))
+
+
+def _orphan_result(m: Dict[str, Any]) -> Dict[str, Any]:
+    """对不上哪次调用的工具结果(历史修剪过、或没带 id)。照发会被整条拒掉,改成一句普通的话。"""
+    return {"role": "user", "content": f"[工具结果 {m.get('name') or ''}] {text_of(m.get('content'))}"}
+
+
+def _anthropic_blocks(content: Any) -> List[Dict[str, Any]]:
+    if not isinstance(content, list):
+        return [{"type": "text", "text": str(content)}] if content else []  # 空文本块会被拒
+    blocks: List[Dict[str, Any]] = []
+    for part in content:
+        if not isinstance(part, dict):
+            blocks.append({"type": "text", "text": str(part)})
+            continue
+        ptype = part.get("type")
+        if ptype in ("text", "input_text"):
+            blocks.append({"type": "text", "text": part.get("text", "")})
+        elif ptype in ("image_url", "image", "input_image"):
+            mime, payload = _split_data_url(_part_image_url(part))
+            if payload and mime:
+                blocks.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": payload}})
+            elif payload:
+                # 远程 URL:Anthropic 有 url 型 source,直接给它,别自己去下载 ——
+                # 下载会把一次对话变成一次出网请求,而调用方没有同意过这件事。
+                blocks.append({"type": "image", "source": {"type": "url", "url": payload}})
+    return blocks
+
+
+def _to_anthropic(messages: Sequence[Any]) -> List[Any]:
+    """规范表示 → Anthropic Messages。
+
+    工具往返的形状完全不同:调用是助手消息里的 ``tool_use`` 块,结果是**用户**消息里的 ``tool_result`` 块,
+    同一轮的几个结果要放在同一条里。没有 ``role: tool``,照原样发是 400 —— 用过一次工具,下一步就断。
     """
     out: List[Any] = []
+    known: set = set()
+    results: List[Dict[str, Any]] = []  # 正在攒的那一条工具结果
     for m in messages:
-        if not isinstance(m, dict) or not isinstance(m.get("content"), list):
+        if not isinstance(m, dict):
             out.append(m)
             continue
-        blocks: List[Dict[str, Any]] = []
-        for part in m["content"]:
-            if not isinstance(part, dict):
-                blocks.append({"type": "text", "text": str(part)})
+        if m.get("role") == "tool":
+            call_id = _tool_call_id(m.get("tool_call_id"))
+            if call_id not in known:
+                out.append(_orphan_result(m))
                 continue
-            ptype = part.get("type")
-            if ptype in ("text", "input_text"):
-                blocks.append({"type": "text", "text": part.get("text", "")})
-            elif ptype in ("image_url", "image", "input_image"):
-                mime, payload = _split_data_url(_part_image_url(part))
-                if not payload:
-                    continue
-                if mime:
-                    blocks.append(
-                        {
-                            "type": "image",
-                            "source": {"type": "base64", "media_type": mime, "data": payload},
-                        }
-                    )
-                else:
-                    # 远程 URL:Anthropic 有 url 型 source,直接给它,别自己去下载 ——
-                    # 下载会把一次对话变成一次出网请求,而调用方没有同意过这件事。
-                    blocks.append({"type": "image", "source": {"type": "url", "url": payload}})
-        out.append({**m, "content": blocks})
+            if not (results and out and out[-1].get("content") is results):
+                results = []
+                out.append({"role": "user", "content": results})
+            results.append(
+                {"type": "tool_result", "tool_use_id": call_id, "content": _anthropic_blocks(m.get("content"))}
+            )
+            continue
+        calls = m.get("tool_calls") or []
+        if not calls and not isinstance(m.get("content"), list):
+            if m.get("content"):
+                out.append({"role": m.get("role", "user"), "content": m["content"]})
+            continue
+        blocks = _anthropic_blocks(m.get("content"))
+        for call in calls:
+            fn = call.get("function") or {}
+            call_id = _tool_call_id(call.get("id"))
+            known.add(call_id)
+            blocks.append({"type": "tool_use", "id": call_id, "name": fn.get("name", ""), "input": _call_args(fn)})
+        out.append({"role": m.get("role", "user"), "content": blocks})
     return out
 
 
-def _to_responses(messages: Sequence[Any]) -> List[Any]:
-    """规范表示 → Responses 的 input 部件。
+def _call_args(fn: Dict[str, Any]) -> Dict[str, Any]:
+    raw = fn.get("arguments")
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {"arguments": str(raw)}
+    return parsed if isinstance(parsed, dict) else {"arguments": parsed}
 
-    部件名与 chat 那条**不一样**:``input_text`` / ``input_image``,而且
-    ``input_image`` 的 ``image_url`` 是一个**字符串**,不是对象。发成 chat 的形状
-    不会报错,只会被当成没带图 —— 又一次"看起来接上了,其实没有"。
+
+def _to_responses(messages: Sequence[Any]) -> List[Any]:
+    """规范表示 → Responses 的 input。
+
+    部件名是 ``input_text`` / ``input_image``,``image_url`` 是**字符串**;发成 chat 的形状不会报错,
+    只会被当成没带图。工具往返是两种独立的条目(``function_call`` / ``function_call_output``),
+    不是消息 —— 没有 ``role: tool``,照原样发是 400。
+    """
+    out: List[Any] = []
+    known: set = set()
+    for m in messages:
+        if not isinstance(m, dict):
+            out.append(m)
+            continue
+        role, content = m.get("role", "user"), m.get("content")
+        if role == "tool":
+            if m.get("tool_call_id") in known:
+                out.append(
+                    {"type": "function_call_output", "call_id": m["tool_call_id"], "output": text_of(content)},
+                )
+            else:
+                out.append(_orphan_result(m))
+            continue
+        if role == "assistant":
+            if text_of(content):  # 助手说过的话是 output_text,给成字符串最省事也最稳
+                out.append({"role": role, "content": text_of(content)})
+            for call in m.get("tool_calls") or []:
+                fn = call.get("function") or {}
+                known.add(call.get("id"))
+                args = fn.get("arguments")
+                out.append(
+                    {
+                        "type": "function_call",
+                        "call_id": call.get("id"),
+                        "name": fn.get("name", ""),
+                        "arguments": args if isinstance(args, str) and args else json.dumps(args or {}),
+                    }
+                )
+            continue
+        if isinstance(content, list):
+            parts: List[Dict[str, Any]] = []
+            for part in content:
+                ptype = part.get("type") if isinstance(part, dict) else None
+                if ptype is None:
+                    parts.append({"type": "input_text", "text": str(part)})
+                elif ptype in ("text", "input_text"):
+                    parts.append({"type": "input_text", "text": part.get("text", "")})
+                elif ptype in ("image_url", "image", "input_image") and _part_image_url(part):
+                    parts.append({"type": "input_image", "image_url": _part_image_url(part)})
+            content = parts
+        out.append({"role": role, "content": content or ""})
+    return out
+
+
+def _to_openai(messages: Sequence[Any], provider: str = "", replay: str = "") -> List[Any]:
+    """规范表示就是 chat/completions 的形状,只处理工具调用上挂着的那两样东西。
+
+    自己家说的:思考放回 ``reasoning_content``(``replay`` 说这个型号要不要),厂商自带的附加字段
+    (Gemini 的思考签名在 ``extra_content`` 里,缺了 400)留着。别家说的:都去掉,对面不认。
     """
     out: List[Any] = []
     for m in messages:
-        if not isinstance(m, dict) or not isinstance(m.get("content"), list):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
             out.append(m)
             continue
-        parts: List[Dict[str, Any]] = []
-        for part in m["content"]:
-            if not isinstance(part, dict):
-                parts.append({"type": "input_text", "text": str(part)})
-                continue
-            ptype = part.get("type")
-            if ptype in ("text", "input_text"):
-                parts.append({"type": "input_text", "text": part.get("text", "")})
-            elif ptype in ("image_url", "image", "input_image"):
-                url = _part_image_url(part)
-                if url:
-                    parts.append({"type": "input_image", "image_url": url})
-        out.append({**m, "content": parts})
+        calls = m.get("tool_calls") or []
+        first = calls[0] if calls and isinstance(calls[0], dict) else {}
+        ours = first.get(OWNER_KEY) in (None, provider)
+        m = {k: v for k, v in m.items() if k != REASONING_KEY}
+        if calls:
+            drop = (OWNER_KEY, REASONING_KEY) if ours else tuple(set().union(*calls) - {"id", "type", "function"})
+            m["tool_calls"] = [{k: v for k, v in c.items() if k not in drop} for c in calls]
+            if provider == "google" and not ours:
+                m["tool_calls"][0]["extra_content"] = _NO_SIGNATURE
+        said = first.get(REASONING_KEY) if ours else None
+        if replay and said:
+            m[REASONING_KEY] = said
+        elif replay == "all" or (replay == "tools" and calls):
+            m[REASONING_KEY] = " "  # 没留下的(别家说的、更早的)给一个空格:上游只认这个字段在不在,空串不算
+        out.append(m)
     return out
 
 
@@ -427,15 +537,17 @@ _WIRE = {
 }
 
 
-def to_native(protocol: str, messages: Sequence[Any]) -> List[Any]:
+def to_native(protocol: str, messages: Sequence[Any], *, model: str = "", provider: str = "") -> List[Any]:
     """把规范表示翻译成 ``protocol`` 的原生形状。
 
-    ``openai`` 原样返回 —— 规范表示就是它。不认识的协议名也原样返回并**留痕**:
+    规范表示就是 ``openai`` 那一套,所以它几乎是空转(见 :func:`_to_openai`)。不认识的协议名也原样返回并**留痕**:
     悄悄按 OpenAI 发出去,是把一个没实现的协议伪装成实现了。
     """
     proto = (protocol or "openai").strip().lower()
     if proto == "openai":
-        return list(messages)
+        from core.provider_registry import quirks_for
+
+        return _to_openai(messages, provider, quirks_for(model).get("replay_reasoning", ""))
     fn = _WIRE.get(proto)
     if fn is None:
         logger.warning(
@@ -495,7 +607,7 @@ def prepare(
        任一不过就把那种模态摘掉并**说出来**;
     3. 翻译成这条协议的原生形状。
 
-    两道闸分开的理由:同一个型号在不同传输上能力不一样。``gpt-4o-audio-preview``
+    两道闸分开的理由:同一个型号在不同传输上能力不一样。``gpt-audio-1.5``
     在 chat/completions 上收音频,而本仓的 Responses 适配器没有实现音频部件 ——
     前者是型号的事实,后者是我们这一侧的实现程度,混成一个判断就说不清到底缺在哪。
 
@@ -509,7 +621,7 @@ def prepare(
     carried = modalities_in(messages)
     rich = [m for m in carried if m != TEXT]
     if not rich:
-        return to_native(protocol, messages)
+        return to_native(protocol, messages, model=model, provider=provider)
 
     proto = (protocol or "openai").strip().lower()
     carriable = PROTOCOL_MODALITIES.get(proto, (TEXT,))
@@ -540,7 +652,7 @@ def prepare(
 
     if blocked:
         messages = strip_modalities(messages, blocked)
-    return to_native(protocol, messages)
+    return to_native(protocol, messages, model=model, provider=provider)
 
 
 def cannot_see(model: str, provider: str, cfg: Any = None) -> bool:

@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Dict, Union
 
 from core.atomic_json import atomic_write_json
+from core.provider_registry import default_model
 
 logger = logging.getLogger("Galaxy.Config")
 
@@ -329,7 +330,7 @@ class UnifiedConfig:
             config_data = {
                 "web_ui_port": self.get("web_ui_port", 8099),
                 "log_level": self.get("log_level", "INFO"),
-                "default_llm_model": self.get("default_llm_model", "gpt-4o"),
+                "default_llm_model": self.get("default_llm_model", default_model("openai")),
                 "llm_models": {},
                 "mcp_servers": {},
                 "skills": {},
@@ -386,7 +387,7 @@ class UnifiedConfig:
 
     def get_llm_config(self, model: str = None) -> Dict[str, Any]:
         """获取 LLM 配置"""
-        model = model or self.get("default_llm_model", "gpt-4o")
+        model = model or self.get("default_llm_model", default_model("openai"))
 
         # 尝试从配置中获取
         model_config = self.get(f"llm_models_{model}", {})

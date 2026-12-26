@@ -31,6 +31,8 @@ import httpx
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
+from core.provider_registry import default_model
+
 # 支持的 VLM 提供商列表
 SUPPORTED_VLM_PROVIDERS = ["auto", "gemini", "qwen", "claude", "gpt4v"]
 
@@ -165,7 +167,7 @@ class AndroidVLMEngine:
         return result
 
     async def _analyze_with_claude(self, query: str, image_base64: str) -> Dict[str, Any]:
-        """使用 Claude (claude-3-5-sonnet) 直接分析截图"""
+        """使用 Claude 直接分析截图"""
         try:
             headers = {
                 "x-api-key": self.claude_api_key,
@@ -173,8 +175,8 @@ class AndroidVLMEngine:
                 "content-type": "application/json"
             }
             payload = {
-                "model": "claude-3-5-sonnet-20241022",
-                "max_tokens": 1024,
+                "model": default_model("anthropic"),
+                "max_tokens": 16000,
                 "messages": [
                     {
                         "role": "user",
@@ -200,20 +202,20 @@ class AndroidVLMEngine:
                 )
                 resp.raise_for_status()
             data = resp.json()
-            analysis = data["content"][0]["text"]
-            return {"success": True, "analysis": analysis, "provider": "claude", "model": data.get("model", "claude-3-5-sonnet")}
+            analysis = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
+            return {"success": True, "analysis": analysis, "provider": "claude", "model": data.get("model", payload["model"])}
         except Exception as e:
             return {"success": False, "error": str(e), "provider": "claude"}
 
     async def _analyze_with_gpt4v(self, query: str, image_base64: str) -> Dict[str, Any]:
-        """使用 GPT-4V (gpt-4o) 直接分析截图"""
+        """使用 GPT 直接分析截图"""
         try:
             headers = {
                 "Authorization": f"Bearer {self.openai_api_key}",
                 "Content-Type": "application/json"
             }
             payload = {
-                "model": "gpt-4o",
+                "model": default_model("openai"),
                 "messages": [
                     {
                         "role": "user",
@@ -228,7 +230,7 @@ class AndroidVLMEngine:
                         ]
                     }
                 ],
-                "max_tokens": 1024
+                "max_completion_tokens": 16000
             }
             async with httpx.AsyncClient(timeout=60.0) as client:
                 resp = await client.post(
@@ -239,7 +241,7 @@ class AndroidVLMEngine:
                 resp.raise_for_status()
             data = resp.json()
             analysis = data["choices"][0]["message"]["content"]
-            return {"success": True, "analysis": analysis, "provider": "gpt4v", "model": data.get("model", "gpt-4o")}
+            return {"success": True, "analysis": analysis, "provider": "gpt4v", "model": data.get("model", payload["model"])}
         except Exception as e:
             return {"success": False, "error": str(e), "provider": "gpt4v"}
     

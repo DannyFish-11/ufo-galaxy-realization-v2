@@ -72,12 +72,9 @@ _NATIVE_REALTIME_PATH_DEFAULT = "/v1/realtime"
 #: 现在以 registry 为准,这里只作为 import 失败时的最后一道兜底(宁可用旧值连一次,
 #: 也不要因为取不到配置就让整条语音链路直接不可用)。
 _REALTIME_FALLBACK_MODEL = {
-    "openai": "gpt-realtime",
-    "google": "gemini-2.5-flash-native-audio-preview-12-2025",
-    # 阶跃:兜底**不**取最新的 stepaudio-3-realtime-preview,而取 step-2.5-realtime ——
-    # 前者的 id 字符串没能从官方文档核实(见 provider_registry 里那段说明)。
-    # 兜底是"registry 都读不到了"的最后一手,这种时候该用最有把握的那个名字。
-    "step": "step-2.5-realtime",
+    "openai": "gpt-realtime-2.1",
+    "google": "gemini-4-live",
+    "step": "stepaudio-3-realtime",
 }
 _REALTIME_FALLBACK_API_VERSION = "v1beta"
 
@@ -404,7 +401,7 @@ class DuplexSessionConfig:
             key = resolve_secret("GALAXY_REALTIME_API_KEY", "STEP_API_KEY")
             model = model or _registry_realtime_model("step")
             voice = (os.getenv("GALAXY_REALTIME_VOICE") or "").strip() or _registry_realtime_voice(
-                "step", "qingchunshaonv"
+                "step", "linjiajiejie"
             )
             if not url:
                 url = f"wss://api.stepfun.com/v1/realtime?model={model}"

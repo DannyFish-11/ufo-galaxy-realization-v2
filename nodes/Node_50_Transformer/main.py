@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import logging
 from core.port_config import get_node_port
+from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
 
 logger = logging.getLogger("Node_50_Transformer")
@@ -59,7 +60,7 @@ def call_llm(messages: List[Dict], max_tokens: int = 1000) -> Optional[str]:
             response = requests.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-                json={"model": "llama-3.3-70b-versatile", "messages": messages, "max_tokens": max_tokens},
+                json={"model": default_model("groq"), "messages": messages, "max_tokens": max_tokens},
                 timeout=30
             )
             if response.status_code == 200:
@@ -81,7 +82,7 @@ def call_llm(messages: List[Dict], max_tokens: int = 1000) -> Optional[str]:
             response = requests.post(
                 "https://open.bigmodel.cn/api/paas/v4/chat/completions",
                 headers={"Authorization": f"Bearer {ZHIPU_API_KEY}", "Content-Type": "application/json"},
-                json={"model": "glm-4-flash", "messages": messages, "max_tokens": max_tokens},
+                json={"model": "glm-4.7-flash", "messages": messages, "max_tokens": max_tokens},
                 timeout=30
             )
             if response.status_code == 200:

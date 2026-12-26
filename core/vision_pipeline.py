@@ -32,6 +32,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from core.provider_registry import default_model
+
 logger = logging.getLogger("VisionPipeline")
 
 
@@ -777,14 +779,14 @@ If not found, return: {{"found": false, "reason": "why not found"}}"""
             return None
 
     async def _call_gemini(self, image_base64: str, prompt: str) -> Optional[Dict]:
-        """调用 Gemini 2.0 Flash"""
+        """调用 Gemini(型号取登记表里这一家的默认值)"""
         try:
             client = await self._get_client()
 
             headers = {"Content-Type": "application/json"}
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"gemini-2.0-flash:generateContent?key={self.gemini_api_key}"
+                f"{default_model('google')}:generateContent?key={self.gemini_api_key}"
             )
 
             payload = {
@@ -796,7 +798,7 @@ If not found, return: {{"found": false, "reason": "why not found"}}"""
                         ]
                     }
                 ],
-                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 4096},
+                "generationConfig": {"maxOutputTokens": 16000},  # 思考也算在里面,
             }
 
             response = await client.post(url, headers=headers, json=payload, timeout=60.0)

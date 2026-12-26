@@ -31,19 +31,11 @@ import pytest
 
 
 class TestTheQuirkTableSaysTheRightThing:
-    def test_astra_is_registered_but_is_not_the_default(self):
-        """登记它，但不让它成为默认。
+    def test_the_dearest_tier_is_never_the_default(self):
+        """astra 登记了、推理那一格用它,但不当默认:它的输出价是 sol 的 4 倍。"""
+        from core.provider_registry import default_model
 
-        ①它仍在限量放量，用户的 key 未必有权限；②$50/M 输出是 Sol 的 1.67 倍。
-        默认路径不该因为"目录里多了个最强的"就变贵、变得可能 403。
-        """
-        from core.provider_registry import PROVIDER_REGISTRY
-
-        openai = next(p for p in PROVIDER_REGISTRY if p["name"] == "openai")
-        assert "gpt-6-astra" in openai["models"], "gpt-6-astra 已经进 OpenAI 目录了，这里应该有它"
-        assert (
-            openai["default_model"] != "gpt-6-astra"
-        ), "把 Astra 设成默认了 —— 它仍在限量放量，而且输出单价是 Sol 的 1.67 倍。"
+        assert "astra" not in default_model("openai")
 
     def test_the_quirks_carry_their_provenance(self):
         """每条怪癖都要写清出处。没有它，过两年没人知道这条还成不成立。"""
@@ -56,10 +48,10 @@ class TestTheQuirkTableSaysTheRightThing:
         """上游常在正式串后挂日期快照，精确匹配会让它悄悄绕过怪癖处理。"""
         from core.provider_registry import quirks_for
 
-        assert quirks_for("gpt-6-astra-2026-09-01").get(
+        assert quirks_for("gpt-6.3-astra-2026-12-01").get(
             "omit_params"
         ), "带日期快照的串没匹配到怪癖 —— 它会照常发 temperature，然后每次必炸"
-        assert quirks_for("gpt-5.6-sol") == {}, "普通型号不该被误伤"
+        assert quirks_for("grok-4.7") == {}, "普通型号不该被误伤"
 
 
 class _Captured(Exception):

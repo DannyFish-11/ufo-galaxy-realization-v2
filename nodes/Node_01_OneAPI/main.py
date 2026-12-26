@@ -40,7 +40,10 @@ from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.provider_registry import default_model, registry_entry
 from nodes.common.cors_config import get_cors_origins
+
+ZHIPU_FREE_MODEL = "glm-4.7-flash"  # 官方现在的免费档(docs.bigmodel.cn 定价页)
 
 logger = logging.getLogger("Node_01_OneAPI")
 
@@ -253,7 +256,7 @@ def call_openrouter(messages: List[Dict], model: str = "openai/gpt-3.5-turbo", m
         return {"error": str(e), "provider": "openrouter"}
 
 
-def call_zhipu(messages: List[Dict], model: str = "glm-4-flash", max_tokens: int = 1000) -> Dict:
+def call_zhipu(messages: List[Dict], model: str = ZHIPU_FREE_MODEL, max_tokens: int = 1000) -> Dict:
     """智谱 AI API - 已验证可用"""
     if not ZHIPU_API_KEY:
         return {"error": "ZHIPU_API_KEY not configured"}
@@ -278,8 +281,8 @@ def call_zhipu(messages: List[Dict], model: str = "glm-4-flash", max_tokens: int
         return {"error": str(e), "provider": "zhipu"}
 
 
-def call_groq(messages: List[Dict], model: str = "llama-3.3-70b-versatile", max_tokens: int = 1000) -> Dict:
-    """Groq API - 已验证可用 (注意: llama3-8b-8192 已停用，使用 llama-3.3-70b-versatile)"""
+def call_groq(messages: List[Dict], model: str = default_model("groq"), max_tokens: int = 1000) -> Dict:
+    """Groq API"""
     if not GROQ_API_KEY:
         return {"error": "GROQ_API_KEY not configured"}
 
@@ -360,7 +363,7 @@ def call_together(
         return {"error": str(e), "provider": "together"}
 
 
-def call_perplexity(messages: List[Dict], model: str = "sonar-pro", max_tokens: int = 1000) -> Dict:
+def call_perplexity(messages: List[Dict], model: str = default_model("perplexity"), max_tokens: int = 1000) -> Dict:
     """Perplexity API - 实时搜索增强的 LLM"""
     if not PERPLEXITY_API_KEY:
         return {"error": "PERPLEXITY_API_KEY not configured"}
@@ -415,7 +418,7 @@ def call_pixverse(prompt: str, image_url: Optional[str] = None) -> Dict:
         return {"error": str(e), "provider": "pixverse"}
 
 
-def call_claude(messages: List[Dict], model: str = "claude-3-5-sonnet-20241022", max_tokens: int = 1000) -> Dict:
+def call_claude(messages: List[Dict], model: str = default_model("anthropic"), max_tokens: int = 1000) -> Dict:
     """Anthropic Claude API"""
     if not CLAUDE_API_KEY:
         return {"error": "CLAUDE_API_KEY not configured"}
@@ -430,7 +433,7 @@ def call_claude(messages: List[Dict], model: str = "claude-3-5-sonnet-20241022",
             claude_messages.append(msg)
 
     try:
-        payload = {"model": model, "max_tokens": max_tokens, "messages": claude_messages}
+        payload = {"model": model, "max_tokens": max(max_tokens, 16000), "messages": claude_messages}  # 思考也算在上限里
         if system_msg:
             payload["system"] = system_msg
 
@@ -450,7 +453,7 @@ def call_claude(messages: List[Dict], model: str = "claude-3-5-sonnet-20241022",
             "success": True,
             "provider": "claude",
             "model": model,
-            "content": data["content"][0]["text"],
+            "content": "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text"),
             "usage": data.get("usage", {}),
         }
     except Exception as e:
@@ -602,23 +605,20 @@ async def list_models():
     if OPENROUTER_API_KEY:
         models.extend(
             [
-                {"id": "openrouter/gpt-4", "provider": "openrouter", "cost": "medium"},
-                {"id": "openrouter/gpt-3.5-turbo", "provider": "openrouter", "cost": "low"},
-                {"id": "openrouter/claude-3-opus", "provider": "openrouter", "cost": "high"},
+                {"id": "openrouter/openrouter/auto", "provider": "openrouter", "cost": "medium"},
             ]
         )
     if ZHIPU_API_KEY:
         models.extend(
             [
-                {"id": "zhipu/glm-4-flash", "provider": "zhipu", "cost": "low"},
-                {"id": "zhipu/glm-4", "provider": "zhipu", "cost": "medium"},
+                {"id": f"zhipu/{ZHIPU_FREE_MODEL}", "provider": "zhipu", "cost": "free"},
+                {"id": f"zhipu/{default_model('zhipu')}", "provider": "zhipu", "cost": "medium"},
             ]
         )
     if GROQ_API_KEY:
         models.extend(
             [
-                {"id": "groq/llama-3.3-70b-versatile", "provider": "groq", "cost": "free"},
-                {"id": "groq/mixtral-8x7b-32768", "provider": "groq", "cost": "free"},
+                {"id": f"groq/{m}", "provider": "groq", "cost": "low"} for m in registry_entry("groq")["models"]
             ]
         )
     if TOGETHER_API_KEY:
@@ -637,8 +637,7 @@ async def list_models():
     if CLAUDE_API_KEY:
         models.extend(
             [
-                {"id": "claude/claude-3-5-sonnet-20241022", "provider": "claude", "cost": "high"},
-                {"id": "claude/claude-3-haiku-20240307", "provider": "claude", "cost": "low"},
+                {"id": f"claude/{m}", "provider": "claude", "cost": "high"} for m in registry_entry("anthropic")["models"]
             ]
         )
 

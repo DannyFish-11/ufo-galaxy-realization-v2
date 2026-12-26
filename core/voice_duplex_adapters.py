@@ -580,8 +580,7 @@ class StepRealtimeAdapter(OpenAIRealtimeAdapter):
     * **事件名**没有逐条对照过官方文档 —— 是从"用的是改过的 OpenAI SDK"推的。
       若阶跃某个事件名不同,表现是 ``decode()`` 把它当未知帧忽略(debug 一行),
       会话不会断 —— 这个失败方向是安全的(见 ``OpenAIRealtimeAdapter.decode``)。
-    * **默认型号 id**(``stepaudio-3-realtime-preview``)取自第三方仓库。
-      连不上时是建连处的明确报错,不会静默换成别的型号。
+    * **型号 id** 以登记表为准(官方定价页与接口文档列出的正式名)。
     """
 
     name = "step_realtime"

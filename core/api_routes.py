@@ -74,7 +74,7 @@ from fastapi import (  # noqa: E402  时间戳须先于重导入
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import JSONResponse, StreamingResponse  # noqa: E402  启动时间戳须在重导入前捕获
+from fastapi.responses import StreamingResponse  # noqa: E402  启动时间戳须在重导入前捕获
 from pydantic import BaseModel, Field  # noqa
 
 from core.compat_ws_vocabulary import resolve_compat_ws_branch  # noqa: E402
@@ -653,58 +653,6 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     # -----------------------------------------------------------------------
 
     return router
-
-
-# ============================================================================
-# LLM 降级调用 (kept here for WebSocket handler)
-# ============================================================================
-
-
-async def _chat_with_gemini(req: ChatRequest, api_key: str) -> JSONResponse:
-    """使用 Gemini API 进行对话"""
-    import httpx
-
-    contents = []
-    for ctx in req.context[-10:]:
-        role = "user" if ctx.get("role") == "user" else "model"
-        contents.append({"role": role, "parts": [{"text": ctx.get("content", "")}]})
-    contents.append({"role": "user", "parts": [{"text": req.message}]})
-
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}",
-            json={
-                "contents": contents,
-                "systemInstruction": {"parts": [{"text": "你是 Galaxy 智能助手，一个 L4 级自主性 AI 系统。"}]},
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        reply = data["candidates"][0]["content"]["parts"][0]["text"]
-
-        return JSONResponse({"success": True, "reply": reply, "model": "gemini-2.0-flash"})
-
-
-async def _chat_with_openrouter(req: ChatRequest, api_key: str) -> JSONResponse:
-    """使用 OpenRouter API 进行对话"""
-    import httpx
-
-    messages = [{"role": "system", "content": "你是 Galaxy 智能助手，一个 L4 级自主性 AI 系统。"}]
-    for ctx in req.context[-10:]:
-        messages.append(ctx)
-    messages.append({"role": "user", "content": req.message})
-
-    async with httpx.AsyncClient(timeout=60) as client:
-        resp = await client.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={"model": "google/gemini-2.0-flash-exp:free", "messages": messages, "max_tokens": 2048},
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        reply = data["choices"][0]["message"]["content"]
-
-        return JSONResponse({"success": True, "reply": reply, "model": data.get("model", "openrouter")})
 
 
 # ============================================================================

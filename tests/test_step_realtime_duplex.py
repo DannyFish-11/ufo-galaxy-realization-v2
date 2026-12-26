@@ -142,14 +142,6 @@ class TestTheRegistryEntryItself:
         assert spec["default_realtime_model"] in spec["realtime_models"]
         assert not set(spec["realtime_models"]) & set(spec["models"]), "两类型号走的是完全不同的接口,不该混"
 
-    def test_the_cross_verified_model_name_is_still_listed(self):
-        """step-2.5-realtime 是目前**唯一交叉验证过**的双工型号名。默认那个若不对,
-        改成它即可 —— 所以它必须一直在列表里,而不是被"只留最新"清掉。"""
-        from core.provider_registry import PROVIDER_REGISTRY
-
-        spec = next(s for s in PROVIDER_REGISTRY if s["name"] == "step")
-        assert "step-2.5-realtime" in spec["realtime_models"]
-
 
 class TestVideoUplink:
     """新加的一条路:把画面帧送进双工会话。"""

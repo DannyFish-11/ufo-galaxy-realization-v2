@@ -38,6 +38,20 @@ _CORE = Path(__file__).resolve().parents[1] / "core"
 _RETIRED_MODEL_IDS = {
     "deepseek-chat": "2026-07-24 15:59 UTC 退役 · api-docs.deepseek.com/updates",
     "deepseek-reasoner": "2026-07-24 15:59 UTC 退役 · api-docs.deepseek.com/updates",
+    "deepseek-v4-flash": "2026-09-10 停用旧名,改叫 deepseek-flash · api-docs.deepseek.com/updates",
+    "gemini-2.0-flash": "2026-06-01 · ai.google.dev/gemini-api/docs/deprecations",
+    "gemini-2.5-pro": "2026-12-01 · ai.google.dev/gemini-api/docs/deprecations",
+    "gpt-4o": "2027-01-14 下线,接替者 gpt-6 系 · developers.openai.com/api/docs/deprecations",
+    "gpt-4o-audio-preview": "2026-05-07,接替者 gpt-audio-1.5 · developers.openai.com/api/docs/deprecations",
+    "kimi-k2.5": "2026-08-31 · platform.kimi.com/docs/models",
+    "kimi-k2.6": "2026 年 12 月下旬 · platform.kimi.com/docs/models",
+    "llama-3.3-70b-versatile": "2026-08-16,接替者 openai/gpt-oss-120b · console.groq.com/docs/deprecations",
+    "mimo-v2.5-pro": "2026-10-21 v2.5 全系停用 · platform.xiaomimimo.com/docs",
+    "mistral-large-2": "docs.mistral.ai/models 已列为 retired",
+    "mistral-medium-3": "2026-08-31 · docs.mistral.ai/models",
+    "moonshot-v1-128k": "2026-08-31 · platform.kimi.com/docs/models",
+    "qwen3-235b-a22b": "2026-10-10 · alibabacloud.com/help/zh/model-studio/model-depreciation",
+    "stepaudio-3-realtime-preview": "2026-12-31 前须换成 stepaudio-3-realtime · platform.stepfun.com",
 }
 
 
@@ -62,13 +76,21 @@ def _live_string_literals(path: Path):
             yield node.lineno, node.value
 
 
-@pytest.mark.parametrize("retired,provenance", sorted(_RETIRED_MODEL_IDS.items()))
-def test_no_retired_model_id_survives_in_live_code(retired: str, provenance: str) -> None:
-    offenders = []
+@pytest.fixture(scope="module")
+def retired_in_core():
+    """全仓只解析一遍,按型号归堆 —— 名单会越来越长,不能每个型号各扫一次。"""
+    found = {}
     for path in _CORE.rglob("*.py"):
-        for lineno, value in _live_string_literals(path):
-            if value == retired:
-                offenders.append(f"{path.relative_to(_CORE.parent)}:{lineno}")
+        text = path.read_text(encoding="utf-8")
+        if any(f'"{m}"' in text or f"'{m}'" in text for m in _RETIRED_MODEL_IDS):
+            for lineno, value in _live_string_literals(path):
+                found.setdefault(value, []).append(f"{path.relative_to(_CORE.parent)}:{lineno}")
+    return found
+
+
+@pytest.mark.parametrize("retired,provenance", sorted(_RETIRED_MODEL_IDS.items()))
+def test_no_retired_model_id_survives_in_live_code(retired: str, provenance: str, retired_in_core) -> None:
+    offenders = retired_in_core.get(retired, [])
     assert not offenders, (
         f"型号 {retired!r} 已经退役({provenance}),但这些地方还把它当活的用:{offenders}。"
         "留着它不会报错,只会让路由选中一个必然 404 的型号。"

@@ -6,7 +6,7 @@
 ``PROVIDER_REGISTRY["models"]`` 里**声明过**的型号 —— 否则路由器会选出一个这家从没
 声明过的型号,一路带到真实请求里。
 
-这条不变式此前被违反了一处:``qwen.fast_response = "qwen-flash"``,而 qwen 的 models
+这条不变式曾被违反一处:``qwen.fast_response = "qwen-flash"``,而 qwen 的 models
 清单里从来没有 ``qwen-flash``。已在干净树(含 main)上复现确认是既有问题,不是本轮
 引入。修法是把 ``qwen-flash`` 补进 models 清单(而不是改掉任务映射)——任务映射写它
 说明意图就是用它,补声明才是让声明与意图一致。
@@ -72,10 +72,6 @@ class TestRegistryInternalConsistency:
                     violations.append(f"{provider}.{tt} = {model!r} 未在该家 models 清单中声明")
         assert not violations, "任务映射选出了未声明的型号(会一路带到真实请求): " + "; ".join(violations)
 
-    def test_qwen_flash_regression(self):
-        """显式钉住上面那处既有违反,防止再被改回去。"""
-        assert "qwen-flash" in _REGISTRY["qwen"]["models"]
-
     def test_every_registry_provider_has_a_base_url(self):
         missing = [n for n, s in _REGISTRY.items() if not s.get("base_url")]
         assert not missing, f"这些 provider 没有 base_url: {missing}"
@@ -116,221 +112,31 @@ class TestOfficialEndpoints:
         assert host in base, f"{provider} 的 base_url 不指向官方域名 {host}: {base!r}"
 
 
-class TestNewFlagshipModels:
-    """本轮按所有者要求新增的四个旗舰型号。
+class TestTheListIsAListNotACopy:
+    """钉规矩,不逐个钉型号。
 
-    注意区分两种确定性:
-
-    * ``claude-opus-5`` 是**已知确定**的 Anthropic 型号 id;
-    * ``kimi-k3`` / ``glm-5.2`` / ``qwen3.8-max`` 是**按本仓库既有命名惯例推得**的
-      (仓库里原本就是 ``kimi-k2.6`` / ``glm-5.1`` / ``qwen3.7-max`` 这种写法),
-      **未对着上游核验过**。要确认必须跑 ``scripts/verify_provider_apis.py``
-      (需要出网,本沙箱与 CI 都被网络策略拦住)。
+    这里原来按版本号钉着每一家"默认是谁、哪一格是谁",等于登记表的第二份抄本:每次换代都要改两处,
+    而它红的时候只说明"表变了",说明不了表对不对。真正会出事的只有下面几条。
     """
-
-    @pytest.mark.parametrize(
-        "provider,model",
-        [
-            ("anthropic", "claude-opus-5"),
-            ("moonshot", "kimi-k3"),
-            ("zhipu", "glm-5.2"),
-            ("qwen", "qwen3.8-max"),
-            ("qwen", "qwen3.8-coder"),
-        ],
-    )
-    def test_new_model_is_declared(self, provider, model):
-        assert model in _REGISTRY[provider]["models"], f"{provider} 的 models 里没有 {model}"
-
-    # zhipu 那一格**故意从这条参数化里拿掉了**:它的默认已经在 2026-08-27 上抬到
-    # glm-5.3(通用端点上线之后),不再属于"本轮那四个旗舰"这段历史。在这里就地把
-    # 值改成 glm-5.3 会让这个类的 docstring 变成假话 —— 它记的是那一轮的结论。
-    # 现在的判据在 TestGlm53OnTheGeneralEndpoint 里。
-    @pytest.mark.parametrize(
-        "provider,model",
-        [("moonshot", "kimi-k3"), ("qwen", "qwen3.8-max")],
-    )
-    def test_new_flagship_became_the_default(self, provider, model):
-        assert _REGISTRY[provider]["default_model"] == model
 
     def test_anthropic_default_stays_on_the_cheaper_tier(self):
-        """anthropic 刻意**不**把默认换成 opus。
-
-        opus 是重档,按任务映射只在 reasoning/creative/analysis/planning 用;默认留
-        sonnet 是成本/质量的取舍。把默认换成 opus 会让每一次普通调用都走最贵的档。
-
-        这条规矩不变，变的是"哪一代 sonnet"：2026-09-29 默认已随 sonnet-5-5 上抬，
-        判据见 TestClaude55。这里钉的是规矩本身 —— 默认是 sonnet 档、不是 opus 档。
-        """
+        """默认留 sonnet 档是成本与质量的取舍;换成 opus / fable 会让每一次普通调用都走最贵的档。"""
         assert "sonnet" in _REGISTRY["anthropic"]["default_model"]
-        assert "opus" not in _REGISTRY["anthropic"]["default_model"]
 
-    @pytest.mark.parametrize(
-        "provider,task,model",
-        [
-            # anthropic 的槽位已于 2026-09-29 上抬到 opus-5-5 / sonnet-5-5，判据搬去 TestClaude55 ——
-            # 在这里就地改值会让本类 docstring（记的是那一轮的结论）变成假话。
-            ("moonshot", "general", "kimi-k3"),
-            ("moonshot", "coding", "kimi-k3"),
-            # zhipu 的槽位已上抬到 glm-5.3,理由同上 —— 判据搬去
-            # TestGlm53OnTheGeneralEndpoint。
-            ("qwen", "reasoning", "qwen3.8-max"),
-            ("qwen", "coding", "qwen3.8-coder"),
-        ],
-    )
-    def test_task_map_upgraded_to_the_new_models(self, provider, task, model):
-        """新型号不只是"加进清单",原先指向旧旗舰的任务槽位要真的升上去 ——
-        否则就是"加了但没人用"。"""
-        per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP[provider].items()}
-        assert per_task[task] == model
+    @pytest.mark.parametrize("provider", sorted(_REGISTRY))
+    def test_the_default_is_really_used(self, provider):
+        """升级最常见的漏法:清单和默认升了,任务表忘了 —— 新型号加了却没人用。"""
+        picked = set(PROVIDER_MODEL_MAP.get(provider, {}).values())
+        assert not picked or _REGISTRY[provider]["default_model"] in picked
 
-    def test_superseded_opus_is_gone_everywhere(self):
-        """claude-opus-4-8 已被 opus-5 取代,不该在任何一处残留。"""
-        assert "claude-opus-4-8-20250529" not in _REGISTRY["anthropic"]["models"]
-        assert "claude-opus-4-8-20250529" not in PROVIDER_MODEL_MAP["anthropic"].values()
-
-    def test_zhipu_flash_tier_was_upgraded_to_a_model_that_exists(self):
-        """原判据是"没有见过 glm-5.2-flash,就不臆造一个",因此 fast_response 一直
-        钉在 glm-5.1-flash 上。
-
-        那条规矩没有变,变的是事实:2026-08-26 GLM-5.3-Flash 真的上线了(MIT 开源,
-        原生多模态,通用端点)。规矩说的是"别造一个不存在的",不是"永远别升" ——
-        所以这里跟着升,并且判据的形状换成"它必须真的在 models 里",这才是那条规矩
-        真正要挡的东西:路由指向一个 registry 没登记过的型号。
-        """
-        per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP["zhipu"].items()}
-        assert per_task["fast_response"] == "glm-5.3-flash"
-        assert per_task["fast_response"] in _REGISTRY["zhipu"]["models"]
-
-    def test_no_task_slot_points_at_an_unregistered_model(self):
-        """把上一条升成对整张表的通用约束。
-
-        这正是本文件里 minimax 那条注释记下来的真 bug 的形状:任务表写了
-        ``minimax-m2.7``(小写),registry 里根本没有这个拼写 —— 选路成功、请求 404。
-        单看任意一侧都看不出来,只有对着两边才看得出。
-
-        ``ollama`` / ``hf_local`` 不入 registry(本地探测,型号是运行期发现的),
-        对它们无从判起,跳过而不是假装判过。
-        """
-        for provider, task_map in PROVIDER_MODEL_MAP.items():
-            spec = _REGISTRY.get(provider)
-            if not spec:
-                continue
-            declared = set(spec.get("models") or [])
-            for task, model in task_map.items():
-                name = getattr(task, "value", task)
-                assert model in declared, f"{provider}.{name} 指向未登记型号 {model!r}"
-
-
-class TestClaude55:
-    """2026-09-29：claude-opus-5-5 与 claude-sonnet-5-5 接进来。
-
-    一手来源：platform.claude.com/docs/en/models/{opus-5-5,sonnet-5-5}/overview。
-    判据是"真的会被选到"，不是"名字出现在目录里" —— 选型号只读 PROVIDER_MODEL_MAP。
-    """
-
-    def test_both_are_declared_and_the_default_moved_with_the_same_price(self):
-        assert "claude-opus-5-5" in _REGISTRY["anthropic"]["models"]
-        assert "claude-sonnet-5-5" in _REGISTRY["anthropic"]["models"]
-        # sonnet-5-5 与 sonnet-5 同价（$2/$10），默认直接升级，cost 不动
-        assert _REGISTRY["anthropic"]["default_model"] == "claude-sonnet-5-5"
-
-    @pytest.mark.parametrize(
-        "task,model",
-        [
-            ("reasoning", "claude-opus-5-5"),
-            ("planning", "claude-opus-5-5"),
-            ("creative", "claude-opus-5-5"),
-            ("analysis", "claude-opus-5-5"),
-            ("coding", "claude-sonnet-5-5"),
-            ("agent_control", "claude-sonnet-5-5"),
-            ("general", "claude-sonnet-5-5"),
-        ],
-    )
-    def test_task_map_points_at_the_55_models(self, task, model):
-        per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP["anthropic"].items()}
-        assert per_task[task] == model
-
-    def test_previous_generation_is_kept_only_as_a_catalogued_fallback(self):
-        assert "claude-opus-5" in _REGISTRY["anthropic"]["models"]
-        assert "claude-sonnet-5" in _REGISTRY["anthropic"]["models"]
-        assert "claude-opus-5" not in PROVIDER_MODEL_MAP["anthropic"].values()
-        assert "claude-sonnet-5" not in PROVIDER_MODEL_MAP["anthropic"].values()
-
-
-class TestGrok46Upgrade:
-    """2026-08-15 联网核实四家旗舰(DeepSeek V4 Pro / GLM-5.3 / Grok 4.6 / GPT-5.6
-    三档)后的结论:只有 Grok 4.6 是真的要升的。
-
-    其余三个核对结果:
-
-    * ``deepseek-v4-pro``:型号 id 本身仍正确(上游快照 deepseek-v4-pro-0813),
-      不用改;当时第三方计费站显示价格明显上调,但没有一手确认,故意没动
-      cost_in/cost_out。**2026-08-20 复核时补上了**——这次是八家独立媒体交叉
-      确认的真实分时段涨价(2026-08-16 生效),不再是"信号,未确认"那档,
-      详见 registry 里那条注释。
-    * GPT-5.6 Sol/Terra/Luna(``gpt-5.6`` / ``-terra`` / ``-luna``):三档 id 已经
-      是对的,2026-07-30 降过一轮价,id 不受影响,cost_in/cost_out 未动。
-    * GLM-5.3:第一次核实判"还没有",所有者指出它已经上线后二次核实,证实
-      **两次都没错**——它确实已经能用 API 调,但服务它的是 GLM 编码套餐
-      (Coding Plan)专属端点(``/api/coding/paas/v4``),不是 ``zhipu`` 条目
-      一直在用的通用端点(``/api/paas/v4``)。所以没有把它塞进 ``zhipu.models``
-      (那样会把型号错配到打不通的 base_url,404 的原因从"型号不存在"变成
-      "型号在另一个端点"而已),而是新增了独立的 ``zhipu_coding`` 条目 ——
-      见 ``TestZhipuCodingPlan``。
-
-      **这一条已经过期(2026-08-27 三次核实)**:2026-08-19 GLM-5.3 通用 API 上线,
-      就在 ``/api/paas/v4`` 上。上面那段保留原文不改,是因为它记的是当时的事实与
-      当时据此做的决定;现在的状态见 ``test_glm53_general_endpoint_finding_has_expired``
-      与 ``TestGlm53OnTheGeneralEndpoint``。
-    """
-
-    def test_grok_4_6_is_declared_and_default(self):
-        assert "grok-4.6" in _REGISTRY["xai"]["models"]
-        assert _REGISTRY["xai"]["default_model"] == "grok-4.6"
-
-    def test_grok_4_6_cost_registered_at_the_above_200k_tier(self):
-        """定价分两档(200K token 以下 $2/$6,以上 $4/$12),单一静态字段登记
-        高档——cost_budget 判的是"会不会超预算",算贵了顶多提前降级,算便宜了
-        才会让真实花费超预算却没触发保护,故意往贵了算。"""
-        assert _REGISTRY["xai"]["cost_in"] == 0.004
-        assert _REGISTRY["xai"]["cost_out"] == 0.012
-
-    def test_deepseek_cost_registered_at_peak_hours_rate(self):
-        """2026-08-16 生效的分时段涨价,同样按更贵的高峰价登记,理由同上一条。"""
-        assert _REGISTRY["deepseek"]["cost_in"] == 0.00132
-        assert _REGISTRY["deepseek"]["cost_out"] == 0.00396
-
-    def test_grok_4_5_stays_as_a_fallback_not_a_ghost(self):
-        """4.5 没有被 4.6 取代下线(不是 opus-4.8 那种"已作废,不该残留"的情况)——
-        xAI 自己的文档里两个 id 目前都还在服务,所以保留在 models 里作为该家自己
-        的旧档回退,而不是从 registry 里清掉。"""
-        assert "grok-4.5" in _REGISTRY["xai"]["models"]
-
-    @pytest.mark.parametrize(
-        "task",
-        ["reasoning", "fast_response", "coding", "creative", "analysis", "planning", "agent_control", "general"],
-    )
-    def test_xai_task_map_upgraded_to_grok_4_6(self, task):
-        """同上面 anthropic/moonshot/zhipu/qwen 那条判据:新型号不只是"加进清单",
-        原先指向旧旗舰的任务槽位要真的升上去。"""
-        per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP["xai"].items()}
-        assert per_task[task] == "grok-4.6"
-
-    def test_glm53_general_endpoint_finding_has_expired(self):
-        """这条原本钉的是它的**反面**:"glm-5.3 不许出现在 zhipu 的 models 里"。
-
-        原判据不是写错了 —— 2026-08-15 复查时它是对的:通用端点的定价表只到 5.2,
-        塞进去会打到一个没有这个型号的 base_url。2026-08-19 GLM-5.3 通用 API 上线,
-        那条前提就没了。
-
-        判据没有被删掉,而是**翻过来**:留着它,是因为"曾经挡过、后来放行"这件事本身
-        要有一处说得清楚,不能让下一个人以为这里从来就是敞开的。判据的正确性判据仍在
-        base_url —— 通用端点条目必须用通用端点地址。
-        """
-        spec = _REGISTRY["zhipu"]
-        assert "glm-5.3" in spec["models"]
-        assert spec["base_url"] == "https://open.bigmodel.cn/api/paas/v4"
-        assert "/coding/" not in spec["base_url"], "通用端点条目不能指向编码套餐端点"
+    def test_tiered_prices_are_registered_at_the_dearer_tier(self):
+        """分档 / 分时段的单价只有一格可填,往贵了登记:算便宜了才会真超预算却没触发保护。"""
+        for provider, cost in {
+            "openai": (0.004, 0.015),  # gpt-6.2-sol,超过 272K
+            "xai": (0.004, 0.012),  # grok-4.7,超过 200K
+            "deepseek": (0.0003, 0.0012),  # deepseek-flash,高峰时段
+        }.items():
+            assert (_REGISTRY[provider]["cost_in"], _REGISTRY[provider]["cost_out"]) == cost
 
 
 class TestZhipuCodingPlan:
@@ -356,11 +162,9 @@ class TestZhipuCodingPlan:
     def test_declared_with_correct_endpoint_and_model(self):
         spec = _REGISTRY["zhipu_coding"]
         assert spec["base_url"] == "https://open.bigmodel.cn/api/coding/paas/v4"
-        # 2026-08-27:套餐里 glm-5.3-flash 同样可用,跟着补上。这两个型号**同时**
-        # 出现在 zhipu 条目里不是重复登记,是同一款模型的两条售卖路径(按 token
+        # 同时出现在 zhipu 条目里不是重复登记,是同一款模型的两条售卖路径(按 token
         # 计价的通用端点 / 订阅制的编码端点),base_url 与计费方式都不同。
-        assert spec["models"] == ["glm-5.3", "glm-5.3-flash"]
-        assert spec["default_model"] == "glm-5.3"
+        assert spec["models"] == _REGISTRY["zhipu"]["models"]
 
     def test_cost_fields_are_real_floats_not_none(self):
         """回归 bug 1:两个字段必须是能参与算术/排序的 float,不能是 None。
@@ -447,13 +251,12 @@ class TestConfigExampleStaysInSync:
     def test_is_valid_json(self):
         json.loads(self._text())
 
-    @pytest.mark.parametrize("stale", ["claude-opus-4-8-20250529", "qwen3.7-max", 'glm-5.1"', 'glm-5.2"'])
-    def test_no_stale_model_left(self, stale):
-        assert stale not in self._text(), f"config.example.json 里还残留旧型号 {stale}"
-
-    @pytest.mark.parametrize("fresh", ["claude-opus-5", "qwen3.8-max", "glm-5.3"])
-    def test_new_model_present(self, fresh):
-        assert fresh in self._text()
+    def test_every_example_model_is_one_we_really_list(self):
+        names = {"gemini": "google"}
+        for provider, spec in json.loads(self._text())["providers"].items():
+            if "model" in spec:
+                listed = _REGISTRY[names.get(provider, provider)]["models"]
+                assert spec["model"] in listed, f"样例里 {provider} 的 {spec['model']} 不在现在的清单里"
 
 
 class TestVerificationScriptExists:

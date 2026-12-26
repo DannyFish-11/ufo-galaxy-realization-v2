@@ -26,6 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import subprocess
 from core.oauth_connectors import token_for
+from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
 from nodes.common.mock_drivers import NotConfigured, mock_drivers_enabled
 
@@ -281,7 +282,7 @@ if __name__ == "__main__":
 
 请生成完整的 Python 代码，包含必要的注释和错误处理。"""
                 response = client.models.generate_content(
-                    model="gemini-2.0-flash-exp",
+                    model=default_model("google"),
                     contents=prompt
                 )
                 return response.text
@@ -356,7 +357,7 @@ PR 说明：{body}
 
 请以 Markdown 格式输出审查报告。"""
                 response = client.models.generate_content(
-                    model="gemini-2.0-flash-exp",
+                    model=default_model("google"),
                     contents=prompt
                 )
                 return response.text

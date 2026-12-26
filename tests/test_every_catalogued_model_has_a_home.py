@@ -85,14 +85,6 @@ def test_a_model_cannot_be_in_both_places():
         assert not both, f"{provider}:{both} 既在选择表里又在「故意不用」名单里"
 
 
-def test_the_three_that_were_missed_are_really_wired_now():
-    """三个真出过事的型号,逐个钉住 —— 它们是这道门的由来。"""
-    assert PROVIDER_MODEL_MAP["openai"][TaskType.REASONING] == "gpt-6-astra"
-    google = set(PROVIDER_MODEL_MAP["google"].values())
-    assert google == {"gemini-3.8-flash"}, f"google 还没抬到目录里声明的默认档:{google}"
-    assert PROVIDER_MODEL_MAP["zhipu_coding"][TaskType.FAST_RESPONSE] == "glm-5.3-flash"
-
-
 def test_the_registry_default_agrees_with_what_routing_would_pick():
     """一家的 default_model 若与选择表整体口径不一致,是两处权威各说各的。
 

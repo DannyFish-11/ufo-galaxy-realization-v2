@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.provider_registry import default_model
+
 logger = logging.getLogger("Galaxy.HAMRouter")
 
 
@@ -242,7 +244,7 @@ class HardwareAwareMultimodalRouter:
         logger.warning("All local sources exhausted, falling back to API")
         return HARoutingDecision(
             provider="openai",
-            model="gpt-4o",
+            model=default_model("openai"),
             source_type=SourceType.API_LLM,
             reason="All local sources exhausted, API fallback",
             tier="remote_api",
@@ -329,9 +331,9 @@ class HardwareAwareMultimodalRouter:
             # 多模态 API — GPT-4V, Claude, Gemini
             return HARoutingDecision(
                 provider="openai",
-                model="gpt-4o",
+                model=default_model("openai"),
                 source_type=SourceType.API_MULTIMODAL,
-                reason="API multimodal: gpt-4o",
+                reason="API multimodal",
                 tier="remote_api",
                 quantization="none",
             )
@@ -340,7 +342,7 @@ class HardwareAwareMultimodalRouter:
             # API 文本模型
             return HARoutingDecision(
                 provider="openai",
-                model="gpt-4o-mini" if task_type == "fast_response" else "gpt-4o",
+                model=default_model("openai"),
                 source_type=SourceType.API_LLM,
                 reason="API LLM fallback",
                 tier="remote_api",

@@ -64,6 +64,8 @@ try:
 except ImportError:
     _YAML_AVAILABLE = False
 
+from core.provider_registry import default_model  # noqa: E402  哨兵权威声明置顶是本仓设计习语
+
 from .exceptions import LLMProviderError, NoAvailableProviderError  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from .models import LLMRequest, LLMResponse, LLMTaskType  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 
@@ -1069,13 +1071,13 @@ class UnifiedLLMRouter:
     def get_default_model(self) -> str:
         """返回当前默认模型名称。"""
         if self._backend is None:
-            return "gpt-4o"
+            return default_model("openai")
         try:
             if hasattr(self._backend, "get_default_model"):
                 return str(self._backend.get_default_model())
         except Exception as exc:
             logger.warning("Exception suppressed: %s", exc)
-        return "gpt-4o"
+        return default_model("openai")
 
     async def chat_completion(
         self,

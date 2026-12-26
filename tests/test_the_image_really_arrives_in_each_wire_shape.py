@@ -320,9 +320,8 @@ class TestRoutingPicksAModelThatCanActuallySee:
     """选路的模态硬过滤必须按**这一轮会选中的那个型号**判,不按厂商判。
 
     以前读的是 provider 级的 ``multimodal`` 旗标。"这家有能看图的型号"不等于
-    "这一轮选中的型号能看图":qwen 声明 multimodal,但它的 CODING 槽指的是
-    ``qwen3.8-coder`` —— 一个纯代码档。于是"带着截图问一段代码怎么改"这种最需要
-    看图的请求,恰好会选中看不见图的那一个。
+    "这一轮选中的型号能看图":一家声明了 multimodal,编码那一格却指着纯文本档时,
+    "带着截图问一段代码怎么改"这种最需要看图的请求,恰好会选中看不见图的那一个。
     """
 
     @staticmethod
@@ -348,18 +347,24 @@ class TestRoutingPicksAModelThatCanActuallySee:
             r.adapters[n] = OpenAIAdapter(cfg)
         return r
 
-    def test_a_coder_only_model_is_filtered_out_of_an_image_request(self):
+    @pytest.fixture(autouse=True)
+    def _a_text_only_coding_slot(self, monkeypatch):
+        from core.multi_llm_router import PROVIDER_MODEL_MAP, TaskType
+
+        monkeypatch.setitem(PROVIDER_MODEL_MAP["deepseek"], TaskType.CODING, "deepseek-v4-pro")
+
+    def test_a_text_only_model_is_filtered_out_of_an_image_request(self):
         from core.multi_llm_router import TaskType
 
-        r = self._router("qwen")
-        assert r._can_see("qwen", TaskType.CODING, 0.5) is False, "带图的编码轮仍然会选中纯代码档"
-        assert r._can_see("qwen", TaskType.GENERAL, 0.5) is True, "把整家 qwen 都当成看不见图了"
+        r = self._router("deepseek")
+        assert r._can_see("deepseek", TaskType.CODING, 0.5) is False, "带图的编码轮仍然会选中纯文本档"
+        assert r._can_see("deepseek", TaskType.GENERAL, 0.5) is True, "把整家都当成看不见图了"
 
     def test_the_image_request_lands_on_the_provider_whose_model_can_see(self):
         """两家都声明 multimodal,只有一家在这个任务上会选中能看图的型号。"""
         from core.multi_llm_router import TaskType
 
-        r = self._router("qwen", "google")
+        r = self._router("deepseek", "google")
         d = r.select_brain_for_task(TaskType.CODING, has_multimodal=True)
         assert d.provider == "google", f"带图的编码轮选中了 {d.provider}/{d.model} —— 它看不见图"
 
@@ -367,5 +372,5 @@ class TestRoutingPicksAModelThatCanActuallySee:
         """反面保险:不带图时这道过滤不该改变任何结果。"""
         from core.multi_llm_router import TaskType
 
-        r = self._router("qwen", "google")
-        assert r.select_brain_for_task(TaskType.CODING, has_multimodal=False).provider in ("qwen", "google")
+        r = self._router("deepseek", "google")
+        assert r.select_brain_for_task(TaskType.CODING, has_multimodal=False).provider in ("deepseek", "google")

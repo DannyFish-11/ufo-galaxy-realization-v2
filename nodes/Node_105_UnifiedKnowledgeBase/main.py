@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import subprocess
+from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
 from core.atomic_json import atomic_write_json
 from nodes.common.url_guard import guarded_async_client
@@ -435,7 +436,7 @@ class UnifiedKnowledgeBase:
                     client = genai.Client(api_key=gemini_key)
                     prompt = f"问题：{question}\n\n相关知识：\n{context}\n\n请根据上述知识回答问题。"
                     response = client.models.generate_content(
-                        model="gemini-2.0-flash-exp",
+                        model=default_model("google"),
                         contents=prompt
                     )
                     answer = response.text

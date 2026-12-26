@@ -17,8 +17,8 @@
 ## 依据从哪来
 
 哪些型号收音频,不是从型号名字猜的,是**这个仓库自己已经在跑的代码**:
-``core/audio_pipeline.py`` 对 ``gpt-4o-audio-preview`` 发 ``input_audio``、
-对 ``gemini-2.0-flash`` 发 ``inline_data``。那两条路是活的。
+``core/audio_pipeline.py`` 对 ``gpt-audio-1.5`` 发 ``input_audio``、
+对 ``gemini-4-hydrogen`` 发 ``inline_data``。那两条路是活的。
 """
 
 from __future__ import annotations
@@ -122,10 +122,10 @@ class TestTheRecordingReallyArrivesWhenEverythingSupportsIt:
                 name="openai",
                 api_key="sk-test",
                 base_url=up.base_url,
-                models=["gpt-4o-audio-preview"],
-                default_model="gpt-4o-audio-preview",
+                models=["gpt-audio-1.5"],
+                default_model="gpt-audio-1.5",
             )
-            asyncio.new_event_loop().run_until_complete(OpenAIAdapter(cfg).chat(AUDIO_MSG, "gpt-4o-audio-preview"))
+            asyncio.new_event_loop().run_until_complete(OpenAIAdapter(cfg).chat(AUDIO_MSG, "gpt-audio-1.5"))
             body = up.seen[-1]
 
         part = next(p for p in body["messages"][1]["content"] if p["type"] == "input_audio")
@@ -159,7 +159,7 @@ class TestEveryGateThatBlocksItSaysSo:
         from core.modality import prepare
 
         with _warnings() as records:
-            out = prepare("ollama", AUDIO_MSG, model="gpt-4o-audio-preview", provider="openai")
+            out = prepare("ollama", AUDIO_MSG, model="gpt-audio-1.5", provider="openai")
         self._assert_dropped_and_announced(out, records, "装不下")
 
     def test_anthropic_has_no_audio_input_at_all(self):

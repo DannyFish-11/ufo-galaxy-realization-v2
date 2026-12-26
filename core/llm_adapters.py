@@ -23,14 +23,21 @@ import logging
 import os
 import time
 import weakref
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
 from core.llm_types import LLMResponse, ProviderConfig
 from core.local_llm_policy import LOCAL_SOURCE_TYPES, local_timeout
+from core.provider_registry import quirks_for
 
 logger = logging.getLogger("Galaxy.LLMRouter")
+
+
+#: 思考关不掉的型号,输出上限至少给这么多(思考也算在里面;Kimi 官方给的下限也是 16000)
+THINKING_MIN_OUTPUT = 16000
+#: 它们不逐字输出时,从发出到第一个字节可能要几分钟
+THINKING_READ_TIMEOUT = 300.0
 
 
 class BaseProviderAdapter:
@@ -47,6 +54,7 @@ class BaseProviderAdapter:
     def __init__(self, config: ProviderConfig):
         self.config = config
         self.local = self.LOCAL or config.source_type in LOCAL_SOURCE_TYPES
+        self.thinks = bool(quirks_for(getattr(config, "default_model", "")).get("thinks"))
         # 一个事件循环一个:连接绑在建它的循环上。节点各有自己的循环(core/node_route_bridge.py),
         # 共用一个 client 会在别的循环里读到不属于自己的连接。
         self._clients: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
@@ -58,6 +66,8 @@ class BaseProviderAdapter:
         client = self._clients.get(loop)
         if client is None or client.is_closed:
             limit = local_timeout(self.config.timeout) if self.local else self.config.timeout
+            if self.thinks:  # 连不上仍按原来的时限;连上了在想的,给它想完的时间
+                limit = httpx.Timeout(limit, read=max(limit, THINKING_READ_TIMEOUT))
             client = self._clients[loop] = httpx.AsyncClient(timeout=limit)
         return client
 
@@ -101,7 +111,8 @@ class BaseProviderAdapter:
                 return resp
             except httpx.TimeoutException as e:
                 last_exc = e
-                if attempt < self.MAX_RETRIES and not self.local:
+                still_thinking = self.thinks and isinstance(e, httpx.ReadTimeout)  # 重发只会从头再想、再收一遍钱
+                if attempt < self.MAX_RETRIES and not self.local and not still_thinking:
                     delay = self.RETRY_BASE_DELAY * (2**attempt)
                     logger.warning(
                         "Timeout from %s (attempt %d/%d), retrying in %.1fs",
@@ -114,6 +125,63 @@ class BaseProviderAdapter:
                     continue
                 raise
         raise last_exc if last_exc else RuntimeError(f"Exhausted retries for {self.config.name}")
+
+    async def _sse(self, url: str, headers: Dict[str, str], body: Dict[str, Any]) -> AsyncIterator[Dict[str, Any]]:
+        """POST 一个流式请求,逐条给出 SSE 里的 JSON。三条云端协议共用。"""
+        from core.egress_guard import check_egress  # noqa: PLC0415
+
+        check_egress(url, purpose=f"llm:{self.config.name}")
+        client = await self._get_client()
+        async with client.stream("POST", url, headers=headers, json=body) as resp:
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = (line or "").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    chunk = json.loads(line[5:].strip())
+                except (ValueError, TypeError):
+                    continue  # [DONE] 与空行
+                if isinstance(chunk, dict):
+                    yield chunk
+
+    async def _try_streaming(self, sink: Any, run: Callable[[], Awaitable[LLMResponse]]) -> Optional[LLMResponse]:
+        """有人在等逐字的就边生成边吐;流不成返回 None,已流出的作废,由调用方走非流式。"""
+        if sink is None:
+            return None
+        try:
+            return await run()
+        except Exception as exc:  # noqa: BLE001
+            if self.local and isinstance(exc, httpx.TimeoutException):
+                raise  # 它还在算,别从头再来
+            logger.info("%s 流式失败,退回非流式: %s", self.config.name, exc)
+            try:
+                sink.reset()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+
+    @staticmethod
+    def _feed(sink: Any, parts: List[str], piece: str) -> bool:
+        """吐一段正文。返回 False = 核对线要它停(core/live_check.py),到句界收住,带着更正接着说。"""
+        if sink.ready_to_stop():
+            return False
+        parts.append(piece)
+        sink.feed(piece)
+        return not sink.ready_to_stop()
+
+    @staticmethod
+    def _fit_to_model(body: Dict[str, Any], model: str, limit_field: str) -> Dict[str, Any]:
+        """按型号级怪癖(provider_registry.MODEL_QUIRKS)改请求体,返回这个型号的怪癖。
+
+        只有这一处执行那张表。散在各适配器里写 ``if model == ...``,就没人说得清哪些型号有特殊处理。
+        """
+        quirks = quirks_for(model)
+        for param in quirks.get("omit_params", ()):
+            body.pop(param, None)
+        if quirks.get("thinks"):  # 上限只封顶、不多收钱;给小了会想完就没额度作答
+            body[limit_field] = max(int(body.get(limit_field) or 0), THINKING_MIN_OUTPUT)
+        return quirks
 
     async def chat(
         self,
@@ -168,19 +236,9 @@ class OpenAIAdapter(BaseProviderAdapter):
         if response_format:
             body["response_format"] = response_format
 
-        # ── 型号级怪癖 ──────────────────────────────────────────────────────
-        # 有的型号跟同门师兄弟不一样。第一个例子是 gpt-6-astra:它**不接受**
-        # temperature / top_p / logprobs,而上面这几行每次都发 temperature ——
-        # 不处理的话,把它登记进目录就等于登记了一个每次调用必炸的选项。
-        #
-        # 判据在 core.provider_registry.MODEL_QUIRKS,**不在这里**。散着写
-        # `if model == "..."` 的话,第二个怪癖会写在第二个地方,然后就没人说得清
-        # 到底哪些型号有特殊处理。
-        from core.provider_registry import quirks_for
-
-        _quirks = quirks_for(model)
-        for _param in _quirks.get("omit_params", ()):
-            body.pop(_param, None)
+        _quirks = self._fit_to_model(body, model, "max_tokens")
+        if _quirks.get("max_tokens_field"):
+            body[_quirks["max_tokens_field"]] = body.pop("max_tokens")
 
         # 工具在这条传输上不工作的型号:**换条路,不是丢工具**。
         #
@@ -203,24 +261,12 @@ class OpenAIAdapter(BaseProviderAdapter):
             )
 
         # 真流式:消费端挂了 TokenStream 且不是结构化输出请求时,SSE 边生成边吐字。
-        # 任何流式失败都作废已流出内容并退回下面的非流式老路径(行为兜底不变)。
-        _sink = kwargs.get("stream")
-        if _sink is not None and response_format is None:
-            try:
-                return await self._chat_streaming(
-                    headers=headers,
-                    body=body,
-                    model=model,
-                    sink=_sink,
-                )
-            except Exception as exc:  # noqa: BLE001
-                if self.local and isinstance(exc, httpx.TimeoutException):
-                    raise  # 它还在算,别从头再来
-                logger.info("OpenAI 兼容流式失败,退回非流式: %s", exc)
-                try:
-                    _sink.reset()
-                except Exception:  # noqa: BLE001
-                    pass
+        _sink = kwargs.get("stream") if response_format is None else None
+        _streamed = await self._try_streaming(
+            _sink, lambda: self._chat_streaming(headers=headers, body=body, model=model, sink=_sink)
+        )
+        if _streamed is not None:
+            return _streamed
 
         t0 = time.monotonic()
         resp = await self._post_with_retry(
@@ -233,9 +279,7 @@ class OpenAIAdapter(BaseProviderAdapter):
 
         choice = data["choices"][0]
         usage = data.get("usage", {})
-        tool_calls = None
-        if choice["message"].get("tool_calls"):
-            tool_calls = [tc for tc in choice["message"]["tool_calls"]]
+        tool_calls = self._sign(choice["message"].get("tool_calls"), choice["message"].get("reasoning_content"))
 
         return LLMResponse(
             content=choice["message"].get("content") or "",
@@ -247,6 +291,15 @@ class OpenAIAdapter(BaseProviderAdapter):
             tool_calls=tool_calls,
             raw_response=data,
         )
+
+    def _sign(self, tool_calls: Optional[List[Dict]], reasoning: Any = None) -> Optional[List[Dict]]:
+        """在第一个工具调用上记下「谁说的、怎么想的」,跟着它进历史(见 core.modality.REASONING_KEY)。"""
+        if not tool_calls:
+            return None
+        from core.modality import OWNER_KEY, REASONING_KEY
+
+        extra = {OWNER_KEY: self.config.name, **({REASONING_KEY: reasoning} if reasoning else {})}
+        return [{**tool_calls[0], **extra}, *tool_calls[1:]]
 
     @staticmethod
     def _merge_tool_call_delta(acc: Dict[int, Dict[str, Any]], delta_tc: Dict[str, Any]) -> None:
@@ -264,73 +317,41 @@ class OpenAIAdapter(BaseProviderAdapter):
                 "function": {"name": "", "arguments": ""},
             },
         )
-        if delta_tc.get("id"):
-            slot["id"] = delta_tc["id"]
-        if delta_tc.get("type"):
-            slot["type"] = delta_tc["type"]
+        # 厂商自己加的字段一并留下:Gemini 的思考签名在 extra_content 里,下一步不带回去就 400
+        slot.update({k: v for k, v in delta_tc.items() if v and k not in ("index", "function")})
         fn = delta_tc.get("function") or {}
         if fn.get("name"):
             slot["function"]["name"] = fn["name"]
         if fn.get("arguments"):
             slot["function"]["arguments"] += fn["arguments"]
 
-    async def _chat_streaming(self, *, headers, body, model, sink) -> LLMResponse:
-        """OpenAI 兼容 SSE 真流式:content 增量喂 sink,tool_calls 增量按 index 组装。
-
-        只把【正文】流出给用户;工具调用参数片段绝不进 sink。usage 仅在服务端支持
-        ``stream_options.include_usage`` 时可得,拿不到就记 0(成本统计的已知取舍)。
-        """
+    async def _chat_streaming(self, headers, body, model, sink) -> LLMResponse:
+        """只把【正文】流出给用户;思考与工具参数片段绝不进 sink。usage 拿不到就记 0。"""
         stream_body = {**body, "stream": True, "stream_options": {"include_usage": True}}
-        client = await self._get_client()
         t0 = time.monotonic()
-        content_parts: List[str] = []
+        parts: List[str] = []
+        reasoning: List[str] = []
         tool_acc: Dict[int, Dict[str, Any]] = {}
         usage: Dict[str, Any] = {}
-        async with client.stream(
-            "POST",
-            f"{self.config.base_url}/chat/completions",
-            headers=headers,
-            json=stream_body,
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                line = (line or "").strip()
-                if not line.startswith("data:"):
-                    continue
-                payload = line[5:].strip()
-                if not payload or payload == "[DONE]":
-                    continue
-                try:
-                    chunk = json.loads(payload)
-                except (ValueError, TypeError):
-                    continue
-                if isinstance(chunk.get("usage"), dict):
-                    usage = chunk["usage"]
-                choices = chunk.get("choices") or []
-                if not choices:
-                    continue
-                delta = choices[0].get("delta") or {}
-                piece = delta.get("content")
-                if piece:
-                    if sink.ready_to_stop():  # 核对线要它停、已流出的话正停在句界上:这一段不再流出
-                        break
-                    content_parts.append(piece)
-                    sink.feed(piece)
-                    if sink.ready_to_stop():  # 核对线要它停(core/live_check.py):到句界收住,带着更正接着说
-                        break
-                for delta_tc in delta.get("tool_calls") or []:
-                    if isinstance(delta_tc, dict):
-                        self._merge_tool_call_delta(tool_acc, delta_tc)
-        latency = (time.monotonic() - t0) * 1000
-        tool_calls = [tool_acc[i] for i in sorted(tool_acc)] or None
+        async for chunk in self._sse(f"{self.config.base_url}/chat/completions", headers, stream_body):
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            delta = ((chunk.get("choices") or [{}])[0] or {}).get("delta") or {}
+            if delta.get("reasoning_content"):
+                reasoning.append(delta["reasoning_content"])
+            if delta.get("content") and not self._feed(sink, parts, delta["content"]):
+                break
+            for delta_tc in delta.get("tool_calls") or []:
+                if isinstance(delta_tc, dict):
+                    self._merge_tool_call_delta(tool_acc, delta_tc)
         return LLMResponse(
-            content="".join(content_parts),
+            content="".join(parts),
             provider=self.config.name,
             model=model,
             input_tokens=int(usage.get("prompt_tokens", 0) or 0),
             output_tokens=int(usage.get("completion_tokens", 0) or 0),
-            latency_ms=latency,
-            tool_calls=tool_calls,
+            latency_ms=(time.monotonic() - t0) * 1000,
+            tool_calls=self._sign([tool_acc[i] for i in sorted(tool_acc)], "".join(reasoning)),
             raw_response=None,  # 流式无整包 JSON;下游一律以 LLMResponse 字段为准
         )
 
@@ -341,33 +362,19 @@ class ResponsesAdapter(BaseProviderAdapter):
     ## 为什么需要它
 
     ``OpenAIAdapter`` 走的是 ``/chat/completions``。那条路够用了很久,直到出现
-    **在 chat/completions 上残缺的型号**:``gpt-6-astra`` 支持 chat/completions,
-    但**工具调用只能走 Responses**。没有这条适配器时,我们只能在那种型号上把工具
-    丢掉并留痕 —— 答得出话,做不了事。
+    **在 chat/completions 上残缺的型号**:GPT-6 系支持 chat/completions,但**工具调用只能走 Responses**。
 
-    现在三家都讲这个格式(各自一手文档核实过):
-
-    * **OpenAI** —— 原生;``gpt-6-astra`` 的工具必须走这里
-    * **Meta Model API** —— 官方说 Chat Completions 与 Responses 两种格式同一后端
-    * **DeepSeek** —— ``api.deepseek.com`` 原生支持 Responses 格式(为 Codex 适配),
-      v4-flash / v4-pro 都可以
+    三家都讲这个格式(各自一手文档核实过):OpenAI(原生)、Meta Model API、DeepSeek。
 
     ## 与 chat/completions 的三处真差别
 
-    1. **``input`` 不是 ``messages``。** 形状相近(role/content),但字段名不同,
-       而且它接受"上一轮的输出条目"直接回灌 —— 本仓暂时只送 role/content,
-       多轮仍由上层拼好整段历史传进来,与 chat 那条一致。
+    1. **``input`` 不是 ``messages``。** 对话是消息,工具往返是另外两种条目
+       (翻译在 ``core.modality._to_responses``)。
     2. **工具是平铺的。** chat 里是 ``{"type":"function","function":{...}}``,
        Responses 里是 ``{"type":"function","name":...,"parameters":...}`` 平一层。
        不转换的话上游会当成没有工具 —— 又是一次"看起来接上了,其实没有"。
     3. **``max_output_tokens``,不是 ``max_tokens``。** 名字不同,发错了会被忽略,
        于是输出长度悄悄变成上游默认值。
-
-    ## 不做的事
-
-    不实现流式。Responses 的 SSE 事件模型与 chat 那条完全不同,而本仓的流式消费端
-    (TokenStream)是照 chat 的 delta 写的。硬接一半的话,"流式失败退回非流式"那条
-    兜底会被触发得毫无规律 —— 那比不支持更难排查。需要流式的轮次仍走 chat 那条。
     """
 
     async def chat(
@@ -385,28 +392,41 @@ class ResponsesAdapter(BaseProviderAdapter):
 
         body: Dict[str, Any] = {
             "model": model,
-            "input": [{"role": m.get("role", "user"), "content": m.get("content", "")} for m in messages],
+            "input": messages,
             "max_output_tokens": max_tokens,
             "temperature": temperature,
         }
         if tools:
             body["tools"] = self._flatten_tools(tools)
 
-        # 型号级怪癖对两条传输一视同仁:gpt-6-astra 在 Responses 上同样不收
-        # temperature / top_p。判据仍在 provider_registry,不在这里另存一份。
-        from core.provider_registry import quirks_for
-
-        for _param in quirks_for(model).get("omit_params", ()):
-            body.pop(_param, None)
-
+        self._fit_to_model(body, model, "max_output_tokens")
+        url = f"{self.config.base_url}/responses"
+        sink = kwargs.get("stream") if response_format is None else None
         t0 = time.monotonic()
-        resp = await self._post_with_retry(
-            f"{self.config.base_url}/responses",
-            headers=headers,
-            body=body,
-        )
+        streamed = await self._try_streaming(sink, lambda: self._chat_streaming(url, headers, body, model, sink))
+        if streamed is not None:
+            return streamed
+        t0 = time.monotonic()
+        resp = await self._post_with_retry(url, headers=headers, body=body)
+        return self._to_response(resp.json(), model, t0)
+
+    async def _chat_streaming(self, url, headers, body, model, sink) -> LLMResponse:
+        """正文逐字吐;工具调用、用量都在收尾那一条里,是完整的整包,与非流式同一个读法。"""
+        t0 = time.monotonic()
+        parts: List[str] = []
+        async for event in self._sse(url, headers, {**body, "stream": True}):
+            kind = event.get("type")
+            if kind == "response.output_text.delta":
+                if not self._feed(sink, parts, event.get("delta") or ""):
+                    return LLMResponse("".join(parts), self.config.name, model)  # 核对线要它停
+            elif kind in ("response.completed", "response.incomplete"):
+                return self._to_response(event.get("response") or {}, model, t0)
+            elif kind in ("response.failed", "error"):
+                break
+        raise RuntimeError("Responses 的流没有正常收尾")
+
+    def _to_response(self, data: Dict[str, Any], model: str, t0: float) -> LLMResponse:
         latency = (time.monotonic() - t0) * 1000
-        data = resp.json()
         content, tool_calls = self._read_output(data)
         usage = data.get("usage") or {}
 
@@ -462,8 +482,9 @@ class ResponsesAdapter(BaseProviderAdapter):
             kind = item.get("type")
             if kind == "message":
                 for block in item.get("content") or []:
-                    if isinstance(block, dict) and isinstance(block.get("text"), str):
-                        text_parts.append(block["text"])
+                    said = (block.get("text") or block.get("refusal")) if isinstance(block, dict) else None
+                    if isinstance(said, str):  # 拒答也是它说的话,不能变成一段空白
+                        text_parts.append(said)
             elif kind == "function_call":
                 # 回填成 chat 那边的形状,让上层只认识一种工具调用结构。
                 calls.append(
@@ -525,53 +546,77 @@ class AnthropicAdapter(BaseProviderAdapter):
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
-        # 有的型号对采样参数传非默认值直接 400(claude-sonnet-5-5)。哪些型号、哪些参数是
-        # registry 里 MODEL_QUIRKS 的事,这里只按它去掉 —— 与 OpenAI 兼容面同一套机制。
-        from core.provider_registry import quirks_for
-
-        for _param in quirks_for(model).get("omit_params", ()):
-            body.pop(_param, None)
+        self._fit_to_model(body, model, "max_tokens")
         if system_text.strip():
             body["system"] = system_text.strip()
         if tools:
             # 转换 OpenAI tool 格式 → Anthropic tool 格式
             body["tools"] = self._convert_tools(tools)
 
+        url = f"{self.config.base_url}/messages"
+        sink = kwargs.get("stream")
+        streamed = await self._try_streaming(sink, lambda: self._chat_streaming(url, headers, body, model, sink))
+        if streamed is not None:
+            return streamed
         t0 = time.monotonic()
-        resp = await self._post_with_retry(
-            f"{self.config.base_url}/messages",
-            headers=headers,
-            body=body,
-        )
-        latency = (time.monotonic() - t0) * 1000
-        data = resp.json()
+        resp = await self._post_with_retry(url, headers=headers, body=body)
+        return self._to_response(resp.json(), model, t0)
 
+    async def _chat_streaming(self, url, headers, body, model, sink) -> LLMResponse:
+        """正文逐字吐,同时把各块拼回整包,与非流式同一个读法。"""
+        t0 = time.monotonic()
+        parts: List[str] = []
+        blocks: Dict[int, Dict[str, Any]] = {}
+        data: Dict[str, Any] = {"content": [], "usage": {}}
+        async for event in self._sse(url, headers, {**body, "stream": True}):
+            kind = event.get("type")
+            if kind == "message_start":
+                data["usage"].update((event.get("message") or {}).get("usage") or {})
+            elif kind == "content_block_start":
+                blocks[event["index"]] = {**event["content_block"], "_json": ""}
+            elif kind == "content_block_delta":
+                block, delta = blocks[event["index"]], event.get("delta") or {}
+                if delta.get("type") == "input_json_delta":
+                    block["_json"] += delta.get("partial_json") or ""
+                elif delta.get("type") == "text_delta":
+                    block["text"] = block.get("text", "") + delta["text"]
+                    if not self._feed(sink, parts, delta["text"]):
+                        return LLMResponse("".join(parts), self.config.name, model)  # 核对线要它停
+            elif kind == "message_delta":
+                data.update(event.get("delta") or {})
+                data["usage"].update(event.get("usage") or {})
+            elif kind == "message_stop":
+                for block in (blocks[i] for i in sorted(blocks)):
+                    if block["type"] == "tool_use":
+                        block["input"] = json.loads(block["_json"] or "{}")
+                    data["content"].append(block)
+                return self._to_response(data, model, t0)
+            elif kind == "error":
+                break
+        raise RuntimeError("Claude 的流没有正常收尾")
+
+    def _to_response(self, data: Dict[str, Any], model: str, t0: float) -> LLMResponse:
         content = ""
         tool_calls = []
         for block in data.get("content", []):
             if block["type"] == "text":
                 content += block["text"]
             elif block["type"] == "tool_use":
-                tool_calls.append(
-                    {
-                        "id": block["id"],
-                        "type": "function",
-                        "function": {
-                            "name": block["name"],
-                            "arguments": json.dumps(block["input"]),
-                        },
-                    }
-                )
-
-        usage = data.get("usage", {})
+                function = {"name": block["name"], "arguments": json.dumps(block["input"], ensure_ascii=False)}
+                tool_calls.append({"id": block["id"], "type": "function", "function": function})
+        if data.get("stop_reason") == "refusal":  # HTTP 200,正文多半是空的:不说出来就是一段空白
+            category = (data.get("stop_details") or {}).get("category") or "未给出类别"
+            content = (content + f"\n（{model} 按它的安全规则没有回答这一问：{category}）").strip()
+            tool_calls = []
+        usage = data.get("usage") or {}
         return LLMResponse(
             content=content,
             provider=self.config.name,
             model=model,
             input_tokens=usage.get("input_tokens", 0),
             output_tokens=usage.get("output_tokens", 0),
-            latency_ms=latency,
-            tool_calls=tool_calls if tool_calls else None,
+            latency_ms=(time.monotonic() - t0) * 1000,
+            tool_calls=tool_calls or None,
             raw_response=data,
         )
 

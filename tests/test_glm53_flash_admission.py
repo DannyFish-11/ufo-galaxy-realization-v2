@@ -52,44 +52,19 @@ def _lists(entries, item: str) -> bool:
 
 
 class TestGlm53OnTheGeneralEndpoint:
-    """通用端点条目现在认 glm-5.3 与 glm-5.3-flash 两个型号。"""
+    """快档 glm-5.3-flash 在通用端点上,并且真的会被选到。"""
 
     def test_flash_is_declared(self):
         assert _lists(_REGISTRY["zhipu"]["models"], "glm-5.3-flash")
-
-    def test_flagship_is_declared(self):
-        assert _lists(_REGISTRY["zhipu"]["models"], "glm-5.3")
 
     def test_the_entry_still_points_at_the_general_endpoint(self):
         """整条改动的成立前提就是这一句 —— 型号在通用端点上。条目本身要是指到了
         别处,上面两条"已登记"就成了假的。"""
         assert _REGISTRY["zhipu"]["base_url"] == GENERAL_BASE
 
-    def test_flagship_became_the_default(self):
-        """与 moonshot/qwen/minimax 同一个惯例:默认 = 该家当前旗舰。
-
-        默认停在 glm-5.2 而清单里已经有 5.3,会让"这份表是不是新的"没法从一处看出来。
-        """
-        assert _REGISTRY["zhipu"]["default_model"] == "glm-5.3"
-
     def test_fast_tier_points_at_flash(self):
         per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP["zhipu"].items()}
         assert per_task["fast_response"] == "glm-5.3-flash"
-
-    def test_heavy_tier_points_at_the_flagship(self):
-        per_task = {getattr(tt, "value", tt): m for tt, m in PROVIDER_MODEL_MAP["zhipu"].items()}
-        assert per_task["reasoning"] == "glm-5.3"
-        assert per_task["coding"] == "glm-5.3"
-
-    def test_no_stale_5_2_slot_left_behind(self):
-        """升级最常见的漏法是"清单升了、任务表忘了",表现是新型号加了却没人用。"""
-        assert "glm-5.2" not in set(PROVIDER_MODEL_MAP["zhipu"].values())
-
-    def test_the_old_flash_model_is_kept_not_purged(self):
-        """glm-5.1-flash 没有被官方下线,只是不再是本仓的快档首选 —— 留在 models
-        里作为该家自己的旧档回退,与 grok-4.5 同一个处理(不是 opus-4.8 那种
-        "已作废,不该残留")。"""
-        assert _lists(_REGISTRY["zhipu"]["models"], "glm-5.1-flash")
 
 
 class TestCodingPlanIsStillADifferentThing:

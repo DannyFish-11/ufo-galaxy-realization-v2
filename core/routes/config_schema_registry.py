@@ -14,6 +14,7 @@
 
 from typing import Any, Dict
 
+from core.provider_registry import default_model, registry_entry
 from core.routes.config_schema_multimachine import MULTI_MACHINE_SCHEMA
 
 # 所有支持的配置项（键 → {默认值, 类型, 类别, 描述}）
@@ -2503,13 +2504,13 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "description": "看图识屏用的型号（换中转时它的型号串常常不一样）",
     },
     "GEMINI_AUDIO_MODEL": {
-        "default": "gemini-2.0-flash",
+        "default": default_model("google"),
         "type": "string",
         "category": "llm",
         "description": "听声音用的 Gemini 型号（走 Google 那条时用它）",
     },
     "OPENAI_AUDIO_MODEL": {
-        "default": "gpt-4o-audio-preview",
+        "default": registry_entry("openai")["audio_model"],
         "type": "string",
         "category": "llm",
         "description": "听声音用的 OpenAI 型号（走 OpenAI 兼容那条时用它）",

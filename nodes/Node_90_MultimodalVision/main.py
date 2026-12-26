@@ -32,6 +32,7 @@ from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from PIL import Image
+from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
 
 from nodes.common.node_auth import install_node_auth
@@ -313,7 +314,7 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
         try:
             # 使用 Gemini 分析
             response = llm_client.models.generate_content(
-                model="gemini-2.0-flash-exp",
+                model=default_model("google"),
                 contents=[query, image]
             )
             
@@ -457,7 +458,7 @@ async def analyze_screen(request: AnalyzeScreenRequest) -> Dict[str, Any]:
             # Gemini SDK 的 generate_content 是同步阻塞 HTTP 调用，放到线程池
             response = await asyncio.to_thread(
                 lambda: llm_client.models.generate_content(
-                    model="gemini-2.0-flash-exp",
+                    model=default_model("google"),
                     contents=[request.query, image]
                 )
             )

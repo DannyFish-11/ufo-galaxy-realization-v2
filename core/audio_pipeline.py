@@ -9,7 +9,7 @@ core/audio_pipeline.py
 
 - Gemini：``contents[].parts[].inline_data{mime_type,data}`` —— 与图像完全相同的
   inline_data 结构，原生支持音频字节。
-- OpenAI 兼容（gpt-4o-audio 等）：``content:[{"type":"input_audio","input_audio":
+- OpenAI 兼容（gpt-audio 系）：``content:[{"type":"input_audio","input_audio":
   {"data","format"}}, {"type":"text"}]`` —— 原生音频 content block。
 
 按已配置的 API Key 选择 provider；都没配置则优雅降级返回未配置错误。
@@ -23,6 +23,8 @@ import logging
 import os
 import time
 from typing import Any, Dict, Optional
+
+from core.provider_registry import default_model, registry_entry
 
 logger = logging.getLogger("Galaxy.AudioPipeline")
 
@@ -57,7 +59,7 @@ def build_gemini_payload(audio_base64: str, mime: str, prompt: str) -> Dict[str,
                 ]
             }
         ],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048},
+        "generationConfig": {"maxOutputTokens": 16000},  # 思考也算在里面,
     }
 
 
@@ -104,14 +106,16 @@ class AudioPipeline:
         from core.credential_vault import resolve_key
 
         self.gemini_api_key = self.config.get("gemini_api_key", resolve_key("GEMINI_API_KEY", "GOOGLE_API_KEY"))
-        self.gemini_model = self.config.get("gemini_audio_model", os.getenv("GEMINI_AUDIO_MODEL", "gemini-2.0-flash"))
+        self.gemini_model = self.config.get(
+            "gemini_audio_model", os.getenv("GEMINI_AUDIO_MODEL") or default_model("google")
+        )
         # OpenAI 兼容音频模型
         self.openai_api_key = self.config.get("openai_api_key", resolve_key("OPENAI_API_KEY"))
         self.openai_api_base = self.config.get(
             "openai_api_base", os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
         )
         self.openai_audio_model = self.config.get(
-            "openai_audio_model", os.getenv("OPENAI_AUDIO_MODEL", "gpt-4o-audio-preview")
+            "openai_audio_model", os.getenv("OPENAI_AUDIO_MODEL") or registry_entry("openai")["audio_model"]
         )
         # 本地 Ollama 音频（MiniCPM-o 4.5 全模态、或最新 Gemma 4 原生音频输入；经 Ollama 的
         # OpenAI 兼容端点 /v1/chat/completions 复用 input_audio content block，纯本地、无需云端

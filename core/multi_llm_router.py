@@ -363,7 +363,6 @@ def _provider_quality_tier(name: str, cfg: Optional["ProviderConfig"] = None) ->
     return PROVIDER_QUALITY_TIER.get(name, 2)
 
 
-# 提供商 → 推荐模型 (2026-05-29 全面更新)
 #: **目录里有、但这张表故意不用的型号** —— 每一个都要写清为什么。
 #:
 #: 存在的理由:``PROVIDER_MODEL_MAP`` 是选型号的唯一入口
@@ -381,137 +380,74 @@ def _provider_quality_tier(name: str, cfg: Optional["ProviderConfig"] = None) ->
 #: 选择表、又不在这份名单里的型号,门当场红。忘了接的新型号自己会喊。
 FALLBACK_ONLY_MODELS: Dict[str, Dict[str, str]] = {
     "openai": {
-        "gpt-5.6-sol": "就是 gpt-5.6 的另一个名字(旗舰 Sol 的全称),表里用短名即可,两个都排等于同一个型号占两格",
-        "gpt-5.3-codex": "编码专用档。没有一手依据说它在本仓的 CODING 场景强过 gpt-5.6,不凭感觉排",
-        "gpt-5.5": "上一代旗舰,5.6 家族顶替之后留作这一家自己的旧档回退",
-        "gpt-4o": "更老的一代,留作旧档回退(也是不少第三方中转唯一认的串)",
+        "gpt-5.6": "上一代主力。只有 chat/completions 的中转站上,GPT-6 系的工具不工作,换到它(_model_whose_tools_work)",
+        "gpt-5.6-terra": "上一代均衡档,gpt-6.1-terra 顶替之后留作旧档回退",
+        "gpt-5.6-luna": "上一代快档,gpt-6-luna 顶替之后留作旧档回退",
     },
     "anthropic": {
-        "claude-fable-5-1": "这一档的定位与 opus/sonnet 的分工没有一手依据,不凭感觉给它安排任务槽",
-        "claude-opus-5": "上一代 opus($5/$25),2026-09-22 被 opus-5-5($4/$20)顶替,留作旧档回退",
-        "claude-sonnet-5": "上一代 sonnet,2026-09-28 被同价的 sonnet-5-5 顶替,留作旧档回退",
+        "claude-fable-5-2": "最强也最贵($8/$40),又要求账号保留数据 30 天;要用请在面板上显式选它",
+        "claude-opus-5-5": "上一代 opus,同价;不要求 30 天数据保留,签了零保留协议的账号用它",
+        "claude-sonnet-5-5": "上一代 sonnet,同价,sonnet-5-6 顶替之后留作旧档回退",
     },
     "google": {
-        "gemini-3.7-flash": "上一代 flash,3.8 顶替之后留作旧档回退",
-        "gemini-3.6-flash": "更早一代 flash,留作旧档回退",
-        "gemini-3.5-flash": "2026-09-06 之前八格全用它;抬到 3.8 之后留作旧档回退",
+        "gemini-4-neon": "价位在 carbon 与 hydrogen 之间,没有一手依据说它在哪一格更合适,不排",
         "gemini-3.5-flash-lite": "更省的一档,本仓的 FAST_RESPONSE 已由 3.8-flash 承担",
-        "gemini-3.5-pro": "Pro 与新一代 flash 谁更适合重档没有一手实测,不排;要用请显式指名",
-        "gemini-2.5-pro": "上一个大版本的 Pro,留着是因为不少中转只认这个串",
     },
-    "xai": {
-        "grok-4.5": "上一代旗舰。4.6 与它同基座、靠后训练提升,4.5 留作这一家自己的旧档回退",
-        "grok-4.3": "更早一代,留着是因为部分中转只认这个串;正常选路不该落到它",
-    },
-    "agnes": {"agnes-2.0-flash": "上一代免费档。2.5-flash 已承担全部任务槽,它留作 2.5 临时不可用时的兜底"},
-    "mistral": {
-        "mistral-medium-3": "中档。large-3 已覆盖全部任务槽,没有依据说中档在哪一格更合适",
-        "mistral-large-2": "上一代旗舰,留作 large-3 之外的旧档回退",
-    },
-    "qwen": {
-        "qwen3.7-max": "上一代旗舰,3.8-max 顶替之后留作旧档回退",
-        "qwen3.7-coder": "上一代编码档,3.8-coder 顶替之后留作旧档回退",
-        "qwen3-235b-a22b": "开源权重档,与 max 线不是同一条,留作显式指名用",
-    },
-    "zhipu": {
-        "glm-5.2": "上一代重档,2026-08-27 被 5.3 顶替,留作旧档回退",
-        "glm-5.1": "更早一代重档,留作旧档回退",
-        "glm-5.1-flash": "上一代快档,现由 5.3-flash 承担",
-        "glm-4-plus": "GLM-4 世代的加强档,留着是因为部分中转只认这个串",
-    },
-    "minimax": {"MiniMax-M2.5": "上一代。M3/M2.7 已覆盖重快两档,它留作旧档回退"},
-    "step": {"step-3.7-mini": "最小档,turbo 已承担 FAST_RESPONSE"},
-    "mimo": {"mimo-v2.5-standard": "中档,pro/lite 已覆盖两端"},
-    "moonshot": {
-        "kimi-k2.5": "上一代。k3/k2.6 已覆盖现用的四格,它留作旧档回退",
-        "moonshot-v1-128k": "Kimi 改名之前的串,留着是因为部分中转仍按它路由",
-    },
+    "xai": {"grok-4.6": "上一代旗舰,与 4.7 同价,留作这一家自己的旧档回退"},
+    "agnes": {"agnes-2.5-flash": "上一代免费档,3.0-flash 临时不可用时的兜底"},
+    "mistral": {"mistral-medium-3-5": "官方指定由 large-4 接替,2027-04-30 下线,在那之前留作旧档回退"},
+    "deepseek": {"deepseek-v4-pro": "比 flash 贵约四倍、不能看图,而官方一度要拿新一代 flash 整个替掉它;留作旧档回退"},
+    "qwen": {"qwen3.8-max": "上一代旗舰,qwen4-max 更新也更便宜,留作旧档回退"},
+    "zhipu": {"glm-5.3": "上一代旗舰,与 5.4 同价,留作旧档回退"},
+    "zhipu_coding": {"glm-5.3": "套餐里的上一代旗舰,留作旧档回退"},
+    "minimax": {"MiniMax-M3": "上一代旗舰,M4 与 M3.1-Flash 已覆盖重快两档,留作旧档回退"},
+    "moonshot": {"kimi-k3": "上一代旗舰,比 k3.1-pro 还贵,留作旧档回退"},
     "perplexity": {
         "sonar-reasoning-pro": "检索+推理档;本仓把 REASONING 给了 deep-research,两者定位重叠,不重复排",
         "sonar": "基础档,sonar-pro 已承担 GENERAL/ANALYSIS",
     },
+    "groq": {"qwen/qwen3.8-27b": "能看图的小档;重快两档已由 gpt-oss 两个型号覆盖,留作显式指名用"},
 }
 
 
+#: 每家怎么分工。依据是官方给的定位和价位;没有依据分工的就全用默认型号,不凭感觉排。
 PROVIDER_MODEL_MAP: Dict[str, Dict[TaskType, str]] = {
     "openai": {
-        # GPT-5.6 家族(2026-07-09 GA,2026-08-15 联网复核型号 id 仍正确):
-        # gpt-5.6 = 旗舰 Sol 的别名(1.05M ctx/128K out);terra=日常均衡;
-        # luna=快而省。价位在 2026-07-30 降过一轮(terra -20%、luna -80%,
-        # sol 未变)——型号 id 不受影响,这里不复述具体数字,理由同 deepseek
-        # 那条注释:没有一手定价页确认前不改会影响路由的 cost_in/cost_out。
-        # 2026-09-06:REASONING 升到 gpt-6-astra。此前它只进了 registry 目录、
-        # 没进这张表 —— 而**选型号只读这张表**(select_model_by_complexity),
-        # 目录里的 models 列表从不参与选型。于是"加了一个最强的型号"和"没加"
-        # 在运行时是同一件事,连为它写的 ResponsesAdapter 都一次都不会被触发。
-        #
-        # 只给 REASONING,不给 AGENT_CONTROL / CODING:它的工具调用**必须走
-        # Responses**(MODEL_QUIRKS),而那条传输没有逐字流式。推理那一格本来就
-        # 少有逐字体感需求,工具重的那几格换过去会让每一轮都变成"一次性出现"。
-        TaskType.REASONING: "gpt-6-astra",
-        TaskType.FAST_RESPONSE: "gpt-5.6-luna",
-        TaskType.CODING: "gpt-5.6",
-        TaskType.CREATIVE: "gpt-5.6",
-        TaskType.ANALYSIS: "gpt-5.6",
-        TaskType.PLANNING: "gpt-5.6",
-        TaskType.AGENT_CONTROL: "gpt-5.6",
-        TaskType.GENERAL: "gpt-5.6-terra",
+        # astra 只给推理那一格:输出价是 sol 的 4 倍
+        TaskType.REASONING: "gpt-6.3-astra",
+        TaskType.FAST_RESPONSE: "gpt-6-luna",
+        TaskType.CODING: "gpt-6.2-sol",
+        TaskType.CREATIVE: "gpt-6.2-sol",
+        TaskType.ANALYSIS: "gpt-6.2-sol",
+        TaskType.PLANNING: "gpt-6.2-sol",
+        TaskType.AGENT_CONTROL: "gpt-6.2-sol",
+        TaskType.GENERAL: "gpt-6.1-terra",
     },
     "anthropic": {
-        # 2026-09-29:opus-5 → opus-5-5、sonnet-5 → sonnet-5-5。**选型号只读这张表**,
-        # 只改登记表的 models 目录,运行时等于没加。
-        TaskType.REASONING: "claude-opus-5-5",
-        # FAST_RESPONSE 用 haiku:它本来就是这一档的型号,而在此之前它只躺在
-        # 目录里、一格也没占,等于登记了却永远选不到。
-        TaskType.FAST_RESPONSE: "claude-haiku-4-5-20251001",
-        TaskType.CODING: "claude-sonnet-5-5",
-        TaskType.CREATIVE: "claude-opus-5-5",
-        TaskType.ANALYSIS: "claude-opus-5-5",
-        TaskType.PLANNING: "claude-opus-5-5",
-        TaskType.AGENT_CONTROL: "claude-sonnet-5-5",
-        TaskType.GENERAL: "claude-sonnet-5-5",
+        TaskType.REASONING: "claude-opus-5-6",
+        TaskType.FAST_RESPONSE: "claude-haiku-5-5",
+        TaskType.CODING: "claude-sonnet-5-6",
+        TaskType.CREATIVE: "claude-opus-5-6",
+        TaskType.ANALYSIS: "claude-opus-5-6",
+        TaskType.PLANNING: "claude-opus-5-6",
+        TaskType.AGENT_CONTROL: "claude-sonnet-5-6",
+        TaskType.GENERAL: "claude-sonnet-5-6",
     },
     "google": {
-        # 2026-09-06:全部从 gemini-3.5-flash 抬到 gemini-3.8-flash。
-        #
-        # 这一格修的是**两处权威说了两句不同的话**:registry 里 google 的
-        # default_model 早已是 gemini-3.8-flash,而这张表八格全钉在 3.5-flash,
-        # 于是路由器永远选 3.5 —— 目录里那个"默认"从来没生效过。
-        #
-        # 旁边原本还留着一句"Pro 上线后把 CODING/PLANNING/AGENT 升回去"。
-        # gemini-3.5-pro 早就在目录里了,那句话的条件满足过、没人回来改 ——
-        # 一条**过期的待办**留在注释里,比没有更糟。现在不留待办:3.5-pro
-        # 与 3.8-flash 谁更适合这几格,没有一手依据,就不凭感觉排;它留在
-        # FALLBACK_ONLY_MODELS 里,想用的人显式指名即可。
-        TaskType.REASONING: "gemini-3.8-flash",
+        TaskType.REASONING: "gemini-4-carbon",
         TaskType.FAST_RESPONSE: "gemini-3.8-flash",
-        TaskType.CODING: "gemini-3.8-flash",
-        TaskType.CREATIVE: "gemini-3.8-flash",
-        TaskType.ANALYSIS: "gemini-3.8-flash",
-        TaskType.PLANNING: "gemini-3.8-flash",
-        TaskType.AGENT_CONTROL: "gemini-3.8-flash",
-        TaskType.GENERAL: "gemini-3.8-flash",
+        TaskType.CODING: "gemini-4-hydrogen",
+        TaskType.CREATIVE: "gemini-4-hydrogen",
+        TaskType.ANALYSIS: "gemini-4-hydrogen",
+        TaskType.PLANNING: "gemini-4-hydrogen",
+        TaskType.AGENT_CONTROL: "gemini-4-hydrogen",
+        TaskType.GENERAL: "gemini-4-hydrogen",
     },
     "meta": {
-        # 2026-09-06:全部改回 muse-spark(现为 1.3)。**这一格改错过一次,而且是
-        # 被上游的一句错注释带错的**,过程记在这儿:
-        #
-        #   · 某一版把这里从 "muse-spark-1.1" 改成 Llama-4,理由写的是
-        #     「registry 注释已明确它并非真实模型」。
-        #   · 那句 registry 注释本身是错的 —— Muse Spark 一直是 Meta 真实的
-        #     **闭源 agentic 线**,只是和开源 Llama 不是一条线。
-        #   · 于是这一格从"指着一个被误判为假的真型号",变成"指着另一条产品线的
-        #     型号",而那条线的自家 API 后来还关停了。
-        #
-        # 一次错判被下游照抄,是这类错误最典型的传播方式。所以两边的注释都写长了:
-        # registry 那条讲清 Meta 有两条线,这条讲清它被带错过。
-        #
-        # 这一家只登记了一个型号,所以八个槽位同值。**仍然逐个写出来**而不是删掉
-        # 这一格:map 对每个 TaskType 都有值时消费方永远取 map 值、不落到
-        # default_model;删了这格反而是换一套语义,不是简化。
+        # wonder 的官方定位就是复杂、长时程的编码
         TaskType.REASONING: "muse-spark-1.3",
-        TaskType.FAST_RESPONSE: "muse-spark-1.3",
-        TaskType.CODING: "muse-spark-1.3",
+        TaskType.FAST_RESPONSE: "muse-ember-1.1",
+        TaskType.CODING: "muse-wonder-1.0",
         TaskType.CREATIVE: "muse-spark-1.3",
         TaskType.ANALYSIS: "muse-spark-1.3",
         TaskType.PLANNING: "muse-spark-1.3",
@@ -519,125 +455,117 @@ PROVIDER_MODEL_MAP: Dict[str, Dict[TaskType, str]] = {
         TaskType.GENERAL: "muse-spark-1.3",
     },
     "xai": {
-        # Grok 4.6(联网核实 2026-08-12 发布,多源交叉确认):同 4.5 的 V9 基座/1.5T
-        # 参数,靠后训练(SFT+RL)提升而非放大规模;500K 上下文,$2/M 输入 $6/M 输出。
-        # Artificial Analysis Intelligence Index 与 GPT-5.6 Sol 打平,是当前智能
-        # 前沿里最便宜的一档 —— 升为默认档,4.5 仍是有效型号,保留在 registry 里
-        # 作为该家自己的旧档回退(不是"已下线,不该出现"那种要清掉的幽灵)。
-        TaskType.REASONING: "grok-4.6",
-        TaskType.FAST_RESPONSE: "grok-4.6",
-        TaskType.CODING: "grok-4.6",
-        TaskType.CREATIVE: "grok-4.6",
-        TaskType.ANALYSIS: "grok-4.6",
-        TaskType.PLANNING: "grok-4.6",
-        TaskType.AGENT_CONTROL: "grok-4.6",
-        TaskType.GENERAL: "grok-4.6",
+        TaskType.REASONING: "grok-4.7",
+        TaskType.FAST_RESPONSE: "grok-4.7",
+        TaskType.CODING: "grok-4.7",
+        TaskType.CREATIVE: "grok-4.7",
+        TaskType.ANALYSIS: "grok-4.7",
+        TaskType.PLANNING: "grok-4.7",
+        TaskType.AGENT_CONTROL: "grok-4.7",
+        TaskType.GENERAL: "grok-4.7",
     },
     "mistral": {
-        TaskType.REASONING: "mistral-large-3",
-        TaskType.FAST_RESPONSE: "mistral-large-3",
-        TaskType.CODING: "mistral-large-3",
-        TaskType.CREATIVE: "mistral-large-3",
-        TaskType.ANALYSIS: "mistral-large-3",
-        TaskType.PLANNING: "mistral-large-3",
-        TaskType.AGENT_CONTROL: "mistral-large-3",
-        TaskType.GENERAL: "mistral-large-3",
+        TaskType.REASONING: "mistral-large-4",
+        TaskType.FAST_RESPONSE: "mistral-small-latest",
+        TaskType.CODING: "mistral-large-4",
+        TaskType.CREATIVE: "mistral-large-4",
+        TaskType.ANALYSIS: "mistral-large-4",
+        TaskType.PLANNING: "mistral-large-4",
+        TaskType.AGENT_CONTROL: "mistral-large-4",
+        TaskType.GENERAL: "mistral-large-4",
     },
     "deepseek": {
-        TaskType.REASONING: "deepseek-v4-pro",
-        TaskType.FAST_RESPONSE: "deepseek-v4-flash",
-        TaskType.CODING: "deepseek-v4-pro",
-        TaskType.CREATIVE: "deepseek-v4-pro",
-        TaskType.ANALYSIS: "deepseek-v4-pro",
-        TaskType.PLANNING: "deepseek-v4-pro",
-        TaskType.AGENT_CONTROL: "deepseek-v4-pro",
-        TaskType.GENERAL: "deepseek-v4-pro",
+        TaskType.REASONING: "deepseek-flash",
+        TaskType.FAST_RESPONSE: "deepseek-flash",
+        TaskType.CODING: "deepseek-flash",
+        TaskType.CREATIVE: "deepseek-flash",
+        TaskType.ANALYSIS: "deepseek-flash",
+        TaskType.PLANNING: "deepseek-flash",
+        TaskType.AGENT_CONTROL: "deepseek-flash",
+        TaskType.GENERAL: "deepseek-flash",
     },
     "qwen": {
-        TaskType.REASONING: "qwen3.8-max",
-        TaskType.CODING: "qwen3.8-coder",
-        TaskType.FAST_RESPONSE: "qwen-flash",
-        TaskType.GENERAL: "qwen3.8-max",
-        TaskType.ANALYSIS: "qwen3.8-max",
-        TaskType.PLANNING: "qwen3.8-max",
-        TaskType.AGENT_CONTROL: "qwen3.8-max",
+        TaskType.REASONING: "qwen4-max",
+        TaskType.FAST_RESPONSE: "qwen3.8-flash",
+        TaskType.CODING: "qwen4-max",
+        TaskType.CREATIVE: "qwen4-max",
+        TaskType.ANALYSIS: "qwen4-max",
+        TaskType.PLANNING: "qwen4-max",
+        TaskType.AGENT_CONTROL: "qwen4-max",
+        TaskType.GENERAL: "qwen4-max",
     },
     "zhipu": {
-        # 2026-08-27 版本上抬:重档 glm-5.2 → glm-5.3,快档 glm-5.1-flash →
-        # glm-5.3-flash。**只换型号,不重排这张表的形状** —— "哪一档该用哪一款"
-        # 是另一个判断(例如 5.3-flash 在多数榜上接近 5.3 而价格约为其 1/10,
-        # 值不值得让它接管重档),那需要实测,没有在这次顺手做掉。
-        TaskType.REASONING: "glm-5.3",
-        TaskType.GENERAL: "glm-5.3",
-        TaskType.ANALYSIS: "glm-5.3",
-        TaskType.CODING: "glm-5.3",
+        TaskType.REASONING: "glm-5.4",
         TaskType.FAST_RESPONSE: "glm-5.3-flash",
-        TaskType.CREATIVE: "glm-5.3",
-        TaskType.PLANNING: "glm-5.3",
+        TaskType.CODING: "glm-5.4",
+        TaskType.CREATIVE: "glm-5.4",
+        TaskType.ANALYSIS: "glm-5.4",
+        TaskType.PLANNING: "glm-5.4",
+        TaskType.AGENT_CONTROL: "glm-5.4",
+        TaskType.GENERAL: "glm-5.4",
     },
     "zhipu_coding": {
-        # 2026-09-06 补。这一家此前**在这张表里一格都没有** —— 上一轮把
-        # glm-5.3 / glm-5.3-flash 落进 registry 目录时漏了这一步,于是无论什么
-        # 任务都落到 default_model(glm-5.3),而 glm-5.3-flash 登记了却永远选不到。
-        #
-        # 与 zhipu 那一格同型号、同分工(重档 5.3、快档 5.3-flash):这是同一家的
-        # 编码专用端点,不是另一批模型,分工没有理由不一样。
-        TaskType.REASONING: "glm-5.3",
+        # 同一家的编码专用端点,不是另一批模型,分工与 zhipu 一样
+        TaskType.REASONING: "glm-5.4",
         TaskType.FAST_RESPONSE: "glm-5.3-flash",
-        TaskType.CODING: "glm-5.3",
-        TaskType.CREATIVE: "glm-5.3",
-        TaskType.ANALYSIS: "glm-5.3",
-        TaskType.PLANNING: "glm-5.3",
-        TaskType.AGENT_CONTROL: "glm-5.3",
-        TaskType.GENERAL: "glm-5.3",
+        TaskType.CODING: "glm-5.4",
+        TaskType.CREATIVE: "glm-5.4",
+        TaskType.ANALYSIS: "glm-5.4",
+        TaskType.PLANNING: "glm-5.4",
+        TaskType.AGENT_CONTROL: "glm-5.4",
+        TaskType.GENERAL: "glm-5.4",
     },
     "minimax": {
-        # 对齐 PROVIDER_REGISTRY['minimax'].models(大小写敏感的官方 id):
-        # 此前用小写 "minimax-m2.7"(registry 里根本没有此拼写)→ 请求即 404。
-        # 重档 MiniMax-M3(default),快档 MiniMax-M2.7。
-        TaskType.REASONING: "MiniMax-M3",
-        TaskType.FAST_RESPONSE: "MiniMax-M2.7",
-        TaskType.CODING: "MiniMax-M3",
-        TaskType.CREATIVE: "MiniMax-M3",
-        TaskType.ANALYSIS: "MiniMax-M3",
-        TaskType.PLANNING: "MiniMax-M3",
-        TaskType.AGENT_CONTROL: "MiniMax-M3",
-        TaskType.GENERAL: "MiniMax-M2.7",
+        # 型号名大小写敏感
+        TaskType.REASONING: "MiniMax-M4",
+        TaskType.FAST_RESPONSE: "MiniMax-M3.1-Flash",
+        TaskType.CODING: "MiniMax-M4",
+        TaskType.CREATIVE: "MiniMax-M4",
+        TaskType.ANALYSIS: "MiniMax-M4",
+        TaskType.PLANNING: "MiniMax-M4",
+        TaskType.AGENT_CONTROL: "MiniMax-M4",
+        TaskType.GENERAL: "MiniMax-M4",
     },
     "step": {
-        # 2026-09-29:step-5-preview(旗舰 agentic 推理,1M 上下文)接进推理、分析、规划、
-        # 智能体这四格 —— 都是"越强越值"的活;日常与编码仍用便宜的 flash。
-        TaskType.REASONING: "step-5-preview",
-        TaskType.FAST_RESPONSE: "step-3.7-turbo",
-        TaskType.CODING: "step-3.7-flash",
-        TaskType.CREATIVE: "step-3.7-flash",
-        TaskType.ANALYSIS: "step-5-preview",
-        TaskType.PLANNING: "step-5-preview",
-        TaskType.AGENT_CONTROL: "step-5-preview",
+        # 日常问答用便宜的 flash,其余用旗舰
+        TaskType.REASONING: "step-5",
+        TaskType.FAST_RESPONSE: "step-3.7-flash",
+        TaskType.CODING: "step-5",
+        TaskType.CREATIVE: "step-5",
+        TaskType.ANALYSIS: "step-5",
+        TaskType.PLANNING: "step-5",
+        TaskType.AGENT_CONTROL: "step-5",
         TaskType.GENERAL: "step-3.7-flash",
     },
     "mimo": {
-        TaskType.REASONING: "mimo-v2.5-pro",
-        TaskType.FAST_RESPONSE: "mimo-v2.5-lite",
-        TaskType.CODING: "mimo-v2.5-pro",
-        TaskType.CREATIVE: "mimo-v2.5-pro",
-        TaskType.ANALYSIS: "mimo-v2.5-pro",
-        TaskType.PLANNING: "mimo-v2.5-pro",
-        TaskType.AGENT_CONTROL: "mimo-v2.5-pro",
-        TaskType.GENERAL: "mimo-v2.5-pro",
+        TaskType.REASONING: "mimo-v2.6-pro",
+        TaskType.FAST_RESPONSE: "mimo-v2.6-flash",
+        TaskType.CODING: "mimo-v2.6-pro",
+        TaskType.CREATIVE: "mimo-v2.6-pro",
+        TaskType.ANALYSIS: "mimo-v2.6-pro",
+        TaskType.PLANNING: "mimo-v2.6-pro",
+        TaskType.AGENT_CONTROL: "mimo-v2.6-pro",
+        TaskType.GENERAL: "mimo-v2.6-pro",
     },
     "moonshot": {
-        # Kimi K2 系取代老 moonshot-v1-*:k2.6=最新最强(代码/agent);
-        # k2.5=原生多模态 256K 长上下文(2026-01 开源权重)。
-        TaskType.GENERAL: "kimi-k3",
-        TaskType.CODING: "kimi-k3",
-        TaskType.ANALYSIS: "kimi-k2.6",
-        TaskType.FAST_RESPONSE: "kimi-k2.6",
+        TaskType.REASONING: "kimi-k3.1-pro",
+        TaskType.FAST_RESPONSE: "kimi-k3.1-pro",
+        TaskType.CODING: "kimi-k3.1-pro",
+        TaskType.CREATIVE: "kimi-k3.1-pro",
+        TaskType.ANALYSIS: "kimi-k3.1-pro",
+        TaskType.PLANNING: "kimi-k3.1-pro",
+        TaskType.AGENT_CONTROL: "kimi-k3.1-pro",
+        TaskType.GENERAL: "kimi-k3.1-pro",
     },
     "agnes": {
-        # 免费全模态,默认走 2.5-flash;直连路径据此解析出具体模型串。
-        TaskType.FAST_RESPONSE: "agnes-2.5-flash",
-        TaskType.GENERAL: "agnes-2.5-flash",
+        TaskType.REASONING: "agnes-3.0-flash",
+        TaskType.FAST_RESPONSE: "agnes-3.0-flash",
+        TaskType.CODING: "agnes-3.0-flash",
+        TaskType.CREATIVE: "agnes-3.0-flash",
+        TaskType.ANALYSIS: "agnes-3.0-flash",
+        TaskType.PLANNING: "agnes-3.0-flash",
+        TaskType.AGENT_CONTROL: "agnes-3.0-flash",
+        TaskType.GENERAL: "agnes-3.0-flash",
     },
     "openrouter": {
         # 聚合器,"auto" 让 OpenRouter 自选底层模型。
@@ -650,8 +578,8 @@ PROVIDER_MODEL_MAP: Dict[str, Dict[TaskType, str]] = {
         TaskType.GENERAL: "sonar-pro",
     },
     "groq": {
-        TaskType.FAST_RESPONSE: "llama-3.3-70b-versatile",
-        TaskType.GENERAL: "llama-3.3-70b-versatile",
+        TaskType.FAST_RESPONSE: "openai/gpt-oss-20b",
+        TaskType.GENERAL: "openai/gpt-oss-120b",
     },
     "ollama": {
         TaskType.REASONING: "gemma4:12b",
@@ -820,7 +748,7 @@ ADAPTER_MAP = {
 # 全长在路由器文件里会把复杂度门顶红,而路由器该管的是「怎么选」不是「有哪些」。
 # 这里保留 re-export —— 仓库里既有的 `from core.multi_llm_router import
 # PROVIDER_REGISTRY` 全部照常可用,不制造一次无谓的全仓改名。
-from core.provider_registry import PROVIDER_REGISTRY  # noqa: E402  (模块级常量,位置随原表)
+from core.provider_registry import PROVIDER_REGISTRY, default_model  # noqa: E402  (模块级常量,位置随原表)
 
 # PR-515 / GAP-512-009: MultiLLMRouter is the MODEL SELECTION AUTHORITY
 # (distinct from CommandRouter's COMMAND_ORCHESTRATION_AUTHORITY).
@@ -1486,13 +1414,7 @@ class MultiLLMRouter:
            会被拒并留痕 —— 换过去只会在真发请求那一刻 404,而那时看到的是
            "这家怎么不回话",没人会想到是传输选错了。
         2. **这一轮要用工具,而这个型号的工具只在 Responses 上工作**
-           (目前只有 gpt-6-astra,判据在 provider_registry.MODEL_QUIRKS)。
-
-        为什么第 2 条不干脆让那些型号一律走 Responses:本仓的流式消费端是照 chat
-        的 delta 写的,Responses 的事件模型完全不同。不带工具的轮次走 chat 能拿到
-        流式,换过去就没有了 —— 为一个用不上的能力牺牲每一轮的体感,不划算。
-        第 1 条是用户自己权衡后点的名(他要的是 Responses 那套语义),所以照办,
-        但**每建一条都说一句它没有流式**,别让人以为是自己机器慢。
+           (GPT-6 系,判据在 provider_registry.MODEL_QUIRKS)。
 
         换路要**留痕**:传输换了却没人知道,排查时会对着错的那条路找问题。
         """
@@ -1572,8 +1494,7 @@ class MultiLLMRouter:
         if key not in self.adapters:
             self.adapters[key] = ResponsesAdapter(cfg)
             logger.info(
-                "为 %s 建了一条 Responses 传输(这一轮的型号是 %s)。注意这条路**没有流式** —— "
-                "回答会一次性出现,不是逐字。",
+                "为 %s 建了一条 Responses 传输(这一轮的型号是 %s)",
                 provider,
                 model,
             )
@@ -3534,7 +3455,7 @@ class MultiLLMRouter:
         if self.providers:
             first = next(iter(self.providers.values()))
             return first.default_model
-        return "gpt-4o"
+        return default_model("openai")
 
     def get_provider_status(self) -> list:
         """获取所有 Provider 状态（兼容 LLMManager 格式）"""

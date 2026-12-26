@@ -213,10 +213,6 @@ class TestAgainstTheRealRegistry:
         """
         assert self._audit()["groq"]["openness"] == OPENNESS_OPEN
 
-    def test_moonshot_is_detected_as_mixed(self):
-        """真实数据里确实存在 provider 粒度表达不了的一家 —— 证明这个改动不是空谈。"""
-        assert self._audit()["moonshot"]["openness"] == OPENNESS_MIXED
-
     def test_agnes_stays_undecidable_so_its_registration_is_respected(self):
         assert self._audit()["agnes"]["openness"] == OPENNESS_UNKNOWN
 

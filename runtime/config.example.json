@@ -5,19 +5,19 @@
   "providers": {
     "openai": {
       "enabled": true,
-      "model": "gpt-5.5"
+      "model": "gpt-6.2-sol"
     },
     "anthropic": {
       "enabled": false,
-      "model": "claude-opus-5-5"
+      "model": "claude-sonnet-5-6"
     },
     "gemini": {
       "enabled": false,
-      "model": "gemini-3.5-flash"
+      "model": "gemini-4-hydrogen"
     },
     "deepseek": {
       "enabled": false,
-      "model": "deepseek-v4-pro"
+      "model": "deepseek-flash"
     },
     "groq": {
       "enabled": false
@@ -27,23 +27,23 @@
     },
     "qwen": {
       "enabled": false,
-      "model": "qwen3.8-max"
+      "model": "qwen4-max"
     },
     "zhipu": {
       "enabled": false,
-      "model": "glm-5.3"
+      "model": "glm-5.4"
     },
     "minimax": {
       "enabled": false,
-      "model": "minimax-m2.7"
+      "model": "MiniMax-M4"
     },
     "step": {
       "enabled": false,
-      "model": "step-3.7-flash"
+      "model": "step-5"
     },
     "mimo": {
       "enabled": false,
-      "model": "mimo-v2.5-pro"
+      "model": "mimo-v2.6-pro"
     },
     "oneapi": {
       "enabled": false,
