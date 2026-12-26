@@ -152,6 +152,8 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 
 - 技能：`<数据目录>/skills/<名字>/SKILL.md`。平时只有一句介绍在模型眼前，要用时才给全文（`core/skill_md_loader.py`）。
 - MCP 服务器：`<数据目录>/mcp.json`，与 Claude Desktop / Cursor 同格式（`core/mcp_loader.py`）——本机的写 `command`，远程的写 `url`；也可走 `/api/v1/protocols/mcp/*`。
+- 智能家居：填上 Home Assistant 的地址和令牌，灯、窗帘、门锁、音箱等就进设备列表（`core/ha_bridge.py`；有哪些种类和动作见 `core/smart_home_tools.py`）。
+- 别的智能体来找它：MCP `/mcp`、A2A 1.0 `/a2a`，一家一把令牌，只能交代、看结果、叫停（`core/routes/outside.py`）。
 - 少用的内置工具不直接列给模型，它用 `tools__find` 按需取（`core/agent/toolbox.py`）。
 - 带 Python 处理函数的 `skill.json` 包仍可用（`core/skill_loader.py`）。
 
