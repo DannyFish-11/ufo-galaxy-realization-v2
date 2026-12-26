@@ -2134,7 +2134,7 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 - 有 5 组测试拿已删的转换器造数据、测的是别的东西,都留着,改用 `tests/provider_inventory.py`。
   其中一条(`test_47`)调的方法早就不存在,一直静默跳过,现在真的在跑。
 
-随后按所有者的答复(2026-12-27)删掉 `core/task_graph.py`(1110 行,没有入口能走到)和只给它用的转换函数、事件格式、测试。
+随后按所有者的答复(2026-12-26)删掉 `core/task_graph.py`(1110 行,没有入口能走到)和只给它用的转换函数、事件格式、测试。
 真正在排任务先后的是 `core/orchestrator_engine.py` 的 `DAGScheduler`;它原来被登记成「旧兼容」,一并改对。
 任务状态记录 `core/task_graph_runtime.py` 是在用的,不动。
 
@@ -2150,6 +2150,7 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 | 面板：拓扑/可观测视图没搬进面板 | `PANEL_SURFACE_CONVERGENCE.md`「未做」 | 属于面板设计 |
 | 自我改进总闸默认关闭 | `GALAXY_META_RSI=off` | 由仓库所有者决定 |
 | 自我改进循环没有自动触发 | 实跑 2026-12-26：手动能走完一圈（真实任务记录 → 回归用例 → 隔离区跑测试 → 裁决 → 生效）；运行中的系统没有任何地方调用它，生成的回归用例只有 `scripts/run_agent_eval.py` 会读，改提示词的提案要人写 | 要不要让它空闲时自己跑，由仓库所有者决定 |
+| RSI 接口空位（`core/meta/supply.py` 的 `RSI_API_SLOT`）还空着，填了也没人用 | 元层的独立通道 `meta_llm_router()` 只有状态页会叫；没有一个算子会去请模型写提案。2026-12-26 查外面：形状已定的专用接口是 Google AlphaEvolve（Discovery Engine `v1alpha` 的 `alphaEvolveExperiments`，判分在自己这边）；专门为自我改进训练、权重公开的是 Frontis-MA1 35B（非商用许可）；开源循环 GEPA 0.1.4、OpenEvolve 0.4.2 在这里用顶替模型跑通过 | 选哪家、花不花钱，由仓库所有者决定 |
 | 未接线 / 不可达：删还是接 | 2026-12-26 删掉重复的 117 个、再删 11 个和 `core/task_graph.py` 那一套之后还剩 206 个函数（安卓以外 102 个：随对象走的小助手、要接 7、产品决定 4）；9 月清点时是 755 条 + 3 个模块，下面的分布是那时的，最新名单在下述文档末尾的生成段。**按用途说它们是干什么的**见 `docs/UNWIRED_CODE_INVENTORY.md` 第 2 节；**安卓以外 672 条每条该放在哪里**见第 7 节（接上 215、挂出来 134、删掉 170、随对象走 91、测试钩子 50、框架回调 4、产品决定 8；数据在 `config/unwired_placement.json`，`tests/test_unwired_placement.py` 守着它与清单对账）。逐条核对时新确认两处「看得见但不生效」：`PUT /api/v1/security/policy` 改的零信任规则表没有执行方；系统资源表有人读、没人登记 | 所有者要求先弄清楚再动；整块的旧代码已按所有者 2026-12-23 的答复删掉；剩下这些是活文件里的零散函数，还没逐条动 |
 | 只在 Windows 上出现的几项 | 逐项查证见 6.9。托盘（图标等菜单数）和 Podman（引擎不通时不拉虚机）已修；`PyAudioWPatch`、Ollama 冷启动 Phase 0 是设计如此；仍需要真机的是：托盘 / 启动各段**到底慢多少**、面板圆角在 Windows 上的实际观感 | 这里是 Linux，复现不了；每一项屏幕上都已经说出原因和怎么办，没有静默 |
 | 第一次对话仍要现 import 一百多个模块 | Linux 上约 0.3 秒，Windows 杀软逐个扫时会更长 | 启动时预热的收益有限，且要维护一份模块清单；没做 |
