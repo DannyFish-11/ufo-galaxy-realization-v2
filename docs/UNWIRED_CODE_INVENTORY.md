@@ -256,27 +256,27 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 <!-- BEGIN GENERATED: scripts/unwired_inventory.py --write -->
 
-未接线公开能力 **209** 条，分布在 **115** 个文件。
+未接线公开能力 **206** 条，分布在 **114** 个文件。
 
 | 维度 | 数 |
 |---|---|
-| 类方法 / 模块函数 | 149 / 60 |
-| 只有测试在引用（写了、测了、没接） | 159 |
+| 类方法 / 模块函数 | 148 / 58 |
+| 只有测试在引用（写了、测了、没接） | 156 |
 | 全仓连测试都没引用 | 50 |
-| 所在模块本身从入口不可达 | 1 |
+| 所在模块本身从入口不可达 | 0 |
 
 ### 按名字表明的角色
 
 | 角色 | 合计 | 其中只有测试引用 | 其中连测试都没有 |
 |---|---|---|---|
 | 测试复位钩子 | 5 | 5 | 0 |
-| 序列化/转换 | 13 | 7 | 6 |
+| 序列化/转换 | 12 | 6 | 6 |
 | 事件回调 | 3 | 3 | 0 |
 | 判定谓词 | 51 | 44 | 7 |
 | 只读查询 | 36 | 31 | 5 |
-| 计算/构造 | 22 | 20 | 2 |
+| 计算/构造 | 21 | 19 | 2 |
 | 动作/变更 | 77 | 47 | 30 |
-| 其他 | 2 | 2 | 0 |
+| 其他 | 1 | 1 | 0 |
 
 ### 按用途
 
@@ -284,15 +284,15 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 |---|---|---|---|---|
 | 节点服务里的方法 | 12 | 0 | 12 | 4 |
 | 安卓协作的契约、治理与对账层 | 52 | 47 | 5 | 30 |
-| 持久化、重启恢复与断点续跑 | 14 | 14 | 0 | 3 |
-| 指标、可观测与审计记录 | 7 | 7 | 0 | 6 |
+| 持久化、重启恢复与断点续跑 | 13 | 13 | 0 | 3 |
+| 指标、可观测与审计记录 | 6 | 6 | 0 | 6 |
 | 架构治理：权威声明、边界断言与自检 | 11 | 10 | 1 | 6 |
 | 多设备编组、协同网络与拓扑 | 21 | 15 | 6 | 14 |
 | 设备与节点：注册、发现、连接、通信、传输 | 23 | 12 | 11 | 10 |
 | 能力、模型与执行路由 | 22 | 16 | 6 | 13 |
 | 智能体、认知与记忆 | 23 | 19 | 4 | 13 |
 | 语音、桌面在场与感知 | 9 | 9 | 0 | 7 |
-| 配置、启动、安全、扩展与通用基础件 | 15 | 10 | 5 | 9 |
+| 配置、启动、安全、扩展与通用基础件 | 14 | 9 | 5 | 8 |
 
 ### 每个函数放在哪里（安卓部分按所有者安排暂缓，不在其列）
 
@@ -302,27 +302,27 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 |---|---|---|
 | 接上（`wire`） | 24 | 该有人调它：写明调用点（文件、第几行附近、在做什么的时候） |
 | 挂出来（`surface`） | 0 | 该有人读它：写明挂到哪个端点 / 面板 / 诊断输出 |
-| 删掉（`delete`） | 2 | 已被别的实现取代或根本没有用途：写明被什么取代 |
-| 随对象走（`object`） | 127 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
+| 删掉（`delete`） | 0 | 已被别的实现取代或根本没有用途：写明被什么取代 |
+| 随对象走（`object`） | 126 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
 | 测试钩子（`testhook`） | 0 | 只为测试或断言存在（复位、注入、不变量断言），不该进生产路径 |
 | 框架回调（`framework`） | 0 | 由第三方框架按名字回调（zeroconf、asyncio），清单误报 |
 | 产品决定（`product`） | 4 | 接不接是功能取舍，不是技术问题：等所有者定 |
-| 合计 | 157 | |
+| 合计 | 154 | |
 
 按用途 × 去处：
 
 | 用途 | 接上 | 挂出来 | 删掉 | 随对象走 | 测试钩子 | 框架回调 | 产品决定 | 合计 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | 节点服务里的方法 | 0 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
-| 持久化、重启恢复与断点续跑 | 12 | 0 | 1 | 1 | 0 | 0 | 0 | 14 |
-| 指标、可观测与审计记录 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
+| 持久化、重启恢复与断点续跑 | 12 | 0 | 0 | 1 | 0 | 0 | 0 | 13 |
+| 指标、可观测与审计记录 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | 架构治理：权威声明、边界断言与自检 | 0 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
 | 多设备编组、协同网络与拓扑 | 6 | 0 | 0 | 13 | 0 | 0 | 2 | 21 |
 | 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 0 | 16 | 0 | 0 | 1 | 23 |
 | 能力、模型与执行路由 | 0 | 0 | 0 | 22 | 0 | 0 | 0 | 22 |
 | 智能体、认知与记忆 | 0 | 0 | 0 | 23 | 0 | 0 | 0 | 23 |
 | 语音、桌面在场与感知 | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 9 |
-| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 1 | 14 | 0 | 0 | 0 | 15 |
+| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
 
 <details><summary>接上（wire）— 24 条</summary>
 
@@ -338,16 +338,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>删掉（delete）— 2 条</summary>
-
-- `core/task_graph.py`
-  - `compile_subtasks_to_graph`：只有已删掉的 compile_and_run_dag / submit_dag_task 调过它；在跑的任务拆分排序是 core/orchestrator_engine.py 的 DAGScheduler。整块 core/task_graph.py 留还是删，等所有者定
-- `core/task_graph_runtime.py`
-  - `project_workflow_to_graph`：同 core/task_graph.py，一起定
-
-</details>
-
-<details><summary>随对象走（object）— 127 条</summary>
+<details><summary>随对象走（object）— 126 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer`：send() 已按需临时建连；长连接没有读循环，主动连局域网里所有 _galaxy 广播方也不是该默认做的事
@@ -409,7 +400,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ExecutionEvent.projection_summary`：ExecutionEvent 自带的摘要；/api/v1/observability/execution/* 返回事件时按需调用
 - `core/execution_observability/executor_level.py`
   - `ExecutorLevel.from_win_exec_level`：枚举换算；构造执行事件时用
-- `core/execution_observability/trace_schema.py` — `TraceCorrelation.from_e2e_context`、`TraceCorrelation.from_task_graph`：TraceCorrelation 的构造器；从任务图出事件时用（随 normalize_task_graph_result 一起接）
+- `core/execution_observability/trace_schema.py`
+  - `TraceCorrelation.from_e2e_context`：TraceCorrelation 的构造器；从编排上下文出事件时用
 - `core/huggingface_model_manager.py` — `HuggingFaceModelManager.download_llm`、`HuggingFaceModelManager.download_vlm`、`HuggingFaceModelManager.download_asr`、`HuggingFaceModelManager.download_embedding`：按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重
 - `core/mesh/body_mesh_registry.py`
   - `BodyEntry.has_role`：条目自带判定；core/routes/panel.py 等读 BodyEntry 的地方按角色筛选时用
@@ -525,18 +517,18 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | `core/delegated_*` | 6 | 2 |
 | `core/device_*` | 6 | 4 |
 | `core/capability_*` | 4 | 4 |
-| `core/execution_observability/` | 4 | 3 |
 | `core/nodes/` | 4 | 1 |
-| `core/task_*` | 4 | 3 |
 | `core/canonical_*` | 3 | 2 |
 | `core/continuum/` | 3 | 2 |
 | `core/control_plane/` | 3 | 2 |
+| `core/execution_observability/` | 3 | 3 |
 | `core/multimodal/` | 3 | 1 |
 | `core/orchestration/` | 3 | 2 |
 | `nodes/Node_43_MAVLink/` | 3 | 1 |
 | `core/capability_runtime/` | 2 | 2 |
 | `core/cross_device_policy/` | 2 | 1 |
 | `core/presence/` | 2 | 1 |
+| `core/task_*` | 2 | 2 |
 | `core/adapters/` | 1 | 1 |
 | `core/agent/` | 1 | 1 |
 | `core/cross_*` | 1 | 1 |
@@ -558,7 +550,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 |---|---|
 | `core.delegated_runtime_dispatch_intent` | 1114 |
 | `core.fusion_entry_adapter` | 252 |
-| `core.task_graph` | 1110 |
 
 ### 逐文件清单
 
@@ -673,7 +664,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>持久化、重启恢复与断点续跑 — 14 条</summary>
+<details><summary>持久化、重启恢复与断点续跑 — 13 条</summary>
 
 - `core/delegated_flow_recovery_coordinator.py`
   - `decide_recovery` T — Convenience wrapper: decide recovery action for *flow_id*.
@@ -691,11 +682,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `coordinate_v2_restart_recovery` T — Convenience wrapper: decide continuity after a V2 restart.
 - `core/task_graph_runtime.py`
   - `TaskGraphRuntime.register_fanout` T — Register a multi-target fanout from one parent to multiple children.
-  - `project_workflow_to_graph` T — Project a workflow execution record dict onto the task graph runtime.
 
 </details>
 
-<details><summary>指标、可观测与审计记录 — 7 条</summary>
+<details><summary>指标、可观测与审计记录 — 6 条</summary>
 
 - `core/execution_observability/event_schema.py`
   - `ExecutionEvent.projection_summary` T — Return a compact summary suitable for Status Board / Manifest consumers.
@@ -703,7 +693,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ExecutorLevel.from_win_exec_level` T — Convert a ``WinExecLevel`` enum value (or its string repr).
 - `core/execution_observability/trace_schema.py`
   - `TraceCorrelation.from_e2e_context` T — Normalise trace fields from ``core/e2e_orchestrator.py`` context dicts.
-  - `TraceCorrelation.from_task_graph` T — Normalise from a :class:`~core.task_graph.TaskGraph` instance.
 - `core/operator_execution_observability_surface.py`
   - `OperatorExecutionEvidenceEntry.requires_operator_attention` T — True iff operator intervention or review is indicated.
 - `core/slo_metrics.py`
@@ -915,7 +904,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>配置、启动、安全、扩展与通用基础件 — 15 条</summary>
+<details><summary>配置、启动、安全、扩展与通用基础件 — 14 条</summary>
 
 - `core/canonical_task.py`
   - `CanonicalTaskRuntime.list_allocation_records` T — Return per-task allocation truth records for operator/runtime surfaces.
@@ -923,8 +912,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ConfigService.is_provider_ready` T — Return ``True`` if *provider* is enabled and has an API key.
 - `core/reliability_contract/retry_policy.py`
   - `RetryPolicy.has_retries` T — Return ``True`` if this policy defines more than one attempt.
-- `core/task_graph.py`
-  - `compile_subtasks_to_graph` T — Compile a list of :class:`~core.schemas.orchestration.SubTask` objects
 - `core/unified/command_envelope.py`
   - `CommandEnvelope.make_cancel` T — Create a CANCEL envelope targeting *task_id*.
   - `CommandEnvelope.make_interrupt` T — Create an INTERRUPT envelope targeting *task_id*.

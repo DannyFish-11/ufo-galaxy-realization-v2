@@ -204,33 +204,8 @@ contributors** and must use the runtime API:
 
 | Role | Allowed | Forbidden |
 |---|---|---|
-| Graph contributor | `register_node()`, `register_envelope()`, `project_workflow()`, `register_retry()`, `register_fallback()`, `register_fanout()`, `register_fanin()` | Direct node state mutation outside the runtime API |
+| Graph contributor | `register_node()`, `register_envelope()`, `register_retry()`, `register_fallback()`, `register_fanout()`, `register_fanin()` | Direct node state mutation outside the runtime API |
 | Legacy facade | Acting as a local coordinator for their own internal steps | Claiming system-level execution authority |
-
-### Projection example
-
-```python
-from core.task_graph_runtime import (
-    get_task_graph_runtime,
-    project_workflow_to_graph,
-    WorkflowContributorKind,
-)
-
-rt = get_task_graph_runtime()
-project_workflow_to_graph(
-    {
-        "trace_id": "trace_xyz",
-        "session_id": "sess_1",
-        "contributor": "galaxy_orchestrator",
-        "node_statuses": {
-            "step_0": "completed",
-            "step_1": "running",
-            "step_2": "queued",
-        },
-    },
-    rt,
-)
-```
 
 ---
 

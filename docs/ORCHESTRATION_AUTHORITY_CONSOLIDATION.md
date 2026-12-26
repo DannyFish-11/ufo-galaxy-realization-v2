@@ -61,11 +61,10 @@ DesktopPresenceRuntime.handle_request()         ← AUTHORITATIVE_ENTRYPOINT
             • Closes planning → DAG → execution loop
             • Contains LEGACY_ORCHESTRATOR_PATHS registry and warn_legacy_path()
             │
-            └─► TaskGraph.execute()              ← DAG_EXECUTION_ENGINE
-                    core/task_graph.py
-                    • Lower-level, reusable DAG execution engine
-                    • Supports parallel nodes, retry, partial rollback
-                    • NOT a replacement for DAGScheduler in orchestrator_engine.py
+            └─► DAGScheduler                     ← DAG_EXECUTION_ENGINE
+                    core/orchestrator_engine.py
+                    • Orders the SubTasks of a split goal, starts each when its prerequisites finish
+                    • Hands failures to core/dag_evolver.py
 ```
 
 ---
@@ -76,7 +75,7 @@ DesktopPresenceRuntime.handle_request()         ← AUTHORITATIVE_ENTRYPOINT
 |---|---|---|---|
 | `AUTHORITATIVE_ENTRYPOINT` | `authoritative_entrypoint` | `core.desktop_presence_runtime` | ✅ |
 | `EXECUTION_RUNTIME_DELEGATE` | `execution_runtime_delegate` | `core.constellation_runtime` | ✅ |
-| `DAG_EXECUTION_ENGINE` | `dag_execution_engine` | `core.task_graph` | ✅ |
+| `DAG_EXECUTION_ENGINE` | `dag_execution_engine` | `core.orchestrator_engine` | ✅ |
 | `ORCHESTRATION_COORDINATOR` | `orchestration_coordinator` | `core.e2e_orchestrator` | ✅ |
 | `LEGACY_COMPATIBILITY` | `legacy_compatibility` | Various (see §4) | ✅ (compat only) |
 | `DEPRECATED` | `deprecated` | Various (see §4) | ❌ |
@@ -146,7 +145,7 @@ from core.orchestration_authority import classify_module
 
 classify_module("core.desktop_presence_runtime")   # AUTHORITATIVE_ENTRYPOINT
 classify_module("core.constellation_runtime")      # EXECUTION_RUNTIME_DELEGATE
-classify_module("core.task_graph")                 # DAG_EXECUTION_ENGINE
+classify_module("core.orchestrator_engine")          # DAG_EXECUTION_ENGINE
 classify_module("core.e2e_orchestrator")           # ORCHESTRATION_COORDINATOR
 classify_module("nodes.Node_110_SmartOrchestrator.server")  # LEGACY_COMPATIBILITY
 classify_module("nodes.Node_50_Transformer.task_orchestrator")  # DEPRECATED
@@ -216,19 +215,12 @@ annotated_envelope = attach_authority_to_envelope_summary(
 
 ---
 
-## 6. Role of TaskGraph
+## 6. Role of the DAG engine
 
-`core/task_graph.py` (`TaskGraph`) is a **lower-level, reusable DAG execution
-engine**.  Key design notes:
-
-* It is **not** a replacement for `core/orchestrator_engine.py`'s `DAGScheduler`,
-  which operates on LLM-driven `SubTask` decompositions.
-* It is consumed internally by `ConstellationRuntime` and `E2EOrchestrator`
-  for multi-device task graphs.
-* New code that needs DAG execution should call it via `ConstellationRuntime`
-  or `e2e_orchestrator.compile_and_run_dag()` — not directly.
-* Its authority role is `DAG_EXECUTION_ENGINE` — a subordinate layer, not a
-  top-level entrypoint.
+`core/orchestrator_engine.py` (`DAGScheduler`) orders the subtasks of a split goal.  It is used by
+`ConstellationRuntime` and `core/task_plan.py`, is a subordinate layer (`DAG_EXECUTION_ENGINE`), and is
+not a top-level entrypoint.  The unused second engine, `core/task_graph.py`, was deleted on 2026-12-27.
+`core/task_graph_runtime.py` is something else: the live record of task states.
 
 ---
 

@@ -72,7 +72,7 @@ The five planes and their module families:
 
 ### CONTROL_PLANE (V2 — orchestration and agent execution)
 Key modules: `core.openclawd`, `core.command_router`, `core.agent_factory`,
-`core.task_graph`, `core.api_routes`, `main`
+`core.orchestrator_engine`, `core.api_routes`, `main`
 
 - Owns task lifecycle from user request to command dispatch
 - OpenClawd is a large, real execution hub — not a shell

@@ -8,7 +8,7 @@ across the existing runtime / orchestration paths in Galaxy.
 This package does **not** replace or duplicate any existing observability
 infrastructure.  It provides stable, serialisable schemas that existing
 signal sources (``core/e2e_orchestrator.py``,
-``galaxy_gateway/orchestrator/task_orchestrator.py``, ``core/task_graph.py``,
+``galaxy_gateway/orchestrator/task_orchestrator.py``,
 ``core/windows_execution_arbiter.py``) can be normalised *into*, so that
 downstream consumers (RuntimeProjection, Status Board v2, Manifest stage) can
 read a consistent shape regardless of which orchestration path was active.

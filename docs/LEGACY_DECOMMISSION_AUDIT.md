@@ -83,7 +83,7 @@ distinguish the two use cases.
 |-------|-------|
 | **Kind** | Task Decomposer |
 | **Status** | RETIRED |
-| **Canonical replacement** | `core.task_graph.TaskGraph` |
+| **Canonical replacement** | `core.orchestrator_engine.DAGScheduler` |
 | **Conflict closed** | CONFLICT-009 |
 | **PR origin** | pre-PR-S6 |
 
@@ -94,7 +94,7 @@ by `TaskGraphRuntime`.  It was a parallel task-graph authority that could silent
 bypass the canonical pipeline.
 
 **Migration path:**
-Use `core.task_graph.TaskGraph` for all task decomposition.
+Use `core.orchestrator_engine.DAGScheduler` for all task decomposition.
 
 ---
 
@@ -104,7 +104,7 @@ Use `core.task_graph.TaskGraph` for all task decomposition.
 |-------|-------|
 | **Kind** | Task Decomposer |
 | **Status** | RETIRED |
-| **Canonical replacement** | `core.task_graph.TaskGraph` |
+| **Canonical replacement** | `core.orchestrator_engine.DAGScheduler` |
 | **Conflict closed** | CONFLICT-009 |
 | **PR origin** | pre-PR-S6 |
 
@@ -144,7 +144,7 @@ authority in PR-516.
 |-------|-------|
 | **Kind** | Dispatch Authority |
 | **Status** | RETIRED |
-| **Canonical replacement** | `core.task_graph.TaskGraph` |
+| **Canonical replacement** | `core.orchestrator_engine.DAGScheduler` |
 | **Conflict closed** | — |
 | **PR origin** | pre-PR-S6 |
 | **Previously demoted in** | PR-S6 |
@@ -261,7 +261,7 @@ retired paths from silently regaining control:
 | Sentinel | Purpose |
 |----------|---------|
 | `CANONICAL_CAPABILITY_SOURCE_POLICY` | All executor-readiness queries → CapabilityAssimilationLayer |
-| `CANONICAL_DECOMPOSITION_PATH_POLICY` | All task decomposition → core.task_graph.TaskGraph |
+| `CANONICAL_DECOMPOSITION_PATH_POLICY` | All task decomposition → core.orchestrator_engine.DAGScheduler |
 | `CANONICAL_PROJECTION_CONTRACT_POLICY` | All projection enrichment → ProjectionSurfaceBridge |
 | `NO_PARALLEL_DISPATCH_AUTHORITY_POLICY` | All dispatch → CommandRouter.route_envelope() |
 | `DECOMMISSION_NON_REGRESSION_POLICY` | Tests must assert retired paths are in catalog |

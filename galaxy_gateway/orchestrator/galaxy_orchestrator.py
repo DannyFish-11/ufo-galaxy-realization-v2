@@ -49,8 +49,7 @@ GALAXY_ORCHESTRATOR_FACADE_AUTHORITY: str = "GALAXY_ORCHESTRATOR_FACADE_V1"
 # ---------------------------------------------------------------------------
 
 #: Affirms that GalaxyOrchestrator is a task graph contributor.
-#: Its execution results are projected onto the unified TaskGraphRuntime via
-#: ``core.task_graph_runtime.project_workflow_to_graph``.
+#: Its execution results are registered on the unified TaskGraphRuntime.
 GALAXY_ORCHESTRATOR_GRAPH_CONTRIBUTOR: str = "GALAXY_ORCHESTRATOR_GRAPH_CONTRIBUTOR_V1"
 
 # ---------------------------------------------------------------------------

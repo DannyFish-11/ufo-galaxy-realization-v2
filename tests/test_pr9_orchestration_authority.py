@@ -273,10 +273,10 @@ class TestClassifyModule:
 
         assert classify_module("core.constellation_runtime") == AuthorityRole.EXECUTION_RUNTIME_DELEGATE
 
-    def test_task_graph(self):
+    def test_the_dag_engine_is_the_one_that_runs(self):
         from core.orchestration_authority import AuthorityRole, classify_module
 
-        assert classify_module("core.task_graph") == AuthorityRole.DAG_EXECUTION_ENGINE
+        assert classify_module("core.orchestrator_engine") == AuthorityRole.DAG_EXECUTION_ENGINE
 
     def test_e2e_orchestrator(self):
         from core.orchestration_authority import AuthorityRole, classify_module
@@ -304,11 +304,6 @@ class TestClassifyModule:
         from core.orchestration_authority import AuthorityRole, classify_module
 
         assert classify_module("galaxy_gateway.orchestrator.task_orchestrator") == AuthorityRole.LEGACY_COMPATIBILITY
-
-    def test_orchestrator_engine(self):
-        from core.orchestration_authority import AuthorityRole, classify_module
-
-        assert classify_module("core.orchestrator_engine") == AuthorityRole.LEGACY_COMPATIBILITY
 
     def test_unknown_module(self):
         from core.orchestration_authority import AuthorityRole, classify_module
@@ -515,7 +510,7 @@ class TestAuthoritySummary:
         from core.orchestration_authority import summarise_authority
 
         summary = summarise_authority(
-            "core.task_graph",
+            "core.orchestrator_engine",
             extra={"dag_size": 5, "custom_key": "custom_value"},
         )
         d = summary.to_dict()
@@ -590,7 +585,7 @@ class TestAttachAuthorityToEvent:
         from core.orchestration_authority import attach_authority_to_event
 
         event = {"trace_id": "t1", "executor_level": "uia"}
-        result = attach_authority_to_event(event, source_module="core.task_graph")
+        result = attach_authority_to_event(event, source_module="core.orchestrator_engine")
         assert result["trace_id"] == "t1"
         assert result["executor_level"] == "uia"
 
@@ -644,7 +639,7 @@ class TestAttachAuthorityToEnvelopeSummary:
         from core.orchestration_authority import attach_authority_to_envelope_summary
 
         es = {"trace_id": "t5", "role": "command"}
-        result = attach_authority_to_envelope_summary(es, source_module="core.task_graph")
+        result = attach_authority_to_envelope_summary(es, source_module="core.orchestrator_engine")
         assert result["trace_id"] == "t5"
         assert result["role"] == "command"
 
@@ -679,7 +674,7 @@ class TestResolveTraceAuthority:
         from core.orchestration_authority import resolve_trace_authority
 
         trace = {"trace_id": "trace_rt_003", "extra_field": "value"}
-        result = resolve_trace_authority(trace, source_module="core.task_graph")
+        result = resolve_trace_authority(trace, source_module="core.orchestrator_engine")
         assert result["trace_id"] == "trace_rt_003"
         assert result["extra_field"] == "value"
 
@@ -711,7 +706,7 @@ class TestEdgeCases:
     def test_summarise_authority_extra_none_not_in_dict(self):
         from core.orchestration_authority import summarise_authority
 
-        summary = summarise_authority("core.task_graph")
+        summary = summarise_authority("core.orchestrator_engine")
         d = summary.to_dict()
         assert "extra" not in d  # extra=None → not included
 

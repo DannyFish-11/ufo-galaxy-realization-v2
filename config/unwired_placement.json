@@ -242,7 +242,7 @@
   "core/execution_observability/trace_schema.py": {
    "*": [
     "object",
-    "TraceCorrelation 的构造器；从任务图出事件时用（随 normalize_task_graph_result 一起接）"
+    "TraceCorrelation 的构造器；从编排上下文出事件时用"
    ]
   },
   "core/flow_continuity_coordinator.py": {
@@ -473,20 +473,10 @@
     "上下文变量访问器：HTTP 请求自己的上下文里永远没有在途账单，挂成端点恒为 null；结清的账单已由 GET /api/v1/cost/tasks 给出"
    ]
   },
-  "core/task_graph.py": {
-   "compile_subtasks_to_graph": [
-    "delete",
-    "只有已删掉的 compile_and_run_dag / submit_dag_task 调过它；在跑的任务拆分排序是 core/orchestrator_engine.py 的 DAGScheduler。整块 core/task_graph.py 留还是删，等所有者定"
-   ]
-  },
   "core/task_graph_runtime.py": {
    "TaskGraphRuntime.register_fanout": [
     "object",
     "任务图的并行分支登记；现在并行派发走子任务链，图上只在要画扇出边时用"
-   ],
-   "project_workflow_to_graph": [
-    "delete",
-    "同 core/task_graph.py，一起定"
    ]
   },
   "core/unified/capability_resolver.py": {

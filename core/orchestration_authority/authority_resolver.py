@@ -71,7 +71,7 @@ _CLASSIFICATION_TABLE: List[Tuple[str, AuthorityRole]] = [
     # Execution runtime delegate
     ("core.constellation_runtime", AuthorityRole.EXECUTION_RUNTIME_DELEGATE),
     # DAG execution engine
-    ("core.task_graph", AuthorityRole.DAG_EXECUTION_ENGINE),
+    ("core.orchestrator_engine", AuthorityRole.DAG_EXECUTION_ENGINE),
     # Orchestration coordinator
     ("core.e2e_orchestrator", AuthorityRole.ORCHESTRATION_COORDINATOR),
     # Orchestration coordinator (legacy multi-device entry)
@@ -83,7 +83,6 @@ _CLASSIFICATION_TABLE: List[Tuple[str, AuthorityRole]] = [
     ("nodes.Node_50_Transformer", AuthorityRole.DEPRECATED),
     ("galaxy_gateway.orchestrator.task_orchestrator", AuthorityRole.LEGACY_COMPATIBILITY),
     ("galaxy_gateway.orchestrator", AuthorityRole.LEGACY_COMPATIBILITY),
-    ("core.orchestrator_engine", AuthorityRole.LEGACY_COMPATIBILITY),
 ]
 
 # Sort by length descending so longest prefix wins

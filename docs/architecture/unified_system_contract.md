@@ -35,7 +35,7 @@ User / UI / Android App / Dashboard
      │                │
      ▼                ▼
 ┌─────────┐    ┌──────────────┐
-│Capability│    │  Task Graph  │  core/task_graph.py
+│Capability│    │  Task Graph  │  core/orchestrator_engine.py
 │   Bus   │    │  (DAG exec)  │  galaxy_gateway/orchestrator/
 └────┬────┘    └──────┬───────┘
      │                │

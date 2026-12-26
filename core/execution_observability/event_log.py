@@ -3,8 +3,8 @@
 为什么要有它
 ------------
 ``/api/v1/observability/execution/recent-events`` 原先只把 ``GatewayTraceStore`` 的记录
-规范化成 :class:`ExecutionEvent`。而 ``normalizers`` 里另外三个规范化器——信封
-（``normalize_task_envelope``）、任务图（``normalize_task_graph_result``）、Windows 仲裁
+规范化成 :class:`ExecutionEvent`。而 ``normalizers`` 里另外两个规范化器——信封
+（``normalize_task_envelope``）、Windows 仲裁
 尝试（``normalize_arbiter_attempt``）——写好了却没有任何生产调用方：它们产出的事件没有
 地方可放，放了也没人读。
 

@@ -186,21 +186,6 @@ _register(
             "dispatch but should not be the primary new-code entrypoint."
         ),
     ),
-    # ── Additional paths identified in PR-9 review ────────────────────────
-    LegacyPathEntry(
-        module_path="core.orchestrator_engine",
-        status=LegacyPathStatus.LEGACY_COMPATIBILITY,
-        recommendation=(
-            "core.orchestrator_engine (DAGScheduler) is valid for LLM-driven "
-            "SubTask decomposition within ConstellationRuntime.  Do not call "
-            "it directly as a top-level request entrypoint."
-        ),
-        pr_guardrail_added="PR-9",
-        notes=(
-            "DAGScheduler — used internally by ConstellationRuntime for "
-            "LLM-driven decomposition.  Not a primary entrypoint."
-        ),
-    ),
 )
 
 # PR-3 convergence hardening: explicit fencing for known compat ingress shims.
@@ -1096,7 +1081,7 @@ _register(
             "MultiDeviceOrchestrator is a LEGACY COMPAT SUBCLASS of the already-demoted "
             "TaskOrchestrator (PR-7, PR-S5).  "
             "Canonical multi-device execution is:  "
-            "OpenClawd → CommandRouter → TaskEnvelope → TaskGraph (core.task_graph) → "
+            "OpenClawd → CommandRouter → TaskEnvelope → "
             "DeviceRouter.route_task.  "
             "New code must route directly through core.desktop_presence_runtime.get_desktop_presence_runtime() "
             "or DeviceRouter.route_task(), not through this class."
@@ -1300,9 +1285,9 @@ _register(
             ("nodes.Node_50_Transformer.task_orchestrator", "core.schemas.task_envelope.TaskEnvelope"),
             ("enhancements.clients.windows_client", "python main.py (electron/renderer/panel/ is the desktop surface)"),
             ("enhancements.clients.windows_client.run_ui", "python main.py"),
-            ("galaxy_gateway.task_router.TaskScheduler", "core.task_graph.TaskGraph"),
+            ("galaxy_gateway.task_router.TaskScheduler", "core.orchestrator_engine.DAGScheduler"),
             ("galaxy_gateway.task_router.TaskRouter", "DeviceRouter.route_task"),
-            ("galaxy_gateway.task_decomposer.TaskDecomposer", "core.task_graph.TaskGraph"),
+            ("galaxy_gateway.task_decomposer.TaskDecomposer", "core.orchestrator_engine.DAGScheduler"),
             ("galaxy_gateway.task_decomposer.IntelligentTaskPlanner", "core.desktop_presence_runtime"),
             (
                 "galaxy_gateway.capability_registry.GatewayCapabilityRegistry",

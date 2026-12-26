@@ -20,7 +20,6 @@ Those signals already existed in the code base — `trace_id`, `fallback_reason`
 |---|---|---|---|
 | `core/e2e_orchestrator.py` | `ctx["trace_id"]` | — | `ctx["mode"]` |
 | `galaxy_gateway/orchestrator/task_orchestrator.py` | `envelope.trace_id` | `attempt.fallback_reason` | `attempt.executor_level` |
-| `core/task_graph.py` | `graph.trace_id` | — | — |
 | `core/windows_execution_arbiter.py` | — | `attempt.fallback_reason` | `attempt.executor_level` |
 
 PR-7 introduces a **small, additive package** (`core/execution_observability/`)

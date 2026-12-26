@@ -18,16 +18,13 @@ Covered source paths
     ``TaskEnvelope`` / ``TaskOrchestrator`` trace fields and execution
     attempt log entries.
 
-* ``core/task_graph.py``
-    ``TaskGraph`` instances and their ``run()`` result dicts.
-
 * ``core/windows_execution_arbiter.py``
     ``WinExecAttempt`` dataclass entries from arbiter attempt logs.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from .event_schema import ExecutionEvent
 from .executor_level import ExecutorLevel
@@ -93,79 +90,6 @@ def normalize_task_envelope(
         tri_state_phase=raw.get("tri_state_phase") if raw else None,
         runtime_domain=raw.get("runtime_domain") if raw else None,
         message=message,
-    )
-
-
-# ---------------------------------------------------------------------------
-# task_graph normaliser
-# ---------------------------------------------------------------------------
-
-
-def normalize_task_graph_result(
-    result: Dict[str, Any],
-    *,
-    graph: Optional[Any] = None,
-    message: str = "",
-) -> ExecutionEvent:
-    """Build an :class:`ExecutionEvent` from a ``TaskGraph.run()`` result dict.
-
-    ``TaskGraph.run()`` returns a dict with at least::
-
-        {
-            "success": bool,
-            "done": [...],
-            "failed": [...],
-            "trace_id": str,
-            "graph_id": str,
-            "elapsed_ms": float,
-        }
-
-    Parameters
-    ----------
-    result:
-        Dict returned by ``TaskGraph.run()``.
-    graph:
-        Optionally pass the ``TaskGraph`` instance itself to enrich with
-        ``runtime_session_id`` when the result dict does not carry it.
-    message:
-        Optional human-readable annotation.
-    """
-    # Build trace — prefer data on the result dict, fall back to graph object
-    trace_data: Dict[str, Any] = {
-        "trace_id": result.get("trace_id") or "",
-        "runtime_session_id": result.get("runtime_session_id")
-        or (getattr(graph, "runtime_session_id", "") if graph else ""),
-        "task_id": result.get("graph_id") or (getattr(graph, "graph_id", None) if graph else None),
-    }
-    trace = TraceCorrelation.from_dict(trace_data)
-
-    failed_nodes: List[str] = result.get("failed") or []
-    fallback: Optional[FallbackContext] = None
-    if failed_nodes:
-        fallback = FallbackContext(
-            from_level=ExecutorLevel.ORCHESTRATOR,
-            reason=FallbackReason.PARTIAL_FAILURE,
-            raw_reason="partial_failure",
-            message=f"{len(failed_nodes)} node(s) failed: {', '.join(failed_nodes[:3])}",
-            metadata={"failed_nodes": failed_nodes},
-        )
-
-    return ExecutionEvent.build(
-        trace=trace,
-        executor_level=ExecutorLevel.ORCHESTRATOR,
-        fallback=fallback,
-        message=message
-        or (
-            "TaskGraph completed successfully"
-            if result.get("success")
-            else f"TaskGraph finished with {len(failed_nodes)} failure(s)"
-        ),
-        metadata={
-            "elapsed_ms": result.get("elapsed_ms"),
-            "done_count": len(result.get("done") or []),
-            "failed_count": len(failed_nodes),
-            "skipped_count": len(result.get("skipped") or []),
-        },
     )
 
 

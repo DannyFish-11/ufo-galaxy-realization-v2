@@ -151,20 +151,6 @@ class TestDispatchSpine:
 
 class TestOtherProducers:
     @pytest.mark.asyncio
-    async def test_task_graph_completion_becomes_an_execution_event(self):
-        from core.execution_observability.event_log import recent_execution_events
-        from core.task_graph import TaskGraph
-
-        graph = TaskGraph(trace_id="tr-graph", graph_id="g-obs")
-
-        async def _node(_node_obj, _ctx):
-            return {"ok": True}
-
-        graph.add_node("one step", node_id="n1", handler=_node)
-        await graph.execute()
-        assert any(e["origin"] == "task_graph" for e in recent_execution_events(10))
-
-    @pytest.mark.asyncio
     async def test_circuit_open_is_counted(self):
         from core.resilience.circuit_breaker import CircuitBreaker
         from core.resilience.metrics import get_resilience_metrics

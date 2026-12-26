@@ -22,7 +22,7 @@ This document maps every significant module in the Galaxy platform to its **cano
 | **Connection Management** | `core/unified/connection_manager.py` | `core/connection_manager.py` | `core/legacy_adapters/connection_manager_adapter.py` |
 | **LLM Routing** | `core/unified/llm_router.py` → `core/multi_llm_router.py` | `core/llm_manager.py` | `llm_manager.py` imports from `multi_llm_router.py` |
 | **Skill / Capability** | `core/skill_registry.py` + `core/skill_contract.py` | `core/skill_loader.py`, `core/mcp_loader.py` | loaders register into registry on load |
-| **Task Execution (DAG)** | `core/task_graph.py` + `core/e2e_orchestrator.py` | `core/orchestrator_engine.py`, legacy scheduler | orchestrators call `compile_and_run_dag()` |
+| **Task Execution (DAG)** | `core/orchestrator_engine.py` + `core/constellation_runtime.py` | — | `core/task_graph_runtime.py` keeps the record of task states |
 | **Task Lifecycle** | `core/task_lifecycle.py` | direct status updates in older handlers | `mark_running/mark_done/mark_failed` API |
 | **State / Event Bus** | `core/state_event_bus.py` | `integration/event_bus.py` | `_emit_lifecycle_event` bridges both |
 | **State Schema** | `core/unified/state_schema.py` | ad-hoc dicts in individual modules | modules import typed dataclasses from schema |

@@ -19,9 +19,6 @@ across the Galaxy system.  It enforces:
 
 Integration points
 ------------------
-* :mod:`core.task_graph` — call :meth:`GlobalArbiter.admit` before submitting a
-  new :class:`~core.task_graph.TaskGraph`; call :meth:`GlobalArbiter.release`
-  when the graph completes.
 * :mod:`core.e2e_orchestrator` — guarded by ``enable_global_arbiter`` feature
   flag (``config/feature_flags.yaml``).
 

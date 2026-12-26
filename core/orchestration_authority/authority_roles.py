@@ -21,8 +21,8 @@ Roles
 | EXECUTION_RUNTIME_DELEGATE  | core.constellation_runtime                     |
 |                             | (ConstellationRuntime)                         |
 +-----------------------------+------------------------------------------------+
-| DAG_EXECUTION_ENGINE        | core.task_graph                                |
-|                             | (TaskGraph)                                    |
+| DAG_EXECUTION_ENGINE        | core.orchestrator_engine                       |
+|                             | (DAGScheduler)                                 |
 +-----------------------------+------------------------------------------------+
 | ORCHESTRATION_COORDINATOR   | core.e2e_orchestrator                          |
 |                             | (process_wake_event)                           |
@@ -147,16 +147,13 @@ ROLE_CATALOG: Dict[AuthorityRole, Dict[str, Any]] = {
     AuthorityRole.DAG_EXECUTION_ENGINE: {
         "role": AuthorityRole.DAG_EXECUTION_ENGINE.value,
         "label": "DAG Execution Engine",
-        "canonical_module": "core.task_graph",
-        "canonical_class": "TaskGraph",
+        "canonical_module": "core.orchestrator_engine",
+        "canonical_class": "DAGScheduler",
         "canonical_factory": None,
         "description": (
-            "Lower-level, reusable dependency-graph execution engine.  Supports "
-            "parallel execution, per-node retry, partial rollback, and "
-            "trace_id / runtime_session_id propagation.  Explicitly NOT a "
-            "replacement for core.orchestrator_engine.DAGScheduler, which "
-            "operates on LLM-driven SubTask decompositions.  Consumed by both "
-            "ConstellationRuntime and E2EOrchestrator for multi-device tasks."
+            "Orders the SubTasks of a split goal by dependency, starts each one the moment its own "
+            "prerequisites are done, and hands failures to core.dag_evolver.  Used by "
+            "ConstellationRuntime and core.task_plan."
         ),
         "downstream_delegates": [],
         "pr_introduced": "PR-5",

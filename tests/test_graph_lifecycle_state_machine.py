@@ -21,7 +21,6 @@ Test groups
   K)  register_canonical_task() lifecycle mapping
   L)  register_canonical_task() idempotent (same task_id)
   M)  register_canonical_task() missing task_id auto-generates id
-  N)  project_workflow_to_graph status_map handles new states
   O)  GRAPH_RUNTIME_CONVERGENCE_AUTHORITY exported and correct
   P)  snapshot() total_retry_records / total_fallback_records fields
   Q)  Full lifecycle walk: admitted → planned → routed → dispatch → running → completed
@@ -50,7 +49,6 @@ from core.task_graph_runtime import (
     WorkflowContributorKind,
     envelope_to_graph_node,
     get_task_graph_runtime,
-    project_workflow_to_graph,
     reset_task_graph_runtime,
 )
 
@@ -508,60 +506,6 @@ def test_M01_register_canonical_task_no_task_id_auto_generates(caplog) -> None:
         node = rt.register_canonical_task(ct)
     assert node.task_id.startswith("ctask_")
     assert len(rt.all_nodes()) == 1
-
-
-# ===========================================================================
-# N) project_workflow_to_graph new state mappings
-# ===========================================================================
-
-
-def test_N01_project_workflow_admitted_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "admitted"}}, rt)
-    node = rt.get_node_by_task_id("n1")
-    assert node.state == GraphNodeState.ADMITTED
-
-
-def test_N02_project_workflow_planned_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "planned"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.PLANNED
-
-
-def test_N03_project_workflow_routed_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "routed"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.ROUTED
-
-
-def test_N04_project_workflow_partial_result_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "partial_result"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.PARTIAL_RESULT
-
-
-def test_N05_project_workflow_degraded_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "degraded"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.DEGRADED
-
-
-def test_N06_project_workflow_cancelled_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "cancelled"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.CANCELLED
-
-
-def test_N07_project_workflow_replayed_maps() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "replayed"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.REPLAYED
-
-
-def test_N08_project_workflow_dispatched_maps_to_dispatch() -> None:
-    rt = _fresh()
-    project_workflow_to_graph({"node_statuses": {"n1": "dispatched"}}, rt)
-    assert rt.get_node_by_task_id("n1").state == GraphNodeState.DISPATCH
 
 
 # ===========================================================================

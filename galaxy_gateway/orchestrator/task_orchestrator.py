@@ -90,7 +90,7 @@ class TaskOrchestrator:
         ``TaskOrchestrator`` is a **legacy gateway-level transport layer**.
         The canonical cross-device execution chain is:
 
-        OpenClawd → CommandRouter → TaskEnvelope → TaskGraph (core.task_graph)
+        OpenClawd → CommandRouter → TaskEnvelope
         → DeviceRouter.route_task → Worker/Device → ResultEnvelope → OpenClawd feedback
 
         ``TaskOrchestrator`` is retained only as a compatibility fallback for

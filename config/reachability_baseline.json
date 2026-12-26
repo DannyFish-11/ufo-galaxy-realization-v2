@@ -1,8 +1,7 @@
 {
   "unreachable": [
     "core.delegated_runtime_dispatch_intent",
-    "core.fusion_entry_adapter",
-    "core.task_graph"
+    "core.fusion_entry_adapter"
   ],
   "_comment": [
     "从真实入口不可达的 core/ 模块存量基线。scripts/check_reachability.py 只对**新增**报警。",

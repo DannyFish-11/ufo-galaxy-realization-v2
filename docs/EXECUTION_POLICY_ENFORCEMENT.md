@@ -40,8 +40,8 @@ Enforcement is **additive**, **observable**, and **safe-by-default**:
                                   │ emit_policy_decision()
             ┌─────────────────────┼─────────────────────────┐
             │                     │                          │
-   WindowsExecutionArbiter  TaskGraph.execute()  run_multi_device_via_task_graph()
-   (core/windows_execution_  (core/task_graph.py) (core/e2e_orchestrator.py)
+   WindowsExecutionArbiter                       run_multi_device_via_task_graph()
+   (core/windows_execution_                       (core/e2e_orchestrator.py)
     arbiter.py)
             │
    DesktopPresenceRuntime (lightweight policy_hint)
@@ -268,20 +268,6 @@ result = await arbiter.execute(
 )
 if not result.success:
     print(result.policy_outcome)  # e.g. "confirmation_required"
-```
-
-### TaskGraph with policy
-
-```python
-from core.task_graph import TaskGraph
-from core.execution_policy import resolve_policy
-
-policy = resolve_policy(phase="manifest", domain="cross_device")
-graph = TaskGraph()
-# ... add nodes ...
-result = await graph.execute(policy=policy)
-if not result.success:
-    print(result.error)  # e.g. "blocked_by_policy: observe_only..."
 ```
 
 ### Multi-device with policy

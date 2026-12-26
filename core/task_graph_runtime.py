@@ -96,14 +96,12 @@ Dataclasses:
     GraphEdge
     GraphRuntimeRecord
     GraphRuntimeSnapshot
-    WorkflowProjectionRecord
     RetryRecord
     FallbackRecord
     FanoutRecord
 
 Helpers:
     envelope_to_graph_node(envelope) -> GraphNode
-    project_workflow_to_graph(workflow_record, runtime) -> WorkflowProjectionRecord
     get_task_graph_runtime() -> TaskGraphRuntime
     reset_task_graph_runtime() -> None   # for testing
 
@@ -123,7 +121,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Deque, Dict, List, Optional, Sequence
+from typing import Any, Deque, Dict, List, Optional
 
 from core.task_graph_checkpoint import durable_exec_enabled, select_retained, task_graph_state_path
 
@@ -147,13 +145,11 @@ __all__ = [
     "GraphEdge",
     "GraphRuntimeRecord",
     "GraphRuntimeSnapshot",
-    "WorkflowProjectionRecord",
     "RetryRecord",
     "FallbackRecord",
     "FanoutRecord",
     # Helpers
     "envelope_to_graph_node",
-    "project_workflow_to_graph",
     "get_task_graph_runtime",
     "reset_task_graph_runtime",
     # Class
@@ -344,7 +340,6 @@ class WorkflowContributorKind(str, Enum):
     GALAXY_ORCHESTRATOR = "galaxy_orchestrator"
     UNIFIED_ORCHESTRATOR = "unified_orchestrator"
     E2E_ORCHESTRATOR = "e2e_orchestrator"
-    TASK_GRAPH_ENGINE = "task_graph_engine"  # core.task_graph.TaskGraph
     OPENCLAWD = "openclawd"
     SCHEDULER = "scheduler"
     COMMAND_ROUTER = "command_router"
@@ -643,52 +638,6 @@ class GraphRuntimeSnapshot:
         }
 
 
-@dataclass
-class WorkflowProjectionRecord:
-    """Records the projection of a legacy workflow contribution onto the task graph.
-
-    Created whenever an orchestrator registers nodes/edges via the projection
-    adapter.  Retained in the runtime's ring buffer for observability.
-    """
-
-    projection_id: str = field(default_factory=lambda: f"proj_{uuid.uuid4().hex[:12]}")
-    """Unique projection record identifier."""
-
-    contributor: WorkflowContributorKind = WorkflowContributorKind.UNKNOWN
-    """Which orchestrator contributed this projection."""
-
-    trace_id: str = ""
-    """trace_id from the contributing workflow context."""
-
-    session_id: str = ""
-    """session_id from the contributing workflow context."""
-
-    node_ids_registered: List[str] = field(default_factory=list)
-    """node_ids that were registered in the runtime as a result of this projection."""
-
-    edge_ids_registered: List[str] = field(default_factory=list)
-    """edge_ids that were registered in the runtime as a result of this projection."""
-
-    ts: float = field(default_factory=time.time)
-    """Epoch timestamp of the projection."""
-
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    """Arbitrary metadata from the workflow context."""
-
-    def to_dict(self) -> Dict[str, Any]:
-        """Return a JSON-serialisable representation."""
-        return {
-            "projection_id": self.projection_id,
-            "contributor": self.contributor.value,
-            "trace_id": self.trace_id,
-            "session_id": self.session_id,
-            "node_ids_registered": list(self.node_ids_registered),
-            "edge_ids_registered": list(self.edge_ids_registered),
-            "ts": self.ts,
-            "metadata": dict(self.metadata),
-        }
-
-
 # ---------------------------------------------------------------------------
 # PR-C Observability dataclasses
 # ---------------------------------------------------------------------------
@@ -836,7 +785,6 @@ class TaskGraphRuntime:
         self._nodes_by_node_id: Dict[str, GraphNode] = {}  # keyed by node_id
         self._edges: Dict[str, GraphEdge] = {}  # keyed by edge_id
         self._records: Deque[GraphRuntimeRecord] = deque(maxlen=self._RING_BUFFER_SIZE)
-        self._projections: Deque[WorkflowProjectionRecord] = deque(maxlen=self._RING_BUFFER_SIZE)
         # PR-C: retry / fallback / fanout lineage ring buffers
         self._retry_records: Deque[RetryRecord] = deque(maxlen=self._RING_BUFFER_SIZE)
         self._fallback_records: Deque[FallbackRecord] = deque(maxlen=self._RING_BUFFER_SIZE)
@@ -1716,64 +1664,6 @@ class TaskGraphRuntime:
         """Return the internal fanout/fanin ring buffer."""
         return self._fanout_records
 
-    # ── Workflow projection adapter ──────────────────────────────────────────
-
-    def project_workflow(
-        self,
-        *,
-        contributor: WorkflowContributorKind,
-        nodes: Sequence[GraphNode],
-        edges: Optional[Sequence[GraphEdge]] = None,
-        trace_id: str = "",
-        session_id: str = "",
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> WorkflowProjectionRecord:
-        """Project a legacy workflow's nodes and edges onto the task graph.
-
-        Legacy orchestrators call this method to register their task graph
-        contributions without being removed from the codebase.  Each node and
-        edge is registered idempotently.
-
-        Args:
-            contributor: The orchestration layer contributing the projection.
-            nodes:       Sequence of ``GraphNode`` objects to register.
-            edges:       Optional sequence of ``GraphEdge`` objects to register.
-            trace_id:    Workflow trace ID for correlation.
-            session_id:  Workflow session ID for context continuity.
-            metadata:    Arbitrary metadata from the workflow context.
-
-        Returns:
-            A ``WorkflowProjectionRecord`` documenting the projection.
-        """
-        node_ids: List[str] = []
-        edge_ids: List[str] = []
-
-        for node in nodes:
-            registered = self.register_node(node)
-            node_ids.append(registered.node_id)
-
-        for edge in edges or []:
-            registered_edge = self.register_edge(edge)
-            edge_ids.append(registered_edge.edge_id)
-
-        record = WorkflowProjectionRecord(
-            contributor=contributor,
-            trace_id=trace_id,
-            session_id=session_id,
-            node_ids_registered=node_ids,
-            edge_ids_registered=edge_ids,
-            metadata=metadata or {},
-        )
-        self._projections.append(record)
-        logger.info(
-            "task_graph_runtime | workflow_projection contributor=%s " "nodes=%d edges=%d trace_id=%s",
-            contributor.value,
-            len(node_ids),
-            len(edge_ids),
-            trace_id,
-        )
-        return record
-
     # ── Observability ────────────────────────────────────────────────────────
 
     def snapshot(self, *, max_records: int = 50) -> GraphRuntimeSnapshot:
@@ -1811,10 +1701,6 @@ class TaskGraphRuntime:
     def get_observability_log(self) -> Deque[GraphRuntimeRecord]:
         """Return the internal 256-entry ring buffer of transition records."""
         return self._records
-
-    def get_projection_log(self) -> Deque[WorkflowProjectionRecord]:
-        """Return the internal 256-entry ring buffer of projection records."""
-        return self._projections
 
     # ── Internal helpers ─────────────────────────────────────────────────────
 
@@ -1961,85 +1847,4 @@ def envelope_to_graph_node(
         contributor=contributor,
         depends_on=list(depends_on or []),
         metadata=metadata,
-    )
-
-
-def project_workflow_to_graph(
-    workflow_record: Dict[str, Any],
-    runtime: TaskGraphRuntime,
-) -> WorkflowProjectionRecord:
-    """Project a workflow execution record dict onto the task graph runtime.
-
-    This is the convenience function for legacy orchestrators that produce a
-    result dict (e.g. from ``TaskOrchestrator``)
-    and want to register the implied nodes/edges without restructuring their
-    internal flow.
-
-    The function synthesises ``GraphNode`` objects from the ``node_statuses``
-    field (if present) and registers them via ``runtime.project_workflow``.
-
-    Args:
-        workflow_record: A dict from a legacy orchestrator result.
-            Expected keys (all optional, gracefully absent):
-            - ``trace_id`` (str)
-            - ``session_id`` (str)
-            - ``graph_id`` (str)
-            - ``node_statuses`` (Dict[str, str])  node_id → status string
-            - ``contributor`` (str)  WorkflowContributorKind value
-        runtime: The runtime to project onto.
-
-    Returns:
-        A ``WorkflowProjectionRecord`` documenting the projection.
-    """
-    trace_id = workflow_record.get("trace_id", "")
-    session_id = workflow_record.get("session_id", "")
-    contributor_str = workflow_record.get("contributor", WorkflowContributorKind.UNKNOWN.value)
-    try:
-        contributor = WorkflowContributorKind(contributor_str)
-    except ValueError:
-        contributor = WorkflowContributorKind.UNKNOWN
-
-    node_statuses: Dict[str, str] = workflow_record.get("node_statuses", {}) or {}
-
-    # Map legacy NodeStatus → GraphNodeState
-    _status_map: Dict[str, GraphNodeState] = {
-        "pending": GraphNodeState.QUEUED,
-        "queued": GraphNodeState.QUEUED,
-        "admitted": GraphNodeState.ADMITTED,
-        "planned": GraphNodeState.PLANNED,
-        "routed": GraphNodeState.ROUTED,
-        "running": GraphNodeState.RUNNING,
-        "done": GraphNodeState.COMPLETED,
-        "completed": GraphNodeState.COMPLETED,
-        "failed": GraphNodeState.FAILED,
-        "skipped": GraphNodeState.FAILED,
-        "cancelled": GraphNodeState.CANCELLED,
-        "interrupted": GraphNodeState.FAILED,
-        "dispatch": GraphNodeState.DISPATCH,
-        "dispatched": GraphNodeState.DISPATCH,
-        "result": GraphNodeState.RESULT,
-        "partial_result": GraphNodeState.PARTIAL_RESULT,
-        "degraded": GraphNodeState.DEGRADED,
-        "replayed": GraphNodeState.REPLAYED,
-    }
-
-    nodes: List[GraphNode] = []
-    for raw_node_id, raw_status in node_statuses.items():
-        mapped_state = _status_map.get(raw_status, GraphNodeState.QUEUED)
-        node = GraphNode(
-            task_id=raw_node_id,
-            trace_id=trace_id,
-            session_id=session_id,
-            state=mapped_state,
-            contributor=contributor,
-            metadata={"legacy_status": raw_status, "graph_id": workflow_record.get("graph_id", "")},
-        )
-        nodes.append(node)
-
-    return runtime.project_workflow(
-        contributor=contributor,
-        nodes=nodes,
-        trace_id=trace_id,
-        session_id=session_id,
-        metadata=workflow_record,
     )

@@ -85,58 +85,6 @@ class TestRetryabilityMatrix:
 
 
 # ---------------------------------------------------------------------------
-# 2. Multi-step pipeline partial failure
-# ---------------------------------------------------------------------------
-
-
-class TestPartialPipelineFailure:
-    def setup_method(self):
-        _reset()
-
-    @pytest.mark.asyncio
-    async def test_task_graph_continues_after_one_node_fails(self):
-        """Independent branches continue even when one node fails."""
-        from core.task_graph import NodeStatus, TaskGraph, TaskNode
-
-        results: Dict[str, str] = {}
-
-        async def succeed_handler(node: TaskNode, ctx: Dict) -> Dict:
-            results[node.description] = "ok"
-            return {"status": "ok"}
-
-        async def fail_handler(node: TaskNode, ctx: Dict) -> Dict:
-            raise RuntimeError("chaos: injected failure")
-
-        graph = TaskGraph(trace_id="chaos-partial")
-        n_a = graph.add_node("fetch", handler=succeed_handler)
-        n_b = graph.add_node("process", handler=fail_handler, depends_on=[n_a.node_id])
-        n_c = graph.add_node("notify", handler=succeed_handler)  # independent
-
-        result = await graph.execute(context={})
-
-        assert results.get("fetch") == "ok"
-        assert results.get("notify") == "ok"
-        # 'process' should be failed/skipped, 'fetch' and 'notify' done
-        assert result.done_nodes >= 2
-        assert result.failed_nodes >= 1
-
-    @pytest.mark.asyncio
-    async def test_failed_node_produces_error_payload(self):
-        from core.task_graph import NodeStatus, TaskGraph, TaskNode
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        async def fail_handler(node: TaskNode, ctx: Dict) -> Dict:
-            raise TimeoutError("step timed out")
-
-        graph = TaskGraph(trace_id="chaos-payload")
-        graph.add_node("step", handler=fail_handler)
-
-        result = await graph.execute(context={})
-        assert result.failed_nodes >= 1
-
-
-# ---------------------------------------------------------------------------
 # 3. Arbiter partial rejection under load
 # ---------------------------------------------------------------------------
 

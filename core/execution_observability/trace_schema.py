@@ -12,7 +12,6 @@ Background
 * ``core/e2e_orchestrator.py``                            (generated per request)
 * ``core/continuum/orchestrator.py``                      (passed to sub-engines)
 * ``galaxy_gateway/orchestrator/task_orchestrator.py``    (from TaskEnvelope)
-* ``core/task_graph.py``                                  (stored on TaskGraph)
 * ``core/unified/command_envelope.py``                    (CommandEnvelope.trace_id)
 
 This module provides a single *normalised* shape so that downstream consumers
@@ -108,21 +107,6 @@ class TraceCorrelation:
             runtime_session_id=getattr(envelope, "runtime_session_id", "") or "",
             task_id=getattr(envelope, "task_id", None) or None,
             action_id=getattr(envelope, "action_id", None) or None,
-        )
-
-    @classmethod
-    def from_task_graph(cls, graph: Any) -> "TraceCorrelation":
-        """Normalise from a :class:`~core.task_graph.TaskGraph` instance.
-
-        ``TaskGraph`` exposes ``trace_id``, ``runtime_session_id``, and
-        ``graph_id`` (used as task_id when no explicit task_id is set).
-        """
-        if isinstance(graph, dict):
-            return cls.from_dict(graph)
-        return cls(
-            trace_id=getattr(graph, "trace_id", "") or "",
-            runtime_session_id=getattr(graph, "runtime_session_id", "") or "",
-            task_id=getattr(graph, "graph_id", None) or None,
         )
 
     # ------------------------------------------------------------------

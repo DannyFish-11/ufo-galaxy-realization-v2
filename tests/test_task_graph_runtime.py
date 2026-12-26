@@ -18,7 +18,6 @@ Test groups
   H)  GraphEdge.to_dict() serialisation
   I)  GraphRuntimeRecord construction and to_dict()
   J)  GraphRuntimeSnapshot construction and to_dict()
-  K)  WorkflowProjectionRecord construction and to_dict()
   L)  TaskGraphRuntime.register_node() — happy path
   M)  TaskGraphRuntime.register_node() — idempotent (same task_id)
   N)  TaskGraphRuntime.register_node() — empty task_id raises ValueError
@@ -40,7 +39,6 @@ Test groups
   AD) TaskGraphRuntime.snapshot() structure and field counts
   AE) TaskGraphRuntime.snapshot() nodes_by_state aggregation
   AF) TaskGraphRuntime.get_observability_log() ring-buffer
-  AG) TaskGraphRuntime.get_projection_log() ring-buffer
   AH) get_task_graph_runtime() returns singleton
   AI) reset_task_graph_runtime() resets singleton
   AJ) All public names appear in __all__
@@ -68,7 +66,6 @@ from core.task_graph_runtime import (
     GraphRuntimeSnapshot,
     TaskGraphRuntime,
     WorkflowContributorKind,
-    WorkflowProjectionRecord,
     get_task_graph_runtime,
     reset_task_graph_runtime,
 )
@@ -355,23 +352,7 @@ def test_J01_snapshot_fields() -> None:
 
 
 # ===========================================================================
-# K) WorkflowProjectionRecord
 # ===========================================================================
-
-
-def test_K01_projection_record_fields() -> None:
-    r = WorkflowProjectionRecord(
-        contributor=WorkflowContributorKind.E2E_ORCHESTRATOR,
-        trace_id="tr1",
-        session_id="s1",
-        node_ids_registered=["n1", "n2"],
-        edge_ids_registered=["e1"],
-    )
-    d = r.to_dict()
-    assert d["contributor"] == "e2e_orchestrator"
-    assert d["trace_id"] == "tr1"
-    assert d["node_ids_registered"] == ["n1", "n2"]
-    assert d["edge_ids_registered"] == ["e1"]
 
 
 # ===========================================================================
@@ -760,24 +741,6 @@ def test_AF03_ring_buffer_max_256() -> None:
 
 
 # ===========================================================================
-# AG) projection log ring buffer
-# ===========================================================================
-
-
-def test_AG01_projection_log_is_deque() -> None:
-    rt = _fresh_runtime()
-    plog = rt.get_projection_log()
-    from collections import deque
-
-    assert isinstance(plog, deque)
-
-
-def test_AG02_projection_log_max_256() -> None:
-    rt = _fresh_runtime()
-    assert rt.get_projection_log().maxlen == 256
-
-
-# ===========================================================================
 # AH) get_task_graph_runtime singleton
 # ===========================================================================
 
@@ -825,14 +788,13 @@ def test_AJ02_all_contains_enums() -> None:
 
 
 def test_AJ03_all_contains_dataclasses() -> None:
-    for name in ("GraphNode", "GraphEdge", "GraphRuntimeRecord", "GraphRuntimeSnapshot", "WorkflowProjectionRecord"):
+    for name in ("GraphNode", "GraphEdge", "GraphRuntimeRecord", "GraphRuntimeSnapshot"):
         assert name in _mod.__all__, f"{name} missing from __all__"
 
 
 def test_AJ04_all_contains_helpers() -> None:
     for name in (
         "envelope_to_graph_node",
-        "project_workflow_to_graph",
         "get_task_graph_runtime",
         "reset_task_graph_runtime",
     ):

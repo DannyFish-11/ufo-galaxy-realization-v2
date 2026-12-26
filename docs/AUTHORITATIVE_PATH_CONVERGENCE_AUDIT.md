@@ -74,7 +74,7 @@ session truth, readiness verdict, or delegated-flow state.
 |---|---|---|
 | `galaxy_gateway.task_router.TaskRouter` | PR-S6 | `DeviceRouter.route_task` |
 | `galaxy_gateway.handlers.message_handler.MessageHandler` | PR-S6 | websocket_handler → DeviceRouter (chain A) |
-| `galaxy_gateway.task_decomposer.TaskDecomposer` | PR-S7 / PR-516 | `core.task_graph.TaskGraph` |
+| `galaxy_gateway.task_decomposer.TaskDecomposer` | PR-S7 / PR-516 | `core.orchestrator_engine.DAGScheduler` |
 | `galaxy_gateway.task_decomposer.IntelligentTaskPlanner` | PR-S7 / PR-516 | `core.e2e_orchestrator.process_user_input` |
 | `galaxy_gateway.smart_transport_router.SmartTransportRouter` | PR-M | `DeviceRouter.route_task` |
 | `galaxy_gateway.enhanced_nlu_v2.EnhancedNLUEngineV2` | PR-M | `core.e2e_orchestrator.process_user_input` |

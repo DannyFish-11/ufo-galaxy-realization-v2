@@ -103,21 +103,6 @@ class TestIsLegacyPathPRS7:
                 "authority and must not be classified as LEGACY_COMPATIBILITY"
             )
 
-    def test_canonical_task_graph_is_not_legacy_compat(self):
-        """core.task_graph.TaskGraph (canonical) must not be legacy-compat."""
-        from core.orchestration_authority.legacy_paths import (
-            LEGACY_PATH_REGISTRY,
-            LegacyPathStatus,
-        )
-
-        entry = LEGACY_PATH_REGISTRY.get("core.task_graph.TaskGraph")
-        if entry is not None:
-            assert entry.status is not LegacyPathStatus.LEGACY_COMPATIBILITY, (
-                "core.task_graph.TaskGraph is the canonical task planning "
-                "authority and must not be classified as LEGACY_COMPATIBILITY"
-            )
-
-
 # ===========================================================================
 # 14. PURGE_REGISTRY contains PR-S7 entries
 # ===========================================================================

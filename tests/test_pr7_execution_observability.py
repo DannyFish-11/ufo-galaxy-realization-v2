@@ -11,11 +11,11 @@ Coverage:
   3.  FallbackContext — to_dict / from_dict round-trip, from_arbiter_attempt
       (dict and attribute-based).
   4.  TraceCorrelation — new(), from_dict() with missing / None fields,
-      from_e2e_context, from_task_envelope, from_task_graph, child().
+      from_e2e_context, from_task_envelope, child().
   5.  ExecutionEvent — build(), from_dict() tolerance, to_dict(),
       projection_summary().
   6.  Normalizers — normalize_e2e_context, normalize_task_envelope,
-      normalize_task_graph_result, normalize_arbiter_attempt,
+      normalize_arbiter_attempt,
       normalize_observability_payload — all with partial/missing fields.
   7.  New observability routes — /execution/schema, /execution/recent-events,
       /execution/trace/{id} — via FastAPI TestClient.
@@ -255,18 +255,6 @@ class TestTraceCorrelation:
         assert tc.trace_id == "env-trace"
         assert tc.task_id == "t-99"
 
-    def test_from_task_graph_object(self):
-        from core.execution_observability import TraceCorrelation
-
-        class FakeGraph:
-            trace_id = "graph-trace"
-            runtime_session_id = "graph-sess"
-            graph_id = "g-1"
-
-        tc = TraceCorrelation.from_task_graph(FakeGraph())
-        assert tc.trace_id == "graph-trace"
-        assert tc.task_id == "g-1"
-
     def test_to_dict_omits_none_fields(self):
         from core.execution_observability import TraceCorrelation
 
@@ -401,42 +389,6 @@ class TestNormalizers:
 
         ev = normalize_task_envelope({"trace_id": "d-trace", "task_id": "d-task"})
         assert ev.trace.task_id == "d-task"
-
-    def test_normalize_task_graph_result_success(self):
-        from core.execution_observability.normalizers import normalize_task_graph_result
-
-        result = {
-            "success": True,
-            "done": ["n1", "n2"],
-            "failed": [],
-            "skipped": [],
-            "trace_id": "graph-trace",
-            "graph_id": "g-1",
-            "elapsed_ms": 150.0,
-        }
-        ev = normalize_task_graph_result(result)
-        assert ev.trace.trace_id == "graph-trace"
-        assert ev.trace.task_id == "g-1"
-        assert ev.fallback is None
-        assert ev.metadata["elapsed_ms"] == 150.0
-
-    def test_normalize_task_graph_result_partial_failure(self):
-        from core.execution_observability import FallbackReason
-        from core.execution_observability.normalizers import normalize_task_graph_result
-
-        result = {
-            "success": False,
-            "done": ["n1"],
-            "failed": ["n2", "n3"],
-            "skipped": [],
-            "trace_id": "graph-fail",
-            "graph_id": "g-2",
-            "elapsed_ms": 80.0,
-        }
-        ev = normalize_task_graph_result(result)
-        assert ev.fallback is not None
-        assert ev.fallback.reason is FallbackReason.PARTIAL_FAILURE
-        assert "n2" in ev.fallback.message
 
     def test_normalize_arbiter_attempt_dict(self):
         from core.execution_observability import ExecutorLevel, FallbackReason
