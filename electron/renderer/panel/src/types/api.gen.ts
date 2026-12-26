@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 436 条 · 组件 schema 115 个
+// 路径 438 条 · 组件 schema 115 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -100,6 +100,7 @@ export type ApiPath =
   | "/api/v1/connectors"
   | "/api/v1/connectors/{service}/authorize"
   | "/api/v1/connectors/{service}/callback"
+  | "/api/v1/connectors/{service}/connect"
   | "/api/v1/connectors/{service}/credentials"
   | "/api/v1/connectors/{service}/disconnect"
   | "/api/v1/contracts/messages"
@@ -287,6 +288,7 @@ export type ApiPath =
   | "/api/v1/operator/recovery/continuation/{task_id}"
   | "/api/v1/operator/review/{task_id}"
   | "/api/v1/operator/snapshot"
+  | "/api/v1/outside-agents/{name}/connect"
   | "/api/v1/pair/card"
   | "/api/v1/pair/check"
   | "/api/v1/pair/claim"
@@ -540,6 +542,7 @@ export const API_METHODS = {
   "/api/v1/connectors": ["get"],
   "/api/v1/connectors/{service}/authorize": ["get"],
   "/api/v1/connectors/{service}/callback": ["get"],
+  "/api/v1/connectors/{service}/connect": ["get", "post"],
   "/api/v1/connectors/{service}/credentials": ["post"],
   "/api/v1/connectors/{service}/disconnect": ["post"],
   "/api/v1/contracts/messages": ["get"],
@@ -727,6 +730,7 @@ export const API_METHODS = {
   "/api/v1/operator/recovery/continuation/{task_id}": ["get"],
   "/api/v1/operator/review/{task_id}": ["get"],
   "/api/v1/operator/snapshot": ["get"],
+  "/api/v1/outside-agents/{name}/connect": ["get", "post"],
   "/api/v1/pair/card": ["get"],
   "/api/v1/pair/check": ["post"],
   "/api/v1/pair/claim": ["post"],
@@ -1243,10 +1247,13 @@ export interface LocalBrainSwitchRequest {
 export interface MCPLoadRequest {
   "args"?: Array<string>;
   "auto_start"?: boolean;
-  "command": string;
+  "command"?: string;
   "cwd"?: string;
   "env"?: Record<string, string>;
+  "headers"?: Record<string, string>;
   "name": string;
+  "transport"?: string;
+  "url"?: string;
 }
 
 export interface MCPToolCallRequest {

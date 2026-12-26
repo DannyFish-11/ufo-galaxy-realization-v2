@@ -424,6 +424,54 @@ class SkillMDLoader:
                 logger.error("技能没载入 %s: %s", file, res.get("error"))
         return touched
 
+    @staticmethod
+    def folder_of(path: str) -> Optional[Path]:
+        """这台电脑上的一个 SKILL.md 技能:给文件夹或 SKILL.md 本身都认,别的(网址、没有 SKILL.md)是 None。"""
+        if not str(path or "").strip() or "://" in str(path):
+            return None
+        p = Path(path).expanduser()
+        folder = p.parent if p.name == "SKILL.md" else p
+        return folder.resolve() if (folder / "SKILL.md").is_file() else None
+
+    async def install(self, path: str) -> Dict[str, Any]:
+        """把一个文件夹装成技能:抄进技能文件夹(重启还在),下一句话就能用。同名的再装一次就是更新。"""
+        from core.data_paths import data_path
+
+        folder = self.folder_of(path)
+        if folder is None:
+            return {"success": False, "error": f"没有找到 SKILL.md: {path}"}
+        head = self.parse((folder / "SKILL.md").read_text(encoding="utf-8"))
+        name = re.sub(r"[^\w-]+", "-", head.name.strip().lower()).strip("-") if head else ""
+        if not head or name in ("", "unnamed") or not head.description:
+            return {
+                "success": False,
+                "error": "SKILL.md 开头要写 name 和 description(模型靠 description 知道什么时候用它)",
+            }
+        home = Path(data_path(self.FOLDER)).resolve() / name
+        if home != folder:
+            if folder in home.parents:
+                return {"success": False, "error": f"技能文件夹就在 {folder} 里面,不能把它装进自己"}
+            skip = shutil.ignore_patterns(".git", "__pycache__", "node_modules")
+            await asyncio.to_thread(shutil.copytree, folder, home, dirs_exist_ok=True, symlinks=True, ignore=skip)
+        await self.discover()
+        found = self._found.get(str(Path(data_path(self.FOLDER)) / name / "SKILL.md"))
+        if not found:
+            return {"success": False, "error": "抄进去了但没载入,详见后端日志"}
+        return {"success": True, "skill_id": found[0], "name": head.name, "description": head.description}
+
+    async def remove(self, name: str) -> Dict[str, Any]:
+        """卸掉。技能文件夹里的那份挪进 ``skills/.removed``(说不定是手写的,不直接删)。"""
+        skill_id = next((i for i, s in self.skills.items() if name in (i, s.name)), "")
+        if not skill_id:
+            return {"success": False, "error": f"技能 '{name}' 不存在"}
+        file = next((Path(f) for f, (i, _stamp) in self._found.items() if i == skill_id), None)
+        if file is not None:
+            kept = file.parent.parent / ".removed" / f"{file.parent.name}-{int(time.time())}"
+            kept.parent.mkdir(exist_ok=True)
+            await asyncio.to_thread(shutil.move, str(file.parent), str(kept))
+            self._found.pop(str(file), None)
+        return self.unload(skill_id)
+
     def instructions(self, skill_id: str) -> Optional[Dict[str, Any]]:
         """模型叫这个技能时拿到的:整份说明和它的文件夹,由模型读懂了、用自己手里的工具照着做。
 

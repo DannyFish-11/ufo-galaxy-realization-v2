@@ -140,7 +140,7 @@ _GITHUB_BUILTIN_TOOLS: List[Dict] = [
         "function": {
             "name": "github__install",
             "description": (
-                "从 GitHub 仓库安装 MCP 工具或 Skill 插件，安装后可立即在当前会话中调用。装过的再装一次就是更新。"
+                "从 GitHub 仓库安装 MCP 工具或 Skill，或把本机有 SKILL.md 的文件夹装成技能，装完立即能用。再装一次就是更新。"
                 "GITHUB_TOKEN 须在环境变量或 Dashboard 中配置，勿在对话中提供 Token。"
             ),
             "parameters": {
@@ -149,7 +149,7 @@ _GITHUB_BUILTIN_TOOLS: List[Dict] = [
                     "url": {
                         "type": "string",
                         "description": "GitHub HTTPS 仓库 URL，例如 https://github.com/owner/repo "
-                        "或 https://github.com/owner/repo/tree/main",
+                        "或 https://github.com/owner/repo/tree/main；本机技能写文件夹的完整路径",
                     },
                     "ref": {
                         "type": "string",

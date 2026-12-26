@@ -95,7 +95,7 @@ class SkillLoadRequest(BaseModel):
     """加载技能的请求体"""
 
     name: str = Field(default="", description="技能名称 (可选，从 skill.json 读取)")
-    path: str = Field(default="", description="技能目录路径 (包含 skill.json)")
+    path: str = Field(default="", description="技能目录路径 (包含 SKILL.md 或 skill.json)")
     config: Dict[str, Any] = Field(default_factory=dict, description="额外配置")
 
 
@@ -341,7 +341,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         try:
             from core.skill_loader import skill_loader
 
-            skills = skill_loader.list_skills()
+            skills = _all_skills()
             stats = skill_loader.get_stats()
             return JSONResponse(
                 {
@@ -381,10 +381,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                     status_code=400,
                 )
 
-            result = await skill_loader.load(
-                path=req.path,
-                skill_id=req.name if req.name else None,
-            )
+            from core.skill_md_loader import skill_md_loader
+
+            folder = skill_md_loader.folder_of(req.path)
+            if folder is not None and not (folder / "skill.json").exists():
+                result = await skill_md_loader.install(req.path)
+            else:
+                result = await skill_loader.load(path=req.path, skill_id=req.name if req.name else None)
 
             logger.info(f"技能加载: {req.name or req.path} -> " f"success={result.get('success', False)}")
             if result.get("success"):
@@ -447,14 +450,12 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         try:
             from core.skill_loader import skill_loader
 
-            skill_id = _find_skill_id(name)
-            if not skill_id:
-                return JSONResponse(
-                    {"success": False, "error": f"技能 '{name}' 不存在"},
-                    status_code=404,
-                )
+            from core.skill_md_loader import skill_md_loader
 
-            result = await skill_loader.unload(skill_id)
+            skill_id = _find_skill_id(name)
+            result = await (skill_loader.unload(skill_id) if skill_id else skill_md_loader.remove(name))
+            if not result.get("success") and not skill_id:
+                return JSONResponse(result, status_code=404)
             logger.info(f"技能卸载: {name} ({skill_id})")
             if result.get("success"):
                 await _capabilities_changed(removed_skill=name)
@@ -605,7 +606,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         try:
             from core.skill_loader import skill_loader
 
-            skills = skill_loader.list_skills()
+            skills = _all_skills()
             stats = skill_loader.get_stats()
             status["skills"] = {
                 "available": True,
@@ -709,6 +710,17 @@ def _find_mcp_server_id(name: str) -> Optional[str]:
     except Exception as exc:
         logger.warning("Exception suppressed: %s", exc)
     return None
+
+
+def _all_skills() -> List[Dict[str, Any]]:
+    """带处理函数的技能和 SKILL.md 技能,合在一起列。"""
+    from core.skill_loader import skill_loader
+    from core.skill_md_loader import skill_md_loader
+
+    shown = ("name", "description", "version", "author", "tags", "source_path")
+    return skill_loader.list_skills() + [
+        {"id": i, "kind": "skill_md", **{k: getattr(s, k) for k in shown}} for i, s in skill_md_loader.skills.items()
+    ]
 
 
 def _find_skill_id(name: str) -> Optional[str]:

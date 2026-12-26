@@ -833,6 +833,12 @@ class GitHubInstaller:
         Returns:
             ``{"success": bool, "name": str, "type": str, ...}``
         """
+        from core.skill_md_loader import skill_md_loader
+
+        folder = skill_md_loader.folder_of(url)
+        if folder is not None:
+            return await self._install_local_skill(folder, dry_run)
+
         # 1. Validate URL
         validation = validate_repo_url(url)
         if not validation["valid"]:
@@ -1113,6 +1119,10 @@ class GitHubInstaller:
         """
         record = self._manifest.get(name)
         if not record:
+            from core.skill_md_loader import skill_md_loader
+
+            if (await skill_md_loader.remove(name)).get("success"):  # 本机文件夹装的技能不在这份清单里
+                return {"success": True, "name": name, "type": "skill_md"}
             return {"success": False, "error": f"Addon '{name}' not found in manifest."}
 
         addon_type = record.get("type", "unknown")
@@ -1231,6 +1241,21 @@ class GitHubInstaller:
             "skills": skill_count,
             "approval_mode": approval_mode(),  # 面板要如实说"会不会先问人";判定规则只在准入模块那一处
         }
+
+    @staticmethod
+    async def _install_local_skill(folder: Path, dry_run: bool) -> Dict[str, Any]:
+        """这台电脑上的 SKILL.md 文件夹。技能是给模型照着做的指令,和装 GitHub 的一样先问人。"""
+        from core.approval_gate import request_approval
+        from core.skill_md_loader import skill_md_loader
+
+        if dry_run:
+            return {"success": True, "dry_run": True, "folder": str(folder)}
+        asked = await request_approval(
+            key="tool:github__install", target=str(folder), what=f"把 {folder} 装成技能", risk="high"
+        )
+        if not asked.approved:
+            return {"success": False, "error": f"没有装:{asked.reason}"}
+        return await skill_md_loader.install(str(folder))
 
     async def install_dry_run(self, url: str, ref: Optional[str] = None) -> Dict[str, Any]:
         """Validate a URL for installation without actually installing."""
