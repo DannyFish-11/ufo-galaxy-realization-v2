@@ -5,10 +5,8 @@
 ``launch_desktop.py`` 在 ``docs/LAUNCHER_UNIFICATION_PLAN.md`` §2 登记的"真实有效
 的要素"里，有两组在全仓**没有第二处实现**，删掉它本体之前必须先有新家：
 
-1. ``gateway_is_ready()`` / ``wait_for_gateway()`` —— **就绪等待语义**。
-   桌面壳要等网关真的能应答 ``/health`` 才拉起，否则前端一开就是一片
-   ``fetch failed``。``launcher/health_checks.py`` 是**启动完成后跑一次**的探针，
-   不是"轮询到就绪"的等待器，两者不能互相替代。
+1. ``gateway_is_ready()`` —— **就绪判据**：网关真的能应答 ``/health``。轮询等待在
+   ``launcher/services.py`` 起网关的那一处。
 
 2. ``kill_proc()`` —— **子进程收尾**。先 ``terminate`` 给机会优雅退出，超时再
    ``kill``，最后**关掉日志文件句柄**。最后那步容易被忽略：不关的话 Windows 上
@@ -31,14 +29,11 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import time
 import urllib.request
 from typing import Any, Optional
 
 logger = logging.getLogger("Galaxy.Gateway")
 
-#: 等待网关就绪的总超时（秒）。取自 ``launch_desktop.GATEWAY_READY_TIMEOUT``。
-GATEWAY_READY_TIMEOUT = 90.0
 
 #: 轮询间隔（秒）。取自 ``launch_desktop.HEALTH_CHECK_INTERVAL``。
 HEALTH_CHECK_INTERVAL = 1.0
@@ -74,29 +69,6 @@ def gateway_is_ready(host: Optional[str] = None) -> bool:
             return resp.status == 200
     except Exception:  # noqa: BLE001
         return False
-
-
-def wait_for_gateway(
-    timeout: float = GATEWAY_READY_TIMEOUT,
-    *,
-    host: Optional[str] = None,
-    interval: float = HEALTH_CHECK_INTERVAL,
-) -> bool:
-    """轮询到网关就绪，或超时。返回是否就绪。
-
-    每 5 次探测打一条"等待中(Ns)" —— 慢机器上首启要几十秒，没有这条日志看着
-    就像卡死了。
-    """
-    start = time.time()
-    dots = 0
-    while time.time() - start < timeout:
-        if gateway_is_ready(host):
-            return True
-        time.sleep(interval)
-        dots += 1
-        if dots % 5 == 0:
-            logger.info("    ... 等待中 (%ds)", int(time.time() - start))
-    return False
 
 
 def kill_proc(proc: Any, name: str, timeout: float = 5.0) -> None:
@@ -182,11 +154,9 @@ def remove_signal_handlers(loop: Any) -> None:
 __all__ = [
     "install_signal_handlers",
     "remove_signal_handlers",
-    "GATEWAY_READY_TIMEOUT",
     "HEALTH_CHECK_INTERVAL",
     "PROBE_TIMEOUT",
     "gateway_health_url",
     "gateway_is_ready",
-    "wait_for_gateway",
     "kill_proc",
 ]

@@ -307,19 +307,6 @@ def validate_mcp_addon_contract(
 # ---------------------------------------------------------------------------
 
 
-def is_valid_mcp_addon_contract(raw: Dict[str, Any]) -> bool:
-    """Return ``True`` if *raw* passes :func:`validate_mcp_addon_contract`.
-
-    Never raises; validation errors are logged at DEBUG level.
-    """
-    try:
-        validate_mcp_addon_contract(raw)
-        return True
-    except (MCPAddonContractError, TypeError) as exc:
-        logger.debug("MCPAddonContract validation failed: %s", exc)
-        return False
-
-
 def build_mcp_addon_contract_summary(contract: MCPAddonContract) -> Dict[str, Any]:
     """Return a compact summary dict for observability / logging."""
     return {

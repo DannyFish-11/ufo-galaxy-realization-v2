@@ -18,12 +18,10 @@ All tests are self-contained (no live servers, no real devices).
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import sys
 import tempfile
-from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -118,35 +116,6 @@ class TestTaskLifecycle:
             failed = mgr.mark_failed(running, error="something went wrong")
         assert failed.lifecycle_status == "failed"
         assert "failed" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_lifecycle_run_with_lifecycle_success(self):
-        from core.schemas.task_envelope import TaskEnvelope
-        from core.task_lifecycle import TaskLifecycleManager
-
-        mgr = TaskLifecycleManager()
-        env = TaskEnvelope(tool_name="async_tool", targets=["dev1"])
-
-        async def _coro(e):
-            return {"ok": True}, "async result"
-
-        final_env, result = await mgr.run_with_lifecycle(env, _coro)
-        assert final_env.lifecycle_status == "done"
-        assert result == {"ok": True}
-
-    @pytest.mark.asyncio
-    async def test_lifecycle_run_with_lifecycle_failure(self):
-        from core.schemas.task_envelope import TaskEnvelope
-        from core.task_lifecycle import TaskLifecycleManager
-
-        mgr = TaskLifecycleManager()
-        env = TaskEnvelope(tool_name="bad_tool", targets=["dev1"])
-
-        async def _coro(e):
-            raise RuntimeError("simulated failure")
-
-        with pytest.raises(RuntimeError):
-            await mgr.run_with_lifecycle(env, _coro)
 
     def test_task_id_and_trace_id_are_unique(self):
         from core.schemas.task_envelope import TaskEnvelope
@@ -362,57 +331,6 @@ class TestCrossDeviceOrch:
         assert len(env.targets) == 3
         assert env.target == "device_a"  # shorthand = first target
 
-    @pytest.mark.asyncio
-    async def test_cross_device_pipeline(self):
-        """Full device_a → device_b pipeline using TaskLifecycleManager."""
-        import os
-
-        from core.schemas.task_envelope import TaskEnvelope
-        from core.task_lifecycle import TaskLifecycleManager
-
-        mgr = TaskLifecycleManager()
-
-        # ── Phase 1: device_a generates artifact ────────────────────────────
-        with tempfile.TemporaryDirectory() as tmpdir:
-            artifact_path = os.path.join(tmpdir, "artifact.txt")
-
-            async def device_a_execute(env: TaskEnvelope):
-                with open(artifact_path, "w") as f:
-                    f.write("cross-device payload from device_a")
-                return {"artifact_path": artifact_path}, f"artifact written to {artifact_path}"
-
-            env_a = TaskEnvelope(
-                tool_name="generate_artifact",
-                targets=["device_a"],
-                session_id="xdev_session_001",
-                required_capabilities=["filesystem"],
-            )
-            env_a, result_a = await mgr.run_with_lifecycle(env_a, device_a_execute)
-            assert env_a.lifecycle_status == "done"
-            assert os.path.isfile(artifact_path)
-
-            # ── Phase 2: device_b processes artifact ────────────────────────
-            async def device_b_execute(env: TaskEnvelope):
-                path = env.args.get("artifact_path")
-                with open(path) as f:
-                    content = f.read()
-                return {"content": content}, f"processed: {content[:40]}"
-
-            env_b = TaskEnvelope(
-                tool_name="process_artifact",
-                args={"artifact_path": artifact_path},
-                targets=["device_b"],
-                session_id="xdev_session_001",
-                trace_id=env_a.trace_id,  # same trace for cross-device correlation
-                required_capabilities=["filesystem"],
-            )
-            env_b, result_b = await mgr.run_with_lifecycle(env_b, device_b_execute)
-            assert env_b.lifecycle_status == "done"
-            assert "cross-device payload" in result_b["content"]
-
-        # Both phases share the same session_id for context
-        assert env_a.session_id == env_b.session_id
-
     def test_cross_device_demo_script_is_runnable(self):
         demo_path = os.path.join(PROJECT_ROOT, "scripts", "cross_device_task_demo.py")
         assert os.path.isfile(demo_path), f"Demo script missing: {demo_path}"
@@ -542,63 +460,3 @@ class TestACLPermissions:
         env = TaskEnvelope(task_id="task_xyz", tool_name="x")
         result = enforcer.check(env, caller_level=0)
         assert result.task_id == "task_xyz"
-
-
-# ---------------------------------------------------------------------------
-# Integration: all 5 capabilities together
-# ---------------------------------------------------------------------------
-
-
-class TestFullCapabilityChain:
-    """End-to-end integration: TaskEnvelope flows through all 5 capability checks."""
-
-    @pytest.mark.asyncio
-    async def test_e2e_lifecycle_acl_memory_chain(self, tmp_path, monkeypatch):
-        """Full chain: ACL check → lifecycle → memory backflow."""
-        import core.task_lifecycle as _tlm_mod
-
-        mem_mock = MagicMock()
-        with (
-            patch.object(_tlm_mod, "_get_task_memory", return_value=mem_mock),
-            patch.object(_tlm_mod, "_MEMORY_OK", True),
-        ):
-
-            from core.acl_enforcer import ACLEnforcer
-            from core.schemas.task_envelope import TaskEnvelope
-            from core.task_lifecycle import TaskLifecycleManager
-
-            # Build envelope with all PR-5 fields
-            env = TaskEnvelope(
-                tool_name="list_files",
-                args={"path": "/tmp"},
-                targets=["local"],
-                session_id="e2e_session_001",
-                permission_level=1,
-                required_capabilities=["filesystem"],
-            )
-
-            # Capability 5: ACL check
-            enforcer = ACLEnforcer(policy={"strict_above_level": 1})
-            acl_result = enforcer.check(env, caller_level=1, agent_capabilities=["filesystem", "screen"])
-            assert acl_result.allowed is True
-
-            # Capabilities 1 + 3: lifecycle with memory backflow
-            mgr = TaskLifecycleManager()
-
-            async def _work(e: TaskEnvelope):
-                return {"files": ["a.txt", "b.txt"]}, "listed 2 files"
-
-            final_env, result = await mgr.run_with_lifecycle(env, _work)
-
-            # Capability 1: state is terminal
-            assert final_env.lifecycle_status == "done"
-
-            # Capability 3: memory was written
-            mem_mock.record_task.assert_called_once()
-
-            # Capability 3: trace/session IDs propagated
-            assert final_env.task_id == env.task_id
-            assert final_env.session_id == "e2e_session_001"
-
-            # Capability 4: targets carried through
-            assert "local" in final_env.targets

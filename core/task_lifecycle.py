@@ -11,8 +11,6 @@ Manages mandatory task.lifecycle state transitions:
 Responsibilities:
   1. Emit M2 ``task.lifecycle`` events on every transition.
   2. Write task summaries to TaskMemory on terminal states (done/failed).
-  3. Provide a helper ``run_with_lifecycle()`` decorator that wraps any
-     coroutine and handles state bookkeeping automatically.
 
 Usage::
 
@@ -37,7 +35,7 @@ import logging
 import threading
 import time
 import weakref
-from typing import Any, Callable, Coroutine, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger("Galaxy.TaskLifecycle")
 
@@ -357,28 +355,6 @@ class TaskLifecycleManager:
             logger.warning("task.memory_backflow failed: %s", exc)
 
     # ── Convenience wrapper ──────────────────────────────────────────────────
-
-    async def run_with_lifecycle(
-        self,
-        envelope: Any,
-        coro_factory: Callable[[Any], Coroutine[Any, Any, Tuple[Any, str]]],
-    ) -> Tuple[Any, Any]:
-        """Execute ``coro_factory(envelope)`` with automatic lifecycle bookkeeping.
-
-        The coroutine must return ``(result, summary_str)``.
-
-        Returns ``(final_envelope, result)`` where ``final_envelope`` has
-        lifecycle_status 'done' or 'failed'.
-        """
-        envelope = self.mark_running(envelope)
-        try:
-            result, summary = await coro_factory(envelope)
-            envelope = self.mark_done(envelope, result_summary=summary)
-            return envelope, result
-        except Exception as exc:
-            logger.debug("Fallback triggered: %s", exc)
-            envelope = self.mark_failed(envelope, error=str(exc))
-            raise
 
 
 # ---------------------------------------------------------------------------

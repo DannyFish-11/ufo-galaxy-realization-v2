@@ -31,8 +31,8 @@ This module closes those gaps by:
 3. Declaring capability mismatch as a **routing constraint** — the system
    must reroute to a capable alternative or produce a structured rejection,
    never silently proceed with an incapable device.
-4. Providing :func:`apply_capability_aware_default` — the enforcement function
-   wired into the canonical dispatch paths (``route_envelope``, ``process()``).
+4. Providing :func:`infer_dispatch_capabilities`, which the canonical dispatch
+   paths use to fill in requirements the caller omitted.
 
 Design principles
 -----------------
@@ -68,8 +68,6 @@ Data class::
 Functions::
 
     infer_dispatch_capabilities(tool_name) -> List[str]
-    apply_capability_aware_default(tool_name, explicit_targets, routable, ...)
-        -> CapabilityAwareRoutingDecision
 """
 
 from __future__ import annotations
@@ -77,7 +75,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, List, Optional, Sequence
+from typing import List
 
 logger = logging.getLogger("Galaxy.CapabilityAwareRoutingDefault")
 
@@ -93,7 +91,6 @@ __all__ = [
     "CapabilityAwareRoutingDecision",
     # Functions
     "infer_dispatch_capabilities",
-    "apply_capability_aware_default",
 ]
 
 # ---------------------------------------------------------------------------
@@ -268,253 +265,3 @@ def infer_dispatch_capabilities(tool_name: str) -> List[str]:
             exc,
         )
         return []
-
-
-# ---------------------------------------------------------------------------
-# Core enforcement function
-# ---------------------------------------------------------------------------
-
-
-def apply_capability_aware_default(
-    tool_name: str,
-    explicit_targets: Sequence[str],
-    routable_executors: Optional[List[Any]] = None,
-    *,
-    required_capabilities: Optional[Sequence[str]] = None,
-    calling_site: str = "unknown",
-) -> CapabilityAwareRoutingDecision:
-    """Apply capability-aware routing as the default main path.
-
-    This is the canonical enforcement point that makes capability-driven
-    routing the default for all cross-device dispatches, regardless of
-    whether the caller declared ``required_capabilities``.
-
-    Logic
-    -----
-    1. Resolve effective required capabilities:
-
-       * Use *required_capabilities* if non-empty.
-       * Otherwise infer from *tool_name* via
-         :func:`infer_dispatch_capabilities`.
-
-    2. If no capabilities are resolvable:
-
-       * When *explicit_targets* are present → ``EXPLICIT_OVERRIDE``
-         (exception path, audited).
-       * Otherwise → ``NO_REQUIREMENTS`` (no-op gate).
-
-    3. If capabilities are available and *explicit_targets* given:
-
-       * Identify which targets are confirmed in *routable_executors*.
-       * All confirmed → ``CAPABILITY_MATCHED`` (proceed unchanged).
-       * Some confirmed → ``CAPABILITY_MATCHED`` (filter to confirmed subset,
-         warn about unconfirmed).
-       * None confirmed AND alternatives exist → ``CAPABILITY_REROUTED`` to
-         those alternatives (explicit target demoted to exception path).
-       * None confirmed AND no alternatives → ``CAPABILITY_REJECTED``
-         (structured rejection, not a warning).
-
-    4. If capabilities are available and NO *explicit_targets*:
-
-       * Capability graph candidates → ``CAPABILITY_MATCHED`` (best-match
-         selection).
-       * No candidates in graph → ``INSUFFICIENT_DATA``.
-
-    Parameters
-    ----------
-    tool_name:
-        Tool or command name used for capability inference when
-        *required_capabilities* is absent.
-    explicit_targets:
-        Explicit device IDs provided by the caller.  May be empty when
-        the caller defers selection to the capability graph.
-    routable_executors:
-        List of capability-graph executor records.  Each object should
-        have a ``node_id`` attribute.  ``None`` is treated as an empty
-        list.
-    required_capabilities:
-        Explicit required capabilities.  When ``None`` or empty, inference
-        from *tool_name* is attempted.
-    calling_site:
-        Human-readable label for the call site (used in log messages).
-
-    Returns
-    -------
-    CapabilityAwareRoutingDecision
-        The routing decision record.  Never raises.
-    """
-    # Step 1: resolve effective required capabilities
-    eff_explicit = list(required_capabilities) if required_capabilities else []
-    inferred: List[str] = []
-    if not eff_explicit:
-        inferred = infer_dispatch_capabilities(tool_name)
-    applied_caps: List[str] = eff_explicit or inferred
-
-    explicit_target_list = list(explicit_targets)
-    routable_list: List[Any] = routable_executors or []
-    routable_ids = {
-        (getattr(e, "node_id", None) if getattr(e, "node_id", None) else str(e)) for e in routable_list if e is not None
-    }
-    # Remove empty strings that may result from missing node_id
-    routable_ids.discard("")
-
-    # ── Step 2: no capabilities resolvable ───────────────────────────────────
-    if not applied_caps:
-        if explicit_target_list:
-            logger.debug(
-                "[%s] capability-aware routing: no capabilities inferrable for "
-                "tool=%r; accepting explicit target(s) %s as exception-path "
-                "override (EXPLICIT_OVERRIDE)",
-                calling_site,
-                tool_name,
-                explicit_target_list,
-            )
-            return CapabilityAwareRoutingDecision(
-                outcome=CapabilityRoutingOutcome.EXPLICIT_OVERRIDE,
-                recommended_targets=explicit_target_list,
-                inferred_capabilities=inferred,
-                applied_capabilities=[],
-                original_explicit_targets=explicit_target_list,
-                reason=(
-                    f"No capabilities inferrable for tool={tool_name!r}; "
-                    "explicit target accepted as exception-path override"
-                ),
-                is_explicit_override=True,
-            )
-        return CapabilityAwareRoutingDecision(
-            outcome=CapabilityRoutingOutcome.NO_REQUIREMENTS,
-            recommended_targets=[],
-            inferred_capabilities=inferred,
-            applied_capabilities=[],
-            original_explicit_targets=explicit_target_list,
-            reason="No capabilities required or inferrable from tool name",
-            is_explicit_override=False,
-        )
-
-    # ── Step 3: capabilities available, explicit targets provided ────────────
-    if explicit_target_list:
-        confirmed = [t for t in explicit_target_list if t in routable_ids]
-        unconfirmed = [t for t in explicit_target_list if t not in routable_ids]
-
-        if confirmed:
-            if unconfirmed:
-                logger.warning(
-                    "[%s] capability-aware routing: explicit target(s) %s NOT "
-                    "confirmed in capability graph for caps=%s; routing to "
-                    "confirmed subset %s only",
-                    calling_site,
-                    unconfirmed,
-                    applied_caps,
-                    confirmed,
-                )
-            else:
-                logger.debug(
-                    "[%s] capability-aware routing: all %d explicit target(s) "
-                    "confirmed in capability graph for caps=%s",
-                    calling_site,
-                    len(confirmed),
-                    applied_caps,
-                )
-            return CapabilityAwareRoutingDecision(
-                outcome=CapabilityRoutingOutcome.CAPABILITY_MATCHED,
-                recommended_targets=confirmed,
-                inferred_capabilities=inferred,
-                applied_capabilities=applied_caps,
-                original_explicit_targets=explicit_target_list,
-                reason=(f"Explicit target(s) {confirmed} confirmed in capability " f"graph for caps={applied_caps}"),
-                is_explicit_override=False,
-            )
-
-        # None of the explicit targets are in the capability graph.
-        # Capability mismatch — this is a routing constraint, not a warning.
-        # Try to find alternative capable devices in the graph.
-        _explicit_set = set(explicit_target_list)
-        fallback_targets = sorted(r for r in routable_ids if r not in _explicit_set)
-        if fallback_targets:
-            logger.warning(
-                "[%s] capability-aware routing [REROUTE]: explicit target(s) %s "
-                "NOT confirmed in capability graph for caps=%s; rerouting to "
-                "capable alternative(s) %s (explicit device_id demoted to "
-                "exception path — CAPABILITY_REROUTED)",
-                calling_site,
-                explicit_target_list,
-                applied_caps,
-                fallback_targets,
-            )
-            return CapabilityAwareRoutingDecision(
-                outcome=CapabilityRoutingOutcome.CAPABILITY_REROUTED,
-                recommended_targets=fallback_targets,
-                inferred_capabilities=inferred,
-                applied_capabilities=applied_caps,
-                original_explicit_targets=explicit_target_list,
-                reason=(
-                    f"Explicit target(s) {explicit_target_list} failed "
-                    f"capability gate for caps={applied_caps}; rerouted to "
-                    f"capable alternative(s) {fallback_targets}"
-                ),
-                is_explicit_override=False,
-            )
-
-        # No alternatives — structured rejection (not a warning).
-        logger.warning(
-            "[%s] capability-aware routing [REJECT]: explicit target(s) %s NOT "
-            "confirmed in capability graph for caps=%s and no capable "
-            "alternatives found; dispatch REJECTED (CAPABILITY_REJECTED)",
-            calling_site,
-            explicit_target_list,
-            applied_caps,
-        )
-        return CapabilityAwareRoutingDecision(
-            outcome=CapabilityRoutingOutcome.CAPABILITY_REJECTED,
-            recommended_targets=[],
-            inferred_capabilities=inferred,
-            applied_capabilities=applied_caps,
-            original_explicit_targets=explicit_target_list,
-            reason=(
-                f"Explicit target(s) {explicit_target_list} do not satisfy "
-                f"required capabilities {applied_caps} and no capable "
-                "alternatives exist in the capability graph"
-            ),
-            is_explicit_override=False,
-        )
-
-    # ── Step 4: capabilities available, NO explicit targets ──────────────────
-    # Default main path: capability graph drives participant selection.
-    if routable_ids:
-        candidates = sorted(routable_ids)
-        logger.debug(
-            "[%s] capability-aware routing: no explicit target; capability graph "
-            "provided %d candidate(s) for caps=%s (default main path)",
-            calling_site,
-            len(candidates),
-            applied_caps,
-        )
-        return CapabilityAwareRoutingDecision(
-            outcome=CapabilityRoutingOutcome.CAPABILITY_MATCHED,
-            recommended_targets=candidates,
-            inferred_capabilities=inferred,
-            applied_capabilities=applied_caps,
-            original_explicit_targets=[],
-            reason=(
-                f"Capability graph provided {len(candidates)} candidate(s) "
-                f"for caps={applied_caps} (capability-driven default selection)"
-            ),
-            is_explicit_override=False,
-        )
-
-    # No candidates in the capability graph at all.
-    logger.warning(
-        "[%s] capability-aware routing: no executable candidates in capability "
-        "graph for caps=%s and no explicit target provided (INSUFFICIENT_DATA)",
-        calling_site,
-        applied_caps,
-    )
-    return CapabilityAwareRoutingDecision(
-        outcome=CapabilityRoutingOutcome.INSUFFICIENT_DATA,
-        recommended_targets=[],
-        inferred_capabilities=inferred,
-        applied_capabilities=applied_caps,
-        original_explicit_targets=[],
-        reason=(f"Capability graph has no executors for caps={applied_caps}"),
-        is_explicit_override=False,
-    )

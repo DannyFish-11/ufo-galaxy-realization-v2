@@ -52,22 +52,13 @@ This module closes that gap by providing:
      phase names.
    - Surface metadata: ``surface_version``, ``surface_origin_module``.
 
-4. :func:`build_from_dispatch` — create a surface entry when an action is
-   dispatched (phase = ``dispatched``).
-
-5. :func:`build_from_handoff_response` — build/update a surface from a
+4. :func:`build_from_handoff_response` — build/update a surface from a
    :class:`~core.android_handoff_v2_response_ingress.HandoffV2ResponseOutcome`;
    makes the Android-side result a first-class object.
 
-6. :func:`build_from_normalizer_outcome` — build/update a surface from an
+5. :func:`build_from_normalizer_outcome` — build/update a surface from an
    the canonical runtime-truth ingress outcome
    (:class:`~core.unified_runtime_truth_ingress.RuntimeTruthIngressOutcome`).
-
-7. :func:`apply_blocker` — converge a blocker into the surface.
-
-8. :func:`apply_confirmation` — converge a confirmation_needed signal.
-
-9. :func:`close_surface` — mark the surface as closed with a reason.
 
 Design principles
 -----------------
@@ -298,31 +289,6 @@ class UnifiedActionLifecycleSurface:
 # ---------------------------------------------------------------------------
 
 
-def build_from_dispatch(
-    *,
-    action_id: str = "",
-    session_id: str = "",
-    task_id: str = "",
-    handoff_id: str = "",
-    device_id: str = "",
-    origin: ActionOrigin = ActionOrigin.v2_center,
-) -> UnifiedActionLifecycleSurface:
-    """Create a surface entry when an action is initially dispatched.
-
-    Sets phase to ``dispatched`` and closure_state to ``open``.
-    """
-    return UnifiedActionLifecycleSurface(
-        action_id=action_id or str(uuid.uuid4()),
-        session_id=session_id,
-        task_id=task_id,
-        handoff_id=handoff_id,
-        device_id=device_id,
-        phase=ActionLifecyclePhase.dispatched,
-        origin=origin,
-        closure_state=ClosureState.open,
-    )
-
-
 def build_from_handoff_response(
     outcome: Any,
     *,
@@ -537,58 +503,6 @@ def build_from_normalizer_outcome(
     )
 
 
-def apply_blocker(
-    surface: UnifiedActionLifecycleSurface,
-    *,
-    blocker: Dict[str, Any],
-    blocker_reason: str = "",
-    blocker_kind: str = "",
-) -> UnifiedActionLifecycleSurface:
-    """Converge a blocker into the surface, advancing phase to ``blocked``.
-
-    Returns the mutated surface (in-place modification for ergonomics).
-    """
-    surface.blocker = blocker
-    surface.blocker_reason = blocker_reason or blocker.get("reason", "")
-    surface.blocker_kind = blocker_kind or blocker.get("kind", "")
-    surface.phase = ActionLifecyclePhase.blocked
-    return surface
-
-
-def apply_confirmation(
-    surface: UnifiedActionLifecycleSurface,
-    *,
-    confirmation_context: Optional[Dict[str, Any]] = None,
-    reason: str = "",
-) -> UnifiedActionLifecycleSurface:
-    """Mark the surface as needing operator/user confirmation.
-
-    Advances phase to ``confirmation_needed`` and sets
-    ``confirmation_needed=True``.
-
-    Returns the mutated surface.
-    """
-    surface.confirmation_needed = True
-    surface.confirmation_context = confirmation_context or {"reason": reason}
-    surface.phase = ActionLifecyclePhase.confirmation_needed
-    return surface
-
-
-def close_surface(
-    surface: UnifiedActionLifecycleSurface,
-    *,
-    reason: str = "",
-) -> UnifiedActionLifecycleSurface:
-    """Mark the surface as closed.
-
-    Returns the mutated surface.
-    """
-    surface.closure_state = ClosureState.closed
-    surface.closure_reason = reason or "explicit_close"
-    surface.phase = ActionLifecyclePhase.closed
-    return surface
-
-
 def derive_visible_action(surface: UnifiedActionLifecycleSurface) -> Dict[str, Any]:
     """Derive a lightweight foreground-facing action payload from the surface."""
     phase = surface.phase.value
@@ -630,11 +544,7 @@ __all__ = [
     "ActionOrigin",
     "ClosureState",
     "UnifiedActionLifecycleSurface",
-    "build_from_dispatch",
     "build_from_handoff_response",
     "build_from_normalizer_outcome",
-    "apply_blocker",
-    "apply_confirmation",
-    "close_surface",
     "derive_visible_action",
 ]

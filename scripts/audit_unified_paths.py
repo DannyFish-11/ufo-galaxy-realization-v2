@@ -31,8 +31,7 @@ AST-based pattern matching:
     objects whose name suggests OpenClawd or DesktopPresenceRuntime,
     unless the same scope also calls ``route_request`` or the file is in
     an allowed list.
-  * Direct ``submit_task()`` / ``submit_multi_device_task()`` calls that
-    are *not* wrapped by ``run_multi_device_via_task_graph()``.
+  * Direct ``submit_task()`` calls that bypass the task graph.
 
 Allowed files
 -------------

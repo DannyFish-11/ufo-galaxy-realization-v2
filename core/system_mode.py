@@ -200,11 +200,6 @@ class FabricConfig:
     # -- Convenience helpers ------------------------------------------------
 
     @property
-    def is_desktop_local(self) -> bool:
-        """Return ``True`` when running in ``desktop-local`` mode."""
-        return self.mode == SystemMode.DESKTOP_LOCAL
-
-    @property
     def is_cross_device(self) -> bool:
         """Return ``True`` when running in ``desktop-cross-device`` mode."""
         return self.mode == SystemMode.DESKTOP_CROSS_DEVICE

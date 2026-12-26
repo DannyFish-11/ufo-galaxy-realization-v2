@@ -33,12 +33,11 @@ Covers:
     - list_by_path_class()
     - snapshot() — counters, recent_traces, stage_visit_counts,
       openclawd_coverage, knowledge_coverage
-    - assert_mainline_dominant() — pass / fail
     - reset() — clears all state
     - max_traces eviction
     - thread-safety (basic smoke test)
 13. Singleton accessors: get_mainline_convergence_registry() identity,
-    reset_mainline_convergence_registry() clears registry
+    get_mainline_convergence_registry().reset() clears registry
 14. Integration with OpenClawd._build_mainline_convergence_stamp(): method
     exists, returns a dict with expected keys
 15. **Acceptance criteria** (4 required outcomes from PR-8):
@@ -54,8 +53,7 @@ Covers:
 from __future__ import annotations
 
 import time
-from typing import Any, Dict
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -277,24 +275,6 @@ class TestMainlineMetadataFrame:
         f = MainlineMetadataFrame.from_dict({"unknown_key": "value", "trace_id": "x"})
         assert f.trace_id == "x"
 
-    def test_is_mainline_true(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame(authority_role="subject_decision_authority")
-        assert f.is_mainline is True
-
-    def test_is_mainline_false_wrong_role(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame(authority_role="some_other_role")
-        assert f.is_mainline is False
-
-    def test_is_mainline_false_none(self):
-        from core.mainline_convergence import MainlineMetadataFrame
-
-        f = MainlineMetadataFrame()
-        assert f.is_mainline is False
-
     def test_covered_fields_partial(self):
         from core.mainline_convergence import MainlineMetadataFrame
 
@@ -398,37 +378,6 @@ class TestMainlineExecutionTrace:
         t.close()
         assert t.elapsed_ms is not None
         assert t.elapsed_ms >= 0
-
-    def test_visits_openclawd(self):
-        from core.mainline_convergence import MainlineChainStage, MainlineExecutionTrace
-
-        t = MainlineExecutionTrace()
-        assert not t.visits_openclawd
-        t.add_stage(MainlineChainStage.OPENCLAWD_AUTHORITY)
-        assert t.visits_openclawd
-
-    def test_visits_capability_dispatch(self):
-        from core.mainline_convergence import MainlineChainStage, MainlineExecutionTrace
-
-        t = MainlineExecutionTrace()
-        assert not t.visits_capability_dispatch
-        t.add_stage(MainlineChainStage.CAPABILITY_DISPATCH)
-        assert t.visits_capability_dispatch
-
-    def test_visits_knowledge_recall(self):
-        from core.mainline_convergence import MainlineChainStage, MainlineExecutionTrace
-
-        t = MainlineExecutionTrace()
-        assert not t.visits_knowledge
-        t.add_stage(MainlineChainStage.KNOWLEDGE_RECALL)
-        assert t.visits_knowledge
-
-    def test_visits_knowledge_writeback(self):
-        from core.mainline_convergence import MainlineChainStage, MainlineExecutionTrace
-
-        t = MainlineExecutionTrace()
-        t.add_stage(MainlineChainStage.KNOWLEDGE_WRITEBACK)
-        assert t.visits_knowledge
 
     def test_to_dict_round_trip(self):
         from core.mainline_convergence import MainlineChainStage, MainlineExecutionTrace
@@ -653,7 +602,6 @@ class TestNormalizeCrossSubsystemMetadata:
         assert frame.trace_id == "ker_001"
         assert frame.authority_role == "subject_decision_authority"
         assert frame.execution_path == "local"
-        assert frame.is_mainline
 
 
 # ===========================================================================
@@ -721,72 +669,6 @@ class TestBuildMainlineTrace:
         trace = build_mainline_trace(session_id="s1", task_id="t1")
         assert trace.session_id == "s1"
         assert trace.task_id == "t1"
-
-
-# ===========================================================================
-# 11. record_mainline_execution
-# ===========================================================================
-
-
-class TestRecordMainlineExecution:
-    def setup_method(self):
-        from core.mainline_convergence import reset_mainline_convergence_registry
-
-        reset_mainline_convergence_registry()
-
-    def test_records_in_registry(self):
-        from core.mainline_convergence import (
-            MainlineChainStage,
-            get_mainline_convergence_registry,
-            record_mainline_execution,
-        )
-
-        trace = record_mainline_execution(
-            trace_id="rec_001",
-            stages=[MainlineChainStage.OPENCLAWD_AUTHORITY],
-        )
-        assert trace.trace_id == "rec_001"
-        registry = get_mainline_convergence_registry()
-        found = registry.lookup("rec_001")
-        assert found is not None
-        assert found.trace_id == "rec_001"
-
-    def test_trace_is_closed(self):
-        from core.mainline_convergence import (
-            MainlineChainStage,
-            record_mainline_execution,
-        )
-
-        trace = record_mainline_execution(
-            stages=[MainlineChainStage.OPENCLAWD_AUTHORITY],
-        )
-        assert not trace.is_open
-
-    def test_stages_recorded(self):
-        from core.mainline_convergence import MainlineChainStage, record_mainline_execution
-
-        trace = record_mainline_execution(
-            stages=[
-                MainlineChainStage.OPENCLAWD_AUTHORITY,
-                MainlineChainStage.CAPABILITY_DISPATCH,
-                MainlineChainStage.EXECUTION,
-            ]
-        )
-        assert "openclawd_authority" in trace.stages_visited
-        assert "capability_dispatch" in trace.stages_visited
-        assert "execution" in trace.stages_visited
-
-    def test_notes_appended(self):
-        from core.mainline_convergence import record_mainline_execution
-
-        trace = record_mainline_execution(notes=["test note"])
-        assert "test note" in trace.notes
-
-    def test_success_false(self):
-        from core.mainline_convergence import record_mainline_execution
-
-        trace = record_mainline_execution(success=False)
-        assert trace.success is False
 
 
 # ===========================================================================
@@ -869,57 +751,6 @@ class TestMainlineConvergenceRegistryRecord:
         assert any("non-mainline" in r.message.lower() for r in caplog.records)
 
 
-class TestMainlineConvergenceRegistryRecordFromResponse:
-    def test_builds_and_records_trace(self):
-        from core.mainline_convergence import MainlineConvergenceRegistry
-
-        reg = MainlineConvergenceRegistry()
-        response = {
-            "success": True,
-            "metadata": {
-                "trace_id": "resp_001",
-                "session_id": "sess1",
-                "execution_path": "local",
-                "authority_role": "subject_decision_authority",
-            },
-        }
-        trace = reg.record_from_response(response)
-        assert trace is not None
-        assert trace.trace_id == "resp_001"
-
-    def test_stamps_mainline_convergence_in_response(self):
-        from core.mainline_convergence import MainlineConvergenceRegistry
-
-        reg = MainlineConvergenceRegistry()
-        response = {
-            "success": True,
-            "metadata": {"trace_id": "mc1", "execution_path": "local"},
-        }
-        reg.record_from_response(response)
-        assert "mainline_convergence" in response
-        mc = response["mainline_convergence"]
-        assert "trace_id" in mc
-        assert "path_class" in mc
-        assert "stages_visited" in mc
-        assert "authority_role" in mc
-
-    def test_returns_none_for_non_dict(self):
-        from core.mainline_convergence import MainlineConvergenceRegistry
-
-        reg = MainlineConvergenceRegistry()
-        result = reg.record_from_response("not a dict")  # type: ignore[arg-type]
-        assert result is None
-
-    def test_success_flag_propagated(self):
-        from core.mainline_convergence import MainlineConvergenceRegistry
-
-        reg = MainlineConvergenceRegistry()
-        response = {"success": False, "metadata": {}}
-        trace = reg.record_from_response(response)
-        assert trace is not None
-        assert trace.success is False
-
-
 class TestMainlineConvergenceRegistryLookup:
     def test_lookup_found(self):
         from core.mainline_convergence import MainlineExecutionTrace
@@ -973,30 +804,6 @@ class TestMainlineConvergenceRegistryListAll:
         lst = reg.list_all()
         lst.clear()
         assert reg.snapshot().total_traces == 1
-
-
-class TestMainlineConvergenceRegistryListByPathClass:
-    def test_list_by_mainline(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        for pc in (MainlinePathClass.MAINLINE, MainlinePathClass.COMPAT, MainlinePathClass.LEGACY):
-            t = MainlineExecutionTrace(path_class=pc.value)
-            t.close()
-            reg.record(t)
-        mainline_traces = reg.list_by_path_class(MainlinePathClass.MAINLINE)
-        assert len(mainline_traces) == 1
-        assert mainline_traces[0].path_class == "mainline"
-
-    def test_list_by_legacy(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        for _ in range(2):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.LEGACY.value)
-            t.close()
-            reg.record(t)
-        assert len(reg.list_by_path_class(MainlinePathClass.LEGACY)) == 2
 
 
 class TestMainlineConvergenceRegistrySnapshot:
@@ -1071,46 +878,6 @@ class TestMainlineConvergenceRegistrySnapshot:
         d = snap.to_dict()
         # should not raise
         json.dumps(d)
-
-
-class TestMainlineConvergenceRegistryAssertMainlineDominant:
-    def test_passes_when_all_mainline(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        for _ in range(5):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.MAINLINE.value)
-            t.close()
-            reg.record(t)
-        assert reg.assert_mainline_dominant(min_ratio=0.5) is True
-
-    def test_passes_vacuously_when_empty(self):
-        reg = _fresh_registry()
-        assert reg.assert_mainline_dominant() is True
-
-    def test_fails_when_too_many_legacy(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        for _ in range(3):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.LEGACY.value)
-            t.close()
-            reg.record(t)
-        assert reg.assert_mainline_dominant(min_ratio=0.5) is False
-
-    def test_threshold_respected(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        # 1 mainline, 1 legacy → ratio = 0.5
-        for pc in (MainlinePathClass.MAINLINE, MainlinePathClass.LEGACY):
-            t = MainlineExecutionTrace(path_class=pc.value)
-            t.close()
-            reg.record(t)
-        # 0.5 >= 0.5 → passes
-        assert reg.assert_mainline_dominant(min_ratio=0.5) is True
-        # 0.5 < 0.6 → fails
-        assert reg.assert_mainline_dominant(min_ratio=0.6) is False
 
 
 class TestMainlineConvergenceRegistryReset:
@@ -1198,22 +965,21 @@ class TestSingletonAccessors:
         from core.mainline_convergence import (
             MainlineExecutionTrace,
             get_mainline_convergence_registry,
-            reset_mainline_convergence_registry,
         )
 
         reg = get_mainline_convergence_registry()
         t = MainlineExecutionTrace()
         t.close()
         reg.record(t)
-        reset_mainline_convergence_registry()
+        get_mainline_convergence_registry().reset()
         assert reg.snapshot().total_traces == 0
 
     def test_reset_is_idempotent(self):
-        from core.mainline_convergence import reset_mainline_convergence_registry
+        from core.mainline_convergence import get_mainline_convergence_registry
 
         # should not raise
-        reset_mainline_convergence_registry()
-        reset_mainline_convergence_registry()
+        get_mainline_convergence_registry().reset()
+        get_mainline_convergence_registry().reset()
 
 
 # ===========================================================================
@@ -1262,11 +1028,10 @@ class TestOpenClawdMainlineConvergenceStamp:
     def test_stamp_records_in_registry(self):
         from core.mainline_convergence import (
             get_mainline_convergence_registry,
-            reset_mainline_convergence_registry,
         )
         from core.openclawd import OpenClawd
 
-        reset_mainline_convergence_registry()
+        get_mainline_convergence_registry().reset()
         instance = OpenClawd.__new__(OpenClawd)
         result = instance._build_mainline_convergence_stamp(
             trace_id="stamp_test_01",
@@ -1287,41 +1052,6 @@ class TestAcceptanceCriteriaA_MainlineChainCoherence:
     """AC-a: The mainline request→OpenClawd→capability/resource→execution
     →knowledge/memory writeback path is coherent and stable."""
 
-    def test_full_mainline_stages_can_be_recorded(self):
-        from core.mainline_convergence import (
-            MainlineChainStage,
-            MainlinePathClass,
-            get_mainline_convergence_registry,
-            record_mainline_execution,
-            reset_mainline_convergence_registry,
-        )
-
-        reset_mainline_convergence_registry()
-
-        trace = record_mainline_execution(
-            trace_id="ac_a_test",
-            stages=[
-                MainlineChainStage.REQUEST_INGRESS,
-                MainlineChainStage.OPENCLAWD_AUTHORITY,
-                MainlineChainStage.CAPABILITY_DISPATCH,
-                MainlineChainStage.RESOURCE_RESOLUTION,
-                MainlineChainStage.EXECUTION,
-                MainlineChainStage.KNOWLEDGE_RECALL,
-                MainlineChainStage.KNOWLEDGE_WRITEBACK,
-                MainlineChainStage.RESPONSE_EMISSION,
-            ],
-            execution_path="local",
-            path_class=MainlinePathClass.MAINLINE,
-        )
-
-        assert trace.visits_openclawd
-        assert trace.visits_capability_dispatch
-        assert trace.visits_knowledge
-        assert trace.success
-
-        reg = get_mainline_convergence_registry()
-        assert reg.snapshot().mainline_count == 1
-
     def test_mainline_trace_visits_openclawd(self):
         from core.mainline_convergence import MainlineChainStage, build_mainline_trace
 
@@ -1334,8 +1064,7 @@ class TestAcceptanceCriteriaA_MainlineChainCoherence:
         trace.add_stage(MainlineChainStage.KNOWLEDGE_WRITEBACK)
         trace.close()
 
-        assert trace.visits_openclawd
-        assert trace.visits_knowledge
+        assert MainlineChainStage.KNOWLEDGE_WRITEBACK in trace.stages_visited
 
     def test_authority_role_is_subject_decision_authority(self):
         from core.mainline_convergence import (
@@ -1410,7 +1139,6 @@ class TestAcceptanceCriteriaC_MetadataNormalization:
             "handler": "agent_kernel",
         }
         frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.is_mainline
         assert frame.trace_id == "k1"
 
     def test_openclawd_direct_response_normalized(self):
@@ -1425,7 +1153,6 @@ class TestAcceptanceCriteriaC_MetadataNormalization:
             "handler": "direct",
         }
         frame = normalize_cross_subsystem_metadata(meta)
-        assert frame.is_mainline
         assert frame.execution_path == "cross_device"
 
     def test_github_tool_response_normalized(self):
@@ -1523,39 +1250,6 @@ class TestAcceptanceCriteriaD_CompatLayersSecondary:
         assert snap.mainline_count == 4
         assert snap.compat_count == 1
         assert snap.legacy_count == 1
-
-    def test_mainline_dominant_check_catches_legacy_takeover(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        # Simulate a scenario where legacy paths dominate
-        for _ in range(8):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.LEGACY.value)
-            t.close()
-            reg.record(t)
-        for _ in range(2):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.MAINLINE.value)
-            t.close()
-            reg.record(t)
-
-        # mainline_ratio = 0.2 → below 0.5 threshold → should fail
-        assert reg.assert_mainline_dominant(min_ratio=0.5) is False
-
-    def test_mainline_dominant_passes_when_compat_is_secondary(self):
-        from core.mainline_convergence import MainlineExecutionTrace, MainlinePathClass
-
-        reg = _fresh_registry()
-        # 8 mainline, 2 compat (compat is secondary, mainline dominates)
-        for _ in range(8):
-            t = MainlineExecutionTrace(path_class=MainlinePathClass.MAINLINE.value)
-            t.close()
-            reg.record(t)
-        for _ in range(2):
-            tc = MainlineExecutionTrace(path_class=MainlinePathClass.COMPAT.value)
-            tc.close()
-            reg.record(tc)
-
-        assert reg.assert_mainline_dominant(min_ratio=0.5) is True
 
     def test_compat_authority_not_openclawd(self):
         """COMPAT_ADAPTER authority must never be confused with OpenClawd."""

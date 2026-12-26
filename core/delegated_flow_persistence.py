@@ -119,13 +119,6 @@ Classes:
     :class:`DelegatedFlowPersistenceBundle`
 
 Functions:
-    :func:`persist_session_snapshot`
-    :func:`restore_sessions`
-    :func:`persist_contract_snapshot`
-    :func:`restore_contracts`
-    :func:`persist_binding_snapshot`
-    :func:`restore_bindings`
-    :func:`persist_flow_entity_snapshot`
     :func:`restore_flow_entities`
     :func:`get_session_durable_store`
     :func:`reset_session_durable_store`
@@ -173,16 +166,9 @@ __all__ = [
     # Bundle
     "DelegatedFlowPersistenceBundle",
     # Convenience — session
-    "persist_session_snapshot",
-    "restore_sessions",
     # Convenience — contract
-    "persist_contract_snapshot",
-    "restore_contracts",
     # Convenience — binding
-    "persist_binding_snapshot",
-    "restore_bindings",
     # Convenience — flow entity
-    "persist_flow_entity_snapshot",
     "restore_flow_entities",
     "rehydrate_flow_entity_runtime",
     # Singleton accessors
@@ -943,184 +929,8 @@ def reset_delegated_flow_persistence_bundle() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Convenience functions — session
-# ---------------------------------------------------------------------------
-
-
-def persist_session_snapshot(
-    sessions: List[Any],
-    *,
-    store: Optional[SessionDurableStore] = None,
-) -> bool:
-    """Persist *sessions* to the durable session store.
-
-    Parameters
-    ----------
-    sessions:
-        List of :class:`~core.attached_runtime_session_registry.AttachedSessionRegistryEntry`
-        objects.
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    bool
-        ``True`` on success.
-    """
-    _store = store if store is not None else get_session_durable_store()
-    return _store.save(sessions)
-
-
-def restore_sessions(
-    *,
-    store: Optional[SessionDurableStore] = None,
-) -> List[Any]:
-    """Restore session entries from the durable store.
-
-    Parameters
-    ----------
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    list
-        Restored :class:`~core.attached_runtime_session_registry.AttachedSessionRegistryEntry`
-        objects (empty on failure or missing snapshot).
-    """
-    _store = store if store is not None else get_session_durable_store()
-    _, objects = _store.load()
-    return objects
-
-
-# ---------------------------------------------------------------------------
-# Convenience functions — contract
-# ---------------------------------------------------------------------------
-
-
-def persist_contract_snapshot(
-    contracts: List[Any],
-    *,
-    store: Optional[ContractDurableStore] = None,
-) -> bool:
-    """Persist *contracts* to the durable contract store.
-
-    Parameters
-    ----------
-    contracts:
-        List of :class:`~core.delegated_runtime_handoff_contract.DelegatedHandoffContractRecord`
-        objects.
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    bool
-        ``True`` on success.
-    """
-    _store = store if store is not None else get_contract_durable_store()
-    return _store.save(contracts)
-
-
-def restore_contracts(
-    *,
-    store: Optional[ContractDurableStore] = None,
-) -> List[Any]:
-    """Restore contract records from the durable store.
-
-    Parameters
-    ----------
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    list
-        Restored :class:`~core.delegated_runtime_handoff_contract.DelegatedHandoffContractRecord`
-        objects (empty on failure or missing snapshot).
-    """
-    _store = store if store is not None else get_contract_durable_store()
-    _, objects = _store.load()
-    return objects
-
-
-# ---------------------------------------------------------------------------
-# Convenience functions — binding
-# ---------------------------------------------------------------------------
-
-
-def persist_binding_snapshot(
-    bindings: List[Any],
-    *,
-    store: Optional[BindingDurableStore] = None,
-) -> bool:
-    """Persist *bindings* to the durable binding store.
-
-    Parameters
-    ----------
-    bindings:
-        List of :class:`~core.android_runtime_dispatch_binding.AndroidRuntimeDispatchBindingRecord`
-        objects.
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    bool
-        ``True`` on success.
-    """
-    _store = store if store is not None else get_binding_durable_store()
-    return _store.save(bindings)
-
-
-def restore_bindings(
-    *,
-    store: Optional[BindingDurableStore] = None,
-) -> List[Any]:
-    """Restore binding records from the durable store.
-
-    Parameters
-    ----------
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    list
-        Restored :class:`~core.android_runtime_dispatch_binding.AndroidRuntimeDispatchBindingRecord`
-        objects (empty on failure or missing snapshot).
-    """
-    _store = store if store is not None else get_binding_durable_store()
-    _, objects = _store.load()
-    return objects
-
-
-# ---------------------------------------------------------------------------
 # Convenience functions — flow entity
 # ---------------------------------------------------------------------------
-
-
-def persist_flow_entity_snapshot(
-    flow_entities: List[Any],
-    *,
-    store: Optional[FlowEntityDurableStore] = None,
-) -> bool:
-    """Persist *flow_entities* to the durable flow-entity store.
-
-    Parameters
-    ----------
-    flow_entities:
-        List of :class:`~core.delegated_flow_entity.DelegatedFlowEntity` objects.
-    store:
-        Optional explicit store; uses singleton if None.
-
-    Returns
-    -------
-    bool
-        ``True`` on success.
-    """
-    _store = store if store is not None else get_flow_entity_durable_store()
-    return _store.save(flow_entities)
 
 
 def restore_flow_entities(

@@ -20,10 +20,6 @@ Architecture position
     scheduler args                                                  ▼
                                                               CommandRouter
                                                                     │
-    raw device result    ──►  normalize_to_result_envelope() ──►  ResultEnvelope
-    NATS result                                                     │
-    bridge response                                                 ▼
-                                                           OpenClawd / Projection
 
 Design invariants
 -----------------
@@ -56,7 +52,6 @@ Reason vocabulary (re-exported from admissibility_chain):
 Helpers:
     extract_correlation(payload) -> CorrelationFields
     normalize_to_task_envelope(payload, *, source) -> TaskEnvelope
-    normalize_to_result_envelope(raw, *, task_id, trace_id, session_id) -> ResultEnvelope
 """
 
 from __future__ import annotations
@@ -84,7 +79,6 @@ __all__ = [
     "CorrelationFields",
     "extract_correlation",
     "normalize_to_task_envelope",
-    "normalize_to_result_envelope",
 ]
 
 # ---------------------------------------------------------------------------
@@ -348,121 +342,5 @@ def normalize_to_task_envelope(
         envelope.task_id,
         envelope.trace_id,
         envelope.tool_name,
-    )
-    return envelope
-
-
-# ---------------------------------------------------------------------------
-# normalize_to_result_envelope
-# ---------------------------------------------------------------------------
-
-
-def normalize_to_result_envelope(
-    raw: Dict[str, Any],
-    *,
-    task_id: str = "",
-    trace_id: str = "",
-    session_id: Optional[str] = None,
-    device_id: str = "",
-    route_mode: str = "cross_device",
-) -> Any:  # returns ResultEnvelope — typed as Any to avoid hard import at module level
-    """Convert a raw result dict to a canonical ``ResultEnvelope``.
-
-    Correlation fields (``task_id``, ``trace_id``) are taken from the
-    explicit keyword arguments when provided; otherwise extracted from
-    *raw* via :func:`extract_correlation`.
-
-    Parameters
-    ----------
-    raw:
-        Raw result dict from a device, worker, or NATS result message.
-    task_id:
-        Originating task identifier (preferred over payload extraction).
-    trace_id:
-        Distributed trace identifier (preferred over payload extraction).
-    session_id:
-        Optional session identifier.
-    device_id:
-        The device / worker that produced the result.
-    route_mode:
-        The route mode used for the originating task.
-
-    Returns
-    -------
-    ResultEnvelope
-        Always returns a valid envelope; never raises.
-    """
-    try:
-        from core.cross_device_execution_chain import (  # type: ignore
-            ResultEnvelope,
-            build_result_envelope,
-        )
-    except ImportError:
-        logger.error("MessageInterop: ResultEnvelope unavailable — cannot normalize")
-        raise
-
-    # Resolve correlation — explicit kwargs take priority over payload fields.
-    if not task_id or not trace_id:
-        corr = extract_correlation(raw)
-        task_id = task_id or corr.task_id
-        trace_id = trace_id or corr.trace_id
-        session_id = session_id or corr.session_id
-
-    # Determine success / status / error / payload from raw result.
-    # Note: 'result' being non-None only contributes to success when the
-    # status is not an explicit failure indicator.
-    _raw_status = raw.get("status", "")
-    _status_failure = str(_raw_status).lower() in ("error", "failed", "failure", "timeout")
-    success = bool(
-        (
-            raw.get("success")
-            or str(_raw_status).lower() in ("ok", "success", "completed", "done")
-            or (raw.get("result") is not None and raw["result"] != {})
-        )
-        and not _status_failure
-    )
-    status = _raw_status or ("success" if success else "failed")
-    error: Optional[str] = raw.get("error") or (
-        None if success else (raw.get("message") or "Task failed without error details")
-    )
-
-    payload: Dict[str, Any] = {}
-    for key in ("result", "data", "payload", "output"):
-        if key in raw and isinstance(raw[key], dict):
-            payload = raw[key]
-            break
-    if not payload and success:
-        payload = {k: v for k, v in raw.items() if k not in ("status", "error", "task_id", "trace_id", "session_id")}
-
-    effective_device_id = device_id or raw.get("device_id", "")
-
-    try:
-        envelope = build_result_envelope(
-            raw,
-            task_id=task_id,
-            device_id=str(effective_device_id),
-            trace_id=trace_id,
-            session_id=session_id,
-            route_mode=route_mode,
-        )
-    except Exception:
-        # Fallback: construct directly without build_result_envelope
-        envelope = ResultEnvelope(
-            task_id=task_id,
-            device_id=str(effective_device_id),
-            success=success,
-            status=str(status),
-            payload=payload,
-            error=error,
-            trace_id=trace_id,
-            session_id=session_id,
-            route_mode=route_mode,
-        )
-
-    logger.debug(
-        "MessageInterop: normalized result task_id=%s trace_id=%s success=%s",
-        envelope.task_id,
-        envelope.trace_id,
-        envelope.success,
     )
     return envelope

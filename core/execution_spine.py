@@ -15,7 +15,7 @@ orchestrator invocations) into the canonical execution spine:
     scheduler / bridge / legacy orchestrator
               │
               ▼
-    ExecutionIngressAdapter.route_via_spine()
+    normalize_ingress_to_envelope()
               │
               ▼  (builds / normalizes TaskEnvelope)
     CommandRouter.route_envelope()
@@ -64,7 +64,6 @@ Dataclasses::
 Helpers::
 
     normalize_ingress_to_envelope(payload, *, source) -> TaskEnvelope
-    route_via_spine(payload, *, source, router) -> Dict
     record_legacy_ingress(source, payload, *, reason) -> IngressRecord
     get_ingress_log() -> List[IngressRecord]
     reset_ingress_log()          (testing only)
@@ -91,7 +90,6 @@ __all__ = [
     "IngressRecord",
     # Helpers
     "normalize_ingress_to_envelope",
-    "route_via_spine",
     "record_legacy_ingress",
     "get_ingress_log",
     "reset_ingress_log",
@@ -342,106 +340,6 @@ def normalize_ingress_to_envelope(
 
 
 # ---------------------------------------------------------------------------
-# Main spine entry — normalize + route
-# ---------------------------------------------------------------------------
-
-
-async def route_via_spine(
-    payload: Any,
-    *,
-    source: ExecutionIngressSource = ExecutionIngressSource.UNKNOWN,
-    router: Any = None,
-) -> Dict[str, Any]:
-    """Normalize *payload* and route it through ``CommandRouter.route_envelope``.
-
-    This is the **canonical ingress function** for all non-canonical execution
-    paths.  After calling this function the request is on the spine:
-
-    .. code-block:: text
-
-        route_via_spine()
-            → normalize_ingress_to_envelope()
-            → CommandRouter.route_envelope()
-            → DeviceRouter → device / worker
-
-    Parameters
-    ----------
-    payload:
-        Execution frame from scheduler / bridge / orchestrator.
-    source:
-        Origin classification for observability.
-    router:
-        Optional pre-resolved ``CommandRouter`` instance.  When omitted the
-        global singleton is obtained via :func:`core.command_router.get_command_router`.
-
-    Returns
-    -------
-    dict
-        Raw result dict from ``CommandRouter.route_envelope``.
-    """
-    # 1. Normalise to TaskEnvelope
-    try:
-        envelope = normalize_ingress_to_envelope(payload, source=source)
-    except Exception as exc:
-        return {
-            "success": False,
-            "error": f"execution_spine: normalization failed: {exc}",
-            "source": source.value if isinstance(source, ExecutionIngressSource) else str(source),
-        }
-
-    # 2. Record ingress for observability
-    try:
-        from core.schemas.task_envelope import TaskEnvelope as _TE
-
-        is_canonical = isinstance(payload, _TE)
-    except Exception as exc:
-        logger.debug("Fallback triggered: %s", exc)
-        is_canonical = False
-
-    rec = IngressRecord(
-        source=source,
-        task_id=getattr(envelope, "task_id", ""),
-        trace_id=getattr(envelope, "trace_id", ""),
-        tool_name=getattr(envelope, "tool_name", ""),
-        targets=list(getattr(envelope, "targets", []) or []),
-        was_normalized=not is_canonical,
-        legacy_reason=(
-            ""
-            if is_canonical
-            else f"ingress from {source.value if isinstance(source, ExecutionIngressSource) else source}"
-        ),
-    )
-    _append_ingress_record(rec)
-
-    # 3. Obtain router if not supplied
-    if router is None:
-        try:
-            from core.command_router import get_command_router
-
-            router = get_command_router()
-        except Exception as exc:
-            return {
-                "success": False,
-                "error": f"execution_spine: CommandRouter unavailable: {exc}",
-                "task_id": getattr(envelope, "task_id", ""),
-                "trace_id": getattr(envelope, "trace_id", ""),
-                "source": source.value if isinstance(source, ExecutionIngressSource) else str(source),
-            }
-
-    # 4. Enter canonical spine via CommandRouter.route_envelope
-    try:
-        return await router.route_envelope(envelope)
-    except Exception as exc:
-        return {
-            "success": False,
-            "error": f"execution_spine: route_envelope failed: {exc}",
-            "task_id": getattr(envelope, "task_id", ""),
-            "trace_id": getattr(envelope, "trace_id", ""),
-            "source": source.value if isinstance(source, ExecutionIngressSource) else str(source),
-        }
-
-
-# ---------------------------------------------------------------------------
 # Legacy ingress recorder (for non-spine paths that can't yet be migrated)
 # ---------------------------------------------------------------------------
 
@@ -455,7 +353,7 @@ def record_legacy_ingress(
     """Record a legacy ingress event without routing through the spine.
 
     Use this when a legacy path *cannot yet* be migrated to
-    :func:`route_via_spine` but should still be surfaced in the ingress
+    the spine but should still be surfaced in the ingress
     log for observability purposes.
 
     Parameters

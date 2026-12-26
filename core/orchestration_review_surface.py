@@ -86,7 +86,6 @@ Factory / assembly::
 
     build_orchestration_review_snapshot() -> OrchestrationReviewSnapshot
     get_legacy_dispatch_counters() -> LegacyDispatchCounters
-    increment_legacy_dispatch_counter(surface_name)
     reset_legacy_dispatch_counters()  (for tests)
 
 Usage::
@@ -621,27 +620,6 @@ def get_legacy_dispatch_counters() -> LegacyDispatchCounters:
             per_surface_counts=dict(c.per_surface_counts),
             reset_at=c.reset_at,
         )
-
-
-def increment_legacy_dispatch_counter(surface_name: str) -> None:
-    """Increment the legacy dispatch counter for a named compat surface.
-
-    Call this from any ``LEGACY_DISPATCH``-emitting code path to make
-    legacy dispatch usage visible to operators via the review surface.
-
-    Parameters
-    ----------
-    surface_name:
-        Short stable name for the compat surface that fired
-        (e.g. ``"cross_device_coordinator"``).
-    """
-    try:
-        with _legacy_dispatch_lock:
-            _legacy_dispatch_counters.total_legacy_dispatch_count += 1
-            counts = _legacy_dispatch_counters.per_surface_counts
-            counts[surface_name] = counts.get(surface_name, 0) + 1
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("increment_legacy_dispatch_counter: %s", exc)
 
 
 def reset_legacy_dispatch_counters() -> None:

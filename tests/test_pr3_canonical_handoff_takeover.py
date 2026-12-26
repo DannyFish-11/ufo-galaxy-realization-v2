@@ -22,8 +22,6 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -239,53 +237,6 @@ class TestFromLegacyHandoffContractPosturePropagation:
         assert env.capability == "camera"
         assert env.exec_mode == "remote"
         assert env.route_mode == "broadcast"
-
-
-# ---------------------------------------------------------------------------
-# D — AgentBridge.build_envelope_v2 posture propagation
-# ---------------------------------------------------------------------------
-
-
-class TestAgentBridgeBuildEnvelopeV2PosturePropagation:
-    """AgentBridge.build_envelope_v2 propagates source_runtime_posture from HandoffContract."""
-
-    def _get_bridge(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig
-
-        return AgentBridge(config=AgentBridgeConfig(enabled=True))
-
-    def test_join_runtime_propagated_to_envelope(self):
-        bridge = self._get_bridge()
-        contract = _make_real_handoff_contract(source_runtime_posture="join_runtime")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.source_runtime_posture == "join_runtime"
-
-    def test_control_only_propagated_to_envelope(self):
-        bridge = self._get_bridge()
-        contract = _make_real_handoff_contract(source_runtime_posture="control_only")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.source_runtime_posture == "control_only"
-
-    def test_source_summary_posture_propagated(self):
-        bridge = self._get_bridge()
-        contract = _make_real_handoff_contract(source_runtime_posture="join_runtime")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.source.source_runtime_posture == "join_runtime"
-
-    def test_posture_not_overwritten_by_default(self):
-        """build_envelope_v2 must not silently reset join_runtime back to control_only."""
-        bridge = self._get_bridge()
-        contract = _make_real_handoff_contract(source_runtime_posture="join_runtime")
-        env = bridge.build_envelope_v2(
-            contract,
-            source_device_id="phone_001",
-            target_device_id="tablet_002",
-        )
-        assert env is not None
-        assert env.source_runtime_posture == "join_runtime"
 
 
 # ---------------------------------------------------------------------------
@@ -535,13 +486,6 @@ class TestNoPostureSilentDropPolicyEndToEnd:
             env_a.source_runtime_posture == "join_runtime"
         ), "from_legacy_handoff_contract silently reset join_runtime to control_only"
 
-        # Path B: AgentBridge.build_envelope_v2
-        env_b = bridge.build_envelope_v2(contract)
-        assert env_b is not None
-        assert (
-            env_b.source_runtime_posture == "join_runtime"
-        ), "AgentBridge.build_envelope_v2 silently reset join_runtime to control_only"
-
     def test_contract_to_dict_posture_matches_original(self):
         """to_dict() must never modify or drop the posture."""
         from galaxy_gateway.agent_bridge import HandoffContract
@@ -764,58 +708,6 @@ class TestFromLegacyHandoffContractAuthorityPropagation:
 
 
 # ---------------------------------------------------------------------------
-# N — coordination_role propagation through build_envelope_v2
-# ---------------------------------------------------------------------------
-
-
-class TestAgentBridgeBuildEnvelopeV2AuthorityPropagation:
-    """AgentBridge.build_envelope_v2 propagates coordination_role (PR-3)."""
-
-    def test_source_controller_role_propagated_to_envelope_metadata(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig
-
-        bridge = AgentBridge(config=AgentBridgeConfig(enabled=True))
-        contract = _make_real_handoff_contract(coordination_role="source_controller")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.metadata.get("coordination_role") == "source_controller"
-
-    def test_joined_runtime_participant_role_propagated(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig
-
-        bridge = AgentBridge(config=AgentBridgeConfig(enabled=True))
-        contract = _make_real_handoff_contract(coordination_role="joined_runtime_participant")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.metadata.get("coordination_role") == "joined_runtime_participant"
-
-    def test_empty_role_not_injected_into_metadata(self):
-        """Empty coordination_role must not add a spurious metadata key."""
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig
-
-        bridge = AgentBridge(config=AgentBridgeConfig(enabled=True))
-        contract = _make_real_handoff_contract(coordination_role="")
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        # Empty role should not pollute metadata with empty-string value
-        role_in_meta = env.metadata.get("coordination_role", None)
-        assert role_in_meta is None or role_in_meta == ""
-
-    def test_posture_and_role_both_propagated_to_envelope(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig
-
-        bridge = AgentBridge(config=AgentBridgeConfig(enabled=True))
-        contract = _make_real_handoff_contract(
-            source_runtime_posture="join_runtime",
-            coordination_role="joined_runtime_participant",
-        )
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert env.source_runtime_posture == "join_runtime"
-        assert env.metadata.get("coordination_role") == "joined_runtime_participant"
-
-
-# ---------------------------------------------------------------------------
 # O — coordination_role extraction from TaskEnvelope via handoff_contract_from_envelope
 # ---------------------------------------------------------------------------
 
@@ -1011,11 +903,6 @@ class TestNoAuthoritySilentDropPolicyEndToEnd:
         # Path A: legacy adapter
         env_a = from_legacy_handoff_contract(contract)
         assert env_a.coordination_role == "joined_runtime_participant"
-
-        # Path B: build_envelope_v2
-        env_b = bridge.build_envelope_v2(contract)
-        assert env_b is not None
-        assert env_b.metadata.get("coordination_role") == "joined_runtime_participant"
 
     def test_contract_to_dict_includes_role_when_set(self):
         from galaxy_gateway.agent_bridge import HandoffContract

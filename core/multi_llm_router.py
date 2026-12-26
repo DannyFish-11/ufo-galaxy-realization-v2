@@ -12,7 +12,7 @@ import logging
 import math
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -2942,107 +2942,6 @@ class MultiLLMRouter:
             model = PROVIDER_MODEL_MAP.get(cfg.name, {}).get(task_type) or cfg.default_model
             ladder.append((cfg.name, model))
         return ladder
-
-    async def chat_cascade(
-        self,
-        messages: List[Dict],
-        task_type: TaskType = TaskType.GENERAL,
-        *,
-        judge: Optional[Callable[["LLMResponse"], bool]] = None,
-        max_stages: int = 3,
-        min_chars: int = 1,
-        complexity: Optional[float] = None,
-        require_multimodal: bool = False,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        tools: Optional[List[Dict]] = None,
-        **kwargs,
-    ) -> Optional["LLMResponse"]:
-        """L2 级联路由(任务感知的 FrugalGPT):按任务【实际复杂度】定起步档,再便宜→贵升级。
-
-        改造要点(不再一律从最便宜档盲试):先估任务复杂度(complexity 不给则从 messages 估),
-        映射出【最低能力档】——难任务直接从强档起步,跳过注定答不好的便宜档,省掉白试的一轮;
-        简单任务仍从最便宜档起。合格判据的最小长度也随复杂度自适应收紧(难任务不接受一句话敷衍)。
-
-        judge(response)->bool:自定义质量判据;缺省用 _default_answer_adequate。返回第一个
-        合格答案(带 cascade_stage/cascade_escalated 元数据);全档都不合格则返回最后(最强)
-        那档的答案;完全无可用提供商返回 None。每次调用都记进 call_history 供 L3 反哺。
-        """
-        if complexity is None:
-            try:
-                complexity = float(self._compute_complexity_score(messages, tools))
-            except Exception:  # noqa: BLE001
-                complexity = 0.5
-        complexity = min(1.0, max(0.0, complexity))
-        floor = self._capability_floor_for_complexity(complexity)
-        ladder = self._cost_ordered_ladder(
-            task_type,
-            max_stages,
-            require_multimodal,
-            min_tier=floor,
-        )
-        if not ladder:
-            logger.warning("级联路由:无可用提供商")
-            return None
-        # 合格门槛随复杂度自适应:难任务不接受一句话敷衍(最多抬到 ~24 字)。
-        eff_min_chars = max(min_chars, int(round(complexity * 24)))
-        logger.info(
-            "级联路由:复杂度 %.2f → 能力档下限 %d,起步梯队 %s(min_chars=%d)",
-            complexity,
-            floor,
-            [p for p, _ in ladder],
-            eff_min_chars,
-        )
-        verdict = judge or (lambda r: self._default_answer_adequate(r, eff_min_chars))
-        # 真流式:级联升级会作废上一档已流出的草稿(消费端清屏/掐断朗读重来)。
-        _sink = kwargs.get("stream")
-        last: Optional[LLMResponse] = None
-        for stage, (provider, model) in enumerate(ladder):
-            # 走哪条传输只在 _pick_adapter 判:直接取 self.adapters 的话,工具只在 Responses 上工作的型号
-            # 会走进 chat/completions,工具被整批丢掉 —— 模型手里什么都没有,只能空口说「好的」。
-            model = self._model_whose_tools_work(provider, model, tools)
-            adapter = self._pick_adapter(provider, model, tools)
-            if adapter is None:
-                continue
-            if _sink is not None and _sink.chars:
-                _sink.reset()  # 上一档流出过内容 → 换档前作废
-            try:
-                resp = await adapter.chat(
-                    messages,
-                    model,
-                    tools=tools,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    **kwargs,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._endpoint_lacks_responses(provider, adapter, exc)  # 记住,下一次就不走这条了
-                logger.info("级联第 %d 档 %s:%s 调用失败,升级: %s", stage, provider, model, exc)
-                self._record_call(provider, model, task_type, None, success=False)
-                continue
-            self._record_call(provider, model, task_type, resp, success=True)
-            last = resp
-            try:
-                ok = bool(verdict(resp))
-            except Exception:  # noqa: BLE001
-                ok = True  # 判据自身出错不阻塞,视为合格
-            if ok:
-                resp.cascade_stage = stage
-                resp.cascade_escalated = stage > 0
-                self._last_provider = provider
-                logger.info(
-                    "级联路由:第 %d 档 %s:%s 合格返回 %s",
-                    stage,
-                    provider,
-                    model,
-                    "(便宜档一次命中)" if stage == 0 else "(升级后命中)",
-                )
-                return resp
-            logger.info("级联第 %d 档 %s:%s 答案不合格,升级", stage, provider, model)
-        if last is not None:
-            last.cascade_stage = len(ladder) - 1
-            last.cascade_escalated = len(ladder) > 1
-        return last
 
     def _record_call(
         self, provider: str, model: str, task_type: TaskType, response: Optional["LLMResponse"], success: bool

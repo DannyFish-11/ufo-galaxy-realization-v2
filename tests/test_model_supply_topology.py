@@ -24,8 +24,6 @@ import pytest
 
 from core.continuum.types import RuntimeDomain, TriStatePhase
 from core.model_topology import (
-    AggregatorKind,
-    AggregatorRouterHint,
     ConfigBridge,
     EdgeKind,
     GraphEdge,
@@ -53,6 +51,7 @@ from core.model_topology.topology_types import (
     ProviderIdentity,
     ScoringProfile,
 )
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Shared fixture data
@@ -112,7 +111,7 @@ def bridge():
 @pytest.fixture
 def full_inventory(bridge):
     snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT]]
-    return bridge.build_inventory(snaps)
+    return inventory_of(bridge, snaps)
 
 
 @pytest.fixture
@@ -517,7 +516,7 @@ class TestTopologyRouter:
                 GROQ_DICT,
             ]
         ]
-        inventory = bridge.build_inventory(snaps)
+        inventory = inventory_of(bridge, snaps)
 
         # Manually inject a cross-device node
         from core.model_topology.topology_types import (
@@ -558,12 +557,6 @@ class TestTopologyRouter:
         s1 = [n.node_id for n in p1.support_models]
         s2 = [n.node_id for n in p2.support_models]
         assert s1 == s2
-
-    def test_route_all_phases(self, full_router):
-        plans = full_router.route_all_phases(domain=RuntimeDomain.LOCAL)
-        assert set(plans.keys()) == {"silent", "liminal", "manifest"}
-        for plan in plans.values():
-            assert isinstance(plan, TopologyRoutePlan)
 
     def test_to_dict_structure(self, full_router):
         plan = full_router.route(TriStatePhase.MANIFEST, RuntimeDomain.LOCAL)
@@ -624,9 +617,7 @@ class TestModuleExports:
             EdgeKind,
             GraphEdge,
             LocalityHint,
-            ModelNode,
             ModelSupplyGraph,
-            ModelWeightField,
             PolicyConfig,
             TopologyRoutePlan,
             TopologyRouter,

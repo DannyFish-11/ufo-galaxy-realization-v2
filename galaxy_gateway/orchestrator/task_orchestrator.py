@@ -98,7 +98,7 @@ class TaskOrchestrator:
         It must not be invoked as a new primary cross-device entrypoint.
 
         Preferred replacement:
-            ``core.e2e_orchestrator.process_user_input()``
+            ``core.desktop_presence_runtime.get_desktop_presence_runtime()``
             or ``galaxy_gateway.device_router.DeviceRouter.route_task()``
 
         See :mod:`core.orchestration_authority.legacy_paths` for the registry entry.
@@ -437,16 +437,15 @@ class TaskOrchestrator:
     # ── 连通性视图 ────────────────────────────────────────────────────────
     #
     # 生产实况:注入本类的 WebSocketManager 虽然被 bootstrap/lifecycle.py 完整
-    # 装配并 start(),但它的 connections 永远是空的 —— 唯一会调用
-    # WebSocketManager.connect() 的是同文件的 handle_connection(),而 PR-25 之后
+    # 装配并 start(),但它的 connections 永远是空的 —— PR-25 之后
     # 全部设备 WS 入口(/ws/device/{device_id} 及各 compat 面)都收敛到
-    # routes/websocket.py::_handle_android_ws → android_bridge,没有任何路由再走
-    # handle_connection。于是 get_connected_devices() 恒为 []、
+    # routes/websocket.py::_handle_android_ws → android_bridge,没有任何路由再调
+    # WebSocketManager.connect()。于是 get_connected_devices() 恒为 []、
     # is_device_connected() 恒为 False,_select_device() 对每个任务都返回 None,
     # broadcast_command() 也永远广播给零台设备 —— 而 routes/tasks.py 仍在对外
     # 暴露这些端点。
     #
-    # 修法不是把 handle_connection 挂成第二个 ingress(那会直接违反 PR-25
+    # 修法不是把它挂成第二个 ingress(那会直接违反 PR-25
     # "exactly one canonical ingress"),而是让编排器去读真正的权威在线视图。
     # 按 android_bridge.get_android_devices() 里 PR-UDM-UNIFY 的既定方向,
     # 权威来源是 UDM;WebSocketManager 的视图继续保留并取并集,这样测试里
@@ -938,95 +937,11 @@ class MultiDeviceOrchestrator(TaskOrchestrator):
         :class:`~galaxy_gateway.device_router.DeviceRouter`.
 
         Preferred canonical path:
-            ``core.e2e_orchestrator.process_user_input(targets=[…])``
+            ``core.desktop_presence_runtime.get_desktop_presence_runtime()``
 
         See :mod:`core.orchestration_authority.legacy_paths` for the registry
         entry (``galaxy_gateway.orchestrator.task_orchestrator.MultiDeviceOrchestrator``).
     """
-
-    async def submit_multi_device_task(
-        self,
-        user_request: str,
-        device_ids: List[str],
-        coordination_mode: str = "parallel",  # parallel, sequential, conditional
-        trace_id: str = "",
-        runtime_session_id: str = "",
-    ) -> Dict[str, Any]:
-        """提交多设备协同任务 — PR-2: 所有多设备任务强制经过 TaskGraph.
-
-        All multi-device tasks are routed through :meth:`submit_dag_task` so
-        that execution is fully traced and no bypass path exists.  The legacy
-        ``List[Task]`` return type has been replaced with the canonical
-        ``Dict[str, Any]`` result from the TaskGraph executor.
-
-        Legacy callers that expected ``List[Task]`` should migrate to
-        inspecting ``result["node_statuses"]`` instead.
-        """
-        if not device_ids:
-            return {
-                "success": True,
-                "done": 0,
-                "failed": 0,
-                "skipped": 0,
-                "elapsed_ms": 0.0,
-                "graph_id": "",
-                "trace_id": trace_id,
-                "node_statuses": {},
-            }
-
-        import uuid as _uuid_lib
-
-        trace_id = trace_id or f"trace_{_uuid_lib.uuid4().hex[:12]}"
-        runtime_session_id = runtime_session_id or f"session_{_uuid_lib.uuid4().hex[:12]}"
-
-        # Build lightweight subtask objects that compile_subtasks_to_graph understands.
-        # Pre-generate every task_id so a sequential depends_on can reference the
-        # PREVIOUS subtask's *actual* id. Previously task_id was
-        # "subtask_{idx}_{random}" but depends_on used "subtask_{idx-1}" (no random
-        # suffix), so the dependency never matched a real id and sequential
-        # ordering was silently dropped.
-        import types
-
-        task_ids = [f"subtask_{idx}_{_uuid_lib.uuid4().hex[:8]}" for idx in range(len(device_ids))]
-        subtasks = []
-        for idx, device_id in enumerate(device_ids):
-            st = types.SimpleNamespace(
-                task_id=task_ids[idx],
-                name=f"task_on_{device_id}",
-                description=user_request,
-                device_id=device_id,
-                depends_on=[task_ids[idx - 1]] if coordination_mode == "sequential" and idx > 0 else [],
-            )
-            subtasks.append(st)
-
-        logger.info(
-            "PR-2 submit_multi_device_task: routing %d devices through TaskGraph " "| mode=%s trace_id=%s",
-            len(device_ids),
-            coordination_mode,
-            trace_id,
-        )
-
-        # Log command envelope for observability
-        try:
-            from core.unified.command_envelope import CommandEnvelope, log_command_envelope
-
-            env = CommandEnvelope(
-                trace_id=trace_id,
-                runtime_session_id=runtime_session_id,
-                task_id=f"multi_{_uuid_lib.uuid4().hex[:8]}",
-                device_id=",".join(device_ids),
-                payload={"coordination_mode": coordination_mode, "device_count": len(device_ids)},
-            )
-            log_command_envelope(env, event="multi_device_task_submitted")
-        except Exception:
-            pass
-
-        return await self.submit_dag_task(
-            subtasks,
-            trace_id=trace_id,
-            runtime_session_id=runtime_session_id,
-            continue_on_failure=(coordination_mode != "sequential"),
-        )
 
     async def broadcast_command(self, command: Command) -> Dict[str, CommandResult]:
         """向所有设备广播命令"""

@@ -45,23 +45,6 @@ def _native_audio_serving_enabled() -> bool:
         return str(os.getenv("GALAXY_NATIVE_AUDIO", "")).strip().lower() in ("1", "true", "yes", "on")
 
 
-def resolve_audio_in() -> str:
-    """当前档位的听通路：native / asr_bridge。
-
-    收口:委托给统一协商层 core.modality_capability.negotiate(),本函数只把三态
-    映射回历史返回值(native / asr_bridge)以兼容既有调用方(ambient/voice loop)。
-    unavailable(连 ASR 都没有)也归为 asr_bridge——上层 transcribe_b64 会因 ASR
-    不可用返回 None,行为与旧版一致。
-    """
-    try:
-        from core.modality_capability import negotiate
-
-        return "native" if negotiate().audio_in.mode == "native" else "asr_bridge"
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("resolve_audio_in 回退 asr_bridge: %s", exc)
-    return "asr_bridge"
-
-
 def resolve_audio_out() -> str:
     """当前档位的说通路：native / tts_bridge。委托统一协商层,映射回历史返回值。"""
     try:

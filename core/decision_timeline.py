@@ -56,7 +56,7 @@ Public structures
 
 :class:`DecisionTraceRecord`
     Structured, serialisable record for a single control-loop decision.
-    Always produced by :func:`record_decision_event`.
+    Produced by the ``record_*_event`` builders below.
 
 :class:`ControlTimelineEvent`
     Thin envelope wrapping a :class:`DecisionTraceRecord` with stable
@@ -74,10 +74,9 @@ Public structures
 
 Public builders
 ---------------
-:func:`record_decision_event`
-    Primary integration point for OpenClawd: build a
-    :class:`DecisionTraceRecord` from canonical decision dicts, append it to
-    the timeline, and return the :class:`ControlTimelineEvent`.
+:func:`record_route_selection_event` / :func:`record_source_switch_event` / …
+    Derive a :class:`DecisionTraceRecord` from canonical decision dicts, append
+    it to the timeline, and return the :class:`ControlTimelineEvent`.
 
 :func:`build_explainability_snapshot`
     Build an :class:`ExplainabilitySnapshot` from the current global timeline.
@@ -97,20 +96,15 @@ bool, list, dict) so that ``json.dumps(obj.to_dict())`` always succeeds.
 Usage::
 
     from core.decision_timeline import (
-        DecisionKind,
-        record_decision_event,
+        record_route_selection_event,
         build_explainability_snapshot,
         get_decision_timeline,
         reset_decision_timeline,
     )
 
     # In OpenClawd after a routing decision:
-    event = record_decision_event(
-        kind=DecisionKind.ROUTE_SELECTION,
-        decision_summary="native_multimodal selected via tier-1 routing",
-        rationale="perception confidence above threshold; native MM provider available",
-        route_kind="native_multimodal",
-        selected_model="gpt-4o",
+    event = record_route_selection_event(
+        route_dict=route_dict,
         trace_id=trace_id,
         runtime_session_id=runtime_session_id,
     )
@@ -807,98 +801,6 @@ def _derive_source_switch_record(
 # ---------------------------------------------------------------------------
 # Public builders
 # ---------------------------------------------------------------------------
-
-
-def record_decision_event(
-    *,
-    kind: DecisionKind,
-    decision_summary: str = "",
-    rationale: str = "",
-    trace_id: Optional[str] = None,
-    runtime_session_id: Optional[str] = None,
-    route_kind: Optional[str] = None,
-    selected_model: Optional[str] = None,
-    previous_route_kind: Optional[str] = None,
-    fallback_reason: Optional[str] = None,
-    source_modality: Optional[str] = None,
-    previous_source_id: Optional[str] = None,
-    new_source_id: Optional[str] = None,
-    source_switch_reason: Optional[str] = None,
-    override_domains: Optional[List[str]] = None,
-    override_reason: Optional[str] = None,
-    gating_reason: Optional[str] = None,
-    gated_domains: Optional[List[str]] = None,
-    previous_locality: Optional[str] = None,
-    new_locality: Optional[str] = None,
-    causal_policy: Optional[str] = None,
-    extra: Optional[Dict[str, Any]] = None,
-) -> Optional[ControlTimelineEvent]:
-    """Build a :class:`DecisionTraceRecord` from explicit fields, append it to
-    the global :class:`DecisionTimeline`, and return the wrapped
-    :class:`ControlTimelineEvent`.
-
-    This is the primary integration point for OpenClawd and other canonical
-    producers.
-
-    Parameters
-    ----------
-    kind
-        The :class:`DecisionKind` for this decision.
-    decision_summary
-        Short human-readable description of the outcome.
-    rationale
-        Explanation of why this decision was made.
-    trace_id
-        Correlation trace ID for the current control-loop iteration.
-    runtime_session_id
-        Runtime / OpenClawd session identifier.
-    route_kind, selected_model, previous_route_kind, fallback_reason
-        Route-selection and fallback-transition fields.
-    source_modality, previous_source_id, new_source_id, source_switch_reason
-        Source-switch fields.
-    override_domains, override_reason
-        Operator-override fields.
-    gating_reason, gated_domains
-        Trust/safety-gating fields.
-    previous_locality, new_locality, causal_policy
-        Execution-locality-change fields.
-    extra
-        Optional additional metadata.
-
-    Returns
-    -------
-    :class:`ControlTimelineEvent` or None
-        The wrapped event that was appended to the timeline, or ``None`` on
-        failure (failure is always non-fatal).
-    """
-    try:
-        record = DecisionTraceRecord(
-            kind=kind.value if isinstance(kind, DecisionKind) else str(kind),
-            decision_summary=decision_summary,
-            rationale=rationale,
-            route_kind=route_kind,
-            selected_model=selected_model,
-            previous_route_kind=previous_route_kind,
-            fallback_reason=fallback_reason,
-            source_modality=source_modality,
-            previous_source_id=previous_source_id,
-            new_source_id=new_source_id,
-            source_switch_reason=source_switch_reason,
-            override_domains=list(override_domains or []),
-            override_reason=override_reason,
-            gating_reason=gating_reason,
-            gated_domains=list(gated_domains or []),
-            previous_locality=previous_locality,
-            new_locality=new_locality,
-            causal_policy=causal_policy,
-            trace_id=trace_id,
-            runtime_session_id=runtime_session_id,
-            extra=dict(extra or {}),
-        )
-        return get_decision_timeline().append(record)
-    except Exception as _exc:
-        logger.debug("record_decision_event failed (swallowed): %s", _exc)
-        return None
 
 
 def record_route_selection_event(

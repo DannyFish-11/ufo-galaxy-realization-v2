@@ -128,7 +128,6 @@ __all__ = [
     # PR-B additions
     "PR_B_FAILURE_DOMAINS",
     "FAILURE_DOMAIN_CLOSURE_AUTHORITY",
-    "map_to_pr_b_domain",
 ]
 
 
@@ -511,26 +510,3 @@ _PR13_TO_PR_B_MAP: Dict[FailureDomain, FailureDomain] = {
     FailureDomain.TIMEOUT_FAILURE: FailureDomain.TRANSPORT_FAILURE,
     FailureDomain.UNKNOWN_FAILURE: FailureDomain.UNKNOWN_FAILURE,
 }
-
-
-def map_to_pr_b_domain(domain: FailureDomain) -> FailureDomain:
-    """Map a PR-13 implementation-specific domain to the PR-B canonical vocab.
-
-    PR-B domains that are already in the PR-B architectural vocabulary are
-    returned unchanged.  PR-13 domains are mapped to the closest PR-B
-    equivalent.
-
-    Parameters
-    ----------
-    domain:
-        Any :class:`FailureDomain` value.
-
-    Returns
-    -------
-    FailureDomain
-        The PR-B canonical domain, or *domain* itself if it is already
-        a PR-B canonical domain.
-    """
-    if domain in PR_B_FAILURE_DOMAINS:
-        return domain
-    return _PR13_TO_PR_B_MAP.get(domain, FailureDomain.UNKNOWN_FAILURE)

@@ -51,8 +51,8 @@ build_inventory_from_config_authority(config_service=None) -> ProviderInventory
 
 merge_config_authority_into_inventory(inventory, config_service=None) -> ProviderInventory
     Apply config-authority ``config_enabled`` / ``config_has_key`` flags to
-    the entries of an *existing* ``ProviderInventory`` (built e.g. by
-    ``ConfigBridge.build_inventory``).  Returns the same inventory object
+    the entries of an *existing* ``ProviderInventory`` (e.g. from
+    ``ConfigBridge.bridge_provider`` entries).  Returns the same inventory object
     with entries mutated in-place.
 
 build_candidate_pool(inventory) -> list[ProviderInventoryEntry]

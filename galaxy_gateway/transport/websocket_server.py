@@ -23,7 +23,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, Optional, Set
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket
 from pydantic import BaseModel, ConfigDict
 
 from ..protocol import AIPMessage, MessageType, create_error_message
@@ -199,29 +199,6 @@ class WebSocketManager:
 
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-
-    async def handle_connection(self, websocket: WebSocket, device_id: str):
-        """处理设备连接的完整生命周期"""
-        if not await self.connect(websocket, device_id):
-            # M5 fixed: set exponential backoff on connection failure to prevent tight retry loops
-            now_ts = datetime.now(timezone.utc).timestamp()
-            prev_failures = len([k for k, v in self._reconnect_backoff.items() if v > now_ts])
-            delay = min(self._backoff_max, self._backoff_base * (2**prev_failures))
-            self._reconnect_backoff[device_id] = now_ts + delay
-            logger.warning("Connection failed for %s, backoff %.1fs", device_id, delay)
-            await asyncio.sleep(delay)
-            return
-
-        try:
-            while True:
-                data = await websocket.receive_text()
-                await self._handle_message(device_id, data)
-        except WebSocketDisconnect:
-            logger.info(f"Device {device_id} disconnected normally")
-        except Exception as e:
-            logger.error(f"Error handling connection for {device_id}: {e}")
-        finally:
-            await self.disconnect(device_id)
 
     async def _handle_message(self, device_id: str, data: str):
         """处理接收到的消息（PR-5 normalization boundary）。

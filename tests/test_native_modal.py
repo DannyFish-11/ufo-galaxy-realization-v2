@@ -95,7 +95,7 @@ def test_activate_ready_registers_and_opens_gate(monkeypatch):
     _reset(monkeypatch)
     be = _FakeBackend()
     nm.activate(be, background=False)
-    assert nm.is_native_active() is True
+    assert nm._active_backend is not None
     assert nm.get_active_backend() is be
     assert so.native_speech_backend_registered() is True  # 原生说已注册
     assert __import__("os").environ.get("GALAXY_NATIVE_AUDIO") == "1"  # 门控已开
@@ -104,22 +104,22 @@ def test_activate_ready_registers_and_opens_gate(monkeypatch):
 def test_activate_deps_missing_falls_back(monkeypatch):
     _reset(monkeypatch)
     nm.activate(_FakeBackend(deps_ok=False), background=False)
-    assert nm.is_native_active() is False  # 没装齐 → 不激活
+    assert nm._active_backend is None  # 没装齐 → 不激活
     assert so.native_speech_backend_registered() is False
 
 
 def test_activate_unreachable_falls_back(monkeypatch):
     _reset(monkeypatch)
     nm.activate(_FakeBackend(reachable=False), background=False)
-    assert nm.is_native_active() is False  # server 不可达 → 不激活
+    assert nm._active_backend is None  # server 不可达 → 不激活
 
 
 def test_deactivate_unregisters_and_closes_gate(monkeypatch):
     _reset(monkeypatch)
     nm.activate(_FakeBackend(), background=False)
-    assert nm.is_native_active() is True
+    assert nm._active_backend is not None
     nm.deactivate()
-    assert nm.is_native_active() is False
+    assert nm._active_backend is None
     assert so.native_speech_backend_registered() is False
     assert __import__("os").environ.get("GALAXY_NATIVE_AUDIO") is None  # 门控已关
 
@@ -131,7 +131,7 @@ def test_on_tier_changed_A_deactivates(monkeypatch):
     _reset(monkeypatch)
     nm.activate(_FakeBackend(), background=False)
     nm.on_tier_changed("A")
-    assert nm.is_native_active() is False
+    assert nm._active_backend is None
 
 
 def test_deactivate_during_activation_wins_no_resurrect(monkeypatch):
@@ -145,7 +145,7 @@ def test_deactivate_during_activation_wins_no_resurrect(monkeypatch):
             return True
 
     nm.activate(_RaceBackend(), background=False)
-    assert nm.is_native_active() is False  # 代次已变 → 放弃提交,保持"回落桥"
+    assert nm._active_backend is None  # 代次已变 → 放弃提交,保持"回落桥"
     assert so.native_speech_backend_registered() is False
 
 
@@ -153,7 +153,7 @@ def test_on_tier_changed_B_gated_off_during_tests(monkeypatch):
     # 测试运行期(PYTEST_CURRENT_TEST 存在)自动激活被禁 → 不触发真实装包
     _reset(monkeypatch)
     nm.on_tier_changed("B")  # 应被 _auto_activation_allowed 挡下
-    assert nm.is_native_active() is False
+    assert nm._active_backend is None
 
 
 # ── 判据:看档位构成,不看档位字母 ────────────────────────────────────────────
@@ -200,9 +200,9 @@ def test_composite_tier_does_not_deactivate_the_native_backend(monkeypatch):
     _reset(monkeypatch)
     monkeypatch.setenv("GALAXY_PERCEPTION_MODEL", nm.SERVED_MODEL_TAG)
     nm.activate(_FakeBackend(), background=False)
-    assert nm.is_native_active() is True
+    assert nm._active_backend is not None
     nm.on_tier_changed("C")
-    assert nm.is_native_active() is True, "切 C 档把原生听/说关掉了 —— 感知位的耳朵嘴巴就哑了"
+    assert nm._active_backend is not None, "切 C 档把原生听/说关掉了 —— 感知位的耳朵嘴巴就哑了"
 
 
 def test_auto_activation_disabled_by_env(monkeypatch):
@@ -216,7 +216,7 @@ def test_save_tier_B_does_not_activate_in_tests(monkeypatch):
     from core import model_catalog as mc
 
     mc.save_tier("B", main_brain="openbmb/minicpm-o4.5")
-    assert nm.is_native_active() is False
+    assert nm._active_backend is None
 
 
 # ── transcribe 收口:原生激活时优先 server,失败回落 ──────────────────────────

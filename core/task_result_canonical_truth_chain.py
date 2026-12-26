@@ -585,10 +585,6 @@ class IncompleteResultLedger:
         """Return the recorded outcome for *task_id*, or ``None``."""
         return self._records.get(task_id)
 
-    def all_incomplete(self) -> List["TruthChainOutcome"]:
-        """Return a snapshot list of all recorded incomplete outcomes."""
-        return list(self._records.values())
-
     def count(self) -> int:
         """Return the number of recorded incomplete outcomes."""
         return len(self._records)

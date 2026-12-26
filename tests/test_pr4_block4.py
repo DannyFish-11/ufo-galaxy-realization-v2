@@ -21,11 +21,6 @@ Tests covering:
 from __future__ import annotations
 
 import asyncio
-import time
-from typing import Any, Dict, List
-from unittest.mock import MagicMock, patch
-
-import pytest
 
 # ---------------------------------------------------------------------------
 # Test helpers
@@ -85,7 +80,7 @@ class TestBodyMeshRegistry:
         assert DeviceRole.ACTION in entry.roles
 
     def test_unregister(self):
-        from core.mesh.body_mesh_registry import BodyMeshRegistry, DeviceRole
+        from core.mesh.body_mesh_registry import BodyMeshRegistry
 
         reg = BodyMeshRegistry()
         reg.register("dev_1")
@@ -247,15 +242,6 @@ class TestDeviceRoleAllocator:
 
         entry = get_body_mesh_registry().get("dev_x")
         assert entry is not None
-
-    def test_register_capability_rule(self):
-        from core.mesh.body_mesh_registry import DeviceRole
-        from core.mesh.device_role_allocator import DeviceRoleAllocator
-
-        alloc = DeviceRoleAllocator()
-        alloc.register_capability_rule("teleporter", DeviceRole.ACTION)
-        roles = alloc.infer_roles(["teleporter_v2"])
-        assert DeviceRole.ACTION in roles
 
     def test_allocation_result_to_dict(self):
         from core.mesh.device_role_allocator import DeviceRoleAllocator

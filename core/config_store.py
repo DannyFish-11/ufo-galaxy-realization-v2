@@ -320,37 +320,6 @@ class ConfigStore:
             except OSError as exc:
                 raise ConfigStoreError(f"Cannot write {self._secrets_path}: {exc}") from exc
 
-    def write_secrets(self, data: Dict[str, str]) -> None:
-        """
-        Batch-write *data* to ``runtime/secrets.env``, merging with existing content.
-
-        All keys in *data* must be classified as ``"secret"`` or ``"unknown"``.
-        """
-        for key in data:
-            if classify_key(key) == "config":
-                raise NonSecretInSecretsError(
-                    f"Key '{key}' is a non-secret config value and must not be " "stored in runtime/secrets.env."
-                )
-        with self._lock:
-            self._secrets_path.parent.mkdir(parents=True, exist_ok=True)
-            existing: Dict[str, str] = {}
-            if self._secrets_path.exists():
-                try:
-                    with open(self._secrets_path, encoding="utf-8") as fh:
-                        existing = self._parse_dotenv(fh.read())
-                except OSError:
-                    pass
-            existing.update(data)
-            header = (
-                "secrets.env — Galaxy secret configuration.\n" "DO NOT commit this file. Managed by core.config_store."
-            )
-            try:
-                # 原子写、权限 0600:原先 open(..., "w") 建出来 0644,写到一半还先把旧的 Key 全清掉
-                atomic_write_text(self._secrets_path, self._render_dotenv(existing, header=header))
-                logger.info("secrets.env written (%d keys total)", len(existing))
-            except OSError as exc:
-                raise ConfigStoreError(f"Cannot write {self._secrets_path}: {exc}") from exc
-
     # ------------------------------------------------------------------
     # Effective merged view
     # ------------------------------------------------------------------

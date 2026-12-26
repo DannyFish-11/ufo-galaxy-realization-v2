@@ -32,7 +32,6 @@ from __future__ import annotations
 import os
 import sys
 import unittest
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 # ---------------------------------------------------------------------------
@@ -254,42 +253,6 @@ class TestPreflightReportFormat(unittest.TestCase):
         text = report.format(verbose=False)
         # 符号已统一为 core.cli_render 的文本 ✓(不再用 emoji ✅,避免跨打印器对不齐)。
         self.assertIn("✓", text)
-
-
-# ===========================================================================
-# 8–9. require_env
-# ===========================================================================
-
-
-class TestRequireEnv(unittest.TestCase):
-    def test_raises_on_missing(self):
-        from core.config_preflight import require_env
-
-        os.environ.pop("__REQ_MISSING__", None)
-        with self.assertRaises(RuntimeError) as ctx:
-            require_env("__REQ_MISSING__")
-        self.assertIn("__REQ_MISSING__", str(ctx.exception))
-
-    def test_raises_on_placeholder(self):
-        from core.config_preflight import require_env
-
-        with patch.dict(os.environ, {"__REQ_PH__": "your_key_here"}, clear=False):
-            with self.assertRaises(RuntimeError):
-                require_env("__REQ_PH__")
-
-    def test_hint_in_error(self):
-        from core.config_preflight import require_env
-
-        os.environ.pop("__REQ_HINT__", None)
-        with self.assertRaises(RuntimeError) as ctx:
-            require_env("__REQ_HINT__", hint="generate with openssl")
-        self.assertIn("generate with openssl", str(ctx.exception))
-
-    def test_returns_value_when_set(self):
-        from core.config_preflight import require_env
-
-        with patch.dict(os.environ, {"__REQ_OK__": "real-value"}, clear=False):
-            self.assertEqual(require_env("__REQ_OK__"), "real-value")
 
 
 # ===========================================================================

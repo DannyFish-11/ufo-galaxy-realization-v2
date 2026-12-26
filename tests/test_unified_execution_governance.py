@@ -47,7 +47,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.unified_execution_governance import (  # Sentinels; Enums; Dataclasses; Functions
+from core.unified_execution_governance import (
     ANDROID_RUNTIME_SEMANTICS_STALE_AFTER_SECONDS,
     CANCELLATION_PROPAGATION_POLICY,
     PRIORITY_ORDER_POLICY,
@@ -74,7 +74,6 @@ from core.unified_execution_governance import (  # Sentinels; Enums; Dataclasses
     get_execution_type_policy,
     is_takeover_active,
     notify_execution_completed,
-    resolve_execution_conflict,
 )
 
 # ---------------------------------------------------------------------------
@@ -724,45 +723,6 @@ class TestNotifyExecutionCompleted:
         notify_execution_completed(device_id, ExecutionType.goal_execution, "goal-v2-001")
         # One goal still active
         assert get_active_execution_type(device_id) == ExecutionType.goal_execution
-
-
-# ---------------------------------------------------------------------------
-# W. resolve_execution_conflict() — takeover beats goal_execution
-# ---------------------------------------------------------------------------
-
-
-class TestResolveExecutionConflict:
-    def test_takeover_incoming_beats_goal_active(self):
-        result = resolve_execution_conflict(
-            incoming_type=ExecutionType.takeover_request,
-            active_type=ExecutionType.goal_execution,
-            device_id="device-conflict-w",
-        )
-        assert result.resolution == ConflictResolution.accept_incoming
-        assert result.conflict.incoming_wins is True
-
-    # X. goal vs parallel (same priority → reject_incoming FIFO)
-    def test_goal_vs_parallel_same_priority_fifo(self):
-        result = resolve_execution_conflict(
-            incoming_type=ExecutionType.goal_execution,
-            active_type=ExecutionType.parallel_subtask,
-            device_id="device-conflict-x",
-        )
-        # Same priority → active wins (FIFO)
-        assert result.resolution == ConflictResolution.reject_incoming
-        assert result.conflict.incoming_wins is False
-        assert result.recommended_failure_semantic == FailureSemantic.wait_and_requeue
-
-    # Y. goal incoming vs active takeover → reject_incoming
-    def test_goal_incoming_vs_active_takeover_reject(self):
-        result = resolve_execution_conflict(
-            incoming_type=ExecutionType.goal_execution,
-            active_type=ExecutionType.takeover_request,
-            device_id="device-conflict-y",
-        )
-        assert result.resolution == ConflictResolution.reject_incoming
-        assert result.conflict.incoming_wins is False
-        assert result.recommended_failure_semantic == FailureSemantic.wait_and_requeue
 
 
 # ---------------------------------------------------------------------------

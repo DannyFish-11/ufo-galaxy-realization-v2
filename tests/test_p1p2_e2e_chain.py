@@ -14,13 +14,10 @@ P1+P2 E2E 集成测试
   7. P2 #10: chat → intent → capability → node → device 完整链路
 """
 
-import asyncio
-import inspect
 import json
-import os
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -74,22 +71,8 @@ class TestProductionReadyField:
 class TestNodeDiscoveryIntegration:
     """NodeDiscoveryService 能从注册表预填充节点，实现无硬编码 URL 的服务发现。"""
 
-    def test_seed_from_registry_populates_nodes(self):
-        from core.node_discovery import DiscoveredNode, NodeDiscoveryService, NodeRole
-
-        svc = NodeDiscoveryService(node_id="test_master", port=9999)
-        count = NodeDiscoveryService.seed_from_registry(svc)
-        # Nodes with resolvable ports should be seeded; verify the function works
-        # (count may be 0 in minimal env where port config is not loaded)
-        assert count >= 0, "seed_from_registry should return a non-negative count"
-        # All seeded nodes must be valid DiscoveredNode instances
-        for node in svc.nodes.values():
-            assert isinstance(node, DiscoveredNode)
-            assert node.host
-            assert node.port > 0
-
     def test_discover_by_node_id(self):
-        from core.node_discovery import DiscoveredNode, DiscoveryState, NodeDiscoveryService, NodeRole
+        from core.node_discovery import DiscoveredNode, NodeDiscoveryService, NodeRole
 
         svc = NodeDiscoveryService(node_id="test_master_2", port=9998)
         dn = DiscoveredNode(
@@ -156,7 +139,7 @@ class TestCapabilityOrchestratorDispatch:
 
     @pytest.mark.asyncio
     async def test_dispatch_builtin_chat_by_id(self):
-        from core.capability_orchestrator import CapabilityOrchestrator, CapabilityType
+        from core.capability_orchestrator import CapabilityOrchestrator
 
         orch = CapabilityOrchestrator()
         await orch.initialize()

@@ -44,12 +44,10 @@ Test groups
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import os
 import sys
 import unittest
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -426,11 +424,10 @@ class TestResidualGapResolutionStatus(unittest.TestCase):
 
     def test_open_gaps_do_not_include_004_or_005(self):
         from core.multi_device_control_integrity import (
-            MultiDeviceIntegritySnapshot,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
         )
 
-        snapshot = build_integrity_snapshot()
+        snapshot = get_multi_device_integrity_runtime().snapshot()
         open_ids = {g.gap_id for g in snapshot.open_gaps()}
         self.assertNotIn("GAP-517-004", open_ids)
         self.assertNotIn("GAP-517-005", open_ids)

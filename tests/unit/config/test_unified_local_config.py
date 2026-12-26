@@ -78,7 +78,6 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from typing import Any, Dict
@@ -351,22 +350,6 @@ class TestConfigStoreWriteSecret(unittest.TestCase):
         self.assertEqual(s["ANTHROPIC_API_KEY"], "ant-key")
 
 
-class TestConfigStoreWriteSecretsBatch(unittest.TestCase):
-    def test_batch_write(self):
-        store = _tmp_store()
-        store.write_secrets({"OPENAI_API_KEY": "sk-1", "ANTHROPIC_API_KEY": "ant-1"})
-        s = store.read_secrets()
-        self.assertEqual(s["OPENAI_API_KEY"], "sk-1")
-        self.assertEqual(s["ANTHROPIC_API_KEY"], "ant-1")
-
-    def test_batch_rejects_config_key(self):
-        from core.config_store import NonSecretInSecretsError
-
-        store = _tmp_store()
-        with self.assertRaises(NonSecretInSecretsError):
-            store.write_secrets({"providers.openai.enabled": "true"})
-
-
 class TestConfigStoreEffectiveConfig(unittest.TestCase):
     def test_config_json_present_in_view(self):
         store = _tmp_store(config_data={"routing": {"native_multimodal_policy": "strict"}})
@@ -462,102 +445,6 @@ class TestConfigServiceSetSecret(unittest.TestCase):
         svc = _tmp_service()
         with self.assertRaises(ValueError):
             svc.set_secret("OPENAI_API_KEY", "   ")
-
-
-class TestConfigServiceSetProviderApiKey(unittest.TestCase):
-    def test_sets_correct_env_key(self):
-        svc = _tmp_service()
-        svc.set_provider_api_key("openai", "sk-openai-key")
-        val = svc._store.read_secrets().get("OPENAI_API_KEY")
-        self.assertEqual(val, "sk-openai-key")
-
-    def test_anthropic_key_mapping(self):
-        svc = _tmp_service()
-        svc.set_provider_api_key("anthropic", "ant-key")
-        val = svc._store.read_secrets().get("ANTHROPIC_API_KEY")
-        self.assertEqual(val, "ant-key")
-
-    def test_unknown_provider_raises(self):
-        svc = _tmp_service()
-        with self.assertRaises(ValueError):
-            svc.set_provider_api_key("fakeprovider", "key")
-
-
-class TestConfigServiceSetOneapi(unittest.TestCase):
-    def test_writes_base_url_to_config(self):
-        svc = _tmp_service()
-        svc.set_oneapi("http://localhost:3000/v1", "oneapi-key")
-        cfg = svc._store.read_config()
-        self.assertEqual(cfg["providers"]["oneapi"]["base_url"], "http://localhost:3000/v1")
-
-    def test_enables_oneapi_in_config(self):
-        svc = _tmp_service()
-        svc.set_oneapi("http://localhost:3000/v1", "oneapi-key")
-        cfg = svc._store.read_config()
-        self.assertTrue(cfg["providers"]["oneapi"]["enabled"])
-
-    def test_writes_api_key_to_secrets(self):
-        svc = _tmp_service()
-        svc.set_oneapi("http://localhost:3000/v1", "oneapi-key")
-        val = svc._store.read_secrets().get("ONEAPI_API_KEY")
-        self.assertEqual(val, "oneapi-key")
-
-    def test_empty_url_raises(self):
-        svc = _tmp_service()
-        with self.assertRaises(ValueError):
-            svc.set_oneapi("", "key")
-
-
-class TestConfigServiceSetToggle(unittest.TestCase):
-    def test_enable_provider(self):
-        svc = _tmp_service(config_data={"providers": {"anthropic": {"enabled": False}}})
-        svc.set_toggle("anthropic", True)
-        cfg = svc._store.read_config()
-        self.assertTrue(cfg["providers"]["anthropic"]["enabled"])
-
-    def test_disable_provider(self):
-        svc = _tmp_service(config_data={"providers": {"openai": {"enabled": True}}})
-        svc.set_toggle("openai", False)
-        cfg = svc._store.read_config()
-        self.assertFalse(cfg["providers"]["openai"]["enabled"])
-
-    def test_bad_provider_raises(self):
-        svc = _tmp_service()
-        with self.assertRaises(ValueError):
-            svc.set_toggle("nonexistent", True)
-
-    def test_all_valid_providers_accepted(self):
-        from core.config_schema import VALID_PROVIDERS
-
-        svc = _tmp_service()
-        for p in VALID_PROVIDERS:
-            svc.set_toggle(p, False)  # should not raise
-
-
-class TestConfigServiceSetNativeMMPolicy(unittest.TestCase):
-    def test_set_strict(self):
-        svc = _tmp_service()
-        svc.set_native_mm_policy("strict")
-        cfg = svc._store.read_config()
-        self.assertEqual(cfg["routing"]["native_multimodal_policy"], "strict")
-
-    def test_set_allow_fallback(self):
-        svc = _tmp_service()
-        svc.set_native_mm_policy("allow_fallback")
-        cfg = svc._store.read_config()
-        self.assertEqual(cfg["routing"]["native_multimodal_policy"], "allow_fallback")
-
-    def test_invalid_policy_raises(self):
-        svc = _tmp_service()
-        with self.assertRaises(ValueError):
-            svc.set_native_mm_policy("aggressive")
-
-    def test_all_valid_policies_accepted(self):
-        from core.config_schema import VALID_NATIVE_MM_POLICIES
-
-        svc = _tmp_service()
-        for policy in VALID_NATIVE_MM_POLICIES:
-            svc.set_native_mm_policy(policy)  # should not raise
 
 
 class TestConfigServiceValidate(unittest.TestCase):
@@ -795,15 +682,6 @@ class TestSecretKeysUpperCase(unittest.TestCase):
 
         for k in SECRET_KEYS:
             self.assertEqual(k, k.upper(), f"Secret key '{k}' should be uppercase")
-
-
-class TestWriteSecretsRejectsConfigKey(unittest.TestCase):
-    def test_batch_write_rejects_config_key(self):
-        from core.config_store import NonSecretInSecretsError
-
-        store = _tmp_store()
-        with self.assertRaises(NonSecretInSecretsError):
-            store.write_secrets({"providers.openai.enabled": "true"})
 
 
 class TestAuthoritysentinel(unittest.TestCase):

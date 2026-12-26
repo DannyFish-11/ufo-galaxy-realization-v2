@@ -53,6 +53,7 @@ KNOWLEDGE_BACKEND_ROLE = "fallback"
 @dataclass
 class KnowledgeEntry:
     """知识条目"""
+
     id: str
     content: str
     metadata: Dict[str, Any]
@@ -64,6 +65,7 @@ def _get_backend():
     """惰性加载统一向量后端"""
     try:
         from core.vector_backend import get_shared_backend
+
         return get_shared_backend()
     except Exception as exc:
         logger.warning(f"vector_backend 不可用: {exc}，使用内存关键词搜索")
@@ -87,8 +89,10 @@ class KnowledgeBaseSystem:
         _mode = getattr(self._backend, "name", "local") if self._backend else "local"
         # 从磁盘恢复知识
         self._load_from_disk()
-        logger.info(f"知识库系统已初始化，向量后端: {_mode}，持久化目录: {persist_directory}，"
-                     f"已有条目: {len(self.knowledge_entries)}")
+        logger.info(
+            f"知识库系统已初始化，向量后端: {_mode}，持久化目录: {persist_directory}，"
+            f"已有条目: {len(self.knowledge_entries)}"
+        )
 
     def _load_from_disk(self):
         """从持久化文件恢复知识条目"""
@@ -167,11 +171,13 @@ class KnowledgeBaseSystem:
                         entry.metadata["_search_mode"] = "vector"
                         entries.append(entry)
                     else:
-                        entries.append(KnowledgeEntry(
-                            id=r.doc_id,
-                            content=r.content,
-                            metadata={**r.metadata, "_search_mode": "vector"},
-                        ))
+                        entries.append(
+                            KnowledgeEntry(
+                                id=r.doc_id,
+                                content=r.content,
+                                metadata={**r.metadata, "_search_mode": "vector"},
+                            )
+                        )
                 return entries
             except Exception as exc:
                 logger.warning(f"向量后端搜索失败: {exc}，降级为关键词搜索")
@@ -199,21 +205,6 @@ class KnowledgeBaseSystem:
             "answer": f"基于知识库检索到 {len(relevant_knowledge)} 条相关知识。",
         }
 
-    def update_knowledge(self, entry_id: str, new_content: str) -> bool:
-        """更新知识条目"""
-        if entry_id not in self.knowledge_entries:
-            return False
-        entry = self.knowledge_entries[entry_id]
-        entry.content = new_content
-        entry.timestamp = time.time()
-        if self._backend is not None:
-            try:
-                self._backend.add_document(entry_id, new_content, entry.metadata)
-            except Exception as exc:
-                logger.warning(f"向量后端更新失败: {exc}")
-        self._save_to_disk()
-        return True
-
     def delete_knowledge(self, entry_id: str) -> bool:
         """删除知识条目"""
         if entry_id not in self.knowledge_entries:
@@ -236,9 +227,7 @@ class KnowledgeBaseSystem:
             "vector_backend": _mode,
             "is_vector_mode": getattr(self._backend, "is_vector_mode", False),
             "categories": self._get_categories(),
-            "last_updated": max(
-                (e.timestamp for e in self.knowledge_entries.values()), default=0
-            ),
+            "last_updated": max((e.timestamp for e in self.knowledge_entries.values()), default=0),
         }
 
     def _get_categories(self) -> Dict[str, int]:
@@ -282,4 +271,3 @@ class KnowledgeBaseSystem:
                     logger.warning(f"向量后端导入失败: {exc}")
         # 此前导入只进内存:core/rag_memory 每次查询都新建实例、从盘上重载,导入的条目随即丢失。
         self._save_to_disk()
-

@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-from core.grounded_planner import PlannedAction, plan, to_task_assign
-from core.schemas.aip_v3 import TaskAssignMsg
+from core.grounded_planner import (
+    plan,
+)
 from core.schemas.ui_element import (
     UIActionKind,
     UIBounds,
@@ -77,24 +78,3 @@ class TestPlanDeferToModel:
         # 模型看着截图+结构回了序号
         p2 = plan(g, "", model_reply="[2]")
         assert not p2.needs_model and p2.node_id == "0.1" and p2.coordinates == [1240, 2060]
-
-
-class TestToTaskAssign:
-    def test_emits_task_assign_with_ui_graph(self):
-        g = _wechat()
-        p = plan(g, "点「发送」")
-        msg = to_task_assign(p, g, goal="发消息")
-        assert isinstance(msg, TaskAssignMsg)
-        assert msg.action == "tap"
-        assert msg.params["node_id"] == "0.1"
-        assert msg.params["coordinates"] == [1240, 2060]
-        assert msg.goal == "发消息"
-        # 携带结构化界面态,可往返
-        g2 = UIGraph.model_validate(msg.ui_graph)
-        assert g2.find_by_label("发送") is not None
-
-    def test_set_text_params(self):
-        g = _wechat()
-        p = plan(g, "在「输入消息」输入「你好」")
-        msg = to_task_assign(p, g)
-        assert msg.action == "set_text" and msg.params["text"] == "你好"

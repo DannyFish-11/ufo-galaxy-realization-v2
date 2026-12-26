@@ -14,8 +14,6 @@ Covers:
 
 from __future__ import annotations
 
-import asyncio
-import logging
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -104,64 +102,6 @@ class TestGalaxyOrchestratorDefaultEntry:
 
 
 # ===========================================================================
-# B) process_user_input() defaults to ConstellationRuntime
-# ===========================================================================
-
-
-class TestE2EOrchestratorDefaultEntry:
-    """process_user_input() must route via ConstellationRuntime by default."""
-
-    @pytest.mark.asyncio
-    async def test_default_uses_constellation(self):
-        """Omitting use_constellation → True → CR is called."""
-        mock_runtime = MagicMock()
-        mock_runtime.run = AsyncMock(return_value=_CR_RESPONSE)
-
-        with patch(
-            "core.constellation_runtime.get_constellation_runtime",
-            return_value=mock_runtime,
-        ):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input("default entry e2e")
-
-        mock_runtime.run.assert_called_once()
-        assert result["mode"] == "dag"
-
-    @pytest.mark.asyncio
-    async def test_explicit_false_skips_constellation(self):
-        """use_constellation=False → CR is NOT called (fallback pipeline used)."""
-        mock_runtime = MagicMock()
-        mock_runtime.run = AsyncMock(return_value=_CR_RESPONSE)
-
-        mock_pipeline = MagicMock()
-        mock_pipeline.execute = AsyncMock(
-            return_value={
-                "success": True,
-                "reply": "pipeline",
-                "session_id": "s1",
-                "mode": "chat",
-                "data": {},
-                "devices_notified": [],
-            }
-        )
-
-        with (
-            patch(
-                "core.constellation_runtime.get_constellation_runtime",
-                return_value=mock_runtime,
-            ),
-            patch("core.e2e_pipeline.get_pipeline", return_value=mock_pipeline),
-        ):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input("bypass cr", use_constellation=False)
-
-        mock_runtime.run.assert_not_called()
-        mock_pipeline.execute.assert_called_once()
-
-
-# ===========================================================================
 # C) get_constellation_runtime() returns a singleton ConstellationRuntime
 # ===========================================================================
 
@@ -218,26 +158,6 @@ class TestConstellationRuntimeInvoked:
 
             orch = GalaxyOrchestrator({})
             await orch.process_request("spy on run")
-
-            real_runtime.run.assert_called_once()
-        finally:
-            _mod._runtime_instance = None
-
-    @pytest.mark.asyncio
-    async def test_run_called_via_e2e_orchestrator(self):
-        """Spy on ConstellationRuntime.run() to confirm it fires through e2e_orchestrator."""
-        import core.constellation_runtime as _mod
-        from core.constellation_runtime import ConstellationRuntime
-
-        _mod._runtime_instance = None
-        try:
-            real_runtime = ConstellationRuntime(enable_dag_evolution=False)
-            real_runtime.run = AsyncMock(return_value=_CR_RESPONSE)
-            _mod._runtime_instance = real_runtime
-
-            from core.e2e_orchestrator import process_user_input
-
-            await process_user_input("spy on e2e run")
 
             real_runtime.run.assert_called_once()
         finally:

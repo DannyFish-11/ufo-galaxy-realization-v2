@@ -16,10 +16,6 @@ All tests are unit-level, fully deterministic, and import-only where possible
 from __future__ import annotations
 
 import importlib
-import logging
-import sys
-import warnings
-from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -81,17 +77,6 @@ class TestAOrchestrationEntry:
         assert "nodes.Node_110_SmartOrchestrator.server" in LEGACY_ORCHESTRATOR_PATHS
         assert "nodes.Node_81_Orchestrator.main" in LEGACY_ORCHESTRATOR_PATHS
 
-    def test_warn_legacy_path_logs_warning(self, caplog):
-        """warn_legacy_path must emit a WARNING-level structured log."""
-        from core.constellation_runtime import warn_legacy_path
-
-        with caplog.at_level(logging.WARNING):
-            warn_legacy_path(
-                caller="nodes.Node_110_SmartOrchestrator.server",
-                trace_id="trace-abc",
-            )
-        assert any("LEGACY PATH GUARDRAIL" in r.message for r in caplog.records)
-
     def test_node110_delegates_to_constellation_runtime(self):
         """Node_110 orchestrate_task must call ConstellationRuntime.run() by default."""
         from nodes.Node_110_SmartOrchestrator.server import OrchestrationRequest, orchestrate_task
@@ -126,7 +111,6 @@ class TestAOrchestrationEntry:
     def test_node110_server_imports_constellation_runtime(self):
         """Node_110 server.py source must reference get_constellation_runtime."""
         import inspect
-        import os
 
         from nodes.Node_110_SmartOrchestrator import server as srv_mod
 

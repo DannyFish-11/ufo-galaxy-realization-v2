@@ -34,8 +34,7 @@ import asyncio
 import os
 import sys
 import unittest
-import warnings
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -188,59 +187,6 @@ class TestNormalizeBridgePayloads(unittest.TestCase):
         self.assertEqual(rec.source, ExecutionIngressSource.BRIDGE)
         log = get_ingress_log()
         self.assertEqual(len(log), 1)
-
-
-class TestRouteViaSpine(unittest.TestCase):
-    """Tests 15–17: route_via_spine behavior."""
-
-    def setUp(self):
-        from core.execution_spine import reset_ingress_log
-
-        reset_ingress_log()
-
-    def test_15_route_via_spine_calls_route_envelope(self):
-        from core.execution_spine import ExecutionIngressSource, route_via_spine
-
-        mock_router = MagicMock()
-        mock_router.route_envelope = AsyncMock(return_value={"spine_ok": True})
-        result = _run(
-            route_via_spine(
-                {"task_type": "screenshot", "device_id": "dev_001"},
-                source=ExecutionIngressSource.SCHEDULER,
-                router=mock_router,
-            )
-        )
-        mock_router.route_envelope.assert_called_once()
-        self.assertTrue(result.get("spine_ok"))
-
-    def test_16_route_via_spine_returns_dict(self):
-        from core.execution_spine import ExecutionIngressSource, route_via_spine
-
-        mock_router = MagicMock()
-        mock_router.route_envelope = AsyncMock(return_value={"status": "ok"})
-        result = _run(
-            route_via_spine(
-                {"task_type": "screenshot"},
-                source=ExecutionIngressSource.BRIDGE,
-                router=mock_router,
-            )
-        )
-        self.assertIsInstance(result, dict)
-
-    def test_17_route_via_spine_with_failing_router_returns_error_dict(self):
-        from core.execution_spine import ExecutionIngressSource, route_via_spine
-
-        mock_router = MagicMock()
-        mock_router.route_envelope = AsyncMock(side_effect=RuntimeError("router failed"))
-        result = _run(
-            route_via_spine(
-                {"task_type": "screenshot"},
-                source=ExecutionIngressSource.SCHEDULER,
-                router=mock_router,
-            )
-        )
-        self.assertIsInstance(result, dict)
-        self.assertFalse(result.get("success", True))
 
 
 class TestNormalizePreservesCorrelationFields(unittest.TestCase):

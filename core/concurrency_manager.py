@@ -148,18 +148,6 @@ class LockManager:
 
             logger.debug(f"锁已释放: {holder_id} → {resource_id}")
 
-    async def release_all(self, holder_id: str):
-        """释放某持有者的所有锁"""
-        async with self._mu:
-            resources = list(self._holder_resources.get(holder_id, set()))
-            for res in resources:
-                locks = self._locks.get(res, [])
-                self._locks[res] = [lk for lk in locks if lk.holder_id != holder_id]
-                if not self._locks.get(res):
-                    self._locks.pop(res, None)
-                self._wake_waiters(res)
-            self._holder_resources.pop(holder_id, None)
-
     def _can_acquire(self, resource_id: str, lock_type: LockType, holder_id: str) -> bool:
         current_locks = self._locks.get(resource_id, [])
         if not current_locks:

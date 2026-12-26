@@ -10,9 +10,7 @@
                                                         发给模型】的结构化辅助提示;模型回
                                                         [n]/描述后,再喂回 plan(model_reply=…)
 
-一步规划出的动作可 :func:`to_task_assign` 落成 AIP v3 ``TASK_ASSIGN`` —— 带上动作参数
-和当前 ``ui_graph``,交给设备执行器(桌面 UIAWindows / 手机 AccessibilityActionExecutor)
-落地。视觉与结构恒并存:模型永远看着截图,结构只是给它精确锚点;结构缺了,模型照样能
+一步规划出的动作交给设备执行器(桌面 UIAWindows / 手机 AccessibilityActionExecutor)落地。视觉与结构恒并存:模型永远看着截图,结构只是给它精确锚点;结构缺了,模型照样能
 靠视觉操作。
 
 规划器**模型无关、设备无关**:桌面与手机复用同一份。
@@ -24,7 +22,6 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
-from core.schemas.aip_v3 import TaskAssignMsg
 from core.schemas.ui_element import UIActionKind, UIGraph
 from core.ui_grounding import (
     GroundingStrategy,
@@ -100,22 +97,4 @@ def plan(
         needs_model=True,
         grounding_prompt=build_grounding_prompt(graph, instruction),
         reason=gr.reason,
-    )
-
-
-def to_task_assign(action: PlannedAction, graph: UIGraph, *, goal: str = "") -> TaskAssignMsg:
-    """把规划出的动作落成 AIP v3 TASK_ASSIGN，带上当前结构化界面态。
-
-    设备执行器收到后:优先用 node_id/label 在自己那棵实时树里复定位(最稳),
-    退而用 coordinates 直接点(结构给的精确坐标)。ui_graph 供闭环校验/审计。"""
-    return TaskAssignMsg(
-        action=action.action.value,
-        params={
-            "node_id": action.node_id,
-            "label": action.label,
-            "coordinates": action.coordinates,
-            "text": action.text,
-        },
-        goal=goal or action.label,
-        ui_graph=graph.model_dump(),
     )

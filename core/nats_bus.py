@@ -44,7 +44,7 @@ NATS_FABRIC_CARRIER_AUTHORITY: str = "NATS::CARRIER_FABRIC_LAYER_V1"
 
 # PR-8: Network Topology Runtime integration sentinel.
 # Affirms that this module's connectivity state is absorbed into the canonical
-# NetworkTopologyRuntime via assimilate_nats_state() / absorb_nats_state().
+# NetworkTopologyRuntime via absorb_nats_state().
 NETWORK_TOPOLOGY_RUNTIME_INTEGRATED: str = "NATS_BUS::NETWORK_TOPOLOGY_RUNTIME_INTEGRATED_V1"
 
 # PR-509: Capability + Network Runtime Assimilation integration sentinel.
@@ -100,7 +100,6 @@ from core.schemas.contracts import (  # noqa: E402  哨兵权威声明置顶是�
     AgentEventModel,
     MCPCallRequestModel,
     TaskDispatchModel,
-    TaskResultModel,
     WorkerHeartbeatModel,
     WorkerRegistrationModel,
     WorkerShutdownModel,
@@ -649,34 +648,6 @@ class NATSBus:
     # 所以正确做法不是"把转换修好",是**别转**:worker 平面的消息发到 worker
     # 平面,格式就是消费方认的那个。
 
-    # ── 关于本节里"全仓没有调用方"的那几个发布器 ──────────────────────────
-    #
-    # 接线守卫(scripts/check_wiring.py)会把它们记进基线。逐条查过之后,结论
-    # 不是"忘了接",各有各的理由,写在这里省得下一个人再查一遍:
-    #
-    #   publish_task_event / publish_device_event / publish_capability_event
-    #       —— 这三个是**带 trace 传播的通用入口**,由 tests/conformance/
-    #       test_nats_trace.py 钉住(subject 前缀 + _nats_schema + trace 字段),
-    #       publish_task_event 还额外承载 PR-7 的 remote_execution_mode 与
-    #       PR-12 的 lifecycle_state。它们指向的三个命名空间**已经由带类型的
-    #       AIP v3 发布器占着**(publish_device_register / publish_task_assign /
-    #       publish_capability_report …),消费方按 AIP v3 消息类解析。往这些主题
-    #       上再灌无类型 dict 不是"接线",是往消费方嘴里塞它不认识的东西。
-    #       保留:它们是契约面(远端/跨仓生产者要对齐的形状),不是待接的能力。
-    #
-    #   publish_legacy_task_result
-    #       —— 结果方向的 legacy 半边。本仓生产代码**从不构造 TaskResultModel**:
-    #       结果要么是 AIP v3 的 TaskResultMsg(worker_runtime / swarm_coordinator /
-    #       task_graph / node_invocation 四处),要么是网关那个 envelope dict。
-    #       它与 publish_task_dispatch(legacy,有 3 处调用)是对称的一对,
-    #       MasterBrain 侧的 ACL.validate_task_result 也确实收 legacy 形状 ——
-    #       删掉就是把一对里的一半拆了。保留,理由记在这。
-    #
-    # 反例(同一节里真的断了、已修的):publish_task_result_envelope 曾经也是
-    # "零调用方",但它的生产者其实一直存在 —— 网关自己拼主题、绕过它直接调私有
-    # 的 _publish。那不是"用不上",是**接错了**,已改回走发布器。
-    # 判据是"有没有真实生产者",不是"有没有人调过"。
-
     async def publish_task_dispatch(self, worker_id: str, task: TaskDispatchModel) -> dict:
         """[Legacy] Publish TaskDispatch — auto-converts to AIP v3 TASK_ASSIGN."""
         try:
@@ -695,25 +666,6 @@ class NATSBus:
             logger.debug("AIP v3 convert failed for task_dispatch, legacy fallback: %s", exc)
             subject = NATSTopics.task_dispatch(worker_id)
             return await self._publish(subject, task.model_dump(mode="json", exclude_none=True))
-
-    async def publish_legacy_task_result(self, task_id: str, result: TaskResultModel) -> dict:
-        """[Legacy] Publish TaskResult — auto-converts to AIP v3 TASK_RESULT."""
-        try:
-            data = result.model_dump(mode="json", exclude_none=True)
-            msg = TaskResultMsg(
-                device_id=data.get("worker_id", ""),
-                task_id=task_id,
-                status=data.get("status", ""),
-                result=data.get("result"),
-                error=data.get("error", ""),
-                duration_ms=data.get("duration_ms", 0),
-                trace_id=data.get("trace_id", ""),
-            )
-            return await self.publish_task_result(msg)
-        except Exception as exc:
-            logger.debug("AIP v3 convert failed for task_result, legacy fallback: %s", exc)
-            subject = NATSTopics.task_result(task_id)
-            return await self._publish(subject, result.model_dump(mode="json", exclude_none=True))
 
     async def publish_legacy_heartbeat(self, heartbeat: WorkerHeartbeatModel) -> dict:
         """Publish a worker heartbeat to ``galaxy.workers.heartbeat``.
@@ -840,52 +792,6 @@ class NATSBus:
             out["lifecycle_state"] = lifecycle_state
         return out
 
-    async def publish_task_event(
-        self,
-        topic_suffix: str,
-        data: dict,
-        *,
-        trace_id: str = "",
-        runtime_session_id: str = "",
-        remote_execution_mode: str = "",
-        lifecycle_state: str = "",
-    ) -> dict:
-        """Publish to the canonical ``galaxy.task.*`` namespace with trace propagation.
-
-        Args:
-            topic_suffix: Sub-topic path (e.g. ``"dispatch.worker_01"``).
-            data:          Message payload dict (will be augmented with trace fields).
-            trace_id:      Distributed trace identifier.
-            runtime_session_id: Session scope identifier.
-            remote_execution_mode: PR-7 substrate mode label (``"agent_runtime"``
-                or ``"command_only"``).  When provided, the value is propagated
-                alongside trace fields so that NATS consumers can route or
-                observe by mode without inspecting payload shapes.
-            lifecycle_state: PR-12 canonical lifecycle state label.  When
-                provided, the value is propagated so that NATS consumers can
-                observe execution lifecycle state without inspecting payload
-                shapes.
-        """
-        payload = self._ensure_trace_fields(data, trace_id, runtime_session_id, remote_execution_mode)
-        payload["_nats_schema"] = "UnifiedTaskEvent"
-        # PR-12: propagate lifecycle_state through transport layer (additive).
-        if lifecycle_state and not payload.get("lifecycle_state"):
-            payload["lifecycle_state"] = lifecycle_state
-        return await self._publish(f"galaxy.task.{topic_suffix}", payload)
-
-    async def publish_device_event(
-        self,
-        topic_suffix: str,
-        data: dict,
-        *,
-        trace_id: str = "",
-        runtime_session_id: str = "",
-    ) -> dict:
-        """Publish to the canonical ``galaxy.device.*`` namespace with trace propagation."""
-        payload = self._ensure_trace_fields(data, trace_id, runtime_session_id)
-        payload["_nats_schema"] = "UnifiedDeviceEvent"
-        return await self._publish(f"galaxy.device.{topic_suffix}", payload)
-
     async def publish_presence_event(
         self,
         topic_suffix: str,
@@ -898,19 +804,6 @@ class NATSBus:
         payload = self._ensure_trace_fields(data, trace_id, runtime_session_id)
         payload["_nats_schema"] = "UnifiedPresenceEvent"
         return await self._publish(f"galaxy.presence.{topic_suffix}", payload)
-
-    async def publish_capability_event(
-        self,
-        topic_suffix: str,
-        data: dict,
-        *,
-        trace_id: str = "",
-        runtime_session_id: str = "",
-    ) -> dict:
-        """Publish to the canonical ``galaxy.capability.*`` namespace with trace propagation."""
-        payload = self._ensure_trace_fields(data, trace_id, runtime_session_id)
-        payload["_nats_schema"] = "UnifiedCapabilityEvent"
-        return await self._publish(f"galaxy.capability.{topic_suffix}", payload)
 
     async def publish_audit_event(
         self,

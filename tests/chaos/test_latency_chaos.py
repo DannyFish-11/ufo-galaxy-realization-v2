@@ -10,11 +10,6 @@ with back-off.
 
 from __future__ import annotations
 
-import asyncio
-import time
-
-import pytest
-
 
 def _reset() -> None:
     from core.orchestration.global_arbiter import reset_global_arbiter
@@ -49,14 +44,6 @@ class TestTimeoutErrorClassification:
         desc = get_descriptor(GalaxyErrorCode.EXEC_TASK_TIMEOUT)
         assert desc is not None
         assert desc.retryable == Retryable.BACKOFF
-
-    def test_device_timeout_maps_from_legacy_executor(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        payload = ErrorMapper.from_legacy_executor_error("executor timeout after 30s", trace_id="lat-002")
-        assert payload.code == GalaxyErrorCode.EXEC_TASK_TIMEOUT.value
-        assert payload.retryable is True
 
     def test_timeout_payload_has_error_id(self):
         from core.unified.error_codes import ErrorPayload, GalaxyErrorCode

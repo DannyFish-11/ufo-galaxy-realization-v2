@@ -32,15 +32,10 @@ All tests are self-contained (no live servers, no real devices).
 
 from __future__ import annotations
 
-import asyncio
 import os
 import sys
 import time
-import uuid
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
+from unittest.mock import MagicMock, patch
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
@@ -54,7 +49,7 @@ if _PROJECT_ROOT not in sys.path:
 
 class TestCanonicalChainStep:
     def test_all_steps_present(self):
-        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER, CanonicalChainStep
+        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER
 
         expected = [
             "openclawd_dispatch",
@@ -90,19 +85,19 @@ class TestCanonicalChainStep:
         assert CANONICAL_CHAIN_ORDER[-1] is CanonicalChainStep.openclawd_feedback
 
     def test_command_router_before_gateway(self):
-        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER, CanonicalChainStep
+        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER
 
         steps = [s.value for s in CANONICAL_CHAIN_ORDER]
         assert steps.index("command_router") < steps.index("gateway_substrate")
 
     def test_gateway_before_worker(self):
-        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER, CanonicalChainStep
+        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER
 
         steps = [s.value for s in CANONICAL_CHAIN_ORDER]
         assert steps.index("gateway_substrate") < steps.index("worker_executor")
 
     def test_result_envelope_after_worker(self):
-        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER, CanonicalChainStep
+        from core.cross_device_execution_chain import CANONICAL_CHAIN_ORDER
 
         steps = [s.value for s in CANONICAL_CHAIN_ORDER]
         assert steps.index("worker_executor") < steps.index("result_envelope")
@@ -669,7 +664,6 @@ class TestBuildCrossDeviceChainSnapshot:
 
     def test_authority_map_in_snapshot(self):
         from core.cross_device_execution_chain import (
-            CanonicalChainStep,
             build_cross_device_chain_snapshot,
         )
 
@@ -804,105 +798,6 @@ class TestLegacyPathRegistryPR7:
 
 
 # ---------------------------------------------------------------------------
-# 14. openclawd_memory_backflow.store_result_envelope — canonical backflow
-# ---------------------------------------------------------------------------
-
-
-class TestStoreResultEnvelope:
-    def setup_method(self):
-        from core.cross_device_execution_chain import reset_cross_device_chain
-
-        reset_cross_device_chain()
-
-    def test_store_result_envelope_returns_true_on_success(self):
-        from core.cross_device_execution_chain import ResultEnvelope
-        from core.openclawd_memory_backflow import store_result_envelope
-
-        env = ResultEnvelope(task_id="t_bf1", device_id="d1", success=True)
-
-        with patch("core.openclawd_memory_backflow.get_task_memory", return_value=None):
-            result = asyncio.new_event_loop().run_until_complete(store_result_envelope(env))
-
-        assert result is True
-
-    def test_store_result_envelope_records_chain_execution(self):
-        from core.cross_device_execution_chain import ResultEnvelope, get_cross_device_chain
-        from core.openclawd_memory_backflow import store_result_envelope
-
-        env = ResultEnvelope(task_id="t_chain_rec", device_id="d2", success=True)
-
-        with patch("core.openclawd_memory_backflow.get_task_memory", return_value=None):
-            asyncio.new_event_loop().run_until_complete(store_result_envelope(env))
-
-        snap = get_cross_device_chain().snapshot()
-        assert snap.total_executions == 1
-        assert snap.canonical_executions == 1
-
-    def test_store_result_envelope_writes_to_task_memory(self):
-        from core.cross_device_execution_chain import ResultEnvelope
-        from core.openclawd_memory_backflow import store_result_envelope
-
-        mock_mem = MagicMock()
-        env = ResultEnvelope(task_id="t_mem", device_id="d3", success=True)
-
-        with patch("core.openclawd_memory_backflow.get_task_memory", return_value=mock_mem):
-            asyncio.new_event_loop().run_until_complete(store_result_envelope(env))
-
-        assert mock_mem.record_task.called
-
-    def test_store_result_envelope_marks_memory_backflow_stored(self):
-        from core.cross_device_execution_chain import ResultEnvelope
-        from core.openclawd_memory_backflow import store_result_envelope
-
-        mock_mem = MagicMock()
-        env = ResultEnvelope(task_id="t_mark", success=True)
-
-        with patch("core.openclawd_memory_backflow.get_task_memory", return_value=mock_mem):
-            asyncio.new_event_loop().run_until_complete(store_result_envelope(env))
-
-        assert env.memory_backflow_stored is True
-
-    def test_store_result_envelope_passes_chain_metadata(self):
-        from core.cross_device_execution_chain import ResultEnvelope, get_cross_device_chain
-        from core.openclawd_memory_backflow import store_result_envelope
-
-        env = ResultEnvelope(task_id="t_meta", success=True)
-        with patch("core.openclawd_memory_backflow.get_task_memory", return_value=None):
-            asyncio.new_event_loop().run_until_complete(
-                store_result_envelope(env, chain_metadata={"authority_role": "subject_core"})
-            )
-
-        snap = get_cross_device_chain().snapshot()
-        assert snap.total_executions == 1
-        rec = snap.recent_records[0]
-        assert rec.extra.get("authority_role") == "subject_core"
-
-
-# ---------------------------------------------------------------------------
-# 15. store_result_envelope graceful degradation
-# ---------------------------------------------------------------------------
-
-
-class TestStoreResultEnvelopeGracefulDegradation:
-    def test_returns_false_when_chain_unavailable(self):
-        import importlib
-        import sys
-
-        # Temporarily hide the chain module by patching _CHAIN_AVAILABLE
-        import core.openclawd_memory_backflow as bf_mod
-
-        original = bf_mod._CHAIN_AVAILABLE
-        bf_mod._CHAIN_AVAILABLE = False
-        try:
-            env = MagicMock()
-            env.task_id = "t_unavail"
-            result = asyncio.new_event_loop().run_until_complete(bf_mod.store_result_envelope(env))
-            assert result is False
-        finally:
-            bf_mod._CHAIN_AVAILABLE = original
-
-
-# ---------------------------------------------------------------------------
 # 16. Cross-device policy: legacy authority blocks expansion
 # ---------------------------------------------------------------------------
 
@@ -967,7 +862,7 @@ class TestCrossDevicePolicyCanonical:
         (OpenClawd / CommandRouter), not by the gateway.  The resolver
         accepts the policy dict as a signal — the gateway does not invoke it.
         """
-        from core.cross_device_policy import RoutingPosture, resolve_routing
+        from core.cross_device_policy import resolve_routing
 
         # Simulate a policy that would be set by OpenClawd / CommandRouter
         openclawd_policy = {
@@ -1006,7 +901,6 @@ class TestGalaxyOrchestratorDemoted:
 
     def test_init_emits_legacy_guardrail(self, caplog):
         import logging
-        from unittest.mock import MagicMock, patch
 
         # GalaxyOrchestrator.__init__ tries to connect to AI gateway/device manager.
         # We patch those out to test only the guardrail emission.

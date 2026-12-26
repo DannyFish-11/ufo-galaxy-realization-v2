@@ -34,8 +34,7 @@ class WebSocketAdapter(TransportAdapter):
            以来就没生效过,适配器在不显式注入时一直是完全惰性的 —— 现在的行为与
            那时【一致】,只是不再靠一个必然失败的 import 去实现。
         2. 真正发布实例的位置是 bootstrap/lifecycle.py:94/102,但接上它没有意义:
-           WebSocketManager.connect() 的唯一调用方是同文件的 handle_connection(),
-           而 handle_connection() 全仓无人调用,所以 manager.connections 恒为空,
+           WebSocketManager.connect() 全仓无人调用,所以 manager.connections 恒为空,
            这条传输永远投递不出去。给一个收不到任何连接的 manager 建立隐式连线,
            只会让调用方误以为 websocket 这条路可用。
 

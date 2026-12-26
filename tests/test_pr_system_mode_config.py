@@ -37,10 +37,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 PROJECT_ROOT = Path(__file__).parent.parent.absolute()
 if str(PROJECT_ROOT) not in sys.path:
@@ -374,15 +371,9 @@ class TestTailscale:
 
 
 class TestFabricConfigHelpers:
-    def test_is_desktop_local_true(self):
-        cfg = _cfg()
-        assert cfg.is_desktop_local is True
-        assert cfg.is_cross_device is False
-
     def test_is_cross_device_true(self):
         cfg = _cfg(GALAXY_SYSTEM_MODE="desktop-cross-device")
         assert cfg.is_cross_device is True
-        assert cfg.is_desktop_local is False
 
 
 # ===========================================================================

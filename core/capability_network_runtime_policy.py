@@ -78,8 +78,6 @@ Event absorption helpers (NATS / gateway / device):
                                   effective_routable, fallback_available,
                                   mesh_overlay_available, host, port) -> None
     absorb_heartbeat_event(node_id, *, health_score, details) -> None
-    absorb_capability_change_event(node_id, *, capabilities, participant_kind,
-                                    host, port, tags, metadata) -> None
     absorb_path_change_event(source_id, target_id, *, transport_strategy,
                               fallback_used) -> None
 
@@ -120,7 +118,6 @@ __all__ = [
     "absorb_gateway_connectivity_event",
     "absorb_device_presence_event",
     "absorb_heartbeat_event",
-    "absorb_capability_change_event",
     "absorb_path_change_event",
     # Planner/router/policy consumption helpers
     "query_routable_executors",
@@ -540,64 +537,6 @@ def absorb_heartbeat_event(
             )
     except Exception as exc:
         logger.debug("absorb_heartbeat_event: absorption failed (non-fatal): %s", exc)
-
-
-def absorb_capability_change_event(
-    node_id: str,
-    *,
-    capabilities: Optional[List[str]] = None,
-    participant_kind: Optional[str] = None,
-    host: str = "localhost",
-    port: int = 0,
-    tags: Optional[List[str]] = None,
-    metadata: Optional[Dict[str, Any]] = None,
-) -> None:
-    """Absorb an executor/provider capability change into the capability assimilation layer.
-
-    Called when a node changes its declared capabilities, comes online for the
-    first time, or updates its execution profile.  Delegates to
-    :meth:`~core.capability_assimilation.CapabilityAssimilationLayer.assimilate`.
-
-    All errors are caught and logged; the caller is never interrupted.
-
-    Args:
-        node_id:          Node identifier.
-        capabilities:     Updated capability names.
-        participant_kind: Participant kind string (default ``"worker"``).
-        host:             Host address.
-        port:             Port (0 = unknown).
-        tags:             Classification labels.
-        metadata:         Arbitrary metadata.
-    """
-    try:
-        from core.capability_assimilation import (
-            NodeParticipantKind,
-            get_capability_assimilation_layer,
-        )
-
-        kind_str = participant_kind or "worker"
-        try:
-            kind = NodeParticipantKind(kind_str)
-        except ValueError:
-            kind = NodeParticipantKind.WORKER
-
-        layer = get_capability_assimilation_layer()
-        layer.assimilate(
-            node_id,
-            capabilities=capabilities,
-            participant_kind=kind,
-            host=host,
-            port=port,
-            tags=tags,
-            metadata=metadata,
-        )
-        logger.debug(
-            "absorb_capability_change_event: node=%s capabilities=%s",
-            node_id,
-            capabilities,
-        )
-    except Exception as exc:
-        logger.debug("absorb_capability_change_event: absorption failed (non-fatal): %s", exc)
 
 
 def absorb_path_change_event(

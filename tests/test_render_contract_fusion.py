@@ -30,6 +30,7 @@ import pytest
 
 from core.continuum.types import ContinuumPhase, ContinuumState, RuntimeDomain
 from core.phase_contract import (
+    _TRI_STATE_MAP,
     FORBIDDEN_TRANSITIONS,
     LIFECYCLE_STATES,
     PHASE_TRANSITIONS,
@@ -37,7 +38,6 @@ from core.phase_contract import (
     SimulationSummary,
     resolve_phase_posture,
     resolve_render_posture,
-    tri_state_of,
 )
 
 
@@ -77,8 +77,8 @@ def test_render_contract_distinguishes_receding_from_formless():
 def test_tri_state_projection_still_collapses_both():
     """公共三态投影仍然把两相都折叠成 silent —— 它对 API 消费者是对的，
     所以不动它。正因为它这样，渲染端才必须用 continuum_phase 而不是 tri_state。"""
-    assert tri_state_of("formless") == "silent"
-    assert tri_state_of("receding") == "silent"
+    assert _TRI_STATE_MAP["formless"] == "silent"
+    assert _TRI_STATE_MAP["receding"] == "silent"
 
 
 # ── 2. 两根轴各归其位 ──────────────────────────────────────────────────────

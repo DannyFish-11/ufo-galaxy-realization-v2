@@ -4,7 +4,6 @@ Tests for core.vector_backend — unified vector retrieval layer.
 All tests run in "local" mode (no external services required).
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -217,30 +216,6 @@ def test_knowledge_base_system_delete(monkeypatch, tmp_path):
     eid = kb.add_knowledge("delete me", {})
     assert kb.delete_knowledge(eid) is True
     assert kb.delete_knowledge(eid) is False  # second delete returns False
-
-    vb_module._shared_backend = None
-
-
-# ---------------------------------------------------------------------------
-# Integration: SemanticSearch uses vector backend
-# ---------------------------------------------------------------------------
-
-
-def test_semantic_search_index_and_search(monkeypatch):
-    """SemanticSearch.index_document / .search should work in local mode."""
-    monkeypatch.setenv("KB_VECTOR_BACKEND", "local")
-    import core.vector_backend as vb_module
-
-    vb_module._shared_backend = None
-
-    from core.ai_intent import SemanticSearch
-
-    ss = SemanticSearch()
-    ss.index_document("doc1", "neural network deep learning", {"domain": "AI"})
-    results = ss.search("deep learning", top_k=5)
-    assert len(results) >= 1
-    assert results[0]["doc_id"] == "doc1"
-    assert results[0]["score"] > 0
 
     vb_module._shared_backend = None
 

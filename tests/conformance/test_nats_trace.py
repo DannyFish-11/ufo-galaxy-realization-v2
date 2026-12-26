@@ -20,9 +20,6 @@ Validates that:
 
 from __future__ import annotations
 
-import asyncio
-import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -246,48 +243,6 @@ class TestCanonicalPublishMethods:
         return bus, captured
 
     @pytest.mark.asyncio
-    async def test_publish_task_event_trace_propagated(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_task_event(
-            "dispatch.worker-01",
-            {"action": "task_run"},
-            trace_id="trace-task-01",
-            runtime_session_id="sess-task-01",
-        )
-        assert len(captured) == 1
-        data = captured[0]["data"]
-        assert data["trace_id"] == "trace-task-01"
-        assert data["runtime_session_id"] == "sess-task-01"
-
-    @pytest.mark.asyncio
-    async def test_publish_task_event_schema_discriminator(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_task_event("status.t-01", {})
-        assert captured[0]["data"]["_nats_schema"] == "UnifiedTaskEvent"
-
-    @pytest.mark.asyncio
-    async def test_publish_task_event_subject_prefix(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_task_event("dispatch.worker-99", {})
-        assert captured[0]["subject"] == "galaxy.task.dispatch.worker-99"
-
-    @pytest.mark.asyncio
-    async def test_publish_device_event_trace_propagated(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_device_event(
-            "heartbeat.dev-01",
-            {"status": "online"},
-            trace_id="trace-dev-01",
-        )
-        assert captured[0]["data"]["trace_id"] == "trace-dev-01"
-
-    @pytest.mark.asyncio
-    async def test_publish_device_event_schema_discriminator(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_device_event("register", {})
-        assert captured[0]["data"]["_nats_schema"] == "UnifiedDeviceEvent"
-
-    @pytest.mark.asyncio
     async def test_publish_presence_event_trace_propagated(self):
         bus, captured = self._make_noop_bus_with_capture()
         await bus.publish_presence_event(
@@ -302,22 +257,6 @@ class TestCanonicalPublishMethods:
         bus, captured = self._make_noop_bus_with_capture()
         await bus.publish_presence_event("projection", {})
         assert captured[0]["data"]["_nats_schema"] == "UnifiedPresenceEvent"
-
-    @pytest.mark.asyncio
-    async def test_publish_capability_event_trace_propagated(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_capability_event(
-            "registered.mcp",
-            {"name": "screenshot"},
-            trace_id="trace-cap-01",
-        )
-        assert captured[0]["data"]["trace_id"] == "trace-cap-01"
-
-    @pytest.mark.asyncio
-    async def test_publish_capability_event_schema_discriminator(self):
-        bus, captured = self._make_noop_bus_with_capture()
-        await bus.publish_capability_event("removed.skill", {})
-        assert captured[0]["data"]["_nats_schema"] == "UnifiedCapabilityEvent"
 
     @pytest.mark.asyncio
     async def test_publish_audit_event_trace_propagated(self):
@@ -363,28 +302,9 @@ class TestAutoTraceInjection:
         return bus, captured
 
     @pytest.mark.asyncio
-    async def test_task_event_auto_injects_trace(self):
-        bus, captured = self._make_capture_bus()
-        await bus.publish_task_event("dispatch.w", {})
-        assert captured[0].get("trace_id"), "trace_id must be auto-injected"
-        assert captured[0].get("runtime_session_id"), "runtime_session_id must be auto-injected"
-
-    @pytest.mark.asyncio
-    async def test_device_event_auto_injects_trace(self):
-        bus, captured = self._make_capture_bus()
-        await bus.publish_device_event("heartbeat.d", {})
-        assert captured[0].get("trace_id")
-
-    @pytest.mark.asyncio
     async def test_presence_event_auto_injects_trace(self):
         bus, captured = self._make_capture_bus()
         await bus.publish_presence_event("state", {})
-        assert captured[0].get("trace_id")
-
-    @pytest.mark.asyncio
-    async def test_capability_event_auto_injects_trace(self):
-        bus, captured = self._make_capture_bus()
-        await bus.publish_capability_event("registered.mcp", {})
         assert captured[0].get("trace_id")
 
     @pytest.mark.asyncio

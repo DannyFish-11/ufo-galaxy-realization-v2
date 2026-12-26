@@ -35,9 +35,6 @@ This module closes ``GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT`` by providing:
    * Returns a :class:`~core.capability_enforcement_hardener.HardenedEnforcementRecord`
      so callers can attach the audit result to response metadata.
 
-4. :func:`audit_gateway_override` — the explicit override path that requires
-   a documented reason, ensuring capability bypasses are never silent.
-
 Design principles
 -----------------
 - **Default ON** — the gate runs for every ``send_gateway_command`` call that
@@ -65,7 +62,6 @@ Functions::
     infer_required_capabilities(command)             -> List[str]
     lookup_device_capabilities(device_id)            -> List[str]
     enforce_gateway_default_capability_gate(...)     -> HardenedEnforcementRecord
-    audit_gateway_override(...)                      -> HardenedEnforcementRecord
 """
 
 from __future__ import annotations
@@ -85,7 +81,6 @@ __all__ = [
     "infer_required_capabilities",
     "lookup_device_capabilities",
     "enforce_gateway_default_capability_gate",
-    "audit_gateway_override",
 ]
 
 # ---------------------------------------------------------------------------
@@ -381,68 +376,5 @@ def enforce_gateway_default_capability_gate(
         required_capabilities=eff_required,
         device_capabilities=eff_device_caps,
         mode=EnforcementMode.STRICT,
-        calling_site=calling_site,
-    )
-
-
-def audit_gateway_override(
-    device_id: str,
-    command: str,
-    override_reason: str,
-    *,
-    required_capabilities: Optional[Sequence[str]] = None,
-    device_capabilities: Optional[Sequence[str]] = None,
-    calling_site: str = "send_gateway_command",
-):
-    """Record an explicit capability gate override with a mandatory audit token.
-
-    Use this function when a dispatch must proceed despite a capability
-    mismatch and the caller can provide a documented justification.
-
-    Parameters
-    ----------
-    device_id:
-        Target device.
-    command:
-        Command being dispatched (used for inference if ``required_capabilities``
-        is not supplied).
-    override_reason:
-        **Mandatory** non-empty human-readable justification.
-        Raises :exc:`ValueError` when empty.
-    required_capabilities:
-        Explicit required capabilities; inferred from *command* when ``None``.
-    device_capabilities:
-        Pre-resolved device capabilities; live lookup performed when ``None``.
-    calling_site:
-        Human-readable call-site label.
-
-    Returns
-    -------
-    HardenedEnforcementRecord
-        Record with ``verdict=AUDITED_OVERRIDE``.
-
-    Raises
-    ------
-    ValueError
-        When ``override_reason`` is empty.
-    """
-    from core.capability_enforcement_hardener import audit_capability_override
-
-    eff_required: List[str] = []
-    if required_capabilities:
-        eff_required = [c for c in required_capabilities if c]
-    if not eff_required:
-        eff_required = infer_required_capabilities(command)
-
-    if device_capabilities is not None:
-        eff_device_caps: List[str] = list(device_capabilities)
-    else:
-        eff_device_caps = lookup_device_capabilities(device_id)
-
-    return audit_capability_override(
-        device_id=device_id,
-        required_capabilities=eff_required,
-        device_capabilities=eff_device_caps,
-        override_reason=override_reason,
         calling_site=calling_site,
     )

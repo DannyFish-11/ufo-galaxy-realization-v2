@@ -122,8 +122,6 @@ import json
 import os
 import sys
 
-import pytest
-
 # ---------------------------------------------------------------------------
 # Ensure the repository root is on sys.path.
 # ---------------------------------------------------------------------------
@@ -490,13 +488,6 @@ def test_38_adapter_authority_value_correct():
     assert vm.adapter_authority == DESKTOP_CONSUMPTION_ADAPTER_AUTHORITY
 
 
-def test_39_view_model_has_readiness_label_method():
-    from core.desktop_consumption_adapter import adapt_integration_payload
-
-    vm = adapt_integration_payload(_build_canonical_payload())
-    assert callable(getattr(vm, "readiness_label", None))
-
-
 def test_40_view_model_has_to_dict_method():
     from core.desktop_consumption_adapter import adapt_integration_payload
 
@@ -627,13 +618,6 @@ def test_55_canonical_path_integration_health_ok():
     assert vm.integration_health == "ok"
 
 
-def test_56_canonical_path_readiness_label_canonical():
-    from core.desktop_consumption_adapter import adapt_integration_payload
-
-    vm = adapt_integration_payload(_build_canonical_payload())
-    assert vm.readiness_label() == "Canonical"
-
-
 # ===========================================================================
 # 57–61: Degraded / legacy fallback path
 # ===========================================================================
@@ -668,13 +652,6 @@ def test_60_degraded_path_topology_legacy_fallback_active_true():
 
     vm = adapt_integration_payload(_build_legacy_fallback_payload())
     assert vm.topology_legacy_fallback_active is True
-
-
-def test_61_degraded_path_readiness_label():
-    from core.desktop_consumption_adapter import adapt_integration_payload
-
-    vm = adapt_integration_payload(_build_legacy_fallback_payload())
-    assert vm.readiness_label() == "Degraded (legacy fallback)"
 
 
 # ===========================================================================

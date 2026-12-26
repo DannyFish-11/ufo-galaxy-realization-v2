@@ -83,13 +83,9 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
-import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock, patch
-
-import pytest
+from unittest.mock import patch
 
 # ---------------------------------------------------------------------------
 # Helper: load core.unified.entrypoint_router directly (avoiding heavy deps
@@ -165,11 +161,6 @@ class TestModuleStructure:
         from core.decision_diff_telemetry import __all__
 
         assert "record_entry_mode_diff" in __all__
-
-    def test_record_candidate_diff_in_all(self):
-        from core.decision_diff_telemetry import __all__
-
-        assert "record_candidate_diff" in __all__
 
 
 # ===========================================================================
@@ -499,131 +490,6 @@ class TestRecordEntryModeDiff:
 
 
 # ===========================================================================
-# E) record_candidate_diff
-# ===========================================================================
-
-
-class TestRecordCandidateDiff:
-    def setup_method(self):
-        from core.decision_diff_telemetry import clear_diff_store
-
-        clear_diff_store()
-
-    def test_returns_none_when_disabled(self, monkeypatch):
-        monkeypatch.delenv("GALAXY_DECISION_DIFF_TELEMETRY", raising=False)
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        result = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="gate",
-        )
-        assert result is None
-
-    def test_returns_record_when_enabled(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import DecisionDiffRecord, record_candidate_diff
-
-        result = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="gate",
-        )
-        assert isinstance(result, DecisionDiffRecord)
-
-    def test_decision_point_is_candidate_selection(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        rec = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="gate",
-        )
-        assert rec is not None
-        assert rec.decision_point == "candidate_selection"
-
-    def test_record_stored_in_ring_buffer(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import get_diff_store, record_candidate_diff
-
-        record_candidate_diff(legacy_decision="a", canonical_decision="b")
-        assert len(get_diff_store()) == 1
-
-    def test_differing_decisions_produce_reason_codes(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        rec = record_candidate_diff(
-            legacy_selected_device_ids=["dev-a"],
-            canonical_selected_device_ids=["dev-b"],
-        )
-        assert rec is not None
-        assert len(rec.diff_reason_codes) > 0
-
-    def test_matching_decisions_produce_decisions_match_code(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import (
-            REASON_DECISIONS_MATCH,
-            record_candidate_diff,
-        )
-
-        rec = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="proceed",
-            legacy_selected_device_ids=["dev-a"],
-            canonical_selected_device_ids=["dev-a"],
-        )
-        assert rec is not None
-        assert REASON_DECISIONS_MATCH in rec.diff_reason_codes
-
-    def test_capability_mismatch_included_when_capabilities_and_differ(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import (
-            REASON_CAPABILITY_MISMATCH,
-            record_candidate_diff,
-        )
-
-        rec = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="gate",
-            required_capabilities=["screen", "audio"],
-        )
-        assert rec is not None
-        assert REASON_CAPABILITY_MISMATCH in rec.diff_reason_codes
-
-    def test_insufficient_orch_ready_included_when_count_low(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import (
-            REASON_INSUFFICIENT_ORCH_READY,
-            record_candidate_diff,
-        )
-
-        rec = record_candidate_diff(
-            legacy_decision="proceed",
-            canonical_decision="gate",
-            orchestration_ready_device_count=1,
-        )
-        assert rec is not None
-        assert REASON_INSUFFICIENT_ORCH_READY in rec.diff_reason_codes
-
-    def test_never_raises_with_no_arguments(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        record_candidate_diff()
-
-    def test_device_ids_stored_correctly(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        rec = record_candidate_diff(
-            legacy_selected_device_ids=["dev-1", "dev-2"],
-            canonical_selected_device_ids=["dev-2"],
-        )
-        assert rec is not None
-        assert rec.legacy_selected_device_ids == ["dev-1", "dev-2"]
-        assert rec.canonical_selected_device_ids == ["dev-2"]
-
-
-# ===========================================================================
 # F) Ring buffer
 # ===========================================================================
 
@@ -657,12 +523,11 @@ class TestRingBuffer:
         monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
         from core.decision_diff_telemetry import (
             get_diff_store,
-            record_candidate_diff,
             record_entry_mode_diff,
         )
 
         record_entry_mode_diff(legacy_decision="local", canonical_decision="local")
-        record_candidate_diff(legacy_decision="proceed", canonical_decision="proceed")
+        record_entry_mode_diff(legacy_decision="local", canonical_decision="local")
         assert len(get_diff_store()) == 2
 
     def test_ring_buffer_is_capped(self, monkeypatch):
@@ -764,29 +629,11 @@ class TestGracefulDegradation:
             )
         assert rec is not None
 
-    def test_record_candidate_diff_no_crash_when_seb_absent(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        with patch("core.state_event_bus.emit", side_effect=ImportError("no bus")):
-            from core.decision_diff_telemetry import record_candidate_diff
-
-            rec = record_candidate_diff(
-                legacy_decision="proceed",
-                canonical_decision="gate",
-            )
-        assert rec is not None
-
     def test_record_entry_mode_diff_with_all_none(self, monkeypatch):
         monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
         from core.decision_diff_telemetry import record_entry_mode_diff
 
         rec = record_entry_mode_diff()
-        assert rec is not None
-
-    def test_record_candidate_diff_with_all_none(self, monkeypatch):
-        monkeypatch.setenv("GALAXY_DECISION_DIFF_TELEMETRY", "1")
-        from core.decision_diff_telemetry import record_candidate_diff
-
-        rec = record_candidate_diff()
         assert rec is not None
 
     def test_store_remains_usable_after_failure(self, monkeypatch):
@@ -829,12 +676,10 @@ class TestTelemetryDisabled:
         monkeypatch.delenv("GALAXY_DECISION_DIFF_TELEMETRY", raising=False)
         from core.decision_diff_telemetry import (
             get_diff_store,
-            record_candidate_diff,
             record_entry_mode_diff,
         )
 
         record_entry_mode_diff(legacy_decision="local", canonical_decision="cross_device")
-        record_candidate_diff(legacy_decision="proceed", canonical_decision="gate")
         assert len(get_diff_store()) == 0
 
     def test_get_diff_store_empty_after_only_disabled_calls(self, monkeypatch):

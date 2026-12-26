@@ -30,7 +30,6 @@ PR-1 入口主权收束 (gateway 修复):
   21. source="chat" 在 gateway chat endpoint 被明确作为 observability tag 传递
 """
 
-import asyncio
 import pathlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -298,49 +297,6 @@ class TestContinuumOrchestratorAcceptsRuntimeSessionId:
         assert (
             "DesktopPresenceRuntime" in source
         ), "core/continuum/orchestrator.py 应在文档中提及 DesktopPresenceRuntime"
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# 8. e2e_orchestrator — 经 DesktopPresenceRuntime 路由
-# ──────────────────────────────────────────────────────────────────────────────
-
-
-class TestE2EOrchestratorUsesRuntime:
-    """e2e_orchestrator.process_user_input() 应通过 DesktopPresenceRuntime 路由。"""
-
-    def test_e2e_orchestrator_imports_runtime(self):
-        e2e_file = pathlib.Path(__file__).parent.parent / "core" / "e2e_orchestrator.py"
-        source = e2e_file.read_text(encoding="utf-8")
-        assert "desktop_presence_runtime" in source, "core/e2e_orchestrator.py 必须通过 DesktopPresenceRuntime 路由"
-
-    @pytest.mark.asyncio
-    async def test_process_user_input_returns_runtime_session_id(self):
-        """process_user_input() 最终结果应包含 runtime_session_id。"""
-        from core.e2e_orchestrator import process_user_input
-
-        rt_result = {
-            "success": True,
-            "response": "OK",
-            "reply": "OK",
-            "session_id": "s1",
-            "mode": "chat",
-            "data": {},
-            "devices_notified": [],
-            "runtime_session_id": "test-runtime-abc",
-            "tristate": "silent",
-            "entrypoint_source": "e2e",
-            "trace_id": "test-trace",
-        }
-
-        with patch("core.desktop_presence_runtime.get_desktop_presence_runtime") as mock_get_rt:
-            mock_rt = MagicMock()
-            mock_rt.handle_request = AsyncMock(return_value=rt_result)
-            mock_get_rt.return_value = mock_rt
-
-            result = await process_user_input(message="hello", device_id="pc_01")
-
-        assert "runtime_session_id" in result
-        assert result["runtime_session_id"] == "test-runtime-abc"
 
 
 # ──────────────────────────────────────────────────────────────────────────────

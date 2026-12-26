@@ -28,8 +28,8 @@ MultiModalContext：
 隐私急停（privacy pause）
 ------------------------
 本类是**全部**桌面感知数据的唯一进出口，因此隐私闸门只能落在这里：写入口只有
-``update_frame`` / ``update_audio`` / ``update_system_audio`` 三个，而读出口有六个
-（``has_fresh_frame`` / ``latest_frame_snapshot`` / ``take_fresh_audio_for_autoinject``
+``update_frame`` / ``update_audio`` / ``update_system_audio`` 三个，而读出口有五个
+（``latest_frame_snapshot`` / ``take_fresh_audio_for_autoinject``
 / ``take_fresh_system_audio_for_autoinject`` / ``snapshot_media``
 / ``build_multimodal_context``），下游消费方至少四处
 （ambient_attention_loop、computer_use_loop、session_memory_facade、
@@ -349,15 +349,6 @@ class DesktopPerceptionStore:
         """最近一次看到屏幕的时刻(画面没变也算看到)。"""
         with self._lock:
             return self._scr_ts
-
-    def has_fresh_frame(self) -> bool:
-        """摄像头或屏幕任一有新鲜帧即为 True。隐私暂停时恒为 False。"""
-        with self._lock:
-            if self._paused:
-                return False
-            return (bool(self._cam_b64) and self._fresh(self._cam_ts)) or (
-                bool(self._scr_b64) and self._fresh(self._scr_ts)
-            )
 
     def latest_frame_snapshot(self) -> Tuple[Optional[str], str, str]:
         """返回最近一帧（摄像头或屏幕，取更新的那张）的 (b64, mime, source)，供「现在看一下」用。

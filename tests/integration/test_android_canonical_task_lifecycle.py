@@ -59,7 +59,7 @@ import logging
 import os
 import time
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -465,46 +465,6 @@ class TestTaskResultAndTruthChain:
                 "recorded in IncompleteResultLedger, machine-visible but not yet closed.",
                 missing_steps,
             )
-
-    @pytest.mark.asyncio
-    async def test_truth_chain_incomplete_ledger_is_queryable(self, bridge: Any) -> None:
-        """UNRESOLVED-OBSERVABLE: IncompleteResultLedger is importable and queryable.
-
-        This test verifies the ledger mechanism itself is functional.  If
-        the ledger is broken, we lose machine visibility into incomplete truth
-        chains entirely.
-        """
-        from core.task_result_canonical_truth_chain import (
-            StepStatus,
-            TruthChainOutcome,
-            get_incomplete_result_ledger,
-        )
-
-        ledger = get_incomplete_result_ledger()
-        assert ledger is not None, "get_incomplete_result_ledger must return non-None"
-
-        # Seed a synthetic incomplete outcome
-        synthetic = TruthChainOutcome(
-            task_id="test-ledger-task-001",
-            result_status="completed",
-            truth_ingress_status=StepStatus.SKIPPED_MODULE_UNAVAILABLE,
-            reconcile_status=StepStatus.SKIPPED_MODULE_UNAVAILABLE,
-            authority_update_status=StepStatus.SKIPPED_MODULE_UNAVAILABLE,
-            completion_linkage_status=StepStatus.SKIPPED_MODULE_UNAVAILABLE,
-            is_truth_chain_complete=False,
-            incomplete_reason="truth_ingress=skipped_module_unavailable; reconcile=skipped_module_unavailable",
-        )
-        ledger.record(synthetic)
-
-        retrieved = ledger.get("test-ledger-task-001")
-        assert retrieved is not None, "Ledger must return the recorded outcome"
-        assert retrieved.task_id == "test-ledger-task-001"
-        assert retrieved.is_truth_chain_complete is False
-        assert "skipped_module_unavailable" in retrieved.incomplete_reason
-
-        assert ledger.count() >= 1
-        all_items = ledger.all_incomplete()
-        assert any(o.task_id == "test-ledger-task-001" for o in all_items)
 
 
 # ===========================================================================

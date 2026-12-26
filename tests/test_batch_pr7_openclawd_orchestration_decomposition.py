@@ -818,36 +818,6 @@ def test_perception_pipeline_delegates_to_method():
 
 
 # ---------------------------------------------------------------------------
-# 18. PlanningPipeline delegates gracefully
-# ---------------------------------------------------------------------------
-
-
-def test_planning_pipeline_determine_path_missing():
-    from core.orchestration.planning import PlanningPipeline
-
-    class FakeOC:
-        pass
-
-    result = PlanningPipeline.determine_execution_path(FakeOC(), None, "device_1")
-    assert result == "none"
-
-
-# ---------------------------------------------------------------------------
-# 19. OrchestrationHelpers delegates gracefully
-# ---------------------------------------------------------------------------
-
-
-def test_orchestration_helpers_emit_audit_missing():
-    from core.orchestration.helpers import OrchestrationHelpers
-
-    class FakeOC:
-        pass
-
-    result = OrchestrationHelpers.emit_audit(FakeOC(), "test_event")
-    assert result is None
-
-
-# ---------------------------------------------------------------------------
 # 20. OpenClawd import and get_openclawd path (integration)
 # ---------------------------------------------------------------------------
 

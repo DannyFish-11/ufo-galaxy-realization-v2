@@ -13,7 +13,6 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
 
 from core.schemas.orchestration import SubTask, SubTaskStatus, TaskDecomposition
 
@@ -163,42 +162,3 @@ class TestOnTimeout:
         # No change expected
         task_map = {st.task_id: st for st in result.subtasks}
         assert task_map["ta"].status == SubTaskStatus.PENDING
-
-
-# ===========================================================================
-# D) on_missing_capability — insert gap node
-# ===========================================================================
-
-
-class TestOnMissingCapability:
-    def test_inserts_gap_node_into_subtasks(self):
-        evolver = _make_evolver()
-        task_a = _make_subtask("A", task_id="ta")
-        d = _make_decomposition(task_a)
-        result = evolver.on_missing_capability(d, requesting_task_id="ta", missing_capability="gpu")
-        assert len(result.subtasks) == 2
-
-    def test_gap_node_has_correct_action(self):
-        evolver = _make_evolver()
-        task_a = _make_subtask("A", task_id="ta")
-        d = _make_decomposition(task_a)
-        result = evolver.on_missing_capability(d, requesting_task_id="ta", missing_capability="camera")
-        gap = next(st for st in result.subtasks if st.action == "acquire_capability")
-        assert gap.params.get("capability") == "camera"
-
-    def test_requesting_task_depends_on_gap_node(self):
-        evolver = _make_evolver()
-        task_a = _make_subtask("A", task_id="ta")
-        d = _make_decomposition(task_a)
-        result = evolver.on_missing_capability(d, requesting_task_id="ta", missing_capability="screen")
-        gap_id = next(st.task_id for st in result.subtasks if st.action == "acquire_capability")
-        task_map = {st.task_id: st for st in result.subtasks}
-        assert gap_id in task_map["ta"].depends_on
-
-    def test_gap_node_status_is_pending(self):
-        evolver = _make_evolver()
-        task_a = _make_subtask("A", task_id="ta")
-        d = _make_decomposition(task_a)
-        result = evolver.on_missing_capability(d, requesting_task_id="ta", missing_capability="touch")
-        gap = next(st for st in result.subtasks if st.action == "acquire_capability")
-        assert gap.status == SubTaskStatus.PENDING

@@ -146,7 +146,7 @@ def test_model_catalog_video_capability_field():
 
 
 def test_modality_bridge_delegates_to_negotiator(monkeypatch):
-    # 收口验证:modality_bridge.resolve_audio_in/out 委托统一协商层,不再各自读 catalog
+    # 收口验证:modality_bridge.resolve_audio_out 委托统一协商层,不再各自读 catalog
     import core.modality_bridge as mb
 
     monkeypatch.setattr(
@@ -158,5 +158,4 @@ def test_modality_bridge_delegates_to_negotiator(monkeypatch):
             video_in=mc.ModalityResolution(mc.VIDEO_IN, "unavailable", ""),
         ),
     )
-    assert mb.resolve_audio_in() == "native"
     assert mb.resolve_audio_out() == "tts_bridge"  # bridge → 历史返回值

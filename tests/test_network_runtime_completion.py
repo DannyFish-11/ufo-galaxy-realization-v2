@@ -39,7 +39,7 @@ D) TopologyConnectionState completeness
    - UNAVAILABLE state is present
 
 E) Device node absorption
-   - assimilate_device_connectivity() returns a TopologyNode
+   - get_network_topology_runtime().absorb_device_connectivity() returns a TopologyNode
    - device node kind is DEVICE
    - device with preferred_path=direct_ws produces DIRECT edges
    - device with preferred_path=relay produces RELAY edges
@@ -274,9 +274,9 @@ class TestTopologyConnectionState:
 
 class TestDeviceAbsorption:
     def test_assimilate_device_connectivity_returns_topology_node(self):
-        from core.network_topology_runtime import assimilate_device_connectivity
+        from core.network_topology_runtime import get_network_topology_runtime
 
-        node = assimilate_device_connectivity(
+        node = get_network_topology_runtime().absorb_device_connectivity(
             "dev-001",
             preferred_path="direct_ws",
             effective_routable=True,
@@ -287,9 +287,9 @@ class TestDeviceAbsorption:
         assert node.node_id == "dev-001"
 
     def test_device_node_kind_is_device(self):
-        from core.network_topology_runtime import TopologyNodeKind, assimilate_device_connectivity
+        from core.network_topology_runtime import TopologyNodeKind, get_network_topology_runtime
 
-        node = assimilate_device_connectivity(
+        node = get_network_topology_runtime().absorb_device_connectivity(
             "dev-kind-check",
             preferred_path="direct_ws",
             effective_routable=True,
@@ -301,11 +301,10 @@ class TestDeviceAbsorption:
     def test_device_direct_path_produces_direct_edge(self):
         from core.network_topology_runtime import (
             TopologyEdgeKind,
-            assimilate_device_connectivity,
             get_network_topology_runtime,
         )
 
-        assimilate_device_connectivity(
+        get_network_topology_runtime().absorb_device_connectivity(
             "dev-direct",
             preferred_path="direct_ws",
             effective_routable=True,
@@ -321,11 +320,10 @@ class TestDeviceAbsorption:
     def test_device_relay_path_produces_relay_edge(self):
         from core.network_topology_runtime import (
             TopologyEdgeKind,
-            assimilate_device_connectivity,
             get_network_topology_runtime,
         )
 
-        assimilate_device_connectivity(
+        get_network_topology_runtime().absorb_device_connectivity(
             "dev-relay",
             preferred_path="relay",
             effective_routable=True,
@@ -341,11 +339,10 @@ class TestDeviceAbsorption:
     def test_device_gateway_path_produces_gateway_edge(self):
         from core.network_topology_runtime import (
             TopologyEdgeKind,
-            assimilate_device_connectivity,
             get_network_topology_runtime,
         )
 
-        assimilate_device_connectivity(
+        get_network_topology_runtime().absorb_device_connectivity(
             "dev-gw",
             preferred_path="gateway",
             effective_routable=True,
@@ -368,28 +365,28 @@ class TestNatsGatewayAbsorption:
     def test_absorb_nats_state_registers_nats_node(self):
         from core.network_topology_runtime import (
             TopologyNodeKind,
-            assimilate_nats_state,
+            get_network_topology_runtime,
         )
 
-        node = assimilate_nats_state(True, "nats.local", 4222)
+        node = get_network_topology_runtime().absorb_nats_state(True, "nats.local", 4222)
         assert node.kind == TopologyNodeKind.NATS_FABRIC_ENDPOINT
 
     def test_absorb_gateway_state_registers_gateway_node(self):
         from core.network_topology_runtime import (
             TopologyNodeKind,
-            assimilate_gateway_state,
+            get_network_topology_runtime,
         )
 
-        node = assimilate_gateway_state("gw-001", "gateway.local", 8080, True)
+        node = get_network_topology_runtime().absorb_gateway_state("gw-001", "gateway.local", 8080, True)
         assert node.kind == TopologyNodeKind.GATEWAY
 
     def test_nats_connected_state(self):
         from core.network_topology_runtime import (
             TopologyConnectionState,
-            assimilate_nats_state,
+            get_network_topology_runtime,
         )
 
-        node = assimilate_nats_state(True, "nats.local", 4222)
+        node = get_network_topology_runtime().absorb_nats_state(True, "nats.local", 4222)
         assert node.state in (
             TopologyConnectionState.CONNECTED,
             TopologyConnectionState.REACHABLE,
@@ -398,10 +395,10 @@ class TestNatsGatewayAbsorption:
     def test_nats_disconnected_state(self):
         from core.network_topology_runtime import (
             TopologyConnectionState,
-            assimilate_nats_state,
+            get_network_topology_runtime,
         )
 
-        node = assimilate_nats_state(False, "nats.local", 4222)
+        node = get_network_topology_runtime().absorb_nats_state(False, "nats.local", 4222)
         assert node.state in (
             TopologyConnectionState.UNAVAILABLE,
             TopologyConnectionState.DEGRADED,
@@ -423,7 +420,6 @@ class TestTransportPathProjection:
 
     def test_direct_strategy_maps_to_direct_edge(self):
         from core.network_topology_runtime import (
-            TopologyEdgeKind,
             project_transport_path,
         )
 
@@ -432,7 +428,6 @@ class TestTransportPathProjection:
 
     def test_nats_strategy_maps_to_fabric_edge(self):
         from core.network_topology_runtime import (
-            TopologyEdgeKind,
             project_transport_path,
         )
 
@@ -449,10 +444,12 @@ class TestNodeKindCapabilityBridge:
     def test_worker_arch_class_maps_to_worker(self):
         from core.capability_assimilation import (
             NodeParticipantKind,
-            assimilate_node,
+            get_capability_assimilation_layer,
         )
 
-        rec = assimilate_node({"node_id": "worker-001", "architectural_class": "worker"})
+        rec = get_capability_assimilation_layer().assimilate_from_node_info(
+            {"node_id": "worker-001", "architectural_class": "worker"}
+        )
         kind = rec.execution_profile.participant_kind
         kind_str = kind.value if hasattr(kind, "value") else str(kind)
         assert kind_str == NodeParticipantKind.WORKER.value
@@ -460,10 +457,12 @@ class TestNodeKindCapabilityBridge:
     def test_device_arch_class_maps_to_device(self):
         from core.capability_assimilation import (
             NodeParticipantKind,
-            assimilate_node,
+            get_capability_assimilation_layer,
         )
 
-        rec = assimilate_node({"node_id": "device-001", "architectural_class": "device"})
+        rec = get_capability_assimilation_layer().assimilate_from_node_info(
+            {"node_id": "device-001", "architectural_class": "device"}
+        )
         kind = rec.execution_profile.participant_kind
         kind_str = kind.value if hasattr(kind, "value") else str(kind)
         assert kind_str == NodeParticipantKind.DEVICE.value
@@ -471,10 +470,12 @@ class TestNodeKindCapabilityBridge:
     def test_mcp_provider_arch_class_maps_to_mcp_provider(self):
         from core.capability_assimilation import (
             NodeParticipantKind,
-            assimilate_node,
+            get_capability_assimilation_layer,
         )
 
-        rec = assimilate_node({"node_id": "mcp-001", "architectural_class": "mcp_provider"})
+        rec = get_capability_assimilation_layer().assimilate_from_node_info(
+            {"node_id": "mcp-001", "architectural_class": "mcp_provider"}
+        )
         kind = rec.execution_profile.participant_kind
         kind_str = kind.value if hasattr(kind, "value") else str(kind)
         assert kind_str == NodeParticipantKind.MCP_PROVIDER.value
@@ -482,10 +483,12 @@ class TestNodeKindCapabilityBridge:
     def test_skill_arch_class_maps_to_skill(self):
         from core.capability_assimilation import (
             NodeParticipantKind,
-            assimilate_node,
+            get_capability_assimilation_layer,
         )
 
-        rec = assimilate_node({"node_id": "skill-001", "architectural_class": "skill"})
+        rec = get_capability_assimilation_layer().assimilate_from_node_info(
+            {"node_id": "skill-001", "architectural_class": "skill"}
+        )
         kind = rec.execution_profile.participant_kind
         kind_str = kind.value if hasattr(kind, "value") else str(kind)
         assert kind_str == NodeParticipantKind.SKILL.value
@@ -493,10 +496,12 @@ class TestNodeKindCapabilityBridge:
     def test_worker_endpoint_arch_class_maps_to_worker(self):
         from core.capability_assimilation import (
             NodeParticipantKind,
-            assimilate_node,
+            get_capability_assimilation_layer,
         )
 
-        rec = assimilate_node({"node_id": "wep-001", "architectural_class": "worker_endpoint"})
+        rec = get_capability_assimilation_layer().assimilate_from_node_info(
+            {"node_id": "wep-001", "architectural_class": "worker_endpoint"}
+        )
         kind = rec.execution_profile.participant_kind
         kind_str = kind.value if hasattr(kind, "value") else str(kind)
         assert kind_str == NodeParticipantKind.WORKER.value
@@ -519,11 +524,10 @@ class TestSnapshot:
 
     def test_snapshot_total_nodes_reflects_registered_nodes(self):
         from core.network_topology_runtime import (
-            assimilate_device_connectivity,
             get_network_topology_runtime,
         )
 
-        assimilate_device_connectivity(
+        get_network_topology_runtime().absorb_device_connectivity(
             "snap-dev-01",
             preferred_path="direct_ws",
             effective_routable=True,
@@ -558,13 +562,12 @@ class TestRingBuffer:
 
     def test_absorption_appends_to_log(self):
         from core.network_topology_runtime import (
-            assimilate_nats_state,
             get_network_topology_runtime,
         )
 
         runtime = get_network_topology_runtime()
         initial_len = len(runtime.get_topology_log())
-        assimilate_nats_state(True, "nats.local", 4222)
+        get_network_topology_runtime().absorb_nats_state(True, "nats.local", 4222)
         assert len(runtime.get_topology_log()) > initial_len
 
 

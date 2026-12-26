@@ -25,7 +25,7 @@ Roles
 |                             | (TaskGraph)                                    |
 +-----------------------------+------------------------------------------------+
 | ORCHESTRATION_COORDINATOR   | core.e2e_orchestrator                          |
-|                             | (process_user_input, compile_and_run_dag)      |
+|                             | (process_wake_event, compile_and_run_dag)      |
 +-----------------------------+------------------------------------------------+
 | LEGACY_COMPATIBILITY        | galaxy_gateway.orchestrator.task_orchestrator  |
 |                             | nodes.Node_110_SmartOrchestrator.*             |
@@ -136,7 +136,7 @@ ROLE_CATALOG: Dict[AuthorityRole, Dict[str, Any]] = {
             "Active runtime execution path that closes the planning → DAG → "
             "execution loop for TaskConstellation-based orchestration.  Receives "
             "delegated requests from DesktopPresenceRuntime.  Already includes "
-            "LEGACY_ORCHESTRATOR_PATHS registry and warn_legacy_path() guardrail."
+            "LEGACY_ORCHESTRATOR_PATHS registry."
         ),
         "downstream_delegates": [
             AuthorityRole.DAG_EXECUTION_ENGINE.value,
@@ -167,13 +167,12 @@ ROLE_CATALOG: Dict[AuthorityRole, Dict[str, Any]] = {
         "label": "Orchestration Coordinator (convenience wrapper)",
         "canonical_module": "core.e2e_orchestrator",
         "canonical_class": None,
-        "canonical_factory": "core.e2e_orchestrator.process_user_input",
+        "canonical_factory": "core.e2e_orchestrator.compile_and_run_dag",
         "description": (
-            "Convenience coordinator that exposes process_user_input() and "
+            "Convenience coordinator that exposes process_wake_event() and "
             "compile_and_run_dag() as stable top-level APIs.  Internally "
             "delegates to DesktopPresenceRuntime (control-plane) → "
-            "ConstellationRuntime (runtime delegate).  All multi-device "
-            "tasks are forced through TaskGraph via run_multi_device_via_task_graph()."
+            "ConstellationRuntime (runtime delegate)."
         ),
         "downstream_delegates": [
             AuthorityRole.AUTHORITATIVE_ENTRYPOINT.value,
@@ -192,7 +191,6 @@ ROLE_CATALOG: Dict[AuthorityRole, Dict[str, Any]] = {
             "Older orchestration modules that remain active for compatibility "
             "with existing integrations but should NOT be used as primary entry "
             "points for new code.  Migration guidance: route new code through "
-            "core.e2e_orchestrator.process_user_input() or directly through "
             "core.desktop_presence_runtime.get_desktop_presence_runtime()."
         ),
         "downstream_delegates": [],

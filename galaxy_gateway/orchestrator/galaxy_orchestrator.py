@@ -12,7 +12,7 @@ fallback**.  The canonical cross-device execution chain is:
 
 Do not invoke this class as a primary cross-device entrypoint.  It is
 retained as a compatibility fallback only.  All execution that can be
-migrated should go through :func:`core.execution_spine.route_via_spine`.
+migrated should go through :mod:`core.execution_spine`.
 
 Import :data:`GALAXY_ORCHESTRATOR_FACADE_AUTHORITY` to assert that this
 module is used only as a facade / compatibility bridge.

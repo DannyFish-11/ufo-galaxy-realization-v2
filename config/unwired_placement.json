@@ -19,18 +19,6 @@
     "随 core/routes/nodes.py 创建 Agent 的端点：需要多步顺序 Agent 时从那里调"
    ]
   },
-  "core/ai_intent.py": {
-   "SemanticSearch.index_document": [
-    "delete",
-    "SemanticSearch 整个类在生产里没人实例化（原唯一调用方是已删的 index_document_vector）；知识检索走 core/rag_memory.py → 知识库节点"
-   ]
-  },
-  "core/cache.py": {
-   "*": [
-    "delete",
-    "command_router 自己缓存节点状态 / 会话；这两个 Redis 缓存写入没有对应的读取方"
-   ]
-  },
   "core/canonical_ownership_truth_bridge.py": {
    "*": [
     "object",
@@ -48,25 +36,21 @@
     "object",
     "按心跳年龄判 STALE 需要真实的心跳来源：本机 MCP / 技能提供方、启动器节点从不往同化层发心跳，直接按时扫会在 60 秒后把它们全判 STALE（query_routable_executors 只认 ONLINE，路由随之失效）。设备的离线已经经 UDM 的在线翻转写进同化层（core/unified/presence_fanout.py）。等这些提供方有了心跳再挂进 core/periodic_maintenance.py"
    ],
-   "assimilate_node": [
+   "CapabilityAssimilationLayer.assimilate_from_node_info": [
     "delete",
-    "便捷包装；core/participant_admission.py 等直接调 CapabilityAssimilationLayer"
-   ]
-  },
-  "core/capability_aware_routing_default.py": {
-   "apply_capability_aware_default": [
-    "delete",
-    "command_router / openclawd 只用本模块的 infer_dispatch_capabilities；「能力感知为默认主路径」已在 command_router 里成立"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/capability_bus.py": {
-   "CapabilityBus.seed_from_node_registry": [
-    "delete",
-    "从 node_registry.json 种总线；节点能力已由 NodeFabricRegistry → CapabilityRegistry 提供"
-   ],
    "CapabilityBusRole.from_tool_name": [
     "object",
     "随下面的 register_* 一起：登记时按工具名推断角色"
+   ]
+  },
+  "core/capability_enforcement_hardener.py": {
+   "audit_capability_override": [
+    "delete",
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/capability_graph_selection.py": {
@@ -82,10 +66,6 @@
    ]
   },
   "core/capability_network_runtime_policy.py": {
-   "absorb_capability_change_event": [
-    "delete",
-    "能力变化各来源早已直接写同化层：设备经 UDM 注册 / upsert，MCP / 技能 / 节点经 core/agent/capability_registry 的投影；再从这里写一份会用另一套 node_id 与种类覆盖掉已有记录"
-   ],
    "query_capable_device_executors": [
     "object",
     "与已接线的 query_routable_executors（device_pool_manager 在用）重复的窄化版；要么删，要么在需要「只要设备型执行者」的地方替换调用"
@@ -107,22 +87,12 @@
    "*": [
     "object",
     "值对象判定方法，随 kernel/execution_planner 读预算时用"
-   ],
-   "apply_candidate_narrowing": [
-    "delete",
-    "现行决策点里没有一份可收窄的「候选节点清单」：策略选择只在 single/parallel/… 之间选，预算已经经 get_planner_breadth_guidance 作用在广度上；设备选择 _select_target_from_candidates 只取最高分一台（按列表顺序先截断只会丢掉可能更好的候选）；staged_mesh 的参与方是 mesh 会话计划好的，截掉会让 barrier 等不到人。有测试引用，删除待授权"
    ]
   },
   "core/cognitive/cognitive_execution_policy.py": {
    "*": [
     "object",
     "值对象判定方法（is_liminal / is_manifest / is_passive），调用方目前直接比枚举"
-   ]
-  },
-  "core/cognitive/cognitive_field_engine.py": {
-   "*": [
-    "delete",
-    "add/remove_tick_listener：每个 tick 已经发 cognitive.tick 事件（_emit_cognitive_event），想跟 tick 的走事件总线；桌面存在面按需读快照（desktop_existence_surface 读 tick_count / is_running），不需要推送。这是第二条重复的通知通道。有测试引用，删除待授权"
    ]
   },
   "core/cognitive/liminal_dynamics.py": {
@@ -149,12 +119,6 @@
     "解释器的只读方法，随 cognitive_execution_policy 读状态时用"
    ]
   },
-  "core/command_router.py": {
-   "CommandRouter.normalize_legacy_ingress": [
-    "delete",
-    "非信封载荷已在各入口（android_bridge、app.py）各自转信封；这是第二套归一化"
-   ]
-  },
   "core/concurrency_manager.py": {
    "ConcurrencyManager.run_with_concurrency": [
     "object",
@@ -163,64 +127,12 @@
    "ConcurrencyManager.run_with_lock": [
     "object",
     "API 形状的便利方法；调用方都直接用信号量/锁。有新调用需求时才用，否则删"
-   ],
-   "LockManager.release_all": [
-    "delete",
-    "ConcurrencyManager 的锁在生产里没有获取方（run_with_lock 无调用），也就没有「持有者结束时释放全部锁」这个时刻。有测试引用，删除待授权"
-   ]
-  },
-  "core/config_hot_reload.py": {
-   "HotReloadConfigManager.save_to_file": [
-    "delete",
-    "生产里唯一在写配置的是 POST /api/config（SYSTEM_STATUS §6.4 复核结论）；第二个写入口不该接"
-   ]
-  },
-  "core/config_preflight.py": {
-   "require_env": [
-    "delete",
-    "预检用 validate 汇总报缺，不逐个抛错；无调用方"
    ]
   },
   "core/config_service.py": {
    "ConfigService.is_provider_ready": [
     "object",
     "随 describe_missing 一起用"
-   ],
-   "ConfigService.set_android_inference_mode": [
-    "delete",
-    "写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力；（安卓部分本就暂缓）"
-   ],
-   "ConfigService.set_native_mm_policy": [
-    "delete",
-    "写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力；native_multimodal_policy 没有运行时读者"
-   ],
-   "ConfigService.set_network_url": [
-    "delete",
-    "写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力"
-   ],
-   "ConfigService.set_oneapi": [
-    "delete",
-    "写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力"
-   ],
-   "ConfigService.set_provider_api_key": [
-    "delete",
-    "密钥写入已经走 ConfigService.set_secret（POST /api/config 在用）；这是重复入口"
-   ],
-   "ConfigService.set_toggle": [
-    "delete",
-    "写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力"
-   ]
-  },
-  "core/config_store.py": {
-   "ConfigStore.write_secrets": [
-    "delete",
-    "批量写密钥；生产走 set_secret 逐条写"
-   ]
-  },
-  "core/constellation_runtime.py": {
-   "warn_legacy_path": [
-    "delete",
-    "为旧编排器路径打弃用告警用；旧路径已登记在 legacy_paths，有统一的 emit_legacy_guardrail"
    ]
   },
   "core/continuum/return_engine.py": {
@@ -251,12 +163,6 @@
     "随 autoscale 一起"
    ]
   },
-  "core/cross_device_dispatch_boundary.py": {
-   "*": [
-    "delete",
-    "legacy 的跨设备派发边界分类；派发的规范路径已由 command_router 决定，分类器没有决策点在读"
-   ]
-  },
   "core/cross_device_policy/routing_policy.py": {
    "*": [
     "object",
@@ -269,70 +175,16 @@
     "安卓相关（推任务状态到手机），先放着；非安卓参与方要这个能力时，放在 core/participant_admission.py 的任务状态更新处"
    ]
   },
-  "core/dag_evolver.py": {
-   "DAGEvolver.on_missing_capability": [
-    "delete",
-    "插入的 acquire_capability 节点没有执行方（全仓无此 action 的处理器），接上只会让下游任务被一个必败的前置节点卡死；真实的能力缺口处理在 MCPDynamicGateway.handle_capability_gap（MasterBrain 调，生成 → ACL → 沙箱 → 装载）。有测试引用，删除待授权"
-   ]
-  },
-  "core/decision_diff_telemetry.py": {
-   "record_candidate_diff": [
-    "delete",
-    "迁移期的新旧选路差异遥测（模块自标 legacy）。唯一还在用的是 entrypoint_router 的 record_entry_mode_diff；跨设备候选选择已只剩新路径，没有「旧的」可比"
-   ]
-  },
-  "core/decision_timeline.py": {
-   "record_decision_event": [
-    "delete",
-    "生产里没有写入方也没有读取方"
-   ]
-  },
   "core/degraded_operation_envelope.py": {
    "envelope_summary": [
     "object",
     "降级信封的紧凑摘要，openclawd 构造信封后按需调用；投影端点已直接给出完整信封"
    ]
   },
-  "core/delegated_flow_persistence.py": {
-   "persist_binding_snapshot": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "persist_contract_snapshot": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "persist_flow_entity_snapshot": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "persist_session_snapshot": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "restore_bindings": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "restore_contracts": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ],
-   "restore_sessions": [
-    "delete",
-    "与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权"
-   ]
-  },
   "core/delegated_flow_recovery_coordinator.py": {
    "*": [
     "wire",
     "安卓设备带着在途委托流重连时（galaxy_gateway/android/handlers/registration.py 的重连分支）：先 decide_recovery，再 begin / complete。整个协调器在生产里没有驱动方；安卓相关，按你的意思先放着"
-   ]
-  },
-  "core/desktop_consumption_adapter.py": {
-   "*": [
-    "delete",
-    "legacy 的桌面视图模型；面板只认 WS payload.render（docs/RENDER_CONTRACT_DIRECTION.md）"
    ]
   },
   "core/desktop_presence_runtime.py": {
@@ -368,23 +220,9 @@
    ]
   },
   "core/device_registry.py": {
-   "DeviceRegistry.check_offline_devices": [
-    "delete",
-    "兼容缓存的离线扫描；离线判定已由 NodeFabricRegistry.mark_offline_if_stale / UDM 心跳承担"
-   ],
-   "DeviceRegistry.negotiate_capability": [
-    "delete",
-    "能力协商已由注册时的能力上报 + core/capability_network_runtime_policy 取代"
-   ],
    "DeviceRegistry.project_to_contract": [
     "object",
     "把旧记录投影成规范 RegisteredRuntime：留到旧注册表整体退役时一起删，退役前是迁移工具"
-   ]
-  },
-  "core/device_types.py": {
-   "device_type_to_platform": [
-    "delete",
-    "简化 DeviceType → AIP 平台的映射，生产无人调用，只有测试"
    ]
   },
   "core/device_worker_convergence.py": {
@@ -400,13 +238,9 @@
    ]
   },
   "core/e2e_orchestrator.py": {
-   "process_user_input": [
+   "compile_and_run_dag": [
     "delete",
-    "「统一用户输入入口」已由 openclawd / command_router 承担；本模块只有 process_wake_event 被 galaxy_gateway/websocket_handler.py 调用"
-   ],
-   "run_multi_device_via_task_graph": [
-    "delete",
-    "多设备扇出已由 core/command_router.py 的 _route_parallel_fanout_envelope 承担，并登记进 TaskGraphRuntime"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/execution/decision_executor.py": {
@@ -427,52 +261,16 @@
     "枚举换算；构造执行事件时用"
    ]
   },
-  "core/execution_observability/normalizers.py": {
-   "normalize_e2e_context": [
-    "delete",
-    "产出源是 core/e2e_orchestrator.process_user_input，它本身无人调用、判为该删（见「删掉」）；e2e_orchestrator 里真正被用的只有 process_wake_event"
-   ]
-  },
   "core/execution_observability/trace_schema.py": {
    "*": [
     "object",
     "TraceCorrelation 的构造器；从任务图出事件时用（随 normalize_task_graph_result 一起接）"
    ]
   },
-  "core/execution_spine.py": {
-   "route_via_spine": [
-    "delete",
-    "legacy：CommandRouter.route_envelope 是唯一入口"
-   ]
-  },
-  "core/failure_domains.py": {
-   "map_to_pr_b_domain": [
-    "delete",
-    "对外的失败域（CanonicalTask、operator 面）用的是 canonical_task.FailureDomain 另一套词表；core.failure_domains 的细分域只进本模块的记录，没有要消费 PR-B 归并结果的读取方。有测试引用，删除待授权"
-   ]
-  },
   "core/flow_continuity_coordinator.py": {
    "*": [
     "wire",
     "安卓附着 / 重附着 / 重复信号 / 部分结果 / 重启恢复各自的处理点（galaxy_gateway/android/handlers/*）。便捷包装，底下的协调器方法才是本体；安卓相关，先放着"
-   ]
-  },
-  "core/focus_stack.py": {
-   "FocusStack.drop_current": [
-    "delete",
-    "模块设计边界写明「不自动结束焦点」（容量 + 陈旧淘汰收口，焦点栈是工作记忆不是任务清单）；没有「用户显式结束一件事」的判定点，这个方法没有该被调用的时刻。有测试引用，删除待授权"
-   ]
-  },
-  "core/gateway_capability_default_enforcement.py": {
-   "audit_gateway_override": [
-    "delete",
-    "网关能力门禁没有任何「显式绕过」分支（device_selection 里不存在 override），审计一个不存在的动作；需要时 capability_enforcement_hardener.audit_capability_override 是同一件事的另一份"
-   ]
-  },
-  "core/grounded_planner.py": {
-   "to_task_assign": [
-    "delete",
-    "core/routes/ui_act.py 的设计是本机经仲裁器执行，跨设备明确拒绝并指向 agent_deploy + agent_execute；把规划动作以 TASK_ASSIGN 直接下发设备正是它刻意不走的路。有测试引用，删除待授权"
    ]
   },
   "core/huggingface_model_manager.py": {
@@ -493,26 +291,10 @@
     "按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重"
    ]
   },
-  "core/hybrid_orchestration_continuity.py": {
-   "load_hybrid_execution": [
-    "delete",
-    "run_startup_recovery 第 4 步已直接用 store 读回；这个便捷包装是重复入口"
-   ],
-   "recover_hybrid_executions": [
-    "delete",
-    "run_startup_recovery 第 4 步已直接用 store 读回；这个便捷包装是重复入口"
-   ]
-  },
   "core/mainline_convergence.py": {
-   "*": [
+   "normalize_cross_subsystem_metadata": [
     "delete",
-    "legacy 的主线收敛登记；openclawd 只读了 trace 的三个属性，登记 / 断言侧无人调用"
-   ]
-  },
-  "core/mcp_addon_contract.py": {
-   "is_valid_mcp_addon_contract": [
-    "delete",
-    "validate_mcp_addon_contract 的布尔包装"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/mesh/body_mesh_registry.py": {
@@ -522,45 +304,15 @@
    ]
   },
   "core/mesh/device_role_allocator.py": {
-   "DeviceRoleAllocator.allocate_all": [
+   "DeviceRoleAllocator.allocate": [
     "delete",
-    "角色在接入时就分好了：通用参与方走 core/participant_admission.py 的 body_mesh_roles，安卓走 registration / capability_report 的位掩码映射，两处都直接写 BodyMeshRegistry 并进 Mesh 自动编组。allocate_all 会拿 UDM 全部设备以 session_id=None 重登记、覆盖掉编组的会话归属，是第三套并行的能力→角色映射。有测试引用，删除待授权"
-   ],
-   "DeviceRoleAllocator.register_capability_rule": [
-    "delete",
-    "只服务于 allocate_all 的第三套能力→角色映射（见上）。有测试引用，删除待授权"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/mesh/live_mesh_session_coordinator.py": {
    "*": [
     "wire",
     "安卓 Mesh 参与信号的入口，安卓相关，先放着"
-   ]
-  },
-  "core/mesh/mesh_session_coordinator.py": {
-   "MeshSessionCoordinator.update_with_dispatch_result": [
-    "delete",
-    "MeshSessionCoordinator 类是模块函数 coordinate_mesh_session 的无状态重复包装：实跑的 staged_mesh 路径（core/runtime/source_dispatch_orchestrator.py）用 coordinate_mesh_session 建状态、由 core/mesh/live_mesh_runtime_engine.run_live_mesh_session 推进参与方结果与合并；这个类全仓没有实例化。有测试引用，删除待授权"
-   ],
-   "MeshSessionCoordinator.update_with_takeover_result": [
-    "delete",
-    "MeshSessionCoordinator 类是模块函数 coordinate_mesh_session 的无状态重复包装：实跑的 staged_mesh 路径（core/runtime/source_dispatch_orchestrator.py）用 coordinate_mesh_session 建状态、由 core/mesh/live_mesh_runtime_engine.run_live_mesh_session 推进参与方结果与合并；这个类全仓没有实例化。有测试引用，删除待授权"
-   ],
-   "MeshSessionCoordinator.update_with_merged_result": [
-    "delete",
-    "MeshSessionCoordinator 类是模块函数 coordinate_mesh_session 的无状态重复包装：实跑的 staged_mesh 路径（core/runtime/source_dispatch_orchestrator.py）用 coordinate_mesh_session 建状态、由 core/mesh/live_mesh_runtime_engine.run_live_mesh_session 推进参与方结果与合并；这个类全仓没有实例化。有测试引用，删除待授权"
-   ]
-  },
-  "core/message_interop.py": {
-   "*": [
-    "delete",
-    "legacy 结果归一；ResultEnvelope 已在各入口直接构造"
-   ]
-  },
-  "core/modality_bridge.py": {
-   "resolve_audio_in": [
-    "delete",
-    "ambient_attention_loop 的注释记录了它原先的短路用法已被撤掉；判定在 core/modality_capability 里"
    ]
   },
   "core/model_topology/canonical_model_supply_state.py": {
@@ -570,9 +322,17 @@
    ]
   },
   "core/model_topology/config_bridge.py": {
-   "*": [
+   "ConfigBridge.bridge_provider": [
     "delete",
-    "legacy：从 dashboard 时代输入建库存；dashboard 已退役"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
+   ],
+   "ConfigBridge.bridge_node_api": [
+    "delete",
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
+   ],
+   "ConfigBridge.extract_aggregator_hints": [
+    "delete",
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/model_topology/model_supply_graph.py": {
@@ -587,24 +347,6 @@
     "清单只能由 runtime/config.json 的 provider 维度（没有运行时读取方、是座孤岛，tests/test_config_json_dims_have_no_runtime_reader.py 钉着）或已退役的 dashboard 快照构造，接进只读视图会让面板拿没人遵守的数据当事实。要用它，先要有从运行中的路由器构造清单的来源；诊断面现在直接读路由器（/api/v1/diagnostics/internals/provider_inventory）"
    ]
   },
-  "core/model_topology/topology_router.py": {
-   "*": [
-    "delete",
-    "legacy：投影用单相 route()，三相一起算无人调用"
-   ]
-  },
-  "core/multi_device_control_integrity.py": {
-   "*": [
-    "delete",
-    "legacy 多设备完整性审计的构造器 / 查询"
-   ]
-  },
-  "core/multi_llm_router.py": {
-   "MultiLLMRouter.chat_cascade": [
-    "delete",
-    "所有者决定：第 2/3/4 项不做，对应函数删除（有测试引用，删除待授权）"
-   ]
-  },
   "core/multi_subject_closure_machine.py": {
    "*": [
     "object",
@@ -612,17 +354,9 @@
    ]
   },
   "core/multimodal/perception_source_registry.py": {
-   "PerceptionSourceRegistry.degraded_sources": [
-    "delete",
-    "注册表里登记的麦克风/摄像头是 sounddevice / aiortc 本机设备，而实际进 bus 的帧来自桌面覆盖层 DesktopPerceptionStore，两者不是同一个源，没有按 source_id 回写的摄入点；恢复周期（SourceRecoveryPolicy.run_recovery_cycle）只看主源。有测试引用，删除待授权"
-   ],
    "PerceptionSourceRegistry.sources_by_type": [
     "object",
     "按类型查询，随调用方需要时用"
-   ],
-   "PerceptionSourceRegistry.update_quality": [
-    "delete",
-    "同上：没有按注册表 source_id 测到时延 / 质量的摄入点，回写的数没有来源。有测试引用，删除待授权"
    ],
    "PerceptionSourceRegistry.mark_degraded": [
     "object",
@@ -633,43 +367,7 @@
     "感知源健康上报：由采集端在关闭时调，随 run_source_recovery_cycle 一起接"
    ]
   },
-  "core/native_modal.py": {
-   "is_native_active": [
-    "delete",
-    "modality_bridge 按档位自己判定；布尔包装无人用"
-   ]
-  },
-  "core/nats_bus.py": {
-   "NATSBus.publish_capability_event": [
-    "delete",
-    "与 AIP v3 发布器重复：galaxy.device.* / galaxy.capability.* 平面载的是 AIP v3 消息（注册 / 心跳 / 能力上报早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种"
-   ],
-   "NATSBus.publish_device_event": [
-    "delete",
-    "与 AIP v3 发布器重复：galaxy.device.* / galaxy.capability.* 平面载的是 AIP v3 消息（注册 / 心跳 / 能力上报早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种"
-   ],
-   "NATSBus.publish_legacy_task_result": [
-    "delete",
-    "[Legacy] 旧 TaskResult 发布；AIP v3 TASK_RESULT 是规范路径"
-   ],
-   "NATSBus.publish_task_event": [
-    "delete",
-    "与 AIP v3 发布器重复：galaxy.task.* 平面载的是 AIP v3 消息（派发 / 结果早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种"
-   ]
-  },
   "core/network_topology_runtime.py": {
-   "assimilate_device_connectivity": [
-    "delete",
-    "与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途；设备连接状态已由 UDM 在线翻转经 absorb_device_presence_event 写入"
-   ],
-   "assimilate_gateway_state": [
-    "delete",
-    "与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途"
-   ],
-   "assimilate_nats_state": [
-    "delete",
-    "与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途"
-   ],
    "NetworkTopologyRuntime.remove_edge": [
     "object",
     "拓扑图的删边操作；断开现在按节点整体移除，单条边撤下时用"
@@ -679,18 +377,6 @@
    "*": [
     "object",
     "节点激活资格判定 + 状态迁移：随「节点按角色激活」这一对象一起接；core/routes/projection.py 已读本模块其余部分"
-   ]
-  },
-  "core/node_discovery.py": {
-   "NodeDiscoveryService.seed_from_registry": [
-    "delete",
-    "从 node_registry.json 预填充；实际启动走 core/node_discovery_runtime.seed_fabric_nodes_into_discovery（从 NodeFabricRegistry 种），这条被取代"
-   ]
-  },
-  "core/node_lifecycle_governor.py": {
-   "*": [
-    "delete",
-    "legacy 的便利包装"
    ]
   },
   "core/node_protocol.py": {
@@ -735,28 +421,10 @@
     "注册表上的按类筛选；唯一调用方（节点边界报告）已随 2026-12 治理冗余清理删除"
    ]
   },
-  "core/openclawd_memory_backflow.py": {
-   "store_result_envelope": [
-    "delete",
-    "结果收口处 core/cross_device_result_surface 已自己建 ResultEnvelope 并 record_chain_execution；记忆回流由 store_task_result 在 openclawd / 安卓 task_result 处写。这里把两件事又做一遍，接上会重复登记链路记录。有测试引用，删除待授权"
-   ]
-  },
   "core/operator_execution_observability_surface.py": {
    "*": [
     "object",
     "证据条目自带判定；operator 面汇总「需要人看」时用"
-   ]
-  },
-  "core/orchestration/global_arbiter.py": {
-   "GlobalArbiter.suggest_device": [
-    "delete",
-    "仲裁器登记运行中任务时不带 device_id（request_admission.admit 的 metadata 里没有），负载计数恒为 0、建议恒等于第一个候选；准入这一层也还没有候选设备列表。有测试引用，删除待授权"
-   ]
-  },
-  "core/orchestration/helpers.py": {
-   "*": [
-    "delete",
-    "PR-7 拆 openclawd 留下的门面，全部委托回 openclawd 私有方法且无人调用；真要拆 openclawd 是另一件大事"
    ]
   },
   "core/orchestration/lifecycle.py": {
@@ -765,38 +433,16 @@
     "LifecycleManager 已被 openclawd 使用；这两个方法是薄委托，调用方直接用内部实现"
    ]
   },
-  "core/orchestration/planning.py": {
-   "*": [
-    "delete",
-    "PR-7 拆 openclawd 留下的门面，全部委托回 openclawd 私有方法且无人调用；真要拆 openclawd 是另一件大事"
-   ]
-  },
   "core/orchestration/state.py": {
    "SessionMemoryManager.record_turn": [
     "object",
     "openclawd 已持有 SessionMemoryManager；对话轮次写入目前走 session_manager，二者重叠，定一个"
    ]
   },
-  "core/orchestration_review_surface.py": {
-   "increment_legacy_dispatch_counter": [
-    "delete",
-    "已被网关的 galaxy_legacy_dispatch_total 指标（galaxy_gateway/observability.py，含告警规则）取代，两套计数重复"
-   ]
-  },
   "core/perception/desktop_perception_store.py": {
-   "DesktopPerceptionStore.has_fresh_frame": [
-    "delete",
-    "采集桥（ingest_runtime._desktop_perception_bridge_loop）取帧用 snapshot_media，它本身只返回新鲜帧、隐私暂停时全空 —— 这道门已经在那儿了。有测试引用，删除待授权"
-   ],
    "DesktopPerceptionStore.take_fresh_system_audio_for_autoinject": [
     "object",
     "系统播放声已经经 build_multimodal_context 作为原生模态注入请求；转写式注入目前只给麦克风开（GALAXY_DESKTOP_AUDIO_AUTOINJECT，默认关）。系统播放声比麦克风更敏感（会议、私信语音），要不要另开一道转写注入由所有者决定，不替你打开"
-   ]
-  },
-  "core/phase_contract.py": {
-   "tri_state_of": [
-    "delete",
-    "四相→三态的投影由 core.continuum.types.continuum_to_tri_state 负责（runtime_domain_resolver 等在用）；全仓没有手写的字符串映射可替换。有测试引用，删除待授权"
    ]
   },
   "core/presence/presence_director.py": {
@@ -830,15 +476,9 @@
    ]
   },
   "core/scheduling_truth_harness.py": {
-   "*": [
+   "SchedulingTruthHarness.assert_convergence": [
     "delete",
-    "便利包装；query_routable_executors 已被 device_pool_manager 直接调用"
-   ]
-  },
-  "core/skill_package_contract.py": {
-   "*": [
-    "delete",
-    "validate_* 的布尔包装"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "core/slo_metrics.py": {
@@ -865,12 +505,6 @@
     "随产品项 6（智能体清单下发的服务端一半）一起接：SwarmCoordinator.dispatch_team 是把智能体清单派到设备的编排入口，网关只把它挂在 app.state 上、没有调用方；device_candidates_from_canonical 补上「没给候选设备时从规范设备表取」"
    ]
   },
-  "core/system_mode.py": {
-   "*": [
-    "delete",
-    "legacy；桌面本地判定由 core/presence_line.py 负责"
-   ]
-  },
   "core/system_orchestrator.py": {
    "SystemOrchestrator.register_hook": [
     "object",
@@ -881,10 +515,6 @@
    "CanonicalValidationInput.from_legacy": [
     "object",
     "随 validate_target_device_from_canonical 一起：旧调用方数据 → 规范输入"
-   ],
-   "validate_target_device_from_canonical": [
-    "delete",
-    "validate_target_device 的薄包装，只多盖一个来源标签；四个调用方（command_router ×2、网关 chat、device_selection）都直接用同样三个参数调 validate_target_device。有测试引用，删除待授权"
    ]
   },
   "core/task_cost_ledger.py": {
@@ -894,25 +524,9 @@
    ]
   },
   "core/task_graph_runtime.py": {
-   "result_envelope_to_node_update": [
-    "delete",
-    "被 TaskGraphRuntime.complete_from_result_envelope 取代：后者按 RESULT→COMPLETED/FAILED 走 transition 留记录（command_router / cross_device_result_surface 在用）；本函数就地改节点、不留迁移记录。有测试引用，删除待授权"
-   ],
    "TaskGraphRuntime.register_fanout": [
     "object",
     "任务图的并行分支登记；现在并行派发走子任务链，图上只在要画扇出边时用"
-   ]
-  },
-  "core/task_lifecycle.py": {
-   "TaskLifecycleManager.run_with_lifecycle": [
-    "delete",
-    "mark_running / mark_done / mark_failed 的便捷包装；command_router 的标记散在 route_envelope 的不同分支（running 与 failed 在不同位置、done 在结果收口处），不是一个能整体包起来的协程。有测试引用，删除待授权"
-   ]
-  },
-  "core/task_result_canonical_truth_chain.py": {
-   "IncompleteResultLedger.all_incomplete": [
-    "delete",
-    "账本原始视图；对外读面已是本轮的 GET /api/v1/results/isolated（只出类型化字段）"
    ]
   },
   "core/unified/capability_resolver.py": {
@@ -925,12 +539,6 @@
    "*": [
     "object",
     "make_cancel / make_interrupt / is_cancel：取消目前只在本进程生效（core/routes/tasks.py → OpenClawd cancel_registry），没有把取消下发到设备的通道；CommandEnvelope 在全仓只用来记审计日志（e2e_orchestrator / task_orchestrator 的 log_command_envelope），造出来的 CANCEL / INTERRUPT 信封没有发送方。设备侧有取消处理时再接"
-   ]
-  },
-  "core/unified/error_mapper.py": {
-   "*": [
-    "delete",
-    "legacy 错误串映射；新错误已按规范载荷产出"
    ]
   },
   "core/unified/idempotency.py": {
@@ -956,37 +564,9 @@
     "object",
     "对象上的判定方法，desktop_presence_runtime 拼出的那张面被读时用"
    ],
-   "apply_blocker": [
-    "delete",
-    "core/desktop_presence_runtime.py 第 1515–1594 行已从执行结果就地拼出这张面（阶段、阻断、确认、收口全在），在跑的是那一份；这几个构造器是重复实现"
-   ],
-   "apply_confirmation": [
-    "delete",
-    "core/desktop_presence_runtime.py 第 1515–1594 行已从执行结果就地拼出这张面（阶段、阻断、确认、收口全在），在跑的是那一份；这几个构造器是重复实现"
-   ],
-   "build_from_dispatch": [
-    "delete",
-    "core/desktop_presence_runtime.py 第 1515–1594 行已从执行结果就地拼出这张面（阶段、阻断、确认、收口全在），在跑的是那一份；这几个构造器是重复实现"
-   ],
    "build_from_normalizer_outcome": [
     "object",
     "输入是 AndroidResultNormalizerOutcome：安卓结果那一侧，按所有者安排暂缓"
-   ],
-   "close_surface": [
-    "delete",
-    "core/desktop_presence_runtime.py 第 1515–1594 行已从执行结果就地拼出这张面（阶段、阻断、确认、收口全在），在跑的是那一份；这几个构造器是重复实现"
-   ]
-  },
-  "core/unified_dispatch_readiness_gate.py": {
-   "*": [
-    "delete",
-    "空操作，docstring 自称只为 API 对称"
-   ]
-  },
-  "core/unified_execution_governance.py": {
-   "*": [
-    "delete",
-    "resolve_execution_conflict：evaluate_execution_governance 已在同一张 _EXECUTION_TYPE_PRIORITY 表上做冲突裁决（安卓 goal_execution 与 source_dispatch_orchestrator 在用），这是同一规则的第二份计算。有测试引用，删除待授权"
    ]
   },
   "core/vector_backend.py": {
@@ -1008,49 +588,21 @@
    ]
   },
   "galaxy_gateway/agent_bridge.py": {
-   "AgentBridge.build_envelope_v2": [
+   "handoff_contract_from_envelope": [
     "delete",
-    "旧 HandoffContract → Envelope v2 的转换；只被 legacy_paths 登记引用"
-   ],
-   "AgentBridge.handoff_from_envelope": [
-    "delete",
-    "device_router 的跨设备分支手里没有 TaskEnvelope（只有 command / analysis / ctx），契约的 task 形状也不同（command+analysis+context vs tool_name+args）—— 换成它会丢掉 analysis 与上下文；全仓没有持 TaskEnvelope 去做 agent 交接的调用点。有测试引用，删除待授权（handoff_contract_from_envelope 随之一起）"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "galaxy_gateway/orchestrator/task_orchestrator.py": {
-   "MultiDeviceOrchestrator.submit_multi_device_task": [
+   "TaskOrchestrator.submit_dag_task": [
     "delete",
-    "PR-2 后多设备任务强制经 TaskGraph；本入口只被 legacy_paths 登记"
+    "唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权"
    ]
   },
   "galaxy_gateway/ssot.py": {
    "udm_write_upsert": [
     "wire",
     "安卓相关，先放着：唯一合适的调用点是 galaxy_gateway/android_bridge.py 的 _patch_runtime_state_to_udm（现在直连 UDM）；device_router 的同类写法被测试按 _get_udm 桩住"
-   ]
-  },
-  "galaxy_gateway/transport/websocket_server.py": {
-   "WebSocketManager.handle_connection": [
-    "delete",
-    "规范设备 WS 入口是 galaxy_gateway/routes/websocket.py → websocket_handler.handle_websocket"
-   ]
-  },
-  "galaxy_gateway/websocket_handler.py": {
-   "handle_response": [
-    "delete",
-    "TASK_RESULT 在 handle_message 里已整体转给 android_bridge（_ANDROID_DOMAIN_KINDS），本函数没有分派入口"
-   ]
-  },
-  "launcher/bootstrap.py": {
-   "SystemConfig.has_llm_api": [
-    "delete",
-    "「有没有可用 LLM Key」的判据在 launcher/env_check.py（api_keys_configured，doctor 复用的正是它）；这是第二份判据。有测试引用，删除待授权"
-   ]
-  },
-  "launcher/gateway.py": {
-   "*": [
-    "delete",
-    "模块零导入；launcher/services.py 起网关时自己轮询"
    ]
   },
   "launcher/nodes.py": {
@@ -1085,12 +637,6 @@
    "*": [
     "object",
     "统一 DeviceModel 与节点 Device 的互转，随 Node_71 对接网关设备模型时用"
-   ]
-  },
-  "nodes/Node_72_KnowledgeBase/knowledge_base_system.py": {
-   "KnowledgeBaseSystem.update_knowledge": [
-    "delete",
-    "节点 72 的 HTTP 面走 main.py 的 KnowledgeBaseService.update_entry；这个文件的 KnowledgeBaseSystem 只有测试在用。此前唯一的「引用」是 Node_70 模板 help 里写死的字符串 update_knowledge（第 10 轮改成照实列服务上的方法后消失）。有测试引用（tests/test_core_fixes.py），删除待授权"
    ]
   }
  }

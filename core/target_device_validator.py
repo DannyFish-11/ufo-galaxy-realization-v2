@@ -19,10 +19,6 @@ Helpers:
         require_orchestration_eligible=False
     ) -> TargetDeviceValidationResult
 
-    validate_target_device_from_canonical(
-        canonical_input
-    ) -> TargetDeviceValidationResult
-
 Authority sentinels:
     TARGET_DEVICE_VALIDATOR_AUTHORITY
     VALIDATOR_CANONICAL_INPUTS_ONLY
@@ -40,7 +36,6 @@ __all__ = [
     "TargetDeviceValidationResult",
     "CanonicalValidationInput",
     "validate_target_device",
-    "validate_target_device_from_canonical",
     "TARGET_DEVICE_VALIDATOR_AUTHORITY",
     "TARGET_DEVICE_VALIDATOR_CHAIN_POSITION",
     "VALIDATOR_TRUTH_SOURCE",
@@ -422,41 +417,4 @@ def validate_target_device(
             extra={"event": "target_validation_passed", "device_id": device_id},
         )
 
-    return result
-
-
-# ---------------------------------------------------------------------------
-# PR-5: validate_target_device_from_canonical
-# ---------------------------------------------------------------------------
-
-
-def validate_target_device_from_canonical(
-    canonical_input: "CanonicalValidationInput",
-) -> TargetDeviceValidationResult:
-    """Validate a target device from a pre-normalised :class:`CanonicalValidationInput`.
-
-    This is the PR-5 governance entry-point for callers that have already
-    normalised their inputs through the canonical interop adapter.  It
-    delegates to :func:`validate_target_device` and annotates the result
-    sources with the input's ``source_label`` for observability.
-
-    Parameters
-    ----------
-    canonical_input:
-        A :class:`CanonicalValidationInput` produced either by direct
-        construction (canonical callers) or via
-        :meth:`CanonicalValidationInput.from_legacy` (compat callers).
-
-    Returns
-    -------
-    TargetDeviceValidationResult
-        Always returns a result; never raises.
-    """
-    result = validate_target_device(
-        canonical_input.device_id,
-        required_capabilities=canonical_input.required_capabilities,
-        require_orchestration_eligible=canonical_input.require_orchestration_eligible,
-    )
-    # Annotate sources so observability can trace the interop path.
-    result.sources["canonical_input_source"] = canonical_input.source_label
     return result

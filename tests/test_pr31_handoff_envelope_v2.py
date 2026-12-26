@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -980,7 +980,6 @@ class TestBridgeIntegration:
 
     @pytest.mark.asyncio
     async def test_successful_handoff_includes_v2_summary(self):
-        import os
 
         from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
 
@@ -1036,74 +1035,6 @@ class TestBridgeIntegration:
 
         assert "handoff_envelope_v2" in result
         assert result["handoff_envelope_v2"]["trace_id"] == "bridge_int_t2"
-
-
-# ---------------------------------------------------------------------------
-# 13. AgentBridge.build_envelope_v2 helper
-# ---------------------------------------------------------------------------
-
-
-class TestAgentBridgeBuildEnvelopeV2:
-    """AgentBridge.build_envelope_v2 returns a populated HandoffEnvelopeV2."""
-
-    def test_returns_envelope_from_legacy_contract(self):
-        from contracts.handoff_envelope_v2 import HandoffEnvelopeV2
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
-
-        bridge = AgentBridge(AgentBridgeConfig())
-        contract = HandoffContract(
-            trace_id="bev2_t1",
-            task={"tool_name": "screenshot"},
-            capability="screen",
-        )
-        env = bridge.build_envelope_v2(contract)
-        assert env is not None
-        assert isinstance(env, HandoffEnvelopeV2)
-        assert env.trace_id == "bev2_t1"
-        assert env.capability == "screen"
-
-    def test_source_device_id_injected(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
-
-        bridge = AgentBridge(AgentBridgeConfig())
-        contract = HandoffContract(trace_id="bev2_t2", task={})
-        env = bridge.build_envelope_v2(contract, source_device_id="phone_001")
-        assert env.source_device_id == "phone_001"
-        assert env.source.device_id == "phone_001"
-
-    def test_target_device_id_injected(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
-
-        bridge = AgentBridge(AgentBridgeConfig())
-        contract = HandoffContract(trace_id="bev2_t3", task={})
-        env = bridge.build_envelope_v2(contract, target_device_id="tablet_002")
-        assert env.target_device_id == "tablet_002"
-        assert env.target.device_id == "tablet_002"
-
-    def test_handoff_policy_injected(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
-
-        bridge = AgentBridge(AgentBridgeConfig())
-        contract = HandoffContract(trace_id="bev2_t4", task={})
-        policy = {"ack_required": True, "max_handoff_depth": 2}
-        env = bridge.build_envelope_v2(contract, handoff_policy=policy)
-        assert env.handoff_policy == policy
-
-    def test_envelope_is_serialisable(self):
-        from galaxy_gateway.agent_bridge import AgentBridge, AgentBridgeConfig, HandoffContract
-
-        bridge = AgentBridge(AgentBridgeConfig())
-        contract = HandoffContract(
-            trace_id="bev2_t5",
-            task={"tool_name": "open_app"},
-            capability="screen",
-        )
-        env = bridge.build_envelope_v2(
-            contract,
-            source_device_id="phone_001",
-            target_device_id="tablet_002",
-        )
-        json.dumps(env.to_dict())
 
 
 # ---------------------------------------------------------------------------

@@ -15,7 +15,6 @@ Validates:
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import pytest
 
@@ -155,7 +154,6 @@ class TestMicrophoneRegistration:
         assert record.last_seen_at is not None
 
     def test_idempotent_register_with_same_source_id(self):
-        from core.multimodal.perception_source_registry import PerceptionSourceType
 
         registry = _make_registry()
         sid1 = registry.register(**_mic_kwargs(source_id="mic-fixed"))
@@ -246,23 +244,6 @@ class TestWebRTCSourceLifecycle:
         sid = registry.register(**_webrtc_kwargs())
         registry.mark_active(sid)
         assert registry.get(sid).is_active is True
-
-    def test_webrtc_update_quality(self):
-        registry = _make_registry()
-        sid = registry.register(**_webrtc_kwargs())
-        registry.mark_active(sid)
-        registry.update_quality(sid, quality_score=0.85, latency_ms=42.0)
-        record = registry.get(sid)
-        assert record.quality_score == pytest.approx(0.85)
-        assert record.latency_ms == pytest.approx(42.0)
-
-    def test_webrtc_quality_score_clamped_to_0_1(self):
-        registry = _make_registry()
-        sid = registry.register(**_webrtc_kwargs())
-        registry.update_quality(sid, quality_score=1.5)
-        assert registry.get(sid).quality_score == pytest.approx(1.0)
-        registry.update_quality(sid, quality_score=-0.3)
-        assert registry.get(sid).quality_score == pytest.approx(0.0)
 
     def test_webrtc_mark_inactive_on_disconnect(self):
         registry = _make_registry()
@@ -467,7 +448,6 @@ class TestPrimaryVideoSelection:
         assert record.source_id == sid
 
     def test_switching_primary_video_clears_previous(self):
-        from core.multimodal.perception_source_registry import PerceptionSourceType, SourceModality
 
         registry = _make_registry()
         sid1 = registry.register(**_webcam_kwargs(source_id="cam-1"))
@@ -550,25 +530,6 @@ class TestDegradedUnavailableReporting:
         registry.mark_unavailable(sid, reason="no device")
         assert registry.get(sid).degradation_reasons.count("no device") == 1
 
-    def test_degraded_sources_query(self):
-        from core.multimodal.perception_source_registry import SourceHealthStatus
-
-        registry = _make_registry()
-        sid_mic = registry.register(**_mic_kwargs(source_id="mic-ok"))
-        sid_cam = registry.register(**_webcam_kwargs(source_id="cam-deg"))
-        registry.mark_active(sid_mic)
-        registry.mark_degraded(sid_cam, reason="no camera")
-        degraded = registry.degraded_sources()
-        assert len(degraded) == 1
-        assert degraded[0].source_id == sid_cam
-
-    def test_unavailable_included_in_degraded_sources_query(self):
-        registry = _make_registry()
-        sid = registry.register(**_external_stream_kwargs())
-        registry.mark_unavailable(sid, reason="timeout")
-        degraded = registry.degraded_sources()
-        assert any(r.source_id == sid for r in degraded)
-
     def test_unavailable_source_not_in_active_sources(self):
         registry = _make_registry()
         sid = registry.register(**_mic_kwargs())
@@ -618,7 +579,6 @@ class TestRegistrySnapshot:
             assert key in snap, f"Missing key: {key}"
 
     def test_snapshot_counts_are_accurate(self):
-        from core.multimodal.perception_source_registry import SourceHealthStatus
 
         registry = _make_registry()
         sid_mic = registry.register(**_mic_kwargs(source_id="mic"))
@@ -683,7 +643,8 @@ class TestRegistrySnapshot:
         registry = _make_registry()
         sid = registry.register(**_webrtc_kwargs())
         registry.mark_active(sid)
-        registry.update_quality(sid, quality_score=0.72, latency_ms=35.5)
+        record = registry.get(sid)
+        record.quality_score, record.latency_ms = 0.72, 35.5
         snap = registry.snapshot()
         source = snap["sources"][0]
         assert source["quality_score"] == pytest.approx(0.72)
@@ -790,7 +751,6 @@ class TestShellOwnershipBoundary:
 
     def test_registry_not_exposed_on_openclawd_module(self):
         """The perception_source_registry module must not be imported by openclawd."""
-        import sys
 
         import core.openclawd as _oc_module
 

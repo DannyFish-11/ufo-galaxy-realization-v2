@@ -268,17 +268,6 @@ class TestSchedulerSpineIngress(unittest.TestCase):
         sources = [r.source for r in log]
         self.assertIn(ExecutionIngressSource.SCHEDULER, sources)
 
-    def test_19_normalize_legacy_ingress_in_scheduler_context(self):
-        from core.command_router import CommandRouter
-
-        router = CommandRouter.__new__(CommandRouter)
-        envelope = router.normalize_legacy_ingress(
-            {"task_type": "screenshot", "device_id": "dev_1"},
-            source="scheduler",
-        )
-        # Should not raise; should return something
-        self.assertIsNotNone(envelope)
-
     def test_20_ingress_log_grows_with_multiple_calls(self):
         from core.execution_spine import get_ingress_log
 

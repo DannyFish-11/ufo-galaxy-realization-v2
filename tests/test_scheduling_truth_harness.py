@@ -30,8 +30,8 @@ Coverage:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock, patch
+from typing import Any, Dict
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -218,23 +218,6 @@ class TestModuleLevelFunctions:
         harness._task_graph_runtime = mock_tgr
         result = ensure_task_registered(_make_task("fn-task"), harness=harness)
         assert isinstance(result, bool)
-
-    def test_query_routable_executors_for_task_fn(self):
-        from core.scheduling_truth_harness import (
-            get_scheduling_truth_harness,
-            query_routable_executors_for_task,
-            reset_scheduling_truth_harness,
-        )
-
-        reset_scheduling_truth_harness()
-        result = query_routable_executors_for_task(_make_task())
-        assert isinstance(result, list)
-
-    def test_assert_scheduling_truth_convergence_fn(self):
-        from core.scheduling_truth_harness import assert_scheduling_truth_convergence
-
-        result = assert_scheduling_truth_convergence(_make_task())
-        assert result is not None
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,6 @@ Validates that all newly wired modules work together:
 - MessageType enum extensions
 """
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -45,78 +44,6 @@ class TestMessageTypeExtensions:
 
 class TestE2EOrchestrator:
     """Test the orchestrator convenience functions."""
-
-    @pytest.mark.asyncio
-    async def test_process_user_input_delegates_to_pipeline(self):
-        """process_user_input with use_constellation=False should call pipeline.execute()."""
-        mock_pipeline = MagicMock()
-        mock_pipeline.execute = AsyncMock(
-            return_value={
-                "success": True,
-                "reply": "Hello!",
-                "session_id": "test-session",
-                "mode": "chat",
-                "data": {},
-                "devices_notified": [],
-            }
-        )
-
-        with patch("core.e2e_pipeline.get_pipeline", return_value=mock_pipeline):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input(
-                message="你好",
-                device_id="phone_01",
-                user_id="user_001",
-                use_constellation=False,
-            )
-
-            assert result["success"] is True
-            assert result["reply"] == "Hello!"
-            # PR-UNIFIED-CONTEXT(一条会话主线):编排器有意自动供给
-            # canonical session_id,并在 context 里携带会话身份块
-            # (runtime_session_id/trace_id/control_session_id)——
-            # "session_id=None, context=None" 是收口前的退役契约。
-            mock_pipeline.execute.assert_called_once()
-            kw = mock_pipeline.execute.call_args.kwargs
-            assert kw["message"] == "你好"
-            assert kw["user_id"] == "user_001"
-            assert kw["source_device_id"] == "phone_01"
-            assert isinstance(kw["session_id"], str) and kw["session_id"]
-            assert kw["context"] and "runtime_session_id" in kw["context"][0]
-            assert kw["context"][0].get("trace_id")
-
-    @pytest.mark.asyncio
-    async def test_process_user_input_default_uses_constellation(self):
-        """process_user_input default (no use_constellation arg) should prefer ConstellationRuntime."""
-        mock_runtime = MagicMock()
-        mock_runtime.run = AsyncMock(
-            return_value={
-                "success": True,
-                "reply": "constellation reply",
-                "session_id": "cr-session",
-                "mode": "dag",
-                "data": {},
-                "trace_id": "tr-001",
-            }
-        )
-
-        with patch(
-            "core.constellation_runtime.get_constellation_runtime",
-            return_value=mock_runtime,
-        ):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input(
-                message="你好",
-                device_id="phone_01",
-                user_id="user_001",
-            )
-
-        assert result["success"] is True
-        assert result["reply"] == "constellation reply"
-        assert result["mode"] == "dag"
-        mock_runtime.run.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_process_wake_event_creates_session(self):

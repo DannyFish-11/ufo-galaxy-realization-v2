@@ -16,7 +16,6 @@ Each tick:
 3. Decreases ``stability`` when recent rapid updates are detected.
 4. Emits a ``cognitive.tick`` event on the
    :mod:`~core.state_event_bus` for observability.
-5. Calls registered per-tick listeners (sync or async).
 
 Configuration (``config.json``)
 --------------------------------
@@ -108,7 +107,6 @@ class CognitiveFieldEngine:
         self._task: Optional[asyncio.Task] = None
         self._tick_count = 0
         self._last_request_ts: float = 0.0
-        self._listeners: List[Callable] = []
         self._lock = threading.Lock()
         logger.debug(
             "CognitiveFieldEngine init | enabled=%s tick_interval_s=%.1f",
@@ -207,20 +205,6 @@ class CognitiveFieldEngine:
         except Exception as exc:
             logger.debug("notify_task_complete decay trigger failed (non-fatal): %s", exc)
 
-    def add_tick_listener(self, listener: Callable) -> None:
-        """Register a callable that is invoked on every tick.
-
-        The listener receives a single argument: the cognitive state snapshot
-        dict.  Sync and async callables are both supported.
-        """
-        with self._lock:
-            self._listeners.append(listener)
-
-    def remove_tick_listener(self, listener: Callable) -> None:
-        """Deregister a previously registered tick listener."""
-        with self._lock:
-            self._listeners = [cb for cb in self._listeners if cb != listener]
-
     @property
     def tick_count(self) -> int:
         """Total number of ticks executed since the engine was started."""
@@ -289,18 +273,6 @@ class CognitiveFieldEngine:
             snap["stability"],
             idle_s,
         )
-
-        # Dispatch tick listeners
-        listeners = []
-        with self._lock:
-            listeners = list(self._listeners)
-        for listener in listeners:
-            try:
-                result = listener(snap)
-                if asyncio.iscoroutine(result):
-                    await result
-            except Exception as exc:
-                logger.debug("tick listener error (non-fatal): %s", exc)
 
     # ------------------------------------------------------------------
     # Config helpers

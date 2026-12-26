@@ -41,9 +41,8 @@ Test groups
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Dict, List
+from typing import Any, Dict
 
-import pytest
 
 from core.task_graph_runtime import (
     GraphEdge,
@@ -57,7 +56,6 @@ from core.task_graph_runtime import (
     get_task_graph_runtime,
     project_workflow_to_graph,
     reset_task_graph_runtime,
-    result_envelope_to_node_update,
 )
 
 # ===========================================================================
@@ -381,11 +379,6 @@ def test_O02_galaxy_orchestrator_graph_contributor_value() -> None:
 
 
 # ===========================================================================
-# P) UNIFIED_ORCHESTRATOR_GRAPH_CONTRIBUTOR sentinel
-# ===========================================================================
-
-
-# ===========================================================================
 # Q) Terminal state nodes reflected in snapshot
 # ===========================================================================
 
@@ -475,44 +468,6 @@ def test_U01_device_id_override_wins() -> None:
     )
     node = envelope_to_graph_node(env, device_id="override_device")
     assert node.device_id == "override_device"
-
-
-# ===========================================================================
-# V) result_envelope_to_node_update success
-# ===========================================================================
-
-
-def test_V01_success_result_sets_completed() -> None:
-    node = GraphNode(task_id="rv1")
-    re = SimpleNamespace(task_id="rv1", success=True, result={"ok": 1}, error="")
-    updated = result_envelope_to_node_update(re, node)
-    assert updated.state == GraphNodeState.COMPLETED
-
-
-def test_V02_success_result_summary_populated() -> None:
-    node = GraphNode(task_id="rv2")
-    re = SimpleNamespace(task_id="rv2", success=True, result={"k": "v"}, error="")
-    updated = result_envelope_to_node_update(re, node)
-    assert updated.result_summary != ""
-
-
-# ===========================================================================
-# W) result_envelope_to_node_update failure
-# ===========================================================================
-
-
-def test_W01_failure_result_sets_failed() -> None:
-    node = GraphNode(task_id="rw1")
-    re = SimpleNamespace(task_id="rw1", success=False, result=None, error="boom")
-    updated = result_envelope_to_node_update(re, node)
-    assert updated.state == GraphNodeState.FAILED
-
-
-def test_W02_error_populated() -> None:
-    node = GraphNode(task_id="rw2")
-    re = SimpleNamespace(task_id="rw2", success=False, result=None, error="conn_refused")
-    updated = result_envelope_to_node_update(re, node)
-    assert "conn_refused" in updated.error
 
 
 # ===========================================================================

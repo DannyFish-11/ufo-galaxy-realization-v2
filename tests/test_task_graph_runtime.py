@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import time
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 
@@ -69,10 +69,8 @@ from core.task_graph_runtime import (
     TaskGraphRuntime,
     WorkflowContributorKind,
     WorkflowProjectionRecord,
-    envelope_to_graph_node,
     get_task_graph_runtime,
     reset_task_graph_runtime,
-    result_envelope_to_node_update,
 )
 
 # ===========================================================================
@@ -834,7 +832,6 @@ def test_AJ03_all_contains_dataclasses() -> None:
 def test_AJ04_all_contains_helpers() -> None:
     for name in (
         "envelope_to_graph_node",
-        "result_envelope_to_node_update",
         "project_workflow_to_graph",
         "get_task_graph_runtime",
         "reset_task_graph_runtime",

@@ -12,7 +12,6 @@ outputs into bounded runtime guidance for:
 
 - node activation intensity (``ActivationBudget``)
 - planner breadth / exploration scope (``PlannerBreadthGuidance``)
-- soft candidate-node widening / narrowing
 
 Design principles
 -----------------
@@ -20,8 +19,7 @@ Design principles
   ``PlannerBreadthGuidance`` are *influence* objects.  They never replace
   lifecycle governance, invocation governance, or node activation-context
   readiness (PR-11, PR-14, PR-15 node tracks).
-- **Hard gates remain authoritative**: any narrowing performed via
-  :func:`apply_candidate_narrowing` will never include nodes that the hard
+- **Hard gates remain authoritative**: narrowing by ``max_candidates`` must never include nodes that the hard
   governance layer has already denied.  The budget layer operates *above*
   the hard-gate layer, not beside it.
 - **Derived from existing hints**: ``ActivationBudget`` is derived solely
@@ -48,7 +46,6 @@ Usage::
     from core.cognitive.cognitive_activation_budget import (
         derive_activation_budget,
         get_planner_breadth_guidance,
-        apply_candidate_narrowing,
         ActivationBudget,
         PlannerBreadthGuidance,
     )
@@ -66,7 +63,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger("Galaxy.Cognitive.ActivationBudget")
 
@@ -114,7 +111,7 @@ BUDGET_DERIVED_FROM_COGNITIVE_HINT_POLICY: str = (
 
 CANDIDATE_NARROWING_RESPECTS_HARD_GATES_POLICY: str = (
     "COGNITIVE_ACTIVATION_BUDGET::POLICY_4: "
-    "apply_candidate_narrowing() applies a soft max-candidate limit based on the "
+    "max_candidates is a soft limit based on the "
     "activation budget.  When governance_allowed is provided, only nodes present "
     "in that set can appear in the narrowed result.  Budget narrowing never "
     "re-admits a node that a hard gate has already denied."
@@ -497,112 +494,6 @@ def get_planner_breadth_guidance(
             influenced_by_budget=False,
             diagnostic_note=f"error_fallback: {exc}",
         )
-
-
-# ---------------------------------------------------------------------------
-# Candidate narrowing
-# ---------------------------------------------------------------------------
-
-
-def apply_candidate_narrowing(
-    candidate_node_ids: List[str],
-    budget: Optional[ActivationBudget],
-    *,
-    governance_allowed: Optional[Set[str]] = None,
-    trace_id: Optional[str] = None,
-) -> Tuple[List[str], Dict[str, Any]]:
-    """Apply soft candidate narrowing based on activation budget.
-
-    This function applies a soft upper bound on the number of candidate nodes
-    based on the activation budget.  It DOES NOT enforce hard governance gates.
-
-    The ``governance_allowed`` parameter is used to ensure this function never
-    re-admits a node that a hard gate has already denied.  When provided, the
-    result will only contain nodes present in ``governance_allowed``.
-
-    Parameters
-    ----------
-    candidate_node_ids:
-        The full list of candidate node IDs to potentially narrow.
-    budget:
-        An :class:`ActivationBudget` or ``None``.  When ``None``, no narrowing
-        is applied; all candidates (filtered by governance_allowed) are returned.
-    governance_allowed:
-        Optional set of node IDs that hard governance gates have already cleared.
-        When provided, the narrowed result will only include nodes in this set.
-        This preserves the authority of hard gates.
-    trace_id:
-        Optional correlation ID for log entries.
-
-    Returns
-    -------
-    Tuple[List[str], Dict[str, Any]]
-        ``(narrowed_candidates, diagnostics)``
-        - ``narrowed_candidates``: the (possibly narrowed and governance-filtered)
-          list of node IDs.
-        - ``diagnostics``: a dict describing whether and how narrowing was applied.
-    """
-    diag: Dict[str, Any] = {
-        "input_count": len(candidate_node_ids),
-        "governance_filter_applied": governance_allowed is not None,
-        "budget_narrowing_applied": False,
-        "narrowed_by": "none",
-        "output_count": 0,
-        "trace_id": trace_id,
-    }
-
-    try:
-        # Step 1: Apply hard governance filter (preserves hard-gate authority)
-        if governance_allowed is not None:
-            filtered = [nid for nid in candidate_node_ids if nid in governance_allowed]
-        else:
-            filtered = list(candidate_node_ids)
-
-        diag["post_governance_count"] = len(filtered)
-
-        # Step 2: Apply soft budget narrowing
-        if budget is None or not budget.influenced_by_budget:
-            # No budget available — return governance-filtered candidates as-is
-            diag["budget_narrowing_applied"] = False
-            diag["narrowed_by"] = "none"
-            diag["output_count"] = len(filtered)
-            return filtered, diag
-
-        max_candidates = budget.max_candidate_nodes
-
-        if len(filtered) <= max_candidates:
-            # Already within budget — no narrowing needed
-            diag["budget_narrowing_applied"] = False
-            diag["narrowed_by"] = "within_budget"
-            diag["output_count"] = len(filtered)
-            return filtered, diag
-
-        # Apply soft narrowing: take the first N (preserving existing ordering
-        # which is assumed to be by priority/relevance at the call site)
-        narrowed = filtered[:max_candidates]
-        diag["budget_narrowing_applied"] = True
-        diag["narrowed_by"] = "activation_budget"
-        diag["breadth_mode"] = budget.breadth_mode
-        diag["budget_value"] = budget.budget_value
-        diag["max_candidates"] = max_candidates
-        diag["output_count"] = len(narrowed)
-
-        logger.debug(
-            "CognitiveActivationBudget.apply_candidate_narrowing: "
-            "narrowed %d → %d (budget=%.3f breadth=%s trace_id=%s)",
-            len(filtered),
-            len(narrowed),
-            budget.budget_value,
-            budget.breadth_mode,
-            trace_id,
-        )
-        return narrowed, diag
-
-    except Exception as exc:
-        logger.debug("apply_candidate_narrowing: error: %s", exc)
-        diag["error"] = str(exc)
-        diag["output_count"] = len(candidate_node_ids)
-        return list(candidate_node_ids), diag
 
 
 # ---------------------------------------------------------------------------

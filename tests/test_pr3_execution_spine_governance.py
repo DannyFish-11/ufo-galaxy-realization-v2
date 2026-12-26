@@ -53,8 +53,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
-import warnings
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -153,11 +152,6 @@ class TestExecutionSpineImports(unittest.TestCase):
         from core.execution_spine import normalize_ingress_to_envelope
 
         self.assertTrue(callable(normalize_ingress_to_envelope))
-
-    def test_15_route_via_spine_importable(self):
-        from core.execution_spine import route_via_spine
-
-        self.assertTrue(callable(route_via_spine))
 
     def test_16_record_legacy_ingress_importable(self):
         from core.execution_spine import record_legacy_ingress
@@ -298,24 +292,6 @@ class TestCommandRouterLegacyIngressPolicy(unittest.TestCase):
         from core.command_router import COMMAND_ROUTER_LEGACY_INGRESS_POLICY
 
         self.assertIn("normalize", COMMAND_ROUTER_LEGACY_INGRESS_POLICY.lower())
-
-    def test_33_command_router_has_normalize_legacy_ingress(self):
-        from core.command_router import CommandRouter
-
-        self.assertTrue(hasattr(CommandRouter, "normalize_legacy_ingress"))
-        self.assertTrue(callable(CommandRouter.normalize_legacy_ingress))
-
-    def test_34_normalize_legacy_ingress_does_not_raise(self):
-        from core.command_router import CommandRouter
-
-        router = CommandRouter.__new__(CommandRouter)
-        # Minimal stub — bypass __init__
-        result = router.normalize_legacy_ingress(
-            {"task_type": "screenshot", "device_id": "dev_001"},
-            source="scheduler",
-        )
-        # Should return something (envelope or unchanged payload) without raising
-        self.assertIsNotNone(result)
 
 
 class TestOrchestratorFacadeAuthority(unittest.TestCase):

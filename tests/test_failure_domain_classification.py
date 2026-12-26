@@ -57,9 +57,7 @@ from core.failure_domains import (
     FailureDomain,
     classify_from_error_code,
     classify_from_exception,
-    downgrade_hint_for_domain,
     is_retryable_by_domain,
-    map_to_pr_b_domain,
 )
 
 # ---------------------------------------------------------------------------
@@ -149,39 +147,6 @@ class TestFailureDomainClosureAuthority(unittest.TestCase):
 
     def test_authority_contains_version(self) -> None:
         assert "V1" in FAILURE_DOMAIN_CLOSURE_AUTHORITY
-
-
-# ---------------------------------------------------------------------------
-# 4. map_to_pr_b_domain
-# ---------------------------------------------------------------------------
-
-
-class TestMapToPRBDomain(unittest.TestCase):
-    _PR13_TO_PR_B = {
-        FailureDomain.LOCAL_RUNTIME_FAILURE: FailureDomain.EXECUTOR_FAILURE,
-        FailureDomain.REMOTE_CAPABILITY_MISMATCH: FailureDomain.SEMANTIC_FAILURE,
-        FailureDomain.REMOTE_DEVICE_UNAVAILABLE: FailureDomain.ROUTING_FAILURE,
-        FailureDomain.GATEWAY_TRANSPORT_FAILURE: FailureDomain.TRANSPORT_FAILURE,
-        FailureDomain.SUBSTRATE_DISPATCH_FAILURE: FailureDomain.ROUTING_FAILURE,
-        FailureDomain.CONTRACT_VALIDATION_FAILURE: FailureDomain.VALIDATION_FAILURE,
-        FailureDomain.TIMEOUT_FAILURE: FailureDomain.TRANSPORT_FAILURE,
-    }
-
-    def test_pr13_domains_map_to_correct_pr_b_equivalents(self) -> None:
-        for pr13_domain, expected_pr_b in self._PR13_TO_PR_B.items():
-            result = map_to_pr_b_domain(pr13_domain)
-            assert result == expected_pr_b, (
-                f"map_to_pr_b_domain({pr13_domain!r}) should return " f"{expected_pr_b!r}, got {result!r}"
-            )
-
-    def test_pr_b_domains_map_to_themselves(self) -> None:
-        for domain in PR_B_FAILURE_DOMAINS:
-            result = map_to_pr_b_domain(domain)
-            assert result == domain, f"PR-B domain {domain!r} should map to itself, got {result!r}"
-
-    def test_unknown_failure_maps_to_unknown(self) -> None:
-        result = map_to_pr_b_domain(FailureDomain.UNKNOWN_FAILURE)
-        assert result == FailureDomain.UNKNOWN_FAILURE
 
 
 # ---------------------------------------------------------------------------

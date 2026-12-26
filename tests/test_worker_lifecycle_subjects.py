@@ -249,14 +249,15 @@ async def test_canonical_singular_publishers_reach_the_brain(bus: NATSBus):
 @pytest.mark.asyncio
 async def test_legacy_plural_publishers_still_reach_the_brain(bus: NATSBus):
     """遗留(复数)那一侧不能因为加了新前缀就被挤掉 —— 它才是当前的运转面。"""
-    from core.schemas.contracts import TaskDispatchModel, TaskResultModel
+    from core.schemas.aip_v3 import TaskResultMsg
+    from core.schemas.contracts import TaskDispatchModel
 
     got: Dict[str, List[Any]] = {"dispatch": [], "result": []}
     await bus.subscribe_task_dispatches("w1", lambda d: got["dispatch"].append(d))
     await bus.subscribe_task_results(lambda d: got["result"].append(d))
 
     await bus.publish_task_dispatch("w1", TaskDispatchModel(task_id="t2", action="noop", timestamp=_TS))
-    await bus.publish_legacy_task_result("t2", TaskResultModel(task_id="t2", status="success", timestamp=_TS))
+    await bus.publish_task_result(TaskResultMsg(device_id="w1", task_id="t2", status="success"))
     await asyncio.sleep(0.05)
 
     assert got["dispatch"], "复数 task_dispatch 没到 worker"

@@ -52,10 +52,7 @@ class TestConcurrencyManager:
             assert ok2, "同一持有者重入应成功"
 
             await lm.release("res1", "holder1")
-            status = lm.get_status()
-            assert status["active_locks"] == 0 or status["active_locks"] == 1
-            # 完全释放
-            await lm.release_all("holder1")
+            await lm.release("res1", "holder1")
             assert lm.get_status()["active_locks"] == 0
 
         run_async(_test())
@@ -73,9 +70,6 @@ class TestConcurrencyManager:
             # 排他锁应被拒绝（使用短超时来避免挂起）
             ok3 = await lm.acquire("res1", "writer1", LockType.EXCLUSIVE, timeout=0.1)
             assert not ok3, "共享锁存在时排他锁应超时"
-
-            await lm.release_all("reader1")
-            await lm.release_all("reader2")
 
         run_async(_test())
 
@@ -95,9 +89,6 @@ class TestConcurrencyManager:
             # 不一定检测到因为 holder_Y 未在等待 res_A
             # 但至少不应崩溃
             assert isinstance(would, bool)
-
-            await lm.release_all("holder_X")
-            await lm.release_all("holder_Y")
 
         run_async(_test())
 
@@ -220,26 +211,6 @@ class TestConfigHotReload:
             errors = mgr.load_from_file()
             assert errors == [], f"加载不应报错: {errors}"
             assert mgr.get("name") == "test"
-        finally:
-            os.unlink(path)
-
-    def test_file_save(self):
-        """测试保存到文件"""
-        from core.config_hot_reload import HotReloadConfigManager
-
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            path = f.name
-
-        try:
-            mgr = HotReloadConfigManager(config_path=path)
-            mgr._config = {"saved": True, "count": 42}
-            err = mgr.save_to_file()
-            assert err is None
-
-            with open(path) as f2:
-                loaded = json.load(f2)
-            assert loaded["saved"] is True
-            assert loaded["count"] == 42
         finally:
             os.unlink(path)
 
@@ -507,7 +478,7 @@ class TestErrorFramework:
 
     def test_ufo_error_creation(self):
         """测试错误创建"""
-        from core.error_framework import ErrorCategory, ErrorSeverity, GalaxyError
+        from core.error_framework import ErrorCategory, GalaxyError
 
         err = GalaxyError("test error", category=ErrorCategory.NETWORK)
         assert err.message == "test error"
@@ -525,7 +496,7 @@ class TestErrorFramework:
 
     def test_error_tracker_recording(self):
         """测试错误追踪记录"""
-        from core.error_framework import ErrorCategory, ErrorSeverity, ErrorTracker, GalaxyError
+        from core.error_framework import ErrorCategory, ErrorTracker, GalaxyError
 
         tracker = ErrorTracker()
         err = GalaxyError("test", category=ErrorCategory.NETWORK)

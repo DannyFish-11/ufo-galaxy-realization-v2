@@ -147,8 +147,6 @@ __all__ = [
     "reset_continuity_registry",
     # Functions — persistence
     "save_hybrid_execution",
-    "load_hybrid_execution",
-    "recover_hybrid_executions",
     "get_hybrid_persistence_store",
     "reset_hybrid_persistence_store",
 ]
@@ -230,7 +228,7 @@ HYBRID_CONTINUITY_PERSISTENCE_IS_DURABLE_POLICY: str = (
     "HybridContinuityPersistenceStore provides file-backed durable storage "
     "for HybridOrchestrationRecord instances.  Non-terminal records (created, "
     "dispatched, running, interrupted, resuming) are restored after process "
-    "restart via recover_hybrid_executions() and can be re-registered into "
+    "restart by core.startup and can be re-registered into "
     "the live HybridOrchestrationContinuityRegistry for continued tracking. "
     "Terminal records (completed, failed, cancelled) are saved for audit "
     "purposes but are NOT restored into the live registry by default. "
@@ -1238,79 +1236,3 @@ def save_hybrid_execution(
     """
     effective_store = store if store is not None else get_hybrid_persistence_store()
     return effective_store.save(record)
-
-
-def load_hybrid_execution(
-    execution_id: str,
-    *,
-    store: Optional[HybridContinuityPersistenceStore] = None,
-) -> Optional[HybridOrchestrationRecord]:
-    """Load a record by *execution_id* from the durable store.
-
-    Returns ``None`` if not found.
-    """
-    effective_store = store if store is not None else get_hybrid_persistence_store()
-    return effective_store.load(execution_id)
-
-
-def recover_hybrid_executions(
-    *,
-    store: Optional[HybridContinuityPersistenceStore] = None,
-) -> List[HybridOrchestrationRecord]:
-    """Return restart-normalised, non-terminal records from the durable store.
-
-    Convenience entry-point for startup recovery::
-
-        from core.hybrid_orchestration_continuity import recover_hybrid_executions
-        records = recover_hybrid_executions()
-        for r in records:
-            registry.register(r)
-
-    Recovery normalization
-    ----------------------
-    Restored records are normalized to restart-consistent lifecycle states:
-
-    - ``dispatched``/``running``/``resuming`` -> ``interrupted``
-    - ``created`` -> ``cancelled`` (never dispatched; not recoverable in-flight work)
-
-    The returned records are the same objects loaded from the store and are
-    mutated in-place during normalization.
-
-    Returns
-    -------
-    list of :class:`HybridOrchestrationRecord`
-        Records in non-terminal states that are eligible for restoration after
-        restart normalization.
-    """
-    effective_store = store if store is not None else get_hybrid_persistence_store()
-    recovered = effective_store.list_recoverable()
-    for record in recovered:
-        state_normalized = False
-        if record.lifecycle_state in (
-            HybridOrchestrationLifecycleState.dispatched,
-            HybridOrchestrationLifecycleState.running,
-            HybridOrchestrationLifecycleState.resuming,
-        ):
-            record.transition(
-                HybridOrchestrationLifecycleState.interrupted,
-                reason="recover_hybrid_executions_restart_normalisation",
-            )
-            state_normalized = True
-        elif record.lifecycle_state == HybridOrchestrationLifecycleState.created:
-            record.transition(
-                HybridOrchestrationLifecycleState.cancelled,
-                reason="recover_hybrid_executions_created_cancelled",
-            )
-            state_normalized = True
-        if state_normalized:
-            # Persist restart normalization so subsequent recovery attempts
-            # observe the same durable lifecycle truth.
-            try:
-                effective_store.save(record)
-            except Exception as exc:
-                logger.warning(
-                    "recover_hybrid_executions: failed to persist restart-normalized " "record execution_id=%s: %s",
-                    record.execution_id,
-                    exc,
-                )
-    return [record for record in recovered if not record.is_terminal]

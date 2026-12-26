@@ -126,7 +126,9 @@ class ProviderInventory:
     Typical lifecycle::
 
         bridge = ConfigBridge()
-        inventory = bridge.build_inventory(snapshots)
+        inventory = ProviderInventory(
+            entries=[ProviderInventoryEntry(entry=bridge.bridge_provider(s)) for s in snapshots]
+        )
         # … later …
         multimodal = inventory.multimodal_entries()
         available  = inventory.available_entries()

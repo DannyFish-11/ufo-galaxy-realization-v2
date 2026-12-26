@@ -205,20 +205,6 @@ def resolve_device_type(raw: str) -> DeviceType:
     return DeviceType.CUSTOM
 
 
-def device_type_to_platform(device_type: DeviceType) -> DevicePlatform:
-    """将简化 DeviceType 映射为 AIP DevicePlatform。"""
-    _map = {
-        DeviceType.ANDROID: DevicePlatform.ANDROID,
-        DeviceType.IOS: DevicePlatform.IOS,
-        DeviceType.WINDOWS: DevicePlatform.WINDOWS,
-        DeviceType.MACOS: DevicePlatform.MACOS,
-        DeviceType.LINUX: DevicePlatform.LINUX,
-        DeviceType.IOT: DevicePlatform.EMBEDDED,
-        DeviceType.CLOUD: DevicePlatform.CLOUD,
-    }
-    return _map.get(device_type, DevicePlatform.UNKNOWN)
-
-
 # ============================================================================
 # Coarse-grained aliases for modules that only need broad categories
 # ============================================================================

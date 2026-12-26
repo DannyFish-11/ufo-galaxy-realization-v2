@@ -21,7 +21,7 @@ PR-3: Execution Spine Integration
 its device-discovery and high-level helper API but no longer holds
 independent dispatch authority.  All command dispatch is delegated to
 the canonical execution spine (``CommandRouter.route_envelope``) via
-:func:`core.execution_spine.route_via_spine`.
+:mod:`core.execution_spine`.
 
 Import :data:`DEVICE_ORCHESTRATOR_FACADE_AUTHORITY` to assert that this
 module is wired into the execution spine rather than dispatching directly.

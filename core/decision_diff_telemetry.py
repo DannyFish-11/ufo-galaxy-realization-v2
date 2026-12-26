@@ -32,7 +32,6 @@ Models:
 
 Helpers:
     record_entry_mode_diff(...)
-    record_candidate_diff(...)
     get_diff_store()
     clear_diff_store()
     is_telemetry_enabled()
@@ -76,7 +75,6 @@ logger = logging.getLogger("Galaxy.DecisionDiffTelemetry")
 __all__ = [
     "DecisionDiffRecord",
     "record_entry_mode_diff",
-    "record_candidate_diff",
     "get_diff_store",
     "clear_diff_store",
     "is_telemetry_enabled",
@@ -366,111 +364,6 @@ def record_entry_mode_diff(
     except Exception:
         logger.debug(
             "decision_diff_telemetry.record_entry_mode_diff: suppressed exception",
-            exc_info=True,
-        )
-        return None
-
-
-# ---------------------------------------------------------------------------
-# Public helper: candidate selection diff
-# ---------------------------------------------------------------------------
-
-
-def record_candidate_diff(
-    *,
-    request_id: Optional[str] = None,
-    task_id: Optional[str] = None,
-    target_device: Optional[str] = None,
-    legacy_decision: Optional[str] = None,
-    canonical_decision: Optional[str] = None,
-    legacy_selected_device_ids: Optional[List[str]] = None,
-    canonical_selected_device_ids: Optional[List[str]] = None,
-    ready_device_count: Optional[int] = None,
-    orchestration_ready_device_count: Optional[int] = None,
-    required_capabilities: Optional[List[str]] = None,
-    diff_reason_codes: Optional[List[str]] = None,
-    sources: Optional[Dict[str, Any]] = None,
-) -> Optional[DecisionDiffRecord]:
-    """Record a cross-device candidate selection legacy-vs-canonical diff.
-
-    Used at the candidate resolution / orchestration gating decision point.
-    Safe to call at any time; returns ``None`` when telemetry is disabled.
-
-    Parameters
-    ----------
-    request_id:
-        End-to-end trace/correlation ID.
-    task_id:
-        Optional task identifier.
-    target_device:
-        Explicit target device, if any.
-    legacy_decision:
-        Selection outcome produced by the legacy path.
-    canonical_decision:
-        Selection outcome produced by the canonical path.
-    legacy_selected_device_ids:
-        Devices the legacy path would have used.
-    canonical_selected_device_ids:
-        Devices the canonical path selected.
-    ready_device_count:
-        Devices that passed the readiness gate.
-    orchestration_ready_device_count:
-        Devices that passed the orchestration eligibility gate.
-    required_capabilities:
-        Capability labels required for this request.
-    diff_reason_codes:
-        Explicit reason codes.  Auto-populated when not provided.
-    sources:
-        Subsystem labels for auditability.
-
-    Returns
-    -------
-    DecisionDiffRecord | None
-    """
-    if not is_telemetry_enabled():
-        return None
-
-    try:
-        legacy_ids = list(legacy_selected_device_ids or [])
-        canonical_ids = list(canonical_selected_device_ids or [])
-        reasons: List[str] = list(diff_reason_codes or [])
-
-        if legacy_decision != canonical_decision or set(legacy_ids) != set(canonical_ids):
-            if not reasons:
-                reasons.append(REASON_CANONICAL_REQUIRES_READINESS)
-                if required_capabilities:
-                    reasons.append(REASON_CAPABILITY_MISMATCH)
-                if orchestration_ready_device_count is not None and orchestration_ready_device_count < 2:
-                    reasons.append(REASON_INSUFFICIENT_ORCH_READY)
-                if target_device:
-                    reasons.append(REASON_TARGET_NOT_ELIGIBLE)
-        else:
-            if not reasons:
-                reasons.append(REASON_DECISIONS_MATCH)
-
-        extra_sources: Dict[str, Any] = dict(sources or {})
-        extra_sources.setdefault("layer", "candidate_resolution")
-
-        record = DecisionDiffRecord(
-            request_id=request_id,
-            task_id=task_id,
-            decision_point="candidate_selection",
-            requested_target_device=target_device,
-            legacy_decision=legacy_decision,
-            canonical_decision=canonical_decision,
-            legacy_selected_device_ids=legacy_ids,
-            canonical_selected_device_ids=canonical_ids,
-            ready_device_count=ready_device_count,
-            orchestration_ready_device_count=orchestration_ready_device_count,
-            required_capabilities=list(required_capabilities or []),
-            diff_reason_codes=reasons,
-            sources=extra_sources,
-        )
-        _emit_record(record)
-        return record
-    except Exception:
-        logger.debug(
-            "decision_diff_telemetry.record_candidate_diff: suppressed exception",
             exc_info=True,
         )
         return None

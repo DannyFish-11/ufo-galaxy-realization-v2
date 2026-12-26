@@ -120,10 +120,7 @@ P) Singleton behaviour
 from __future__ import annotations
 
 import json
-import time
 from collections import deque
-from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -141,7 +138,6 @@ from core.capability_assimilation import (
     ExecutionProfile,
     FabricPresence,
     NodeParticipantKind,
-    assimilate_node,
     get_capability_assimilation_layer,
     reset_capability_assimilation_layer,
 )
@@ -690,7 +686,9 @@ def test_n02_from_node_info_dict_capabilities_extracted():
 
 
 def test_o01_assimilate_node_dict():
-    rec = assimilate_node({"node_id": "helper-node", "capabilities": ["x"]})
+    rec = get_capability_assimilation_layer().assimilate_from_node_info(
+        {"node_id": "helper-node", "capabilities": ["x"]}
+    )
     assert isinstance(rec, AssimilationRecord)
     assert rec.node_id == "helper-node"
 
@@ -705,7 +703,7 @@ def test_o02_assimilate_node_object():
         architectural_class = type("A", (), {"value": "capability_node"})()
         metadata = {}
 
-    rec = assimilate_node(FakeNode())
+    rec = get_capability_assimilation_layer().assimilate_from_node_info(FakeNode())
     assert isinstance(rec, AssimilationRecord)
     assert rec.node_id == "obj-node"
 

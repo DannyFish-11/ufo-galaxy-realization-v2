@@ -11,13 +11,6 @@ Verifies that the system handles sudden transport disconnects gracefully:
 
 from __future__ import annotations
 
-import asyncio
-import time
-from typing import Any, Dict
-from unittest.mock import MagicMock, patch
-
-import pytest
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -108,28 +101,6 @@ class TestHeartbeatLossScenario:
         from core.unified.error_codes import GalaxyErrorCode, is_retryable
 
         assert is_retryable(GalaxyErrorCode.DEVICE_OFFLINE) is True
-
-    def test_legacy_device_error_offline_mapped(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        payload = ErrorMapper.from_legacy_device_error(
-            device_id="phone_01",
-            error_msg="device is offline and unreachable",
-            trace_id="t-004",
-        )
-        assert payload.code == GalaxyErrorCode.DEVICE_OFFLINE.value
-        assert payload.detail["device_id"] == "phone_01"
-
-    def test_legacy_device_timeout_mapped(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        payload = ErrorMapper.from_legacy_device_error(
-            device_id="tablet_01",
-            error_msg="request timed out waiting for response",
-        )
-        assert payload.code == GalaxyErrorCode.DEVICE_TIMEOUT.value
 
 
 # ---------------------------------------------------------------------------

@@ -57,7 +57,7 @@ GATEWAY_SUBSTRATE_AUTHORITY: str = "GATEWAY::DEVICE_TRANSPORT_SUBSTRATE_V1"
 
 # PR-8: Network Topology Runtime integration sentinel.
 # Affirms that this module's connectivity state is absorbed into the canonical
-# NetworkTopologyRuntime via assimilate_gateway_state() / absorb_gateway_state().
+# NetworkTopologyRuntime via absorb_gateway_state().
 NETWORK_TOPOLOGY_RUNTIME_INTEGRATED: str = "GATEWAY_NATS_ADAPTER::NETWORK_TOPOLOGY_RUNTIME_INTEGRATED_V1"
 
 # PR-509: Capability + Network Runtime Assimilation integration sentinel.

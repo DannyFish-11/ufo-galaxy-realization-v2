@@ -74,7 +74,6 @@ declarations.  This module resolves that risk by providing:
 
     mainline_convergence_registry: MainlineConvergenceRegistry
     get_mainline_convergence_registry() -> MainlineConvergenceRegistry
-    reset_mainline_convergence_registry() -> None   # test helper
 
 **Constraints**
 ---------------
@@ -368,11 +367,6 @@ class MainlineMetadataFrame:
         )
 
     @property
-    def is_mainline(self) -> bool:
-        """``True`` when this frame carries the canonical authority role."""
-        return self.authority_role == OPENCLAWD_AUTHORITY_ROLE
-
-    @property
     def covered_fields(self) -> List[str]:
         """Return names of non-``None`` canonical fields in this frame."""
         return [f for f in CANONICAL_METADATA_FIELDS if getattr(self, f) is not None]
@@ -474,24 +468,6 @@ class MainlineExecutionTrace:
     def is_open(self) -> bool:
         """``True`` while the trace has not been closed yet."""
         return self.completed_at is None
-
-    @property
-    def visits_openclawd(self) -> bool:
-        """``True`` when the trace passed through the OpenClawd authority stage."""
-        return MainlineChainStage.OPENCLAWD_AUTHORITY.value in self.stages_visited
-
-    @property
-    def visits_capability_dispatch(self) -> bool:
-        """``True`` when capability dispatch was used."""
-        return MainlineChainStage.CAPABILITY_DISPATCH.value in self.stages_visited
-
-    @property
-    def visits_knowledge(self) -> bool:
-        """``True`` when any knowledge-core stage was visited."""
-        return (
-            MainlineChainStage.KNOWLEDGE_RECALL.value in self.stages_visited
-            or MainlineChainStage.KNOWLEDGE_WRITEBACK.value in self.stages_visited
-        )
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable representation."""
@@ -880,63 +856,6 @@ class MainlineConvergenceRegistry:
             )
 
     # ------------------------------------------------------------------
-    # record_from_response
-    # ------------------------------------------------------------------
-
-    def record_from_response(self, response: Dict[str, Any]) -> Optional[MainlineExecutionTrace]:
-        """Extract and record a trace from an OpenClawd response dict.
-
-        Convenience method — builds a :class:`MainlineExecutionTrace` from
-        the ``metadata`` sub-dict of a typical ``OpenClawd.process()``
-        response.  Returns the recorded trace (or ``None`` if the response
-        is empty/malformed).
-
-        Parameters
-        ----------
-        response:
-            A dict as returned by ``OpenClawd.process()``.
-
-        Returns
-        -------
-        MainlineExecutionTrace or None
-        """
-        if not isinstance(response, dict):
-            return None
-
-        meta: Dict[str, Any] = response.get("metadata") or {}
-        frame = normalize_cross_subsystem_metadata(meta)
-
-        trace = build_mainline_trace(
-            trace_id=frame.trace_id,
-            session_id=frame.session_id,
-            task_id=frame.task_id,
-            execution_path=frame.execution_path,
-            authority_role=frame.authority_role,
-            path_class=(
-                MainlinePathClass(frame.path_class)
-                if frame.path_class in {p.value for p in MainlinePathClass}
-                else MainlinePathClass.MAINLINE
-            ),
-            capability_source=frame.capability_source,
-            knowledge_source=frame.knowledge_source,
-            resource_type=frame.resource_type,
-            entry_stage=MainlineChainStage.OPENCLAWD_AUTHORITY,
-        )
-        trace.success = bool(response.get("success", True))
-        trace.close(success=trace.success)
-
-        # Stamp mainline_convergence in the response so callers can see it
-        response["mainline_convergence"] = {
-            "trace_id": trace.trace_id,
-            "path_class": trace.path_class,
-            "stages_visited": list(trace.stages_visited),
-            "authority_role": trace.authority_role,
-        }
-
-        self.record(trace)
-        return trace
-
-    # ------------------------------------------------------------------
     # lookup
     # ------------------------------------------------------------------
 
@@ -956,16 +875,6 @@ class MainlineConvergenceRegistry:
         """Return a shallow copy of all recorded traces (oldest first)."""
         with self._lock:
             return list(self._traces)
-
-    # ------------------------------------------------------------------
-    # list_by_path_class
-    # ------------------------------------------------------------------
-
-    def list_by_path_class(self, path_class: MainlinePathClass) -> List[MainlineExecutionTrace]:
-        """Return traces whose ``path_class`` matches *path_class*."""
-        target = path_class.value
-        with self._lock:
-            return [t for t in self._traces if t.path_class == target]
 
     # ------------------------------------------------------------------
     # snapshot
@@ -1006,37 +915,6 @@ class MainlineConvergenceRegistry:
         )
 
     # ------------------------------------------------------------------
-    # assert_mainline_dominant
-    # ------------------------------------------------------------------
-
-    def assert_mainline_dominant(self, min_ratio: float = 0.5) -> bool:
-        """Return ``True`` when mainline traces dominate.
-
-        Parameters
-        ----------
-        min_ratio:
-            Minimum fraction of total traces that must be classified as
-            ``MAINLINE`` for the check to pass.  Defaults to ``0.5``.
-
-        Returns
-        -------
-        bool
-            ``True`` when the mainline fraction ≥ *min_ratio*.
-        """
-        snap = self.snapshot()
-        if snap.total_traces == 0:
-            return True  # vacuously true — no legacy paths recorded
-        ratio = snap.mainline_count / snap.total_traces
-        ok = ratio >= min_ratio
-        if not ok:
-            logger.warning(
-                "MainlineConvergenceRegistry.assert_mainline_dominant FAILED: " "mainline_ratio=%.2f < min_ratio=%.2f",
-                ratio,
-                min_ratio,
-            )
-        return ok
-
-    # ------------------------------------------------------------------
     # reset (test helper)
     # ------------------------------------------------------------------
 
@@ -1070,84 +948,3 @@ def get_mainline_convergence_registry() -> MainlineConvergenceRegistry:
     time; subsequent calls return the same object.
     """
     return mainline_convergence_registry
-
-
-def reset_mainline_convergence_registry() -> None:
-    """Reset the module-level singleton (test helper).
-
-    Clears all recorded traces and resets counters.  Do **not** call this in
-    production code.
-    """
-    mainline_convergence_registry.reset()
-    logger.debug("MainlineConvergenceRegistry reset (test helper invoked)")
-
-
-# ---------------------------------------------------------------------------
-# record_mainline_execution — thin convenience wrapper
-# ---------------------------------------------------------------------------
-
-
-def record_mainline_execution(
-    *,
-    trace_id: Optional[str] = None,
-    session_id: Optional[str] = None,
-    task_id: Optional[str] = None,
-    device_id: Optional[str] = None,
-    stages: Optional[List[MainlineChainStage]] = None,
-    execution_path: Optional[str] = None,
-    path_class: Optional[MainlinePathClass] = None,
-    authority_role: Optional[str] = None,
-    capability_source: Optional[str] = None,
-    knowledge_source: Optional[str] = None,
-    resource_type: Optional[str] = None,
-    success: bool = True,
-    notes: Optional[List[str]] = None,
-) -> MainlineExecutionTrace:
-    """Build, close, and record a :class:`MainlineExecutionTrace` in one call.
-
-    Convenience function for callers that want to log a completed execution
-    without manually managing a trace object.  The trace is immediately
-    recorded in the module-level registry.
-
-    Parameters
-    ----------
-    trace_id … resource_type:
-        As per :func:`build_mainline_trace`.
-    success:
-        Whether the execution was successful.
-    notes:
-        Optional free-form diagnostic notes.
-
-    Returns
-    -------
-    MainlineExecutionTrace
-        The recorded trace.
-    """
-    _entry = MainlineChainStage.OPENCLAWD_AUTHORITY
-    if stages:
-        _entry = stages[0]
-
-    trace = build_mainline_trace(
-        trace_id=trace_id,
-        session_id=session_id,
-        task_id=task_id,
-        device_id=device_id,
-        entry_stage=_entry,
-        execution_path=execution_path,
-        path_class=path_class,
-        authority_role=authority_role,
-        capability_source=capability_source,
-        knowledge_source=knowledge_source,
-        resource_type=resource_type,
-    )
-
-    if stages:
-        for s in stages[1:]:
-            trace.add_stage(s)
-
-    if notes:
-        trace.notes.extend(notes)
-
-    trace.close(success=success)
-    get_mainline_convergence_registry().record(trace)
-    return trace

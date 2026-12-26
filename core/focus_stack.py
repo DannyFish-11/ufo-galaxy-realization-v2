@@ -191,10 +191,6 @@ class FocusStack:
         logger.debug("新焦点入栈: %s(栈深 %d)", focus.topic[:30], len(self._stack))
         return {"action": "opened", "topic": focus.topic, "reason": "new_topic"}
 
-    def drop_current(self) -> Optional[Focus]:
-        """显式结束当前焦点,上一个自动恢复为当前。"""
-        return self._stack.pop() if self._stack else None
-
     def clear(self) -> None:
         self._stack.clear()
 

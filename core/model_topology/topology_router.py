@@ -324,21 +324,3 @@ class TopologyRouter:
         )
         logger.info("TopologyRouter.route: %r", plan)
         return plan
-
-    # ------------------------------------------------------------------
-    # Convenience
-    # ------------------------------------------------------------------
-
-    def route_all_phases(self, domain: RuntimeDomain = RuntimeDomain.LOCAL) -> Dict[str, TopologyRoutePlan]:
-        """Produce plans for all three public tri-state phases.
-
-        Returns a mapping of ``phase.value → TopologyRoutePlan``.
-        """
-        return {
-            phase.value: self.route(phase, domain)
-            for phase in (
-                TriStatePhase.SILENT,
-                TriStatePhase.LIMINAL,
-                TriStatePhase.MANIFEST,
-            )
-        }

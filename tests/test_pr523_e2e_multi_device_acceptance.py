@@ -46,12 +46,10 @@ Test groups
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 import sys
 import unittest
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -59,6 +57,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _entry_record(**kw):
+    from core.multi_device_control_integrity import EntryUnificationKind, EntryUnificationRecord
+
+    return EntryUnificationRecord(is_canonical=kw.get("entry_kind") == EntryUnificationKind.CANONICAL, **kw)
 
 
 def _run(coro):
@@ -282,10 +286,9 @@ class TestC_S1_LocalExecution(unittest.TestCase):
         """C1. EntryUnificationRecord can represent a local (canonical) entry."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        record = build_entry_unification_record(
+        record = _entry_record(
             task_id="local-task-001",
             source_device_id="device-A",
             entry_kind=EntryUnificationKind.CANONICAL,
@@ -367,12 +370,11 @@ class TestC_S1_LocalExecution(unittest.TestCase):
         _reset_integrity_runtime()
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
-        record = build_entry_unification_record(
+        record = _entry_record(
             task_id="local-task-002",
             source_device_id="device-A",
             entry_kind=EntryUnificationKind.CANONICAL,
@@ -396,10 +398,9 @@ class TestD_S2_CrossDeviceDispatch(unittest.TestCase):
         """D1. Cross-device entry through canonical path is marked CANONICAL."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        record = build_entry_unification_record(
+        record = _entry_record(
             task_id="xdev-task-001",
             source_device_id="device-A",
             entry_kind=EntryUnificationKind.CANONICAL,
@@ -878,10 +879,9 @@ class TestH_S6_DegradedParticipation(unittest.TestCase):
         """H8. Legacy entry path is clearly marked in EntryUnificationRecord."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        record = build_entry_unification_record(
+        record = _entry_record(
             task_id="legacy-task-001",
             source_device_id="device-A",
             entry_kind=EntryUnificationKind.LEGACY_COORDINATOR_BYPASS,
@@ -1053,20 +1053,20 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         _reset_integrity_runtime()
 
     def test_K1_build_integrity_snapshot_returns_snapshot(self):
-        """K1. build_integrity_snapshot() returns a MultiDeviceIntegritySnapshot."""
+        """K1. get_multi_device_integrity_runtime().snapshot() returns a MultiDeviceIntegritySnapshot."""
         from core.multi_device_control_integrity import (
             MultiDeviceIntegritySnapshot,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
         )
 
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertIsInstance(snap, MultiDeviceIntegritySnapshot)
 
     def test_K2_integrity_snapshot_to_dict_serialisable(self):
         """K2. MultiDeviceIntegritySnapshot.to_dict() is serialisable."""
-        from core.multi_device_control_integrity import build_integrity_snapshot
+        from core.multi_device_control_integrity import get_multi_device_integrity_runtime
 
-        d = build_integrity_snapshot().to_dict()
+        d = get_multi_device_integrity_runtime().snapshot().to_dict()
         self.assertIsInstance(d, dict)
         self.assertIn("authority", d)
 
@@ -1074,19 +1074,18 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         """K3. Integrity snapshot reflects recorded entry events."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
-        record = build_entry_unification_record(
+        record = _entry_record(
             task_id="audit-task-001",
             source_device_id="device-A",
             entry_kind=EntryUnificationKind.CANONICAL,
             entry_point="test_operator_audit",
         )
         record_integrity_event(entry_record=record)
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertGreater(snap.canonical_entry_count + snap.legacy_entry_count, 0)
 
     def test_K4_snapshot_reflects_dispatch_events(self):
@@ -1094,7 +1093,7 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         from core.multi_device_control_integrity import (
             DispatchPathKind,
             build_dispatch_authority_record,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
@@ -1105,7 +1104,7 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
             target_device_ids=["device-B"],
         )
         record_integrity_event(dispatch_record=record)
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertGreater(snap.canonical_dispatch_count + snap.legacy_dispatch_count, 0)
 
     def test_K5_snapshot_reflects_control_events(self):
@@ -1113,7 +1112,7 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         from core.multi_device_control_integrity import (
             ControlSemanticKind,
             build_control_semantic_record,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
@@ -1124,13 +1123,13 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
             control_kind=ControlSemanticKind.REMOTE_DISPATCH,
         )
         record_integrity_event(control_record=record)
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertGreater(len(snap.recent_control_semantic_records), 0)
 
     def test_K6_snapshot_reflects_result_events(self):
         """K6. Integrity snapshot reflects recorded result surface events."""
         from core.multi_device_control_integrity import (
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
             build_result_surface_record,
             record_integrity_event,
         )
@@ -1144,14 +1143,14 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
             operator_surface_updated=True,
         )
         record_integrity_event(result_record=record)
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertGreater(len(snap.recent_result_surface_records), 0)
 
     def test_K7_snapshot_recent_records_list(self):
         """K7. Integrity snapshot recent_entry_records is a list."""
-        from core.multi_device_control_integrity import build_integrity_snapshot
+        from core.multi_device_control_integrity import get_multi_device_integrity_runtime
 
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertIsInstance(snap.recent_entry_records, list)
 
     def test_K8_open_gaps_accessible_from_runtime(self):
@@ -1167,7 +1166,6 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         """K9. Integrity runtime event counters are cumulative across multiple records."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
@@ -1175,7 +1173,7 @@ class TestK_OperatorAuditVisibility(unittest.TestCase):
         rt = get_multi_device_integrity_runtime()
         before = rt.snapshot().canonical_entry_count + rt.snapshot().legacy_entry_count
         for i in range(3):
-            rec = build_entry_unification_record(
+            rec = _entry_record(
                 task_id=f"cumulative-task-{i}",
                 source_device_id="device-A",
                 entry_kind=EntryUnificationKind.CANONICAL,

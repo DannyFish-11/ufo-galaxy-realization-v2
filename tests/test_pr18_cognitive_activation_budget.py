@@ -82,8 +82,8 @@ Group H — Backward compatibility
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -255,13 +255,6 @@ class TestActivationBudgetDerivation:
 
     def test_b11_is_narrow_is_moderate_is_broad_helpers(self):
         """B11. ActivationBudget.is_narrow() / is_moderate() / is_broad() work."""
-        from core.cognitive.cognitive_activation_budget import (
-            BREADTH_MODE_BROAD,
-            BREADTH_MODE_MODERATE,
-            BREADTH_MODE_NARROW,
-            ActivationBudget,
-            derive_activation_budget,
-        )
 
         narrow_b = _make_budget("passive", 0.2)
         moderate_b = _make_budget("liminal", 0.6)
@@ -397,130 +390,6 @@ class TestPlannerBreadthGuidance:
 # ────────────────────── Group D — Candidate narrowing ───────────────────────
 
 
-class TestCandidateNarrowing:
-    """Group D — apply_candidate_narrowing()."""
-
-    def _candidates(self, n: int) -> List[str]:
-        return [f"node_{i}" for i in range(n)]
-
-    def test_d01_none_budget_returns_all(self):
-        """D01. apply_candidate_narrowing with None budget returns all candidates."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        candidates = self._candidates(10)
-        result, diag = apply_candidate_narrowing(candidates, None)
-        assert result == candidates
-        assert diag["budget_narrowing_applied"] is False
-        assert diag["output_count"] == 10
-
-    def test_d02_fallback_budget_returns_all(self):
-        """D02. apply_candidate_narrowing with fallback budget returns all."""
-        from core.cognitive.cognitive_activation_budget import (
-            FALLBACK_ACTIVATION_BUDGET,
-            apply_candidate_narrowing,
-        )
-
-        candidates = self._candidates(8)
-        result, diag = apply_candidate_narrowing(candidates, FALLBACK_ACTIVATION_BUDGET)
-        assert result == candidates
-        assert diag["budget_narrowing_applied"] is False
-
-    def test_d03_passive_budget_narrows_to_5(self):
-        """D03. Passive budget narrows candidates to max_candidate_nodes=5."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("passive", 0.2)
-        candidates = self._candidates(12)
-        result, diag = apply_candidate_narrowing(candidates, budget)
-        assert len(result) == 5
-        assert diag["budget_narrowing_applied"] is True
-        assert diag["output_count"] == 5
-
-    def test_d04_liminal_budget_narrows_to_10(self):
-        """D04. Liminal budget narrows candidates to max_candidate_nodes=10."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("liminal", 0.6)
-        candidates = self._candidates(15)
-        result, diag = apply_candidate_narrowing(candidates, budget)
-        assert len(result) == 10
-        assert diag["budget_narrowing_applied"] is True
-
-    def test_d05_manifest_budget_does_not_narrow(self):
-        """D05. Manifest budget does not narrow candidates (max=9999)."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("manifest", 1.0)
-        candidates = self._candidates(50)
-        result, diag = apply_candidate_narrowing(candidates, budget)
-        assert len(result) == 50
-        assert diag["budget_narrowing_applied"] is False
-
-    def test_d06_governance_filter_applied_first(self):
-        """D06. governance_allowed filter is applied before budget narrowing."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("liminal", 0.6)  # max=10
-        candidates = [f"node_{i}" for i in range(20)]
-        gov_allowed = {f"node_{i}" for i in range(7)}  # only 7 allowed
-        result, diag = apply_candidate_narrowing(candidates, budget, governance_allowed=gov_allowed)
-        # After governance filter: 7 nodes; budget max=10, so no further narrowing
-        assert len(result) == 7
-        assert all(n in gov_allowed for n in result)
-        assert diag["governance_filter_applied"] is True
-
-    def test_d07_budget_never_readmits_governance_excluded(self):
-        """D07. Budget narrowing never re-admits nodes excluded by governance filter."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("manifest", 1.0)  # broad — no narrowing
-        candidates = ["node_a", "node_b", "node_c", "node_d"]
-        gov_allowed = {"node_a", "node_b"}
-        result, _ = apply_candidate_narrowing(candidates, budget, governance_allowed=gov_allowed)
-        # Only governance-allowed nodes appear
-        assert set(result) == {"node_a", "node_b"}
-        assert "node_c" not in result
-        assert "node_d" not in result
-
-    def test_d08_already_within_budget_not_narrowed(self):
-        """D08. Candidates already within budget limit are not narrowed further."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("passive", 0.2)  # max=5
-        candidates = self._candidates(3)  # only 3 — already within limit
-        result, diag = apply_candidate_narrowing(candidates, budget)
-        assert result == candidates
-        assert diag["budget_narrowing_applied"] is False
-        assert diag["narrowed_by"] == "within_budget"
-
-    def test_d09_diagnostics_keys(self):
-        """D09. Diagnostics dict contains expected keys and correct output_count."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("passive", 0.2)
-        candidates = self._candidates(8)
-        result, diag = apply_candidate_narrowing(candidates, budget)
-        expected_keys = {
-            "input_count",
-            "governance_filter_applied",
-            "budget_narrowing_applied",
-            "narrowed_by",
-            "output_count",
-        }
-        assert expected_keys.issubset(set(diag.keys()))
-        assert diag["input_count"] == 8
-        assert diag["output_count"] == len(result)
-
-    def test_d10_empty_input(self):
-        """D10. apply_candidate_narrowing with empty input returns empty list."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        budget = _make_budget("manifest", 1.0)
-        result, diag = apply_candidate_narrowing([], budget)
-        assert result == []
-        assert diag["output_count"] == 0
-
-
 # ──────────────── Group E — Planner strategy with budget ────────────────────
 
 
@@ -639,8 +508,7 @@ class TestKernelWiring:
         """F04. ExecutionPlanner.execute() accepts activation_budget kwarg."""
         import inspect
 
-        from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
-        from core.agent.intent_router import IntentResult
+        from core.agent.execution_planner import ExecutionPlanner
 
         sig = inspect.signature(ExecutionPlanner.execute)
         assert "activation_budget" in sig.parameters
@@ -752,7 +620,6 @@ class TestBackwardCompatibility:
 
     def test_h01_execute_without_activation_budget_works(self):
         """H01. execute(plan) without activation_budget still works."""
-        import asyncio
 
         from core.agent.execution_planner import ExecutionPlan, ExecutionPlanner
         from core.agent.intent_router import IntentResult
@@ -803,13 +670,3 @@ class TestBackwardCompatibility:
         for bad_input in [42, "string", object(), {"key": "value"}]:
             guidance = get_planner_breadth_guidance(bad_input)
             assert isinstance(guidance.breadth_mode, str)
-
-    def test_h05_apply_candidate_narrowing_never_raises(self):
-        """H05. apply_candidate_narrowing never raises — returns all candidates on error."""
-        from core.cognitive.cognitive_activation_budget import apply_candidate_narrowing
-
-        candidates = ["a", "b", "c"]
-        # Bad budget (not None but missing attributes)
-        result, diag = apply_candidate_narrowing(candidates, "bad_budget")
-        assert isinstance(result, list)
-        assert isinstance(diag, dict)

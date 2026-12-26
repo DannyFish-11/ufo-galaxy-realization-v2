@@ -42,7 +42,6 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from core.config_schema import (
-    VALID_ANDROID_INFERENCE_MODES,
     VALID_NATIVE_MM_POLICIES,
     VALID_PROVIDERS,
     ConfigDefaults,
@@ -191,112 +190,6 @@ class ConfigService:
             logger.info("Secret removed: %s", key)
         return removed
 
-    def set_provider_api_key(self, provider: str, api_key: str) -> None:
-        """
-        Store the API key for *provider* in ``runtime/secrets.env``.
-
-        Parameters
-        ----------
-        provider:
-            One of ``VALID_PROVIDERS`` (e.g. ``"openai"``).
-        api_key:
-            The provider's API key.
-        """
-        provider = provider.lower().strip()
-        if provider not in VALID_PROVIDERS:
-            raise ValueError(f"Unknown provider '{provider}'. " f"Valid providers: {sorted(VALID_PROVIDERS)}")
-        env_key = _PROVIDER_KEY_MAP.get(provider)
-        if not env_key:
-            raise ValueError(f"No API key mapping defined for provider '{provider}'.")
-        self.set_secret(env_key, api_key)
-
-    def set_oneapi(self, base_url: str, api_key: str) -> None:
-        """
-        Configure the OneAPI aggregator (lower-horizon position).
-
-        Writes:
-        - ``providers.oneapi.base_url`` → ``runtime/config.json``
-        - ``ONEAPI_API_KEY`` → ``runtime/secrets.env``
-
-        Also enables the ``oneapi`` provider in ``runtime/config.json``.
-
-        Parameters
-        ----------
-        base_url:
-            HTTP(S) URL of the OneAPI endpoint.
-        api_key:
-            OneAPI API key.
-        """
-        if not base_url or not base_url.strip():
-            raise ValueError("OneAPI base_url must be non-empty.")
-        # Write non-secret config
-        config = self._store.read_config()
-        providers = config.get("providers", {})
-        if not isinstance(providers, dict):
-            providers = {}
-        if "oneapi" not in providers:
-            providers["oneapi"] = {}
-        providers["oneapi"]["base_url"] = base_url.strip()
-        providers["oneapi"]["enabled"] = True
-        config["providers"] = providers
-        self._store.write_config(config)
-        # Write secret
-        self.set_secret("ONEAPI_API_KEY", api_key)
-        logger.info("OneAPI configured: base_url=%s", base_url)
-
-    # ------------------------------------------------------------------
-    # Non-secret config writes
-    # ------------------------------------------------------------------
-
-    def set_toggle(self, provider: str, enabled: bool) -> None:
-        """
-        Enable or disable a *provider* in ``runtime/config.json``.
-
-        Parameters
-        ----------
-        provider:
-            One of ``VALID_PROVIDERS``.
-        enabled:
-            ``True`` to enable, ``False`` to disable.
-        """
-        provider = provider.lower().strip()
-        if provider not in VALID_PROVIDERS:
-            raise ValueError(f"Unknown provider '{provider}'. " f"Valid providers: {sorted(VALID_PROVIDERS)}")
-        config = self._store.read_config()
-        providers = config.get("providers", {})
-        if not isinstance(providers, dict):
-            providers = {}
-        if provider not in providers:
-            providers[provider] = {}
-        providers[provider]["enabled"] = bool(enabled)
-        config["providers"] = providers
-        self._store.write_config(config)
-        logger.info("Provider toggle: %s → %s", provider, enabled)
-
-    def set_native_mm_policy(self, mode: str) -> None:
-        """
-        Set the native multimodal routing policy in ``runtime/config.json``.
-
-        Parameters
-        ----------
-        mode:
-            One of ``VALID_NATIVE_MM_POLICIES``:
-            ``"strict"`` | ``"prefer"`` | ``"allow_fallback"``.
-        """
-        mode = mode.strip()
-        if mode not in VALID_NATIVE_MM_POLICIES:
-            raise ValueError(
-                f"Invalid native_multimodal_policy '{mode}'. " f"Valid values: {sorted(VALID_NATIVE_MM_POLICIES)}"
-            )
-        config = self._store.read_config()
-        routing = config.get("routing", {})
-        if not isinstance(routing, dict):
-            routing = {}
-        routing["native_multimodal_policy"] = mode
-        config["routing"] = routing
-        self._store.write_config(config)
-        logger.info("native_multimodal_policy → %s", mode)
-
     # ------------------------------------------------------------------
     # Network / endpoint URL writes
     # ------------------------------------------------------------------
@@ -308,35 +201,6 @@ class ConfigService:
         "ats_url": "network.ats_url",
         "webrtc_stun_url": "network.webrtc_stun_url",
     }
-
-    def set_network_url(self, url_key: str, url_value: str) -> None:
-        """
-        Set a network endpoint URL in ``runtime/config.json``.
-
-        URL values are **not** treated as secrets — they contain no credentials.
-        If you need to embed credentials in a URL, use ``set_secret`` instead.
-
-        Parameters
-        ----------
-        url_key:
-            One of ``"gateway_url"``, ``"android_gateway_url"``,
-            ``"nats_url"``, ``"ats_url"``, ``"webrtc_stun_url"``.
-        url_value:
-            The URL string.  Must be non-empty.
-        """
-        url_key = url_key.strip()
-        if url_key not in self._NETWORK_URL_KEYS:
-            raise ValueError(f"Unknown network URL key '{url_key}'. " f"Valid keys: {sorted(self._NETWORK_URL_KEYS)}")
-        if not url_value or not url_value.strip():
-            raise ValueError(f"URL value for '{url_key}' must be non-empty.")
-        config = self._store.read_config()
-        network = config.get("network", {})
-        if not isinstance(network, dict):
-            network = {}
-        network[url_key] = url_value.strip()
-        config["network"] = network
-        self._store.write_config(config)
-        logger.info("Network URL set: %s → %s", url_key, url_value.strip())
 
     def get_network_url(self, url_key: str) -> str:
         """
@@ -358,37 +222,6 @@ class ConfigService:
         if not isinstance(network, dict):
             return ""
         return str(network.get(url_key, ""))
-
-    # ------------------------------------------------------------------
-    # Android inference mode writes
-    # ------------------------------------------------------------------
-
-    def set_android_inference_mode(self, mode: str) -> None:
-        """
-        Set the Android inference mode in ``runtime/config.json``.
-
-        This controls whether planning/grounding inference is performed on the
-        Android device (requires llama.cpp/NCNN) or delegated to the V2 center.
-
-        Parameters
-        ----------
-        mode:
-            One of ``VALID_ANDROID_INFERENCE_MODES``:
-            ``"center"`` | ``"local"`` | ``"hybrid"``.
-        """
-        mode = mode.strip()
-        if mode not in VALID_ANDROID_INFERENCE_MODES:
-            raise ValueError(
-                f"Invalid android inference mode '{mode}'. " f"Valid values: {sorted(VALID_ANDROID_INFERENCE_MODES)}"
-            )
-        config = self._store.read_config()
-        android = config.get("android", {})
-        if not isinstance(android, dict):
-            android = {}
-        android["inference_mode"] = mode
-        config["android"] = android
-        self._store.write_config(config)
-        logger.info("android.inference_mode → %s", mode)
 
     # ------------------------------------------------------------------
     # Validation
@@ -471,17 +304,13 @@ class ConfigService:
         android_gateway_url = network_cfg.get("android_gateway_url", "")
         if not gateway_url:
             result.warnings.append(
-                "network.gateway_url is not set — cross-device gateway will "
-                "use the default local address.  Set via status board or "
-                "ConfigService.set_network_url('gateway_url', ...)."
+                "network.gateway_url is not set — cross-device gateway will " "use the default local address."
             )
         # Only warn about android_gateway_url if gateway_url is also absent,
         # since Android falls back to gateway_url when android_gateway_url is blank.
         if not android_gateway_url and not gateway_url:
             result.warnings.append(
-                "network.android_gateway_url is not set — Android devices will "
-                "use the default gateway URL.  Set via status board or "
-                "ConfigService.set_network_url('android_gateway_url', ...)."
+                "network.android_gateway_url is not set — Android devices will " "use the default gateway URL."
             )
 
         # ── Summary ──────────────────────────────────────────────────

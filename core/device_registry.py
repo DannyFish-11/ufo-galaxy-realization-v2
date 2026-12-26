@@ -23,7 +23,7 @@ responsibilities are:
    snapshot or projection cache, *not* as a canonical source of device truth.
    Devices restored from disk are always loaded in the OFFLINE state and must
    re-register through UDM to obtain authoritative online status.
-4. **Discovery helpers** — ``discover()`` / ``negotiate_capability()`` /
+4. **Discovery helpers** — ``discover()`` /
    ``get_devices_by_group()`` / ``get_devices_by_tag()`` operate as
    compatibility utilities that query the local index.
 5. **Projection bridge** — ``project_to_contract(device_id)`` normalises a
@@ -583,159 +583,9 @@ class DeviceRegistry:
         """设备心跳"""
         return await self.update_status(device_id, heartbeat=True)
 
-    async def check_offline_devices(self, timeout: float = 60.0):
-        """Mark timed-out devices as OFFLINE in the local compatibility cache.
-
-        Local-cache-only operation (PR-4)
-        ----------------------------------
-        This method updates the local cache status only.  Authoritative
-        online/offline state is managed by ``UnifiedDeviceManager`` via its
-        own heartbeat-timeout mechanism (``check_heartbeat_timeouts``).
-        Callers should not rely solely on this method for canonical device
-        liveness decisions.
-        """
-        now = time.time()
-
-        # 先快照成 list:循环内 await self._emit_event(...) 会让出事件循环,期间并发的
-        # register()/unregister() 可能改动 self.devices → "dictionary changed size during
-        # iteration"。设备对象仍是同一引用,状态改写照样落到真实对象上。
-        for device in list(self.devices.values()):
-            if device.status == DeviceStatus.ONLINE:
-                if now - device.last_heartbeat > timeout:
-                    device.apply_status(DeviceStatus.OFFLINE)
-                    await self._emit_event("offline", device)
-                    logger.warning("DeviceRegistry: local cache marks device offline: %s", device.device_id)
-                    # Wire heartbeat-miss lifecycle event into multi-device runtime harness.
-                    try:
-                        from core.multi_device_runtime_harness import (
-                            DeviceHealthEvent,
-                            on_device_health_changed,
-                            on_participant_readiness_changed,
-                        )
-
-                        on_device_health_changed(
-                            DeviceHealthEvent(
-                                device_id=device.device_id,
-                                health_score=0.0,
-                                is_reachable=False,
-                                event_type="heartbeat_miss",
-                            )
-                        )
-                        on_participant_readiness_changed(device.device_id, "lost", reason="heartbeat_miss")
-                    except Exception as _harn_exc:
-                        logger.debug(
-                            "DeviceRegistry.check_offline_devices: harness notification failed — %s",
-                            _harn_exc,
-                        )
-                    # PR-B: Suspend active mesh sessions for the lost device so the
-                    # MeshSessionLifecycleCoordinator reflects the heartbeat-miss.
-                    try:
-                        from core.mesh.mesh_session_lifecycle import (
-                            get_lifecycle_coordinator,
-                            suspend_durable_session,
-                        )
-
-                        _coord = get_lifecycle_coordinator()
-                        _session_ids = _coord.find_sessions_for_device(device.device_id)
-                        for _sid in _session_ids:
-                            suspend_durable_session(
-                                _sid,
-                                reason=f"heartbeat_miss:{device.device_id}",
-                            )
-                            logger.info(
-                                "DeviceRegistry: mesh session suspended for offline device: "
-                                "device_id=%s session_id=%s",
-                                device.device_id,
-                                _sid,
-                            )
-                    except Exception as _mesh_exc:
-                        logger.debug(
-                            "DeviceRegistry.check_offline_devices: mesh session suspend non-fatal — %s",
-                            _mesh_exc,
-                        )
-                    # V2 lifecycle mainline: detach attached session in
-                    # AttachedSessionRegistry so the registry reflects heartbeat-miss.
-                    try:
-                        from core.attached_runtime_session_registry import (
-                            InvalidationReason,
-                            detach_session,
-                            lookup_session_by_device,
-                        )
-
-                        _entry = lookup_session_by_device(device.device_id)
-                        if _entry is not None:
-                            detach_session(
-                                _entry,
-                                reason=InvalidationReason.disconnected,
-                                metadata={"detach_source": "heartbeat_miss"},
-                            )
-                            logger.info(
-                                "DeviceRegistry: attached session detached on heartbeat-miss: "
-                                "device_id=%s runtime_session_id=%s",
-                                device.device_id,
-                                _entry.runtime_session_id,
-                            )
-                    except Exception as _asr_exc:
-                        logger.debug(
-                            "DeviceRegistry.check_offline_devices: attached session detach non-fatal — %s",
-                            _asr_exc,
-                        )
-
     # ========================================================================
     # 能力协商
     # ========================================================================
-
-    def negotiate_capability(
-        self,
-        capability: str,
-        device_id: str = None,
-        prefer_online: bool = True,
-    ) -> Optional[Device]:
-        """
-        协商设备能力
-
-        找到具有指定能力的最佳设备
-
-        Args:
-            capability: 能力名称
-            device_id: 指定设备 ID (可选)
-            prefer_online: 优先在线设备
-
-        Returns:
-            设备对象
-        """
-        # 如果指定了设备
-        if device_id:
-            device = self.devices.get(device_id)
-            if device and device.is_capability_available(capability):
-                return device
-            return None
-
-        # 从能力索引查找
-        device_ids = self.capability_index.get(capability, [])
-
-        candidates = []
-        for did in device_ids:
-            device = self.devices.get(did)
-            if device and device.is_capability_available(capability):
-                candidates.append(device)
-
-        if not candidates:
-            return None
-
-        # 优先在线设备
-        if prefer_online:
-            online = [d for d in candidates if d.is_online()]
-            if online:
-                candidates = online
-
-        # 选择成功率最高的设备
-        candidates.sort(
-            key=lambda d: d.successful_commands / max(d.total_commands, 1),
-            reverse=True,
-        )
-
-        return candidates[0]
 
     def get_available_capabilities(self) -> List[str]:
         """获取所有可用能力"""

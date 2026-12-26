@@ -42,7 +42,6 @@ Usage::
         modality=SourceModality.VIDEO,
         display_name="Remote WebRTC Camera",
     )
-    registry.update_quality(webrtc_id, quality_score=0.85, latency_ms=45.0)
     registry.mark_active(webrtc_id)
 
     # Get a diagnostics-safe snapshot
@@ -426,27 +425,6 @@ class PerceptionSourceRegistry:
             record.last_seen_at = time.time()
 
     # ------------------------------------------------------------------
-    # Quality / latency
-    # ------------------------------------------------------------------
-
-    def update_quality(
-        self,
-        source_id: str,
-        *,
-        quality_score: Optional[float] = None,
-        latency_ms: Optional[float] = None,
-    ) -> None:
-        """Update quality and/or latency metrics for a source."""
-        record = self._sources.get(source_id)
-        if record is None:
-            return
-        if quality_score is not None:
-            record.quality_score = max(0.0, min(1.0, quality_score))
-        if latency_ms is not None:
-            record.latency_ms = latency_ms
-        record.last_seen_at = time.time()
-
-    # ------------------------------------------------------------------
     # Primary source selection
     # ------------------------------------------------------------------
 
@@ -572,14 +550,6 @@ class PerceptionSourceRegistry:
         """Return all records with the given ``modality`` (including MULTI)."""
         compatible = {modality, SourceModality.MULTI}
         return [r for r in self._sources.values() if r.modality in compatible]
-
-    def degraded_sources(self) -> List[PerceptionSourceRecord]:
-        """Return sources whose health is DEGRADED or UNAVAILABLE."""
-        return [
-            r
-            for r in self._sources.values()
-            if r.health in (SourceHealthStatus.DEGRADED, SourceHealthStatus.UNAVAILABLE)
-        ]
 
     # ------------------------------------------------------------------
     # Snapshot / diagnostics

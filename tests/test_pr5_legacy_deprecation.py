@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-import warnings
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -323,11 +322,6 @@ class TestNode81DeprecationWarnings:
 
 
 # ===========================================================================
-# C) Node_50 — DeprecationWarning on instantiation
-# ===========================================================================
-
-
-# ===========================================================================
 # D) core/constellation_runtime — warn_legacy_path() + LEGACY_ORCHESTRATOR_PATHS
 # ===========================================================================
 
@@ -335,114 +329,9 @@ class TestNode81DeprecationWarnings:
 class TestConstellationRuntimeGuardrails:
     """ConstellationRuntime must expose the warn_legacy_path() guardrail helper."""
 
-    def test_warn_legacy_path_is_exported(self):
-        """warn_legacy_path must be importable from core.constellation_runtime."""
-        from core.constellation_runtime import warn_legacy_path
-
-        assert callable(warn_legacy_path)
-
     def test_legacy_orchestrator_paths_constant_exists(self):
         """LEGACY_ORCHESTRATOR_PATHS must be a non-empty frozenset."""
         from core.constellation_runtime import LEGACY_ORCHESTRATOR_PATHS
 
         assert isinstance(LEGACY_ORCHESTRATOR_PATHS, frozenset)
         assert len(LEGACY_ORCHESTRATOR_PATHS) > 0
-
-    def test_warn_legacy_path_logs_structured_warning(self, caplog):
-        """warn_legacy_path() must log a WARNING containing caller and trace_id."""
-        from core.constellation_runtime import warn_legacy_path
-
-        with caplog.at_level(logging.WARNING, logger="Galaxy.ConstellationRuntime"):
-            warn_legacy_path(
-                caller="nodes.Node_110_SmartOrchestrator.server",
-                trace_id="trace-pr5-test",
-            )
-
-        msgs = [r.message for r in caplog.records]
-        assert any(
-            "LEGACY PATH GUARDRAIL" in m for m in msgs
-        ), "warn_legacy_path() must log a message containing 'LEGACY PATH GUARDRAIL'"
-        assert any(
-            "trace-pr5-test" in m for m in msgs
-        ), "warn_legacy_path() must include the trace_id in the log message"
-        assert any(
-            "nodes.Node_110_SmartOrchestrator.server" in m for m in msgs
-        ), "warn_legacy_path() must include the caller in the log message"
-
-    def test_warn_legacy_path_without_trace_id(self, caplog):
-        """warn_legacy_path() must still log when trace_id is omitted."""
-        from core.constellation_runtime import warn_legacy_path
-
-        with caplog.at_level(logging.WARNING, logger="Galaxy.ConstellationRuntime"):
-            warn_legacy_path(caller="nodes.Node_81_Orchestrator.main")
-
-        msgs = [r.message for r in caplog.records]
-        assert any("LEGACY PATH GUARDRAIL" in m for m in msgs)
-
-
-# ===========================================================================
-# E) core/e2e_orchestrator — structured warning on use_constellation=False
-# ===========================================================================
-
-
-class TestE2EOrchestratorGuardrails:
-    """process_user_input must log a structured warning when use_constellation=False."""
-
-    @pytest.mark.asyncio
-    async def test_use_constellation_false_logs_guardrail_warning(self, caplog):
-        """Passing use_constellation=False must log a LEGACY PATH GUARDRAIL warning."""
-        mock_pipeline = MagicMock()
-        mock_pipeline.execute = AsyncMock(
-            return_value={
-                "success": True,
-                "reply": "pipeline reply",
-                "session_id": "sess-e2e",
-                "mode": "chat",
-                "data": {},
-                "devices_notified": [],
-            }
-        )
-
-        with patch("core.e2e_pipeline.get_pipeline", return_value=mock_pipeline):
-            # 断言漂移:PR-R9-CLEAN 已把 e2e_orchestrator 的旁路守护日志从
-            # WARNING("LEGACY PATH GUARDRAIL")降级为 DEBUG("LEGACY
-            # [E2EOrchestrator]: use_constellation=False …"),理由是 legacy
-            # 路径仍可用(见 core/e2e_orchestrator.py process_user_input 内
-            # 注释)。守护契约不变——显式旁路必须留下可观测痕迹;随生产
-            # 级别与前缀更新断言。
-            with caplog.at_level(logging.DEBUG, logger="Galaxy.E2EOrchestrator"):
-                from core.e2e_orchestrator import process_user_input
-
-                await process_user_input(
-                    message="legacy path test",
-                    use_constellation=False,
-                )
-
-        guardrail_msgs = [r.message for r in caplog.records if "LEGACY [E2EOrchestrator]" in r.message]
-        assert guardrail_msgs, "process_user_input must log the LEGACY bypass marker when use_constellation=False"
-        assert any(
-            "use_constellation=False" in m for m in guardrail_msgs
-        ), "The guardrail log must mention use_constellation=False"
-
-    @pytest.mark.asyncio
-    async def test_use_constellation_true_does_not_log_guardrail_warning(self, caplog):
-        """Default path (use_constellation=True) must NOT log a guardrail warning."""
-        mock_runtime = MagicMock()
-        mock_runtime.run = AsyncMock(return_value=_CR_SUCCESS)
-
-        with patch(
-            "core.constellation_runtime.get_constellation_runtime",
-            return_value=mock_runtime,
-        ):
-            with caplog.at_level(logging.WARNING, logger="Galaxy.E2EOrchestrator"):
-                from core.e2e_orchestrator import process_user_input
-
-                await process_user_input(
-                    message="normal path test",
-                    use_constellation=True,
-                )
-
-        guardrail_msgs = [r.message for r in caplog.records if "LEGACY PATH GUARDRAIL" in r.message]
-        assert (
-            not guardrail_msgs
-        ), "No LEGACY PATH GUARDRAIL warning should be logged on the normal use_constellation=True path"

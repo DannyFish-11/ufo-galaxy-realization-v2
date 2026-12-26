@@ -103,7 +103,6 @@ Dataclasses:
 
 Helpers:
     envelope_to_graph_node(envelope) -> GraphNode
-    result_envelope_to_node_update(result_envelope, node) -> GraphNode
     project_workflow_to_graph(workflow_record, runtime) -> WorkflowProjectionRecord
     get_task_graph_runtime() -> TaskGraphRuntime
     reset_task_graph_runtime() -> None   # for testing
@@ -154,7 +153,6 @@ __all__ = [
     "FanoutRecord",
     # Helpers
     "envelope_to_graph_node",
-    "result_envelope_to_node_update",
     "project_workflow_to_graph",
     "get_task_graph_runtime",
     "reset_task_graph_runtime",
@@ -1964,36 +1962,6 @@ def envelope_to_graph_node(
         depends_on=list(depends_on or []),
         metadata=metadata,
     )
-
-
-def result_envelope_to_node_update(
-    result_envelope: Any,
-    node: GraphNode,
-) -> GraphNode:
-    """Apply a ``ResultEnvelope`` (or compatible object) to a ``GraphNode``.
-
-    Returns the *same* node object with state, result_summary, error, and
-    timestamps updated.  Does **not** register anything in the runtime;
-    call :meth:`TaskGraphRuntime.complete_from_result_envelope` for the
-    full runtime integration.
-
-    Args:
-        result_envelope: A ``ResultEnvelope`` or compatible object.
-        node:            The target ``GraphNode`` to update (mutated in-place).
-
-    Returns:
-        The updated ``GraphNode``.
-    """
-    success = getattr(result_envelope, "success", True)
-    error_val = getattr(result_envelope, "error", "") or ""
-    result_data = getattr(result_envelope, "result", None)
-
-    node.result_at = time.time()
-    node.completed_at = time.time()
-    node.state = GraphNodeState.COMPLETED if success else GraphNodeState.FAILED
-    node.result_summary = str(result_data)[:MAX_RESULT_SUMMARY_LENGTH] if result_data else ""
-    node.error = str(error_val)[:MAX_ERROR_LENGTH] if error_val else ""
-    return node
 
 
 def project_workflow_to_graph(

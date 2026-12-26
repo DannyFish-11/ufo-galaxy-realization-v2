@@ -6,13 +6,12 @@ Galaxy — Dynamic DAG Evolver
 
 Implements runtime DAG evolution hooks that allow the
 :class:`core.constellation_runtime.ConstellationRuntime` to adapt the
-execution graph in response to failures, timeouts, and missing capabilities.
+execution graph in response to failures and timeouts.
 
 Hooks
 -----
 * ``on_task_failed``      — replan the failed sub-graph.
 * ``on_timeout``          — reassign / reschedule the timed-out task.
-* ``on_missing_capability`` — insert a *capability-gap* node into the DAG.
 
 All hooks mutate the provided :class:`~core.schemas.orchestration.TaskDecomposition`
 in-place and return the modified object so the runtime can continue execution
@@ -31,7 +30,6 @@ Usage
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger("Galaxy.DAGEvolver")
@@ -252,76 +250,6 @@ class DAGEvolver:
             task_id=timed_out_task_id,
             old_device_id=old_device,
             new_device_id=timed_out_task.device_id,
-            context=context,
-        )
-        return decomposition
-
-    # ------------------------------------------------------------------
-    # Hook: missing capability → insert gap node
-    # ------------------------------------------------------------------
-
-    def on_missing_capability(
-        self,
-        decomposition,
-        requesting_task_id: str,
-        missing_capability: str,
-        context: Optional[Dict[str, Any]] = None,
-    ):
-        """Insert a *capability-gap* node before the requesting task.
-
-        The gap node acts as a placeholder that informs the operator (or an
-        automated resolver) that a capability must be provisioned before the
-        downstream task can run.
-
-        Strategy
-        --------
-        1. Create a new ``SubTask`` with ``action="acquire_capability"`` and
-           ``params={"capability": missing_capability}``.
-        2. Insert the new node as a dependency of *requesting_task_id*.
-        3. Emit an audit event.
-
-        Args:
-            decomposition: The current :class:`TaskDecomposition`.
-            requesting_task_id: Task that needs the capability.
-            missing_capability: Name of the missing capability.
-            context: Optional extra context.
-
-        Returns:
-            The mutated *decomposition*.
-        """
-        from core.schemas.orchestration import SubTask, SubTaskStatus
-
-        gap_id = f"cap_gap_{uuid.uuid4().hex[:8]}"
-        gap_task = SubTask(
-            task_id=gap_id,
-            name=f"Acquire capability: {missing_capability}",
-            description=(f"自动插入的能力获取节点，为任务 {requesting_task_id} " f"获取能力 '{missing_capability}'。"),
-            action="acquire_capability",
-            params={"capability": missing_capability},
-            depends_on=[],
-            status=SubTaskStatus.PENDING,
-        )
-
-        # Update the requesting task to depend on the gap node
-        task_map = {st.task_id: st for st in decomposition.subtasks}
-        requesting_task = task_map.get(requesting_task_id)
-        if requesting_task is not None:
-            if gap_id not in requesting_task.depends_on:
-                requesting_task.depends_on = [gap_id] + list(requesting_task.depends_on)
-
-        decomposition.subtasks.insert(0, gap_task)
-
-        logger.info(
-            "DAG 演化 [on_missing_capability]: 插入能力缺口节点 %s (cap=%s) → 任务 %s",
-            gap_id,
-            missing_capability,
-            requesting_task_id,
-        )
-        self._emit_audit(
-            "DAG_NODE_INSERTED",
-            task_id=gap_id,
-            requesting_task_id=requesting_task_id,
-            capability=missing_capability,
             context=context,
         )
         return decomposition

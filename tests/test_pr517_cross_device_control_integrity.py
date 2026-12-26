@@ -17,7 +17,7 @@ Validates that:
   and emits the correct log warnings.
 * The singleton management (get / reset) works correctly.
 * The residual gap catalog is complete and has the expected structure.
-* build_integrity_snapshot() produces a correct MultiDeviceIntegritySnapshot.
+* get_multi_device_integrity_runtime().snapshot() produces a correct MultiDeviceIntegritySnapshot.
 * Ring-buffer overflow is handled correctly.
 
 Test groups
@@ -63,8 +63,6 @@ import json
 import os
 import sys
 import unittest
-from typing import Any, Dict, List
-from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -72,6 +70,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # ---------------------------------------------------------------------------
 # Helper: reset singleton between tests
 # ---------------------------------------------------------------------------
+
+
+def _entry_record(**kw):
+    from core.multi_device_control_integrity import EntryUnificationKind, EntryUnificationRecord
+
+    return EntryUnificationRecord(is_canonical=kw.get("entry_kind") == EntryUnificationKind.CANONICAL, **kw)
 
 
 def _reset():
@@ -715,10 +719,9 @@ class TestP_BuildEntryUnificationRecord(unittest.TestCase):
     def test_canonical_entry(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             task_id="t1",
             source_device_id="dev1",
             entry_kind=EntryUnificationKind.CANONICAL,
@@ -729,10 +732,9 @@ class TestP_BuildEntryUnificationRecord(unittest.TestCase):
     def test_legacy_coordinator_bypass(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             task_id="t2",
             source_device_id="dev1",
             entry_kind=EntryUnificationKind.LEGACY_COORDINATOR_BYPASS,
@@ -742,10 +744,9 @@ class TestP_BuildEntryUnificationRecord(unittest.TestCase):
     def test_legacy_route_bypass(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             entry_kind=EntryUnificationKind.LEGACY_ROUTE_BYPASS,
         )
         self.assertFalse(r.is_canonical)
@@ -753,10 +754,9 @@ class TestP_BuildEntryUnificationRecord(unittest.TestCase):
     def test_unknown_not_canonical(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             entry_kind=EntryUnificationKind.UNKNOWN,
         )
         self.assertFalse(r.is_canonical)
@@ -764,10 +764,9 @@ class TestP_BuildEntryUnificationRecord(unittest.TestCase):
     def test_reasons_propagated(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             entry_kind=EntryUnificationKind.CANONICAL,
             reasons=["via_command_router", "task_envelope_normalised"],
         )
@@ -1009,12 +1008,11 @@ class TestU_RecordIntegrityEvent(unittest.TestCase):
     def test_entry_record_added(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
-        r = build_entry_unification_record(task_id="t1", entry_kind=EntryUnificationKind.CANONICAL)
+        r = _entry_record(task_id="t1", entry_kind=EntryUnificationKind.CANONICAL)
         record_integrity_event(entry_record=r)
         rt = get_multi_device_integrity_runtime()
         snap = rt.snapshot()
@@ -1082,13 +1080,12 @@ class TestU_RecordIntegrityEvent(unittest.TestCase):
             DispatchPathKind,
             EntryUnificationKind,
             build_dispatch_authority_record,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
         record_integrity_event(
-            entry_record=build_entry_unification_record(entry_kind=EntryUnificationKind.CANONICAL),
+            entry_record=_entry_record(entry_kind=EntryUnificationKind.CANONICAL),
             dispatch_record=build_dispatch_authority_record(dispatch_path=DispatchPathKind.COMMAND_ROUTER_CANONICAL),
         )
         snap = get_multi_device_integrity_runtime().snapshot()
@@ -1110,13 +1107,12 @@ class TestV_RecordIntegrityEventWarnings(unittest.TestCase):
 
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             record_integrity_event,
         )
 
         with self.assertLogs("Galaxy.MultiDeviceControlIntegrity", level=logging.WARNING):
             record_integrity_event(
-                entry_record=build_entry_unification_record(
+                entry_record=_entry_record(
                     entry_kind=EntryUnificationKind.LEGACY_COORDINATOR_BYPASS,
                     task_id="t1",
                 )
@@ -1174,7 +1170,6 @@ class TestV_RecordIntegrityEventWarnings(unittest.TestCase):
 
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             record_integrity_event,
         )
 
@@ -1185,7 +1180,7 @@ class TestV_RecordIntegrityEventWarnings(unittest.TestCase):
             # that is exactly what we want to happen for canonical entries.
             with self.assertLogs("Galaxy.MultiDeviceControlIntegrity", level=logging.WARNING):
                 record_integrity_event(
-                    entry_record=build_entry_unification_record(
+                    entry_record=_entry_record(
                         entry_kind=EntryUnificationKind.CANONICAL,
                         task_id="t5",
                     )
@@ -1222,13 +1217,12 @@ class TestW_SingletonManagement(unittest.TestCase):
     def test_reset_clears_records(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
             reset_multi_device_integrity_runtime,
         )
 
-        record_integrity_event(entry_record=build_entry_unification_record(entry_kind=EntryUnificationKind.CANONICAL))
+        record_integrity_event(entry_record=_entry_record(entry_kind=EntryUnificationKind.CANONICAL))
         reset_multi_device_integrity_runtime()
         snap = get_multi_device_integrity_runtime().snapshot()
         self.assertEqual(len(snap.recent_entry_records), 0)
@@ -1247,13 +1241,12 @@ class TestX_RingBufferOverflow(unittest.TestCase):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
             MultiDeviceControlIntegrityRuntime,
-            build_entry_unification_record,
         )
 
         rt = MultiDeviceControlIntegrityRuntime(max_records=5)
         for i in range(10):
             rt.append_entry(
-                build_entry_unification_record(
+                _entry_record(
                     task_id=f"t{i}",
                     entry_kind=EntryUnificationKind.CANONICAL,
                 )
@@ -1292,18 +1285,13 @@ class TestY_Counters(unittest.TestCase):
     def test_entry_canonical_counter(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
         for _ in range(3):
-            record_integrity_event(
-                entry_record=build_entry_unification_record(entry_kind=EntryUnificationKind.CANONICAL)
-            )
-        record_integrity_event(
-            entry_record=build_entry_unification_record(entry_kind=EntryUnificationKind.LEGACY_ROUTE_BYPASS)
-        )
+            record_integrity_event(entry_record=_entry_record(entry_kind=EntryUnificationKind.CANONICAL))
+        record_integrity_event(entry_record=_entry_record(entry_kind=EntryUnificationKind.LEGACY_ROUTE_BYPASS))
         snap = get_multi_device_integrity_runtime().snapshot()
         self.assertEqual(snap.canonical_entry_count, 3)
         self.assertEqual(snap.legacy_entry_count, 1)
@@ -1402,40 +1390,39 @@ class TestAA_BuildIntegritySnapshot(unittest.TestCase):
     def test_returns_snapshot_instance(self):
         from core.multi_device_control_integrity import (
             MultiDeviceIntegritySnapshot,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
         )
 
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertIsInstance(snap, MultiDeviceIntegritySnapshot)
 
     def test_snapshot_has_residual_gaps(self):
-        from core.multi_device_control_integrity import build_integrity_snapshot
+        from core.multi_device_control_integrity import get_multi_device_integrity_runtime
 
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         self.assertGreater(len(snap.residual_gaps), 0)
 
     def test_snapshot_json_serialisable(self):
-        from core.multi_device_control_integrity import build_integrity_snapshot
+        from core.multi_device_control_integrity import get_multi_device_integrity_runtime
 
-        snap = build_integrity_snapshot()
+        snap = get_multi_device_integrity_runtime().snapshot()
         json.dumps(snap.to_dict())
 
     def test_snapshot_max_recent_respected(self):
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
-            build_integrity_snapshot,
+            get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
         for i in range(30):
             record_integrity_event(
-                entry_record=build_entry_unification_record(
+                entry_record=_entry_record(
                     task_id=f"t{i}",
                     entry_kind=EntryUnificationKind.CANONICAL,
                 )
             )
-        snap = build_integrity_snapshot(max_recent=5)
+        snap = get_multi_device_integrity_runtime().snapshot(max_recent=5)
         self.assertLessEqual(len(snap.recent_entry_records), 5)
 
 
@@ -1458,22 +1445,6 @@ class TestBB_SnapshotHelpers(unittest.TestCase):
         self.assertEqual(len(open_gaps), 1)
         self.assertEqual(open_gaps[0].gap_id, "G1")
 
-    def test_gaps_by_area_filter(self):
-        from core.multi_device_control_integrity import (
-            MultiDeviceIntegritySnapshot,
-            ResidualIntegrityGap,
-        )
-
-        s = MultiDeviceIntegritySnapshot(
-            residual_gaps=[
-                ResidualIntegrityGap(gap_id="G1", area="entry_unification"),
-                ResidualIntegrityGap(gap_id="G2", area="dispatch_authority"),
-                ResidualIntegrityGap(gap_id="G3", area="entry_unification"),
-            ]
-        )
-        entry_gaps = s.gaps_by_area("entry_unification")
-        self.assertEqual(len(entry_gaps), 2)
-
 
 class TestCC_DeviceEntryUnification(unittest.TestCase):
     """CC) Device entry unification — canonical vs legacy entry identification."""
@@ -1488,10 +1459,9 @@ class TestCC_DeviceEntryUnification(unittest.TestCase):
         """A flow through CommandRouter → TaskEnvelope should be classified canonical."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             task_id="task-001",
             trace_id="trace-001",
             source_device_id="phone-001",
@@ -1506,10 +1476,9 @@ class TestCC_DeviceEntryUnification(unittest.TestCase):
         """The /api/v1/devices/cross-device endpoint is a legacy bypass (GAP-517-001)."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
         )
 
-        r = build_entry_unification_record(
+        r = _entry_record(
             task_id="task-002",
             source_device_id="tablet-001",
             entry_kind=EntryUnificationKind.LEGACY_COORDINATOR_BYPASS,
@@ -1523,13 +1492,12 @@ class TestCC_DeviceEntryUnification(unittest.TestCase):
         """Multiple different devices can all contribute canonical entry records."""
         from core.multi_device_control_integrity import (
             EntryUnificationKind,
-            build_entry_unification_record,
             get_multi_device_integrity_runtime,
             record_integrity_event,
         )
 
         for device_id in ["phone-001", "tablet-002", "desktop-003"]:
-            r = build_entry_unification_record(
+            r = _entry_record(
                 task_id=f"task-{device_id}",
                 source_device_id=device_id,
                 entry_kind=EntryUnificationKind.CANONICAL,

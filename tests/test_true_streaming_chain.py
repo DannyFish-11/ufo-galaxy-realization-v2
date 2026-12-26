@@ -369,58 +369,7 @@ class TestOpenAIStreaming:
 # ---------------------------------------------------------------------------
 
 
-class _StageAdapter:
-    """假适配器:流出指定文本并返回该文本的 LLMResponse。"""
-
-    def __init__(self, name, text):
-        self._name = name
-        self._text = text
-
-    async def chat(self, messages, model, tools=None, temperature=0.7, max_tokens=4096, **kwargs):
-        from core.multi_llm_router import LLMResponse
-
-        sink = kwargs.get("stream")
-        if sink is not None:
-            sink.feed(self._text)
-        return LLMResponse(
-            content=self._text,
-            provider=self._name,
-            model=model,
-            input_tokens=1,
-            output_tokens=len(self._text),
-            latency_ms=1.0,
-        )
-
-
 class TestCascadeResetSemantics:
-    @pytest.mark.asyncio
-    async def test_escalation_resets_streamed_draft(self):
-        from core.multi_llm_router import MultiLLMRouter, TaskType
-
-        r = MultiLLMRouter.__new__(MultiLLMRouter)
-        r.providers = {}
-        r.call_history = []
-        r.adapters = {
-            "cheap": _StageAdapter("cheap", "短"),
-            "strong": _StageAdapter("strong", "这是一个足够长的合格答案。"),
-        }
-        r._capability_floor_for_complexity = lambda c: 0
-        r._cost_ordered_ladder = lambda *a, **k: [("cheap", "m1"), ("strong", "m2")]
-        r._record_call = lambda *a, **k: None
-
-        got, resets = [], []
-        sink = _mk_sink(got, resets)
-        resp = await r.chat_cascade(
-            [{"role": "user", "content": "q"}],
-            TaskType.GENERAL,
-            judge=lambda resp_: len(resp_.content) > 5,
-            complexity=0.1,
-            stream=sink,
-        )
-        assert resp.provider == "strong"
-        assert len(resets) == 1  # 换档前作废了便宜档草稿
-        assert got == ["短", "这是一个足够长的合格答案。"]  # 两代内容都流过
-
     @pytest.mark.asyncio
     async def test_react_loop_passes_context_sink_and_resets_between_rounds(self):
         """_react_loop 从请求上下文取 sink → 传给 chat_with_tools;

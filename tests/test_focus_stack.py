@@ -149,14 +149,6 @@ class TestEdgeCases:
         stack._evict_stale()
         assert stack.depth() == 1
 
-    def test_drop_current_restores_previous(self, stack):
-        stack.observe("帮我把季度报告整理一下")
-        stack.observe("服务器磁盘快满了扩一下容")
-
-        stack.drop_current()
-        assert stack.depth() == 1
-        assert "报告" in stack.current.topic
-
     def test_unrelated_topic_opens_rather_than_resumes(self, stack):
         """不像任何挂起项就该新开 —— 恢复的门槛比"同题"更高。"""
         stack.observe("帮我把季度报告整理一下")

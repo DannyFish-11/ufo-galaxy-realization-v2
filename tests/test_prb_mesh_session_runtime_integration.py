@@ -22,10 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import os
-import threading
 import uuid
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Optional
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -275,71 +274,6 @@ class TestPatchDisconnectToUdm:
             side_effect=RuntimeError("simulated"),
         ):
             bridge._patch_disconnect_to_udm("some_device")  # must not raise
-
-
-# ---------------------------------------------------------------------------
-# 10: check_offline_devices
-# ---------------------------------------------------------------------------
-
-
-class TestCheckOfflineDevices:
-    """core.device_registry.DeviceRegistry.check_offline_devices"""
-
-    @pytest.mark.asyncio
-    async def test_heartbeat_miss_suspends_active_mesh_session(self):
-        """check_offline_devices must suspend the active mesh session for a timed-out device."""
-        import time as _time
-
-        from core.device_registry import DeviceRegistry, DeviceStatus
-        from core.mesh.mesh_session_lifecycle import (
-            activate_durable_session,
-            create_durable_session,
-            get_lifecycle_coordinator,
-            reset_lifecycle_coordinator,
-        )
-
-        reset_lifecycle_coordinator()
-
-        stub_store = MagicMock()
-        stub_store.save = MagicMock()
-        stub_store.load = MagicMock(return_value=None)
-        stub_store.mark_terminal = MagicMock()
-
-        device_id = f"hb_miss_{uuid.uuid4().hex[:8]}"
-
-        # Create and activate a mesh session for the device
-        with patch(
-            "core.mesh.mesh_session_persistence.get_persistence_store",
-            return_value=stub_store,
-        ):
-            sess = _make_session(device_id)
-            record = create_durable_session(sess)
-            assert record is not None
-            activate_durable_session(record.session_id)
-            session_id = record.session_id
-
-            # Build a minimal in-memory registry with a timed-out device
-            from core.schemas.device import DeviceModel
-
-            registry = DeviceRegistry.__new__(DeviceRegistry)
-            registry.devices = {}
-            registry._on_device_registered = []
-            registry._on_device_online = []
-            registry._on_device_offline = []
-
-            dev = DeviceModel(
-                device_id=device_id,
-                status=DeviceStatus.ONLINE,
-                last_heartbeat=_time.time() - 999.0,
-            )
-            registry.devices[device_id] = dev
-
-            await registry.check_offline_devices(timeout=60.0)
-
-        coord = get_lifecycle_coordinator()
-        updated = coord.get_record(session_id)
-        assert updated is not None
-        assert updated.status == "suspended", f"Expected 'suspended' after heartbeat-miss, got '{updated.status}'"
 
 
 # ---------------------------------------------------------------------------

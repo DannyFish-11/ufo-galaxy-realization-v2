@@ -308,7 +308,7 @@ class CapabilityRegistry:
             - "gateway" / "autonomous" → assimilate_device()
             - "mcp"                  → assimilate_mcp_provider()
             - "skill"                → assimilate_skill()
-            - "node" / other         → assimilate_node() (generic)
+            - "node" / other         → generic record
         """
         try:
             from core.capability_assimilation import (

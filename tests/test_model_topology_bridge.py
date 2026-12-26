@@ -24,11 +24,9 @@ from core.model_topology import (
     ConfigBridge,
     LegacyLLMProviderSnapshot,
     LegacyNodeAPIEntry,
-    LegacyNodeAPIKeySpec,
     LegacyProviderHealthDetail,
     LegacyRouterSemantics,
     ModalityCapability,
-    NormalizedTopologyEntry,
     ProviderCategory,
     ProviderInventory,
     ProviderInventoryEntry,
@@ -36,6 +34,7 @@ from core.model_topology import (
     TopologyRole,
 )
 from core.model_topology.topology_types import AvailabilityStatus, ModelIdentity, ProviderIdentity
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -409,7 +408,7 @@ class TestBridgeNodeAPI:
 
 class TestBuildInventory:
     def test_inventory_contains_all_providers(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         assert len(inventory) == len(all_snapshots)
 
     def test_inventory_with_node_entries(self, bridge, all_snapshots):
@@ -417,11 +416,11 @@ class TestBuildInventory:
             LegacyNodeAPIEntry.from_dict(NODE_ONEAPI),
             LegacyNodeAPIEntry.from_dict(NODE_LOCAL_LLM),
         ]
-        inventory = bridge.build_inventory(all_snapshots, node_entries=nodes)
+        inventory = inventory_of(bridge, all_snapshots, node_entries=nodes)
         assert len(inventory) == len(all_snapshots) + 2
 
     def test_inventory_available_entries(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         available = inventory.available_entries()
         # openai and anthropic are available; groq and deepseek are not
         available_ids = {e.provider_id for e in available}
@@ -431,7 +430,7 @@ class TestBuildInventory:
         assert "deepseek" not in available_ids
 
     def test_inventory_multimodal_entries(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         mm = inventory.multimodal_entries()
         mm_ids = {e.provider_id for e in mm}
         assert "openai" in mm_ids
@@ -439,35 +438,35 @@ class TestBuildInventory:
         assert "groq" not in mm_ids
 
     def test_inventory_by_category_direct(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         directs = inventory.by_category(ProviderCategory.DIRECT)
         assert len(directs) == len(all_snapshots)
 
     def test_inventory_top_by_quality(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         top = inventory.top_by_quality(n=1, available_only=False)
         assert top[0].entry.scoring.quality_score == 10  # anthropic
 
     def test_inventory_top_by_speed(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         top = inventory.top_by_speed(n=1, available_only=False)
         assert top[0].entry.scoring.speed_score == 10  # groq
 
     def test_inventory_get_by_provider_id(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         entry = inventory.get("openai")
         assert entry is not None
         assert entry.provider_id == "openai"
 
     def test_inventory_contains_operator(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         assert "openai" in inventory
         assert "nonexistent_provider" not in inventory
 
     def test_inventory_to_dict_is_serialisable(self, bridge, all_snapshots):
         import json
 
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         d = inventory.to_dict()
         # Should be JSON-serialisable (no non-serialisable types)
         serialised = json.dumps(d)
@@ -475,27 +474,11 @@ class TestBuildInventory:
         assert recovered["stats"]["total"] == len(all_snapshots)
 
     def test_inventory_stats_counts(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         stats = inventory.to_dict()["stats"]
         assert stats["total"] == 4
         assert stats["available"] == 2
         assert stats["multimodal"] == 2
-
-    def test_inventory_skips_bad_snapshots_gracefully(self, bridge):
-        # Snapshot with invalid provider_id (empty string) – bridge should skip it
-        bad = LegacyLLMProviderSnapshot(
-            provider="",  # will cause ProviderIdentity ValueError
-            model="m",
-            models=[],
-            speed_score=5,
-            quality_score=5,
-            available=False,
-        )
-        good = LegacyLLMProviderSnapshot.from_dict(OPENAI_DICT)
-        inventory = bridge.build_inventory([bad, good])
-        # Only good entry should be in inventory
-        assert len(inventory) == 1
-        assert "openai" in inventory
 
 
 # ===========================================================================
@@ -505,25 +488,25 @@ class TestBuildInventory:
 
 class TestAggregatorHints:
     def test_multimodal_core_aggregator_hint_present(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         kinds = {h.kind for h in inventory.aggregator_hints}
         assert AggregatorKind.MULTIMODAL_CORE_AGGREGATOR in kinds
 
     def test_reasoning_aggregator_hint_contains_anthropic(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         reasoning_hints = [h for h in inventory.aggregator_hints if h.kind == AggregatorKind.REASONING_AGGREGATOR]
         assert len(reasoning_hints) == 1
         assert "anthropic" in reasoning_hints[0].candidate_provider_ids
 
     def test_execution_aggregator_hint_contains_groq(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         exec_hints = [h for h in inventory.aggregator_hints if h.kind == AggregatorKind.EXECUTION_AGGREGATOR]
         assert len(exec_hints) == 1
         assert "groq" in exec_hints[0].candidate_provider_ids
 
     def test_route_arbiter_hint_populated_from_node(self, bridge, all_snapshots):
         nodes = [LegacyNodeAPIEntry.from_dict(NODE_ONEAPI)]
-        inventory = bridge.build_inventory(all_snapshots, node_entries=nodes)
+        inventory = inventory_of(bridge, all_snapshots, node_entries=nodes)
         arbiter_hints = [h for h in inventory.aggregator_hints if h.kind == AggregatorKind.ROUTE_ARBITER]
         assert len(arbiter_hints) == 1
         assert "node_01" in arbiter_hints[0].candidate_provider_ids
@@ -533,19 +516,19 @@ class TestAggregatorHints:
             multi_llm_router_providers=["openai"],
             memory_providers=["anthropic"],
         )
-        inventory = bridge.build_inventory(all_snapshots, router_semantics=semantics)
+        inventory = inventory_of(bridge, all_snapshots, router_semantics=semantics)
         arbiter_hints = [h for h in inventory.aggregator_hints if h.kind == AggregatorKind.ROUTE_ARBITER]
         assert "openai" in arbiter_hints[0].candidate_provider_ids
         mem_hints = [h for h in inventory.aggregator_hints if h.kind == AggregatorKind.MEMORY_AGGREGATOR]
         assert "anthropic" in mem_hints[0].candidate_provider_ids
 
     def test_all_six_aggregator_kinds_present(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         kinds = {h.kind for h in inventory.aggregator_hints}
         assert kinds == set(AggregatorKind)
 
     def test_hint_repr_contains_kind(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         for hint in inventory.aggregator_hints:
             assert hint.kind.value in repr(hint)
 
@@ -614,7 +597,7 @@ class TestProviderInventoryEdgeCases:
     def test_duplicate_provider_overwrites(self, bridge):
         snap1 = LegacyLLMProviderSnapshot.from_dict(OPENAI_DICT)
         snap2 = LegacyLLMProviderSnapshot.from_dict({**OPENAI_DICT, "quality_score": 6})
-        inventory = bridge.build_inventory([snap1, snap2])
+        inventory = inventory_of(bridge, [snap1, snap2])
         assert len(inventory) == 1
         assert inventory.get("openai").entry.scoring.quality_score == 6
 
@@ -636,7 +619,7 @@ class TestProviderInventoryEdgeCases:
             assert key in d, f"Missing key: {key}"
 
     def test_by_role_returns_matching_entries(self, bridge, all_snapshots):
-        inventory = bridge.build_inventory(all_snapshots)
+        inventory = inventory_of(bridge, all_snapshots)
         mm_entries = inventory.by_role(TopologyRole.MULTIMODAL_CORE)
         mm_ids = {e.provider_id for e in mm_entries}
         assert "openai" in mm_ids

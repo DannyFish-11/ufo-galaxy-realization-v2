@@ -23,11 +23,7 @@ Coverage:
 
 from __future__ import annotations
 
-import time
-import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -387,32 +383,7 @@ class TestExecutionEvent:
 
 
 class TestNormalizers:
-    def test_normalize_e2e_context_full(self):
-        from core.execution_observability import ExecutorLevel
-        from core.execution_observability.normalizers import normalize_e2e_context
-
-        ctx = {
-            "trace_id": "e2e-trace",
-            "runtime_session_id": "sess-e2e",
-            "task_id": "task-e",
-            "tri_state_phase": "manifest",
-            "runtime_domain": "local",
-            "mode": "dag",
-        }
-        ev = normalize_e2e_context(ctx)
-        assert ev.trace.trace_id == "e2e-trace"
-        assert ev.tri_state_phase == "manifest"
-        assert ev.runtime_domain == "local"
-        assert ev.executor_level is ExecutorLevel.ORCHESTRATOR
-
-    def test_normalize_e2e_context_partial(self):
-        from core.execution_observability.normalizers import normalize_e2e_context
-
-        ev = normalize_e2e_context({})
-        assert ev.trace.trace_id  # auto-generated
-
     def test_normalize_task_envelope_object(self):
-        from core.execution_observability import ExecutorLevel
         from core.execution_observability.normalizers import normalize_task_envelope
 
         class Env:

@@ -1,11 +1,11 @@
 """钉住一个复核出来的事实：``runtime/config.json`` 里那几维（provider 开关、原生多模态策略、网络地址、
-安卓推理模式）在生产代码里**既没有写入方、也没有读取方**。
+安卓推理模式）在生产代码里没有读取方（写入方已删）。
 
 为什么要钉：``docs/PANEL_SURFACE_CONVERGENCE.md`` 原先把它们记成「面板失去的写能力」，要求「把两套写入
 链路合成一套」。2026-09-28 复核后发现生效的只有一套（``POST /api/config``），这几维是座孤岛 —— 接到面板上
 只会得到按了不起作用的按钮。
 
-这组测试哪天红了，意思是**有人给孤岛接上了写入方或读取方**：那时这几维才真正生效，
+这组测试哪天红了，意思是**有人给孤岛接上了读取方**：那时这几维才真正生效，
 ``PANEL_SURFACE_CONVERGENCE.md`` 最后一节、``SYSTEM_STATUS.md`` 第 6.4 节与结论
 ``config-json-provider-dims-have-no-runtime-reader`` 都要跟着改 —— 这正是它该响的时候。
 """
@@ -19,7 +19,6 @@ from typing import Iterator, List, Set, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCTION = ("core", "galaxy_gateway", "launcher")
 
-_WRITERS = {"set_toggle", "set_native_mm_policy", "set_network_url", "set_android_inference_mode", "set_oneapi"}
 _READERS = {
     "build_inventory_from_config_authority",
     "merge_config_authority_into_inventory",
@@ -53,10 +52,6 @@ def _calls(names: Set[str]) -> List[Tuple[str, int, str]]:
             if name in names:
                 hits.append((rel, node.lineno, name))
     return hits
-
-
-def test_nothing_in_production_writes_the_config_json_dims() -> None:
-    assert _calls(_WRITERS) == [], "有人在生产代码里写 config.json 的这几维了 —— 见本文件头，文档要跟着改"
 
 
 def test_nothing_in_production_reads_them_through_the_config_authority_inventory() -> None:

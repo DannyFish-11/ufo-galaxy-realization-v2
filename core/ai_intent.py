@@ -629,26 +629,6 @@ class SemanticSearch:
                 logger.warning(f"vector_backend 加载失败: {exc}，使用内置本地索引")
         return self._vb
 
-    def index_document(self, doc_id: str, content: str, metadata: Optional[Dict] = None):
-        """索引文档（优先使用统一向量后端，降级到内置本地索引）"""
-        vb = self._get_vector_backend()
-        if vb is not None:
-            try:
-                vb.add_document(doc_id, content, metadata)
-                return
-            except Exception as exc:
-                logger.warning(f"vector_backend.add_document 失败: {exc}，写入内置索引")
-        # 内置本地索引（备用）
-        from core.cognitive.bm25_index import tokenize
-
-        words = set(tokenize(content))  # 中文按词元切,按空格切等于搜不到
-        self._index[doc_id] = {
-            "content": content,
-            "words": words,
-            "metadata": metadata or {},
-            "indexed_at": time.time(),
-        }
-
     async def search_vector(self, query_vector: List[float], top_k: int = 5) -> List[Dict]:
         """向量搜索（Qdrant 模式）"""
         if not self._qdrant_ready or not self._qdrant_client:

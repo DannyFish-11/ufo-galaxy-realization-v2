@@ -24,8 +24,6 @@ Integration points
   when the graph completes.
 * :mod:`core.e2e_orchestrator` — guarded by ``enable_global_arbiter`` feature
   flag (``config/feature_flags.yaml``).
-* :mod:`core.unified.device_manager` — :meth:`GlobalArbiter.suggest_device`
-  provides a device hint that respects current load.
 
 Usage::
 
@@ -340,25 +338,6 @@ class GlobalArbiter:
             logger.debug("Arbiter RELEASE task=%s", task_id)
             return True
         return False
-
-    def suggest_device(
-        self,
-        candidate_device_ids: List[str],
-        origin: str = "unknown",
-    ) -> Optional[str]:
-        """Return the least-loaded candidate device based on current task origin
-        distribution.  Falls back to the first candidate if none found.
-        """
-        if not candidate_device_ids:
-            return None
-        # Count tasks per device (stored as origin or in metadata)
-        load: Dict[str, int] = {d: 0 for d in candidate_device_ids}
-        for rt in self._running.values():
-            dev = rt.metadata.get("device_id")
-            if dev and dev in load:
-                load[dev] += 1
-        best = min(load, key=lambda d: load[d])
-        return best
 
     # ------------------------------------------------------------------
     # Observability

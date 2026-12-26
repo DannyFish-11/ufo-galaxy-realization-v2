@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import time
 
-import pytest
 
 from core.orchestration_review_surface import (
     ORCHESTRATION_REVIEW_SURFACE_IS_AUTHORITY,
@@ -58,7 +57,6 @@ from core.orchestration_review_surface import (
     RecoveryDecisionReview,
     build_orchestration_review_snapshot,
     get_legacy_dispatch_counters,
-    increment_legacy_dispatch_counter,
     reset_legacy_dispatch_counters,
 )
 
@@ -311,59 +309,6 @@ def test_legacy_dispatch_counters_round_trip():
 
 
 # ---------------------------------------------------------------------------
-# 7. LegacyDispatchCounters increment / reset
-# ---------------------------------------------------------------------------
-
-
-def test_increment_legacy_dispatch_counter():
-    _reset()
-    increment_legacy_dispatch_counter("cross_device_coordinator")
-    increment_legacy_dispatch_counter("cross_device_coordinator")
-    increment_legacy_dispatch_counter("compat_router")
-    counters = get_legacy_dispatch_counters()
-    assert counters.total_legacy_dispatch_count == 3
-    assert counters.per_surface_counts["cross_device_coordinator"] == 2
-    assert counters.per_surface_counts["compat_router"] == 1
-
-
-def test_reset_legacy_dispatch_counters():
-    increment_legacy_dispatch_counter("some_surface")
-    reset_legacy_dispatch_counters()
-    counters = get_legacy_dispatch_counters()
-    assert counters.total_legacy_dispatch_count == 0
-    assert counters.per_surface_counts == {}
-
-
-def test_increment_counter_is_thread_safe():
-    """Verify counter increments from multiple threads are consistent."""
-    import threading
-
-    _reset()
-    errors: list = []
-    threads = []
-
-    def _inc():
-        try:
-            for _ in range(10):
-                increment_legacy_dispatch_counter("surface_a")
-        except Exception as exc:
-            errors.append(exc)
-
-    for _ in range(5):
-        t = threading.Thread(target=_inc)
-        threads.append(t)
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-
-    assert not errors
-    counters = get_legacy_dispatch_counters()
-    assert counters.total_legacy_dispatch_count == 50
-    assert counters.per_surface_counts["surface_a"] == 50
-
-
-# ---------------------------------------------------------------------------
 # 8. build_orchestration_review_snapshot()
 # ---------------------------------------------------------------------------
 
@@ -554,24 +499,6 @@ def test_reconciliation_outcome_enum_values():
     assert ReconciliationOutcome.REJECTED_NO_RECORD.value == "rejected_no_record"
     assert ReconciliationOutcome.PARTIALLY_APPLIED.value == "partially_applied"
     assert ReconciliationOutcome.UNKNOWN.value == "unknown"
-
-
-# ---------------------------------------------------------------------------
-# 19. Legacy dispatch per_surface_counts populated
-# ---------------------------------------------------------------------------
-
-
-def test_increment_counter_populates_per_surface():
-    _reset()
-    increment_legacy_dispatch_counter("surface_x")
-    increment_legacy_dispatch_counter("surface_y")
-    increment_legacy_dispatch_counter("surface_x")
-    counters = get_legacy_dispatch_counters()
-    assert "surface_x" in counters.per_surface_counts
-    assert "surface_y" in counters.per_surface_counts
-    assert counters.per_surface_counts["surface_x"] == 2
-    assert counters.per_surface_counts["surface_y"] == 1
-    assert counters.total_legacy_dispatch_count == 3
 
 
 # ---------------------------------------------------------------------------

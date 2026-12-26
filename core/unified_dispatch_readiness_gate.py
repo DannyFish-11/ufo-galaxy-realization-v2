@@ -50,7 +50,6 @@ Dataclasses::
 Functions::
 
     evaluate_dispatch_readiness(device_id, ...) -> DispatchReadinessResult
-    reset_dispatch_readiness_gate()   (testing only)
 """
 
 from __future__ import annotations
@@ -947,15 +946,6 @@ def _check_device_operational_support(
 
 
 # ---------------------------------------------------------------------------
-# Test helper
-# ---------------------------------------------------------------------------
-
-
-def reset_dispatch_readiness_gate() -> None:
-    """No-op — this module is stateless.  Kept for API symmetry with other gates."""
-
-
-# ---------------------------------------------------------------------------
 # __all__
 # ---------------------------------------------------------------------------
 
@@ -972,5 +962,4 @@ __all__ = [
     "DispatchReadinessStatus",
     "DispatchReadinessResult",
     "evaluate_dispatch_readiness",
-    "reset_dispatch_readiness_gate",
 ]

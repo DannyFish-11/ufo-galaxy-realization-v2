@@ -16,7 +16,6 @@ Covers:
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -259,62 +258,3 @@ class TestAuditLedgerEvents:
         assert EventType.TASK_CREATED in event_types
         assert EventType.DAG_PLANNED in event_types
         assert EventType.DAG_COMPLETED in event_types
-
-
-# ===========================================================================
-# F) Backward-compat: e2e_orchestrator legacy path + default routing
-# ===========================================================================
-
-
-class TestE2EOrchestratorBackwardCompat:
-    @pytest.mark.asyncio
-    async def test_legacy_path_when_constellation_disabled(self):
-        """process_user_input with use_constellation=False should hit pipeline."""
-        pipeline_called = []
-
-        class _FakePipeline:
-            async def execute(self, **kw):
-                pipeline_called.append(kw)
-                return {
-                    "success": True,
-                    "reply": "ok",
-                    "session_id": "s1",
-                    "mode": "chat",
-                    "data": {},
-                    "devices_notified": [],
-                }
-
-        with patch("core.e2e_pipeline.get_pipeline", return_value=_FakePipeline()):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input(message="hello", use_constellation=False)
-
-        assert result["success"] is True
-        assert len(pipeline_called) == 1
-
-    @pytest.mark.asyncio
-    async def test_default_prefers_constellation_runtime(self):
-        """process_user_input with no use_constellation arg should default to ConstellationRuntime."""
-        mock_runtime = MagicMock()
-        mock_runtime.run = AsyncMock(
-            return_value={
-                "success": True,
-                "reply": "dag reply",
-                "session_id": "sess-cr",
-                "mode": "dag",
-                "data": {},
-                "trace_id": "tr-abc",
-            }
-        )
-
-        with patch(
-            "core.constellation_runtime.get_constellation_runtime",
-            return_value=mock_runtime,
-        ):
-            from core.e2e_orchestrator import process_user_input
-
-            result = await process_user_input(message="test default")
-
-        assert result["success"] is True
-        assert result["mode"] == "dag"
-        mock_runtime.run.assert_called_once()

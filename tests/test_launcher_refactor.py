@@ -12,10 +12,7 @@ Validates that:
 
 import asyncio
 import os
-import sys
 from pathlib import Path
-
-import pytest
 
 # ── Shared project root fixture ───────────────────────────────────────────────
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -71,18 +68,6 @@ class TestBootstrapModule:
         assert cfg.device_api_port > 0
         assert cfg.enable_nodes is True
         assert cfg.enable_web_ui is True
-
-    def test_system_config_has_llm_api_false_by_default(self):
-        from launcher.bootstrap import SystemConfig
-
-        cfg = SystemConfig()
-        assert cfg.has_llm_api() is False
-
-    def test_system_config_has_llm_api_true_when_key_set(self):
-        from launcher.bootstrap import SystemConfig
-
-        cfg = SystemConfig(openai_api_key="sk-test")
-        assert cfg.has_llm_api() is True
 
     def test_system_config_get_status_dict_structure(self):
         from launcher.bootstrap import SystemConfig

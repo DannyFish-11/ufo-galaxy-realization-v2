@@ -240,9 +240,6 @@ class CacheManager:
         except json.JSONDecodeError:
             return raw
 
-    async def set_json(self, key: str, value: Any, ttl: Optional[int] = None):
-        await self.set(key, json.dumps(value, ensure_ascii=False), ttl)
-
     # --- 节点状态缓存 ---
 
     async def get_node_status(self, node_id: str) -> Optional[Dict]:

@@ -62,7 +62,6 @@ Public API
   :meth:`CapabilityBus.list_by_role`        — filter by :class:`CapabilityBusRole`
   :meth:`CapabilityBus.set_health`          — update health status
   :meth:`CapabilityBus.bus_snapshot`        — return a :class:`BusSnapshot`
-  :meth:`CapabilityBus.seed_from_node_registry` — seed nodes from JSON registry
   :meth:`CapabilityBus.register_device_capability` — register device action
 
 Usage::
@@ -70,7 +69,6 @@ Usage::
     from core.capability_bus import get_capability_bus, CapabilityBusEntry, CapabilityBusRole
 
     bus = get_capability_bus()
-    bus.seed_from_node_registry()          # populate from config/node_registry.json
 
     entry = bus.lookup("node__08__execute")
     print(entry.display_name, entry.health)
@@ -84,7 +82,6 @@ Usage::
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import threading
@@ -305,8 +302,6 @@ class BusSnapshot:
         Count of capabilities per :class:`CapabilityBusRole` value.
     healthy_count : int
         Number of entries with :attr:`CapabilityHealthStatus.HEALTHY`.
-    seeded_from_node_registry : bool
-        Whether :meth:`CapabilityBus.seed_from_node_registry` has been called.
     snapshot_at : float
         Unix timestamp of snapshot creation.
     """
@@ -315,7 +310,6 @@ class BusSnapshot:
     total_count: int
     by_role: Dict[str, int]
     healthy_count: int
-    seeded_from_node_registry: bool
     snapshot_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -323,7 +317,6 @@ class BusSnapshot:
             "total_count": self.total_count,
             "by_role": dict(self.by_role),
             "healthy_count": self.healthy_count,
-            "seeded_from_node_registry": self.seeded_from_node_registry,
             "snapshot_at": self.snapshot_at,
             "entries": [e.to_dict() for e in self.entries],
         }
@@ -350,7 +343,6 @@ class CapabilityBus:
     def __init__(self) -> None:
         self._entries: Dict[str, CapabilityBusEntry] = {}
         self._lock = threading.Lock()
-        self._seeded_from_node_registry: bool = False
         self._bg_tasks: set = set()  # 在飞后台发布任务强引用(防 GC + 取回异常)
 
     # PR-AIPV3-CAP: AIP v3 capability report emission
@@ -585,7 +577,6 @@ class CapabilityBus:
         """Return a :class:`BusSnapshot` of the current bus state."""
         with self._lock:
             entries = list(self._entries.values())
-            seeded = self._seeded_from_node_registry
 
         by_role: Dict[str, int] = {}
         healthy = 0
@@ -600,7 +591,6 @@ class CapabilityBus:
             total_count=len(entries),
             by_role=by_role,
             healthy_count=healthy,
-            seeded_from_node_registry=seeded,
             snapshot_at=time.time(),
         )
 
@@ -608,115 +598,6 @@ class CapabilityBus:
         """Remove all entries.  Primarily intended for test isolation."""
         with self._lock:
             self._entries.clear()
-            self._seeded_from_node_registry = False
-
-    # ── Node registry seeding ─────────────────────────────────────────────────
-
-    def seed_from_node_registry(
-        self,
-        registry_path: Optional[str] = None,
-        default_action: str = "execute",
-        mark_seeded: bool = True,
-    ) -> int:
-        """Seed :class:`CapabilityBusEntry` records from ``config/node_registry.json``.
-
-        This method reads the registry file and registers one
-        ``node__<node_id>__<action>`` entry per node **without hardcoding any
-        node names**.  It is safe to call multiple times; existing entries are
-        replaced with refreshed data.
-
-        Parameters
-        ----------
-        registry_path:
-            Path to the JSON registry file.  If ``None`` the default
-            ``<project_root>/config/node_registry.json`` is used.
-        default_action:
-            Action name appended to the canonical tool name
-            (``node__<id>__<default_action>``).  Defaults to ``"execute"``.
-        mark_seeded:
-            When ``True`` (default), set the internal
-            ``_seeded_from_node_registry`` flag so :meth:`bus_snapshot` can
-            report it.
-
-        Returns
-        -------
-        int
-            Number of new entries registered (entries already present are
-            counted too, as they are refreshed).
-        """
-        path = registry_path or _default_registry_path()
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                raw = json.load(fh)
-        except FileNotFoundError:
-            logger.warning("CapabilityBus.seed_from_node_registry: file not found: %s", path)
-            return 0
-        except Exception as exc:
-            logger.warning("CapabilityBus.seed_from_node_registry: error reading %s: %s", path, exc)
-            return 0
-
-        nodes_dict: Dict[str, Any] = raw.get("nodes", raw)
-        if not isinstance(nodes_dict, dict):
-            logger.warning("CapabilityBus.seed_from_node_registry: unexpected format in %s", path)
-            return 0
-
-        count = 0
-        for node_key, node_info in nodes_dict.items():
-            if not isinstance(node_info, dict):
-                continue
-            node_id: str = str(node_info.get("id", ""))
-            node_name: str = node_info.get("name", node_key)
-            status: str = node_info.get("status", "unknown")
-            production_ready: bool = bool(node_info.get("production_ready", False))
-
-            # Build canonical dispatch name
-            tool_name = f"node__{node_id}__{default_action}"
-
-            # Derive health from registry status
-            if status == "active" and production_ready:
-                health = CapabilityHealthStatus.HEALTHY
-            elif status == "active":
-                health = CapabilityHealthStatus.DEGRADED
-            else:
-                health = CapabilityHealthStatus.UNAVAILABLE
-
-            # Build tags from registry metadata
-            tags: List[str] = ["node"]
-            if production_ready:
-                tags.append("production_ready")
-            if status:
-                tags.append(f"status:{status}")
-
-            entry = CapabilityBusEntry(
-                name=tool_name,
-                display_name=f"{node_name} (node {node_id})",
-                description=f"Node {node_name} [{node_id}] — {status}",
-                role=CapabilityBusRole.NODE,
-                source_id=node_id,
-                health=health,
-                tags=tags,
-                metadata={
-                    "node_key": node_key,
-                    "status": status,
-                    "production_ready": production_ready,
-                    "path": node_info.get("path", ""),
-                },
-                schema={},
-                node_key=node_key,
-            )
-            self.register(entry)
-            count += 1
-
-        if mark_seeded:
-            with self._lock:
-                self._seeded_from_node_registry = True
-
-        logger.info(
-            "CapabilityBus.seed_from_node_registry: registered %d node entries from %s",
-            count,
-            path,
-        )
-        return count
 
     # ── Device capability registration ───────────────────────────────────────
 
@@ -943,10 +824,7 @@ _BUS_LOCK = threading.Lock()
 def get_capability_bus() -> CapabilityBus:
     """Return the module-level singleton :class:`CapabilityBus`.
 
-    The bus is created lazily on first call.  It does **not** auto-seed from
-    the node registry; callers that need node entries must call
-    :meth:`CapabilityBus.seed_from_node_registry` explicitly (or rely on the
-    framework bootstrap path doing so).
+    The bus is created lazily on first call.
     """
     global _BUS_INSTANCE
     with _BUS_LOCK:

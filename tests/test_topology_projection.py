@@ -22,9 +22,9 @@ Validates that:
  14. NATS node is tagged with "nats" and "fabric".
  15. Gateway node is tagged with "gateway" and "substrate".
  16. Device node metadata contains preferred_path.
- 17. assimilate_nats_state() convenience wrapper works.
- 18. assimilate_gateway_state() convenience wrapper works.
- 19. assimilate_device_connectivity() convenience wrapper works.
+ 17. get_network_topology_runtime().absorb_nats_state() convenience wrapper works.
+ 18. get_network_topology_runtime().absorb_gateway_state() convenience wrapper works.
+ 19. get_network_topology_runtime().absorb_device_connectivity() convenience wrapper works.
  20. Removing a device node cascades to remove its edges.
  21. nats_assimilated event appears in topology log.
  22. gateway_assimilated event appears in topology log.
@@ -43,13 +43,8 @@ import pytest
 
 from core.network_topology_runtime import (
     TopologyConnectionState,
-    TopologyEdge,
     TopologyEdgeKind,
-    TopologyNode,
     TopologyNodeKind,
-    assimilate_device_connectivity,
-    assimilate_gateway_state,
-    assimilate_nats_state,
     get_network_topology_runtime,
     reset_network_topology_runtime,
 )
@@ -181,17 +176,19 @@ def test_13_device_metadata_contains_preferred_path():
 
 
 def test_14_assimilate_nats_state_wrapper_works():
-    node = assimilate_nats_state(True, host="nats.local", port=4222)
+    node = get_network_topology_runtime().absorb_nats_state(True, host="nats.local", port=4222)
     assert node.kind == TopologyNodeKind.NATS_FABRIC_ENDPOINT
 
 
 def test_15_assimilate_gateway_state_wrapper_works():
-    node = assimilate_gateway_state("gw-wrap", host="gw.local", port=8080, is_connected=True)
+    node = get_network_topology_runtime().absorb_gateway_state("gw-wrap", host="gw.local", port=8080, is_connected=True)
     assert node.kind == TopologyNodeKind.GATEWAY
 
 
 def test_16_assimilate_device_connectivity_wrapper_works():
-    node = assimilate_device_connectivity("dev-wrap", preferred_path="direct_ws", effective_routable=True)
+    node = get_network_topology_runtime().absorb_device_connectivity(
+        "dev-wrap", preferred_path="direct_ws", effective_routable=True
+    )
     assert node.kind == TopologyNodeKind.DEVICE
 
 

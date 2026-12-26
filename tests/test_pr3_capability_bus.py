@@ -41,9 +41,8 @@ from __future__ import annotations
 import json
 import sys
 import threading
-import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 import pytest
 
@@ -277,7 +276,7 @@ class TestCapabilityBusRegistration:
         assert bus.unregister("nonexistent") is False
 
     def test_register_empty_name_raises(self):
-        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole, CapabilityHealthStatus
+        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole
 
         bus = _fresh_bus()
         bad = CapabilityBusEntry(name="", display_name="x", description="x", role=CapabilityBusRole.NODE)
@@ -285,7 +284,7 @@ class TestCapabilityBusRegistration:
             bus.register(bad)
 
     def test_duplicate_register_replaces_entry(self):
-        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole, CapabilityHealthStatus
+        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole
 
         bus = _fresh_bus()
         e1 = CapabilityBusEntry(
@@ -399,7 +398,6 @@ class TestBusSnapshot:
         assert snap.total_count == 3
 
     def test_by_role_counts(self):
-        from core.capability_bus import CapabilityBusRole
 
         bus = _fresh_bus()
         bus.register(_fresh_entry(name="node__01__execute", role_str="node"))
@@ -409,18 +407,12 @@ class TestBusSnapshot:
         assert snap.by_role.get("skill", 0) == 1
 
     def test_healthy_count(self):
-        from core.capability_bus import CapabilityHealthStatus
 
         bus = _fresh_bus()
         bus.register(_fresh_entry(name="node__01__execute", health_str="healthy"))
         bus.register(_fresh_entry(name="node__02__execute", source_id="02", health_str="unknown"))
         snap = bus.bus_snapshot()
         assert snap.healthy_count == 1
-
-    def test_seeded_flag_false_initially(self):
-        bus = _fresh_bus()
-        snap = bus.bus_snapshot()
-        assert snap.seeded_from_node_registry is False
 
     def test_snapshot_to_dict_json_serialisable(self):
         bus = _fresh_bus()
@@ -433,99 +425,6 @@ class TestBusSnapshot:
 # ===========================================================================
 # Section 7 — seed_from_node_registry
 # ===========================================================================
-
-
-class TestSeedFromNodeRegistry:
-    """Acceptance criterion: node-registry-derived nodes in capability universe."""
-
-    def test_seed_returns_positive_count(self):
-        bus = _fresh_bus()
-        count = bus.seed_from_node_registry()
-        assert count > 0, "Expected at least one node to be seeded"
-
-    def test_seeded_flag_set(self):
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-        snap = bus.bus_snapshot()
-        assert snap.seeded_from_node_registry is True
-
-    def test_all_seeded_entries_have_node_role(self):
-        from core.capability_bus import CapabilityBusRole
-
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-        nodes = bus.list_by_role(CapabilityBusRole.NODE)
-        assert len(nodes) > 0
-        for e in nodes:
-            assert e.role == CapabilityBusRole.NODE
-
-    def test_all_seeded_entries_have_node_prefix(self):
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-        for e in bus.list_by_role_str("node"):
-            assert e.name.startswith("node__"), f"Bad prefix: {e.name}"
-
-    def test_no_hardcoded_node_names(self):
-        """Seeded entries names come from the registry file, not from a hardcoded list."""
-        import os
-
-        reg_path = str(PROJECT_ROOT / "config" / "node_registry.json")
-        with open(reg_path) as fh:
-            raw = json.load(fh)
-        nodes_dict = raw.get("nodes", raw)
-        registry_ids = {str(info.get("id", "")) for info in nodes_dict.values() if isinstance(info, dict)}
-
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-        seeded_ids = {e.source_id for e in bus.list_by_role_str("node")}
-        assert seeded_ids == registry_ids, "Seeded source_ids should match registry IDs exactly — no hardcoding"
-
-    def test_seeded_entries_have_node_key(self):
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-        for e in bus.list_by_role_str("node"):
-            assert e.node_key, f"node_key should be set for {e.name}"
-
-    def test_active_production_ready_nodes_are_healthy(self):
-        from core.capability_bus import CapabilityHealthStatus
-
-        reg_path = str(PROJECT_ROOT / "config" / "node_registry.json")
-        with open(reg_path) as fh:
-            raw = json.load(fh)
-        nodes_dict = raw.get("nodes", raw)
-
-        bus = _fresh_bus()
-        bus.seed_from_node_registry()
-
-        for node_key, info in nodes_dict.items():
-            if not isinstance(info, dict):
-                continue
-            if info.get("status") == "active" and info.get("production_ready"):
-                node_id = str(info.get("id", ""))
-                entry = bus.lookup(f"node__{node_id}__execute")
-                assert entry is not None
-                assert (
-                    entry.health == CapabilityHealthStatus.HEALTHY
-                ), f"Expected HEALTHY for {node_key} but got {entry.health}"
-
-    def test_seed_is_idempotent(self):
-        bus = _fresh_bus()
-        count1 = bus.seed_from_node_registry()
-        count2 = bus.seed_from_node_registry()
-        # Second seed replaces entries; count should be the same
-        assert count1 == count2
-        assert len(bus.list_all()) == count1
-
-    def test_seed_missing_file_returns_zero(self):
-        bus = _fresh_bus()
-        count = bus.seed_from_node_registry(registry_path="/nonexistent/path.json")
-        assert count == 0
-
-    def test_snapshot_total_includes_seeded_nodes(self):
-        bus = _fresh_bus()
-        count = bus.seed_from_node_registry()
-        snap = bus.bus_snapshot()
-        assert snap.total_count >= count
 
 
 # Helper: CapabilityBus.list_by_role_str convenience wrapper for tests.
@@ -703,7 +602,7 @@ class TestThreadSafety:
     """Concurrent registrations do not corrupt bus state."""
 
     def test_concurrent_registrations(self):
-        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole, CapabilityHealthStatus
+        from core.capability_bus import CapabilityBusEntry, CapabilityBusRole
 
         bus = _fresh_bus()
         errors: List[Exception] = []
@@ -879,27 +778,3 @@ class TestNoParallelCapabilityTable:
             f"capability_bus.py contains {node_ref_count} 'Node_' references — "
             "suggests hardcoded node list instead of reading from JSON registry"
         )
-
-    def test_seed_reads_from_json_file(self):
-        """seed_from_node_registry must read from the JSON file, not a hardcoded list."""
-        bus = _fresh_bus()
-        # Seed with a temporary file containing 2 custom nodes
-        import os
-        import tempfile
-
-        custom_registry = {
-            "nodes": {
-                "Custom_Node_A": {"id": "A1", "name": "NodeA", "status": "active", "production_ready": True},
-                "Custom_Node_B": {"id": "B2", "name": "NodeB", "status": "inactive", "production_ready": False},
-            }
-        }
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as fh:
-            json.dump(custom_registry, fh)
-            tmp_path = fh.name
-        try:
-            count = bus.seed_from_node_registry(registry_path=tmp_path)
-            assert count == 2
-            assert bus.contains("node__A1__execute")
-            assert bus.contains("node__B2__execute")
-        finally:
-            os.unlink(tmp_path)

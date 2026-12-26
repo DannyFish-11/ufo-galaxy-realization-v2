@@ -18,8 +18,7 @@ Design
 
 Capability → Role mapping
 --------------------------
-The allocator uses a simple capability-keyword → role mapping that can be
-extended via :meth:`DeviceRoleAllocator.register_capability_rule`.
+The allocator uses a simple capability-keyword → role mapping.
 
 Default rules:
   ``camera / microphone / sensor / gps / accelerometer / gyroscope``
@@ -144,20 +143,6 @@ class DeviceRoleAllocator:
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
-    # Rule management
-    # ------------------------------------------------------------------
-
-    def register_capability_rule(self, keyword: str, role: DeviceRole) -> None:
-        """Add a custom capability keyword → role mapping.
-
-        Args:
-            keyword:  Lowercase substring to match in a capability string.
-            role:     Role to assign when the keyword is found.
-        """
-        with self._lock:
-            self._rules.append((keyword.lower(), role))
-
-    # ------------------------------------------------------------------
     # Role inference
     # ------------------------------------------------------------------
 
@@ -244,58 +229,6 @@ class DeviceRoleAllocator:
             session_id,
         )
         return result
-
-    def allocate_all(
-        self,
-        session_id: Optional[str] = None,
-    ) -> List[AllocationResult]:
-        """Allocate roles for all online devices in UnifiedDeviceManager.
-
-        Iterates over all registered devices, retrieves their capabilities and
-        health scores, and calls :meth:`allocate` for each.
-
-        Args:
-            session_id:  Optional session filter for body assignments.
-
-        Returns:
-            List of :class:`AllocationResult` for every processed device.
-        """
-        results: List[AllocationResult] = []
-        try:
-            from core.unified.device_manager import UnifiedDeviceManager
-
-            udm = UnifiedDeviceManager()
-            devices = udm.list_devices()
-        except Exception as exc:
-            logger.warning("DeviceRoleAllocator.allocate_all: cannot reach UDM — %s", exc)
-            return results
-
-        try:
-            from core.unified.device_health import DeviceHealthScorer
-
-            scorer = DeviceHealthScorer()
-        except Exception as exc:
-            logger.debug("Fallback triggered: %s", exc)
-            scorer = None
-
-        for device in devices:
-            health = 1.0
-            if scorer is not None:
-                try:
-                    health = scorer.score(device.device_id).total_score
-                except Exception as exc:
-                    logger.warning("Exception suppressed: %s", exc)
-
-            result = self.allocate(
-                device_id=device.device_id,
-                capabilities=list(device.capabilities),
-                health_score=health,
-                session_id=session_id,
-                extra_metadata={"device_type": device.device_type},
-            )
-            results.append(result)
-
-        return results
 
 
 # ---------------------------------------------------------------------------

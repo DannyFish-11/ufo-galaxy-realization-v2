@@ -79,10 +79,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any, Dict, Optional
-from unittest.mock import MagicMock, patch
-
-import pytest
+from typing import Optional
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1301,56 +1298,6 @@ class TestMeshSessionCoordinatorClass:
 
 
 # ---------------------------------------------------------------------------
-# 49. MeshSessionCoordinator class — update_with_dispatch_result
-# ---------------------------------------------------------------------------
-
-
-class TestMeshSessionCoordinatorDispatch:
-    def test_update_with_dispatch_result(self):
-        from contracts.mesh_session_coordinator import MeshCoordinatorStatus
-        from core.mesh.mesh_session_coordinator import MeshSessionCoordinator
-
-        handler = MeshSessionCoordinator()
-        state = handler.from_mesh_session(_make_mesh_session_dict())
-        updated = handler.update_with_dispatch_result(state, _make_dispatch_result_dict(success=True))
-        assert updated.status == MeshCoordinatorStatus.active
-
-
-# ---------------------------------------------------------------------------
-# 50. MeshSessionCoordinator class — update_with_takeover_result
-# ---------------------------------------------------------------------------
-
-
-class TestMeshSessionCoordinatorTakeover:
-    def test_update_with_takeover_result(self):
-        from core.mesh.mesh_session_coordinator import MeshSessionCoordinator
-
-        handler = MeshSessionCoordinator()
-        state = handler.from_mesh_session(_make_mesh_session_dict())
-        updated = handler.update_with_takeover_result(
-            state,
-            _make_takeover_result_dict(success=True, device_id="tablet_002"),
-        )
-        assert "tablet_002" in updated.completed_device_ids
-
-
-# ---------------------------------------------------------------------------
-# 51. MeshSessionCoordinator class — update_with_merged_result
-# ---------------------------------------------------------------------------
-
-
-class TestMeshSessionCoordinatorMerge:
-    def test_update_with_merged_result(self):
-        from contracts.mesh_session_coordinator import MeshCoordinatorStatus
-        from core.mesh.mesh_session_coordinator import MeshSessionCoordinator
-
-        handler = MeshSessionCoordinator()
-        state = handler.from_mesh_session(_make_mesh_session_dict())
-        updated = handler.update_with_merged_result(state, _make_merged_result_dict(success=True))
-        assert updated.status == MeshCoordinatorStatus.completed
-
-
-# ---------------------------------------------------------------------------
 # 52. MeshSessionCoordinator class — get_summary
 # ---------------------------------------------------------------------------
 
@@ -1526,23 +1473,10 @@ class TestGracefulPartialData:
 class TestContractsPackageReexports:
     def test_all_types_exported(self):
         from contracts import (
-            MeshAssignmentState,
-            MeshAssignmentStatus,
-            MeshBarrierState,
-            MeshBarrierStatus,
-            MeshCoordinationEvent,
-            MeshCoordinationEventKind,
             MeshCoordinatorStatus,
-            MeshParticipantCoordinationState,
-            MeshParticipantStatus,
             MeshSessionCoordinatorState,
-            MeshSessionCoordinatorSummary,
-            build_coordinator_summary,
             build_mesh_session_coordinator,
             coordinator_from_mesh_session,
-            update_coordinator_with_dispatch_result,
-            update_coordinator_with_merged_result,
-            update_coordinator_with_takeover_result,
         )
 
         assert MeshCoordinatorStatus is not None
@@ -1561,10 +1495,7 @@ class TestCoreUnifiedReexports:
         from core.unified import (
             MeshCoordinatorStatus,
             MeshSessionCoordinatorState,
-            MeshSessionCoordinatorSummary,
             build_coordinator_summary,
-            build_mesh_session_coordinator,
-            coordinator_from_mesh_session,
         )
 
         assert MeshCoordinatorStatus is not None

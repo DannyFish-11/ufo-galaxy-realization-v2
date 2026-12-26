@@ -26,8 +26,7 @@ I) Regression gate — module is importable and gate is callable.
 from __future__ import annotations
 
 import pathlib
-from typing import List
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -377,66 +376,6 @@ class TestExplicitRoutingDoesNotExemptGate:
 
 
 # ===========================================================================
-# F) audit_gateway_override — audited override path
-# ===========================================================================
-
-
-class TestAuditGatewayOverride:
-    def test_override_with_reason_returns_audited_override(self):
-        from core.capability_enforcement_hardener import HardenedVerdict
-        from core.gateway_capability_default_enforcement import audit_gateway_override
-
-        record = audit_gateway_override(
-            device_id="dev_override",
-            command="take_photo",
-            override_reason="Emergency diagnostic — device known to have camera despite registry lag",
-            required_capabilities=["camera"],
-            device_capabilities=[],  # would normally be rejected
-        )
-        assert record.verdict == HardenedVerdict.AUDITED_OVERRIDE
-        assert record.override_reason
-
-    def test_override_without_reason_raises_value_error(self):
-        from core.gateway_capability_default_enforcement import audit_gateway_override
-
-        with pytest.raises(ValueError, match="override_reason"):
-            audit_gateway_override(
-                device_id="dev_x",
-                command="take_photo",
-                override_reason="",  # empty reason must raise
-                required_capabilities=["camera"],
-                device_capabilities=[],
-            )
-
-    def test_override_reason_stored_in_record(self):
-        from core.gateway_capability_default_enforcement import audit_gateway_override
-
-        reason = "CI integration test bypass"
-        record = audit_gateway_override(
-            device_id="dev_y",
-            command="gps_locate",
-            override_reason=reason,
-            required_capabilities=["gps"],
-            device_capabilities=["screen"],
-        )
-        assert record.override_reason == reason
-
-    def test_override_infers_capabilities_when_not_supplied(self):
-        from core.capability_enforcement_hardener import HardenedVerdict
-        from core.gateway_capability_default_enforcement import audit_gateway_override
-
-        record = audit_gateway_override(
-            device_id="dev_infer",
-            command="nfc_read",  # infers ["nfc"]
-            override_reason="Test override with inferred caps",
-            required_capabilities=None,  # should be inferred
-            device_capabilities=[],
-        )
-        assert record.verdict == HardenedVerdict.AUDITED_OVERRIDE
-        assert "nfc" in record.required_capabilities
-
-
-# ===========================================================================
 # G) openclawd.py static checks — gate is wired into send_gateway_command
 # ===========================================================================
 
@@ -497,11 +436,6 @@ class TestOpenclawdGateWired:
 
 
 # ===========================================================================
-# H) GAP registry — GAP_CAPABILITY_GATE_DEFAULT_ENFORCEMENT marked resolved
-# ===========================================================================
-
-
-# ===========================================================================
 # I) Regression gate — module importable and gate callable
 # ===========================================================================
 
@@ -520,12 +454,6 @@ class TestRegressionGate:
         )
 
         assert callable(enforce_gateway_default_capability_gate)
-
-    def test_override_callable(self):
-        """audit_gateway_override must be callable."""
-        from core.gateway_capability_default_enforcement import audit_gateway_override
-
-        assert callable(audit_gateway_override)
 
     def test_infer_callable(self):
         """infer_required_capabilities must be callable."""

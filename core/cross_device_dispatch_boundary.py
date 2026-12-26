@@ -122,12 +122,6 @@ Dataclasses::
 
 Functions::
 
-    classify_dispatch_call(dispatch_path, substrate_caller, route_mode)
-        → DispatchBoundaryClassification
-    is_canonical_dispatch(classification)
-    is_controlled_fallback(classification)
-    is_compat_fallback(classification)
-    is_legacy_bypass(classification)
     get_boundary_contract_snapshot()
         → dict
 """
@@ -137,7 +131,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Optional
+from typing import Dict
 
 logger = logging.getLogger("Galaxy.CrossDeviceDispatchBoundary")
 
@@ -266,8 +260,7 @@ class DispatchPathCategory(str, Enum):
     """Classification of a cross-device dispatch call into one of the four
     canonical boundary categories.
 
-    Used by :func:`classify_dispatch_call` and exposed through
-    :class:`DispatchBoundaryClassification`.
+    Exposed through :class:`DispatchBoundaryClassification`.
     """
 
     CANONICAL = "canonical_dispatch"
@@ -296,10 +289,7 @@ class DispatchPathCategory(str, Enum):
 
 @dataclass
 class DispatchBoundaryClassification:
-    """Result of classifying a single cross-device dispatch call.
-
-    Returned by :func:`classify_dispatch_call`.
-    """
+    """Result of classifying a single cross-device dispatch call."""
 
     category: DispatchPathCategory
     """Which of the four boundary categories this call falls into."""
@@ -363,105 +353,6 @@ _CATEGORY_POLICY_NOTES: Dict[DispatchPathCategory, str] = {
     ),
     DispatchPathCategory.UNKNOWN: ("Unclassified dispatch path.  Treated conservatively as legacy_bypass."),
 }
-
-# ---------------------------------------------------------------------------
-# Classification function
-# ---------------------------------------------------------------------------
-
-
-def classify_dispatch_call(
-    dispatch_path: Optional[str] = None,
-    substrate_caller: Optional[str] = None,
-    route_mode: Optional[str] = None,
-) -> DispatchBoundaryClassification:
-    """Classify a cross-device dispatch call into one of the four boundary
-    categories.
-
-    This function is pure and stateless.  It consumes the same three context
-    keys that ``CrossDeviceCoordinator.execute_cross_device_task()`` uses
-    internally to determine dispatch path, so its output is always consistent
-    with runtime behavior.
-
-    Parameters
-    ----------
-    dispatch_path:
-        Value of ``context["dispatch_path"]`` (or empty if absent).
-    substrate_caller:
-        Value of ``_substrate_caller`` kwarg or ``context["_substrate_caller"]``
-        (or empty if absent).
-    route_mode:
-        Value of ``context["route_mode"]`` (or empty if absent).
-
-    Returns
-    -------
-    DispatchBoundaryClassification
-        Fully-populated classification with ``is_canonical``, ``is_fallback``,
-        and ``policy_notes`` set.
-    """
-    _dp = str(dispatch_path or "").strip()
-    _caller = str(substrate_caller or "").strip()
-    _rm = str(route_mode or "").strip()
-
-    # 1. Explicit dispatch_path from context wins (set by DeviceRouter or
-    #    CapabilityOrchestrator before the call reaches the coordinator).
-    if _dp == DISPATCH_PATH_CANONICAL:
-        category = DispatchPathCategory.CANONICAL
-    elif _dp == DISPATCH_PATH_CONTROLLED_FALLBACK:
-        category = DispatchPathCategory.CONTROLLED_FALLBACK
-    elif _dp == DISPATCH_PATH_COMPAT_FALLBACK:
-        category = DispatchPathCategory.COMPAT_FALLBACK
-    elif _dp == DISPATCH_PATH_LEGACY_BYPASS:
-        category = DispatchPathCategory.LEGACY_BYPASS
-
-    # 2. No explicit dispatch_path — infer from substrate_caller (mirrors
-    #    CrossDeviceCoordinator internal logic).
-    elif _caller == SUBSTRATE_CALLER_DEVICE_ROUTER:
-        # DeviceRouter canonical calls that didn't pre-set dispatch_path;
-        # this is the controlled fallback scenario (bridge unavailable).
-        category = DispatchPathCategory.CONTROLLED_FALLBACK
-    elif _caller:
-        # Has a caller but it's not the canonical DeviceRouter — compat.
-        category = DispatchPathCategory.COMPAT_FALLBACK
-
-    # 3. No dispatch_path, no caller → legacy bypass.
-    else:
-        category = DispatchPathCategory.LEGACY_BYPASS
-
-    return DispatchBoundaryClassification(
-        category=category,
-        dispatch_path=_dp,
-        substrate_caller=_caller,
-        route_mode=_rm,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Convenience predicate helpers
-# ---------------------------------------------------------------------------
-
-
-def is_canonical_dispatch(clf: DispatchBoundaryClassification) -> bool:
-    """Return True when the call follows the primary canonical path."""
-    return clf.category == DispatchPathCategory.CANONICAL
-
-
-def is_controlled_fallback(clf: DispatchBoundaryClassification) -> bool:
-    """Return True when the call is a controlled canonical fallback."""
-    return clf.category == DispatchPathCategory.CONTROLLED_FALLBACK
-
-
-def is_compat_fallback(clf: DispatchBoundaryClassification) -> bool:
-    """Return True when the call is a compat fallback."""
-    return clf.category == DispatchPathCategory.COMPAT_FALLBACK
-
-
-def is_legacy_bypass(clf: DispatchBoundaryClassification) -> bool:
-    """Return True when the call is a legacy bypass."""
-    return clf.category in (
-        DispatchPathCategory.LEGACY_BYPASS,
-        DispatchPathCategory.UNKNOWN,
-    )
-
 
 # ---------------------------------------------------------------------------
 # Operator-facing boundary contract snapshot

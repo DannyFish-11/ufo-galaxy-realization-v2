@@ -69,7 +69,7 @@ import json
 import os
 import sys
 
-import pytest
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Path setup
@@ -87,7 +87,7 @@ if _REPO_ROOT not in sys.path:
 
 def _make_full_inventory():
     """Build a multi-provider ProviderInventory for contract tests."""
-    from core.model_topology import LegacyLLMProviderSnapshot, ProviderInventory
+    from core.model_topology import LegacyLLMProviderSnapshot
     from core.model_topology.config_bridge import ConfigBridge
 
     bridge = ConfigBridge()
@@ -129,7 +129,7 @@ def _make_full_inventory():
             }
         ),
     ]
-    return bridge.build_inventory(snapshots)
+    return inventory_of(bridge, snapshots)
 
 
 def _make_full_router():
@@ -522,11 +522,11 @@ class TestJsonSerialisability:
 
     def test_all_phases_are_json_serialisable(self):
         from core.model_topology import TopologyRouter
+        from core.continuum.types import RuntimeDomain, TriStatePhase
 
         router = TopologyRouter(_make_full_inventory())
-        for _phase, plan in router.route_all_phases().items():
-            d = plan.to_dict()
-            json.dumps(d)  # Must not raise
+        for phase in TriStatePhase:
+            json.dumps(router.route(phase, RuntimeDomain.LOCAL).to_dict())  # Must not raise
 
 
 # ---------------------------------------------------------------------------

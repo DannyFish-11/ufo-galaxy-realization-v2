@@ -38,11 +38,6 @@ def store():
 class TestAllFiveReadPathsAreSealed:
     """五条读出口逐条验证 —— 漏一条就是一个绕行洞。"""
 
-    def test_has_fresh_frame(self, store):
-        assert store.has_fresh_frame() is True
-        store.pause()
-        assert store.has_fresh_frame() is False
-
     def test_latest_frame_snapshot(self, store):
         assert store.latest_frame_snapshot()[0] is not None
         store.pause()
@@ -104,9 +99,6 @@ class TestReadGatesHoldIndependentlyOfTheWipe:
         s.pause(reason="test")
         self._force_fill(s)
         return s
-
-    def test_has_fresh_frame_still_false(self, paused_but_filled):
-        assert paused_but_filled.has_fresh_frame() is False
 
     def test_latest_frame_snapshot_still_empty(self, paused_but_filled):
         assert paused_but_filled.latest_frame_snapshot()[0] is None

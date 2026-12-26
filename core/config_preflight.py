@@ -715,33 +715,6 @@ def run_preflight(
 
 
 # ---------------------------------------------------------------------------
-# Convenience: check a single variable
-# ---------------------------------------------------------------------------
-
-
-def require_env(var: str, hint: str = "") -> str:
-    """
-    Return the value of *var* or raise a descriptive RuntimeError.
-
-    Intended for inline use inside module-level code that needs a specific
-    env var and wants a clear error message:
-
-        secret = require_env(
-            "SECRETVAULT_MASTER_KEY",
-            "Generate with: python3 -c \\"from cryptography.fernet import Fernet; "
-            "print(Fernet.generate_key().decode())\\"",
-        )
-    """
-    value = os.environ.get(var, "")
-    if not value or value.lower().startswith(_PLACEHOLDER_PREFIXES):
-        msg = f"Required environment variable '{var}' is not set."
-        if hint:
-            msg += f"\n  💡 {hint}"
-        raise RuntimeError(msg)
-    return value
-
-
-# ---------------------------------------------------------------------------
 # CLI entry-point
 # ---------------------------------------------------------------------------
 

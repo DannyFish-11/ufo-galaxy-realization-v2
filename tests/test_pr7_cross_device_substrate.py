@@ -41,7 +41,6 @@ import asyncio
 import os
 import sys
 import uuid
-from typing import Any, Dict, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -559,38 +558,6 @@ class TestNATSBusRemoteExecutionModeField:
         result = bus._ensure_trace_fields({}, remote_execution_mode="")
         assert "remote_execution_mode" not in result
 
-    def test_publish_task_event_passes_mode(self):
-        """publish_task_event accepts remote_execution_mode kwarg and calls _ensure_trace_fields."""
-        from core.nats_bus import NATSBus
-
-        bus = NATSBus.__new__(NATSBus)
-        captured_calls: list = []
-
-        def mock_ensure(data, trace_id="", runtime_session_id="", remote_execution_mode=""):
-            captured_calls.append(
-                {
-                    "data": data,
-                    "trace_id": trace_id,
-                    "remote_execution_mode": remote_execution_mode,
-                }
-            )
-            return {**data, "remote_execution_mode": remote_execution_mode, "_nats_schema": ""}
-
-        bus._ensure_trace_fields = mock_ensure
-
-        async def run():
-            with patch.object(bus, "_publish", AsyncMock(return_value={"success": True})):
-                await bus.publish_task_event(
-                    "dispatch.device_01",
-                    {"task_id": "t1"},
-                    trace_id="tr_abc",
-                    remote_execution_mode="agent_runtime",
-                )
-
-        asyncio.new_event_loop().run_until_complete(run())
-        assert len(captured_calls) == 1
-        assert captured_calls[0]["remote_execution_mode"] == "agent_runtime"
-
 
 # ---------------------------------------------------------------------------
 # 6. TestGatewayNATSAdapterModePreservation
@@ -897,27 +864,3 @@ class TestBackwardCompatibility:
         result = asyncio.new_event_loop().run_until_complete(run())
         assert len(route_envelope_called) == 1, "route_command did not call route_envelope"
         assert result["success"] is True
-
-    def test_nats_bus_publish_task_event_without_mode_works(self):
-        """publish_task_event without remote_execution_mode kwarg still publishes."""
-        from core.nats_bus import NATSBus
-
-        bus = NATSBus.__new__(NATSBus)
-        published: list = []
-
-        async def fake_publish(subject, data):
-            published.append({"subject": subject, "data": data})
-            return {"success": True}
-
-        bus._publish = fake_publish
-
-        async def run():
-            await bus.publish_task_event(
-                "dispatch.device_01",
-                {"task_id": "t_compat"},
-                trace_id="tr_compat",
-            )
-
-        asyncio.new_event_loop().run_until_complete(run())
-        assert published, "publish was not called"
-        assert "galaxy.task." in published[0]["subject"]

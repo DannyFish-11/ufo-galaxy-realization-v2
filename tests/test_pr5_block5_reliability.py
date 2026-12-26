@@ -16,11 +16,7 @@ Comprehensive test suite covering all Block-5 components:
 
 from __future__ import annotations
 
-import asyncio
 import time
-import uuid
-from typing import Any, Dict
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -62,7 +58,7 @@ class TestGalaxyErrorCodeTaxonomy:
         assert len(values) == len(set(values)), "Duplicate code values found"
 
     def test_domain_coverage(self):
-        from core.unified.error_codes import ErrorDomain, GalaxyErrorCode, _registry
+        from core.unified.error_codes import ErrorDomain, _registry
 
         reg = _registry()
         domains_covered = {v.domain for v in reg.values()}
@@ -202,34 +198,6 @@ class TestErrorMapper:
         payload = ErrorMapper.from_exception(WeirdError("?"))
         assert payload.code == GalaxyErrorCode.INTERNAL_UNKNOWN.value
 
-    def test_from_legacy_gateway_error(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        p = ErrorMapper.from_legacy_gateway_error("auth_error", "token expired")
-        assert p.code == GalaxyErrorCode.GW_AUTH_FAILED.value
-
-    def test_from_legacy_device_error_capability(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        p = ErrorMapper.from_legacy_device_error("dev_1", "device missing capability 'camera'")
-        assert p.code == GalaxyErrorCode.DEVICE_CAPABILITY_MISSING.value
-
-    def test_from_legacy_executor_timeout(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        p = ErrorMapper.from_legacy_executor_error("task timed out after 30s")
-        assert p.code == GalaxyErrorCode.EXEC_TASK_TIMEOUT.value
-
-    def test_from_legacy_executor_preempt(self):
-        from core.unified.error_codes import GalaxyErrorCode
-        from core.unified.error_mapper import ErrorMapper
-
-        p = ErrorMapper.from_legacy_executor_error("task was preempted by scheduler")
-        assert p.code == GalaxyErrorCode.EXEC_PREEMPTED.value
-
     def test_from_dict_round_trip(self):
         from core.unified.error_codes import ErrorPayload, GalaxyErrorCode
         from core.unified.error_mapper import ErrorMapper
@@ -257,7 +225,6 @@ class TestIdempotencyStore:
     def test_record_and_check_completed(self):
         from core.unified.idempotency import (
             DuplicateCommandError,
-            IdempotencyStatus,
             check_idempotency,
             make_payload_hash,
             record_idempotency,
@@ -431,16 +398,6 @@ class TestGlobalArbiter:
         decisions = arbiter.recent_decisions(n=5)
         assert len(decisions) >= 1
         assert decisions[-1]["task_id"] == "dec-1"
-
-    def test_suggest_device_returns_least_loaded(self):
-        arbiter = self._fresh_arbiter()
-        arbiter.admit("t1", priority=5, origin="u", metadata={"device_id": "dev_A"})
-        arbiter.admit("t2", priority=5, origin="u2", metadata={"device_id": "dev_A"})
-        arbiter.admit("t3", priority=5, origin="u3", metadata={"device_id": "dev_B"})
-
-        suggested = arbiter.suggest_device(["dev_A", "dev_B", "dev_C"])
-        # dev_C has 0 tasks — should be preferred
-        assert suggested == "dev_C"
 
     def test_list_running_reflects_state(self):
         arbiter = self._fresh_arbiter()

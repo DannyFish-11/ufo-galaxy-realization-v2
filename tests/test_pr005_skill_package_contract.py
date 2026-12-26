@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -374,29 +373,6 @@ class TestValidateSkillPackageContractAllowFutureSchema:
 
         with pytest.raises(SkillPackageContractError):
             validate_skill_package_contract(_valid_manifest(schema_version="2"))
-
-
-# ===========================================================================
-# G) is_valid_skill_package_contract helper
-# ===========================================================================
-
-
-class TestIsValidSkillPackageContract:
-    def test_valid_returns_true(self):
-        from core.skill_package_contract import is_valid_skill_package_contract
-
-        assert is_valid_skill_package_contract(_valid_manifest()) is True
-
-    def test_invalid_returns_false(self):
-        from core.skill_package_contract import is_valid_skill_package_contract
-
-        assert is_valid_skill_package_contract({}) is False
-
-    def test_non_dict_returns_false(self):
-        from core.skill_package_contract import is_valid_skill_package_contract
-
-        assert is_valid_skill_package_contract("not a dict") is False  # type: ignore
-        assert is_valid_skill_package_contract(None) is False  # type: ignore
 
 
 # ===========================================================================

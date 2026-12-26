@@ -18,10 +18,8 @@ Validates that:
 
 from __future__ import annotations
 
-import asyncio
 import types
-import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -34,8 +32,6 @@ from core.unified.capability_contract import (
 )
 from core.unified.capability_resolver import (
     CapabilityResolver,
-    get_capability_resolver,
-    reset_capability_resolver,
 )
 
 # ===========================================================================
@@ -396,100 +392,6 @@ class TestCapabilityRegistryInjectSkill:
         )
         reg.register(item)
         assert reg.get("empty_desc_skill") is None
-
-
-# ===========================================================================
-# H) Multi-device tasks route through TaskGraph — no bypass path
-# ===========================================================================
-
-
-class TestMultiDeviceTaskGraphRouting:
-
-    @pytest.mark.asyncio
-    async def test_submit_multi_device_task_uses_dag(self):
-        """submit_multi_device_task must call submit_dag_task, not direct submit_task."""
-        from galaxy_gateway.orchestrator.task_orchestrator import MultiDeviceOrchestrator
-
-        orch = MultiDeviceOrchestrator.__new__(MultiDeviceOrchestrator)
-        orch.tasks = {}
-        orch.task_queue = asyncio.Queue()
-        orch._running = False
-        orch._worker_task = None
-        orch._device_rr_index = -1
-        orch._task_envelopes = {}
-
-        dag_calls = []
-
-        async def _mock_dag(subtasks, *, trace_id="", runtime_session_id="", continue_on_failure=True, context=None):
-            dag_calls.append({"subtasks": subtasks, "trace_id": trace_id})
-            return {
-                "success": True,
-                "done": len(subtasks),
-                "failed": 0,
-                "skipped": 0,
-                "elapsed_ms": 1.0,
-                "graph_id": "g1",
-                "trace_id": trace_id,
-                "node_statuses": {},
-            }
-
-        orch.submit_dag_task = _mock_dag
-
-        result = await orch.submit_multi_device_task(
-            user_request="Take screenshots",
-            device_ids=["dev-01", "dev-02"],
-            trace_id="trace-test-01",
-        )
-        assert len(dag_calls) == 1, "submit_dag_task must be called exactly once"
-        assert result["success"] is True
-        assert result["done"] == 2
-
-    @pytest.mark.asyncio
-    async def test_submit_multi_device_empty_returns_success(self):
-        from galaxy_gateway.orchestrator.task_orchestrator import MultiDeviceOrchestrator
-
-        orch = MultiDeviceOrchestrator.__new__(MultiDeviceOrchestrator)
-        orch.tasks = {}
-        orch.task_queue = asyncio.Queue()
-        orch._running = False
-        orch._worker_task = None
-        orch._device_rr_index = -1
-        orch._task_envelopes = {}
-
-        result = await orch.submit_multi_device_task(user_request="task", device_ids=[], trace_id="t")
-        assert result["success"] is True
-        assert result["done"] == 0
-
-
-# ===========================================================================
-# I) run_multi_device_via_task_graph returns canonical result dict
-# ===========================================================================
-
-
-class TestRunMultiDeviceViaTaskGraph:
-
-    @pytest.mark.asyncio
-    async def test_empty_subtasks_returns_success(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        result = await run_multi_device_via_task_graph([])
-        assert result["success"] is True
-        assert result["done"] == 0
-
-    @pytest.mark.asyncio
-    async def test_result_contains_canonical_fields(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        result = await run_multi_device_via_task_graph([])
-        for field in ("success", "done", "failed", "skipped", "elapsed_ms", "graph_id", "trace_id", "node_statuses"):
-            assert field in result, f"result must contain '{field}'"
-
-    @pytest.mark.asyncio
-    async def test_trace_id_propagated(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        result = await run_multi_device_via_task_graph([], trace_id="trace-propagated-01")
-        assert result["trace_id"] == "trace-propagated-01"
 
 
 # ===========================================================================

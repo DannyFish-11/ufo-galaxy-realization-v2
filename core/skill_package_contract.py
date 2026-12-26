@@ -348,19 +348,6 @@ def validate_skill_package_contract(
 # ---------------------------------------------------------------------------
 
 
-def is_valid_skill_package_contract(raw: Dict[str, Any]) -> bool:
-    """Return ``True`` if *raw* passes :func:`validate_skill_package_contract`.
-
-    Never raises; validation errors are logged at DEBUG level.
-    """
-    try:
-        validate_skill_package_contract(raw)
-        return True
-    except (SkillPackageContractError, TypeError) as exc:
-        logger.debug("SkillPackageContract validation failed: %s", exc)
-        return False
-
-
 def build_skill_package_contract_summary(
     contract: SkillPackageContract,
 ) -> Dict[str, Any]:

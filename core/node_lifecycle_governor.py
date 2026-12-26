@@ -57,7 +57,7 @@ Architecture role
 
     ┌──────────────────────────────────────────────────────────────────┐
     │  OPERATOR / GOVERNANCE LAYER                                    │
-    │  promote_node()  ·  demote_node()  ·  node_governance_snapshot()│
+    │  promote_node()  ·  demote_node()                                │
     └────────────────────────────┬─────────────────────────────────────┘
                                  ▼
     ┌──────────────────────────────────────────────────────────────────┐
@@ -113,7 +113,6 @@ Helpers::
     govern_node(node_name) -> NodeGovernanceRecord
     promote_node(node_name) -> NodeGovernanceRecord
     demote_node(node_name, reason) -> NodeGovernanceRecord
-    node_governance_snapshot() -> NodeLifecycleGovernorSnapshot
 """
 
 from __future__ import annotations
@@ -782,8 +781,3 @@ def promote_node(node_name: str, note: str = "") -> NodeGovernanceRecord:
 def demote_node(node_name: str, reason: str = "") -> NodeGovernanceRecord:
     """Convenience wrapper — demote *node_name*."""
     return get_node_lifecycle_governor().demote_node(node_name, reason=reason)
-
-
-def node_governance_snapshot() -> NodeLifecycleGovernorSnapshot:
-    """Convenience wrapper — return a governor snapshot."""
-    return get_node_lifecycle_governor().snapshot()

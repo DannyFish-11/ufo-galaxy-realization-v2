@@ -436,65 +436,6 @@ class TestF_HeartbeatEvent(unittest.TestCase):
 
 
 # ===========================================================================
-# G)  Capability change event → CapabilityAssimilationLayer
-# ===========================================================================
-
-
-class TestG_CapabilityChangeEvent(unittest.TestCase):
-    """G) absorb_capability_change_event updates CapabilityAssimilationLayer."""
-
-    def setUp(self) -> None:
-        _reset_all()
-
-    def test_G01_new_node_created_on_capability_change(self) -> None:
-        from core.capability_assimilation import get_capability_assimilation_layer
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        absorb_capability_change_event("exec-g01", capabilities=["llm", "vision"])
-        record = get_capability_assimilation_layer().get_record("exec-g01")
-        self.assertIsNotNone(record)
-
-    def test_G02_capabilities_stored(self) -> None:
-        from core.capability_assimilation import get_capability_assimilation_layer
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        absorb_capability_change_event("exec-g02", capabilities=["llm", "code"])
-        record = get_capability_assimilation_layer().get_record("exec-g02")
-        self.assertIn("llm", record.capability_descriptor.capabilities)
-        self.assertIn("code", record.capability_descriptor.capabilities)
-
-    def test_G03_participant_kind_set(self) -> None:
-        from core.capability_assimilation import NodeParticipantKind, get_capability_assimilation_layer
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        absorb_capability_change_event(
-            "exec-g03",
-            capabilities=["mcp_tool"],
-            participant_kind="mcp_provider",
-        )
-        record = get_capability_assimilation_layer().get_record("exec-g03")
-        self.assertEqual(record.execution_profile.participant_kind, NodeParticipantKind.MCP_PROVIDER)
-
-    def test_G04_invalid_participant_kind_falls_back_to_worker(self) -> None:
-        from core.capability_assimilation import NodeParticipantKind, get_capability_assimilation_layer
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        absorb_capability_change_event(
-            "exec-g04",
-            capabilities=["compute"],
-            participant_kind="not_a_real_kind",
-        )
-        record = get_capability_assimilation_layer().get_record("exec-g04")
-        self.assertEqual(record.execution_profile.participant_kind, NodeParticipantKind.WORKER)
-
-    def test_G05_capability_change_is_failure_isolated(self) -> None:
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        # Empty node_id — should not raise
-        absorb_capability_change_event("", capabilities=["x"])
-
-
-# ===========================================================================
 # H)  Path change event → NetworkTopologyRuntime edge
 # ===========================================================================
 
@@ -1084,11 +1025,6 @@ class TestU_FailureIsolation(unittest.TestCase):
         from core.capability_network_runtime_policy import absorb_heartbeat_event
 
         absorb_heartbeat_event("nonexistent-node", health_score=0.9)
-
-    def test_U05_capability_change_does_not_raise(self) -> None:
-        from core.capability_network_runtime_policy import absorb_capability_change_event
-
-        absorb_capability_change_event("exec-u05", capabilities=["x"])
 
     def test_U06_path_change_does_not_raise(self) -> None:
         from core.capability_network_runtime_policy import absorb_path_change_event

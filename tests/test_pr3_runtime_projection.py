@@ -37,14 +37,13 @@ from core.continuum.types import (
     TriStatePhase,
 )
 from core.model_topology import (
-    AggregatorKind,
-    AggregatorRouterHint,
     LegacyLLMProviderSnapshot,
     ProviderInventory,
     TopologyRouter,
 )
 from core.model_topology.config_bridge import ConfigBridge
 from core.projection import ExecutionSummary, RuntimeProjection, build_runtime_projection
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -91,7 +90,7 @@ def _make_inventory() -> ProviderInventory:
         LegacyLLMProviderSnapshot.from_dict(_ANTHROPIC_DICT),
         LegacyLLMProviderSnapshot.from_dict(_LOCAL_DICT),
     ]
-    return bridge.build_inventory(snapshots)
+    return inventory_of(bridge, snapshots)
 
 
 def _liminal_state(

@@ -364,21 +364,6 @@ class DesktopClientViewModel:
         self.authority_indicators = authority_indicators
         self.adapter_authority = adapter_authority
 
-    def readiness_label(self) -> str:
-        """Return a short human-readable readiness label for display.
-
-        Returns one of ``"Canonical"``, ``"Degraded (legacy fallback)"``,
-        ``"Partial"``, ``"Unavailable"``, or ``"Unknown"``.
-        """
-        _map = {
-            DesktopReadinessState.canonical: "Canonical",
-            DesktopReadinessState.degraded: "Degraded (legacy fallback)",
-            DesktopReadinessState.partial: "Partial",
-            DesktopReadinessState.unavailable: "Unavailable",
-            DesktopReadinessState.unknown: "Unknown",
-        }
-        return _map.get(self.readiness_state, "Unknown")
-
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable dict representation of this view-model."""
         return {

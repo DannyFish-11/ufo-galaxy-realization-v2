@@ -28,7 +28,6 @@ import asyncio
 import json
 import pathlib
 import time
-from typing import Any, Dict, List
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -177,23 +176,6 @@ class TestCognitiveFieldEngine:
         engine.notify_request()
         assert engine._last_request_ts > 0.0
 
-    def test_tick_listener_called_on_tick(self) -> None:
-        from core.cognitive.cognitive_field_engine import CognitiveFieldEngine
-        from core.cognitive.continuous_state import CognitiveState
-
-        ticks: List[Dict] = []
-        state = CognitiveState()
-        engine = CognitiveFieldEngine(state=state, enabled=True, tick_interval_s=60.0)
-
-        async def run():
-            engine.add_tick_listener(ticks.append)
-            await engine._do_tick()
-
-        asyncio.run(run())
-        assert len(ticks) == 1
-        assert "activation" in ticks[0]
-        assert "tick_count" in ticks[0]
-
     def test_tick_decays_manifest_pressure(self) -> None:
         from core.cognitive.cognitive_field_engine import CognitiveFieldEngine
         from core.cognitive.continuous_state import CognitiveState
@@ -226,17 +208,6 @@ class TestCognitiveFieldEngine:
             assert engine._task is None
 
         asyncio.run(run())
-
-    def test_remove_tick_listener(self) -> None:
-        from core.cognitive.cognitive_field_engine import CognitiveFieldEngine
-        from core.cognitive.continuous_state import CognitiveState
-
-        ticks: List = []
-        engine = CognitiveFieldEngine(state=CognitiveState(), enabled=True, tick_interval_s=60.0)
-        engine.add_tick_listener(ticks.append)
-        engine.remove_tick_listener(ticks.append)
-        asyncio.run(engine._do_tick())
-        assert len(ticks) == 0
 
     def test_singleton(self) -> None:
         from core.cognitive.cognitive_field_engine import get_cognitive_field_engine

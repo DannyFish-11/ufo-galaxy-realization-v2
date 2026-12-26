@@ -132,8 +132,7 @@ to_dict() so the runtime POST /handoff endpoint receives the canonical posture
 value.  Paired with HANDOFF_ENVELOPE_V2_POSTURE_ADAPTER_ACTIVE."""
 
 HANDOFF_ENVELOPE_V2_POSTURE_ADAPTER_ACTIVE: str = "pr3_post533_handoff_envelope_v2_posture_adapter_active"
-"""Sentinel: from_legacy_handoff_contract() and AgentBridge.build_envelope_v2()
-now propagate source_runtime_posture from HandoffContract into HandoffEnvelopeV2
+"""Sentinel: from_legacy_handoff_contract() now propagates source_runtime_posture from HandoffContract into HandoffEnvelopeV2
 so the canonical v2 envelope always reflects the originating posture.  This
 closes the posture-loss gap in the legacy→v2 adapter path (PR-3 main-repo side)."""
 
@@ -476,154 +475,9 @@ class AgentBridge:
             pass
         return result
 
-    async def handoff_from_envelope(
-        self,
-        envelope: Any,
-        *,
-        capability: str = "",
-        exec_mode: str = "both",
-        session: Optional[Dict[str, Any]] = None,
-        callback_channel: str = "ws",
-        local_fallback: Optional[LocalFallback] = None,
-    ) -> Dict[str, Any]:
-        """PR-2 primary entry point: delegate a TaskEnvelope to the agent runtime.
-
-        Constructs a :class:`HandoffContract` from *envelope* and calls
-        :meth:`handoff`.  This is the preferred path for all new code that
-        already holds a :class:`~core.schemas.task_envelope.TaskEnvelope`.
-
-        Legacy callers that build :class:`HandoffContract` manually are
-        unaffected — they can continue to use :meth:`handoff` directly.
-
-        Parameters
-        ----------
-        envelope:
-            A :class:`~core.schemas.task_envelope.TaskEnvelope`.
-        capability:
-            Primary capability required by the task.
-        exec_mode:
-            "local" | "remote" | "both" (default "both").
-        session:
-            Session context forwarded to the runtime.
-        callback_channel:
-            Preferred response channel: "ws" | "webrtc" | "nats".
-        local_fallback:
-            Fallback coroutine; forwarded to :meth:`handoff`.
-        """
-        contract = handoff_contract_from_envelope(
-            envelope,
-            capability=capability,
-            exec_mode=exec_mode,
-            session=session or {},
-            callback_channel=callback_channel,
-        )
-        return await self.handoff(contract=contract, local_fallback=local_fallback)
-
     def get_metrics(self) -> Dict[str, Any]:
         """Return a snapshot of the current bridge metrics."""
         return self.metrics.snapshot()
-
-    def build_envelope_v2(
-        self,
-        contract: HandoffContract,
-        *,
-        source_device_id: Optional[str] = None,
-        target_device_id: Optional[str] = None,
-        source_runtime_id: Optional[str] = None,
-        target_runtime_id: Optional[str] = None,
-        handoff_policy: Optional[Dict[str, Any]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Any:
-        """PR-31: Build a Handoff Envelope v2 from a legacy :class:`HandoffContract`.
-
-        This is the bridge-level helper for callers that want to emit a full
-        v2 envelope without performing a runtime handoff.  Returns a
-        :class:`~contracts.handoff_envelope_v2.HandoffEnvelopeV2` when the
-        contracts package is importable, or ``None`` if not available.
-
-        Parameters
-        ----------
-        contract:
-            The populated legacy bridge contract.
-        source_device_id:
-            Optional source device identifier to embed in the v2 envelope.
-        target_device_id:
-            Optional target device identifier to embed in the v2 envelope.
-        source_runtime_id:
-            Optional source runtime instance identifier.
-        target_runtime_id:
-            Optional target runtime instance identifier.
-        handoff_policy:
-            Serialised governance policy dict.
-        metadata:
-            Arbitrary extra metadata.
-
-        Returns
-        -------
-        HandoffEnvelopeV2 | None
-        """
-        try:
-            from contracts.handoff_envelope_v2 import HandoffEnvelopeV2, from_legacy_handoff_contract
-
-            envelope: HandoffEnvelopeV2 = from_legacy_handoff_contract(contract)
-            if source_device_id:
-                envelope = envelope.model_copy(
-                    update={
-                        "source_device_id": source_device_id,
-                        "source": envelope.source.model_copy(update={"device_id": source_device_id}),
-                    }
-                )
-            if target_device_id:
-                envelope = envelope.model_copy(
-                    update={
-                        "target_device_id": target_device_id,
-                        "target": envelope.target.model_copy(update={"device_id": target_device_id}),
-                    }
-                )
-            if source_runtime_id:
-                envelope = envelope.model_copy(
-                    update={
-                        "source_runtime_id": source_runtime_id,
-                        "source": envelope.source.model_copy(update={"runtime_id": source_runtime_id}),
-                    }
-                )
-            if target_runtime_id:
-                envelope = envelope.model_copy(
-                    update={
-                        "target_runtime_id": target_runtime_id,
-                        "target": envelope.target.model_copy(update={"runtime_id": target_runtime_id}),
-                    }
-                )
-            if handoff_policy:
-                envelope = envelope.model_copy(update={"handoff_policy": handoff_policy})
-            if metadata:
-                envelope = envelope.model_copy(update={"metadata": metadata})
-            # PR-3: propagate source_runtime_posture from HandoffContract into v2
-            # envelope so the canonical envelope always reflects the originating
-            # posture (NO_POSTURE_SILENT_DROP_POLICY).
-            _contract_posture = getattr(contract, "source_runtime_posture", "control_only") or "control_only"
-            if _contract_posture != envelope.source_runtime_posture:
-                envelope = envelope.model_copy(
-                    update={
-                        "source_runtime_posture": _contract_posture,
-                        "source": envelope.source.model_copy(update={"source_runtime_posture": _contract_posture}),
-                    }
-                )
-            # PR-3: propagate coordination_role from HandoffContract into v2
-            # envelope source summary (NO_AUTHORITY_SILENT_DROP_POLICY).
-            _contract_role = str(getattr(contract, "coordination_role", "") or "")
-            if _contract_role:
-                _source_meta = dict(envelope.source.metadata) if envelope.source.metadata else {}
-                _source_meta["coordination_role"] = _contract_role
-                envelope = envelope.model_copy(
-                    update={
-                        "source": envelope.source.model_copy(update={"metadata": _source_meta}),
-                        "metadata": {**dict(envelope.metadata), "coordination_role": _contract_role},
-                    }
-                )
-            return envelope
-        except Exception:  # noqa: BLE001
-            return None
 
     # ------------------------------------------------------------------
     # Internal helpers

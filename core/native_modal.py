@@ -186,10 +186,6 @@ _gen = 0
 _lock = threading.Lock()
 
 
-def is_native_active() -> bool:
-    return _active_backend is not None
-
-
 def get_active_backend() -> Optional[MiniCPMNativeBackend]:
     return _active_backend
 
@@ -344,7 +340,6 @@ __all__ = [
     "activate",
     "deactivate",
     "on_tier_changed",
-    "is_native_active",
     "get_active_backend",
     "NATIVE_MODAL_AUTHORITY",
 ]

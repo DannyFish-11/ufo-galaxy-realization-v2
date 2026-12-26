@@ -82,7 +82,7 @@ class TestTransportViewIsEmptyInProduction:
         assert ws_manager.get_connected_devices() == []
         assert ws_manager.is_device_connected(ANDROID_ID) is False
 
-    def test_handle_connection_is_the_only_caller_of_connect(self):
+    def test_nothing_calls_connect(self):
         """若将来有人把 connect() 接到别处,这条会提醒重新评估上面的前提。"""
         import inspect
 
@@ -90,7 +90,7 @@ class TestTransportViewIsEmptyInProduction:
 
         source = inspect.getsource(websocket_server)
         # 只统计真正的调用点(self.connect(...)),不含定义本身
-        assert source.count("self.connect(") == 1
+        assert source.count("self.connect(") == 0
 
 
 class TestOrchestratorSeesAuthoritativeDevices:

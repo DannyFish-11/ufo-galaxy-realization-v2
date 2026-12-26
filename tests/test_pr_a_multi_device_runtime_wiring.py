@@ -28,9 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from unittest.mock import MagicMock, call, patch
-
-import pytest
+from unittest.mock import MagicMock, patch
 
 # 这里原先有一个 ``_NODE71_DIR``,专门用来把 Node_71 的目录塞进 sys.path,好让
 # ``from core.X`` / ``from models.X`` 这类**裸顶层导入**解析得到节点包内的模块。
@@ -145,119 +143,6 @@ class TestDeviceRegistryUpdateStatusWiring:
         ):
             # Must not raise
             asyncio.run(reg.update_status("dev-offline-3", status=DeviceStatus.OFFLINE))
-
-
-# ---------------------------------------------------------------------------
-# 3–4: DeviceRegistry.check_offline_devices wiring
-# ---------------------------------------------------------------------------
-
-
-class TestDeviceRegistryCheckOfflineWiring:
-    """DeviceRegistry.check_offline_devices() → harness hooks on heartbeat timeout."""
-
-    def _make_registry_with_stale_device(self, device_id: str = "stale-dev-01", stale_seconds: float = 120.0):
-        from core.device_registry import DeviceRegistry
-        from core.device_types import DeviceStatus, DeviceType
-        from core.schemas.device import DeviceModel as Device
-
-        reg = DeviceRegistry.__new__(DeviceRegistry)
-        reg.devices = {}
-        reg.groups = {}
-        reg.tag_index = {}
-        reg.capability_index = {}
-        reg.storage_path = MagicMock()
-        reg.storage_path.parent = MagicMock()
-        reg._on_device_registered = []
-        reg._on_device_offline = []
-        reg._on_device_online = []
-
-        now = time.time()
-        device = Device(
-            device_id=device_id,
-            device_type=DeviceType.ANDROID,
-            name="Stale Device",
-            status=DeviceStatus.ONLINE,
-            registered_at=now - stale_seconds,
-            last_seen=now - stale_seconds,
-            last_heartbeat=now - stale_seconds,
-        )
-        reg.devices[device_id] = device
-        return reg
-
-    def test_check_offline_devices_heartbeat_miss_calls_health_changed(self):
-        """check_offline_devices() heartbeat timeout → on_device_health_changed called."""
-        reg = self._make_registry_with_stale_device("stale-01", stale_seconds=120.0)
-
-        health_called_with = []
-
-        def fake_health(event):
-            health_called_with.append(event)
-            return MagicMock()
-
-        def fake_readiness(device_id, readiness, **kwargs):
-            return MagicMock()
-
-        with (
-            patch("core.multi_device_runtime_harness.on_device_health_changed", fake_health),
-            patch("core.multi_device_runtime_harness.on_participant_readiness_changed", fake_readiness),
-        ):
-            asyncio.run(reg.check_offline_devices(timeout=60.0))
-
-        assert len(health_called_with) == 1
-        event = health_called_with[0]
-        assert event.device_id == "stale-01"
-        assert event.event_type == "heartbeat_miss"
-        assert event.is_reachable is False
-
-    def test_check_offline_devices_heartbeat_miss_calls_readiness_changed(self):
-        """check_offline_devices() heartbeat timeout → on_participant_readiness_changed 'lost' called."""
-        reg = self._make_registry_with_stale_device("stale-02", stale_seconds=120.0)
-
-        readiness_called = []
-
-        def fake_readiness(device_id, readiness, **kwargs):
-            readiness_called.append((device_id, readiness, kwargs))
-            return MagicMock()
-
-        def fake_health(event):
-            return MagicMock()
-
-        with (
-            patch("core.multi_device_runtime_harness.on_device_health_changed", fake_health),
-            patch("core.multi_device_runtime_harness.on_participant_readiness_changed", fake_readiness),
-        ):
-            asyncio.run(reg.check_offline_devices(timeout=60.0))
-
-        assert len(readiness_called) == 1
-        dev_id, readiness, kwargs = readiness_called[0]
-        assert dev_id == "stale-02"
-        assert readiness == "lost"
-        assert kwargs.get("reason") == "heartbeat_miss"
-
-    def test_check_offline_devices_fresh_device_not_triggered(self):
-        """check_offline_devices() must NOT fire harness for devices within timeout."""
-        reg = self._make_registry_with_stale_device("fresh-01", stale_seconds=5.0)
-
-        health_called = []
-        readiness_called = []
-
-        def fake_health(event):
-            health_called.append(event)
-            return MagicMock()
-
-        def fake_readiness(device_id, readiness, **kwargs):
-            readiness_called.append((device_id, readiness))
-            return MagicMock()
-
-        with (
-            patch("core.multi_device_runtime_harness.on_device_health_changed", fake_health),
-            patch("core.multi_device_runtime_harness.on_participant_readiness_changed", fake_readiness),
-        ):
-            asyncio.run(reg.check_offline_devices(timeout=60.0))
-
-        # Fresh device should NOT trigger the harness
-        assert len(health_called) == 0
-        assert len(readiness_called) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -774,8 +659,3 @@ class TestAndroidBridgeReconnectWiring:
         ):
             # Must not raise
             bridge._patch_reconnect_to_udm("android-dev-06")
-
-
-# ---------------------------------------------------------------------------
-# 13–14: MultiDeviceCoordinatorEngine coordinator-state and heartbeat wiring
-# ---------------------------------------------------------------------------

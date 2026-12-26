@@ -1,12 +1,9 @@
 """core/device_types.py 的单元测试 — 统一设备类型解析和映射"""
 
-import pytest
-
 from core.device_types import (
     DEVICE_TYPE_TO_AIP,
     DeviceStatus,
     DeviceType,
-    device_type_to_platform,
     resolve_device_type,
 )
 
@@ -74,23 +71,6 @@ class TestMappingCompleteness:
             for aip_type in aip_types:
                 resolved = resolve_device_type(aip_type.value)
                 assert resolved == dt, f"{aip_type.value} resolved to {resolved}, expected {dt}"
-
-
-class TestDeviceTypeToPlatform:
-    """device_type_to_platform() 应正确映射"""
-
-    def test_known_platforms(self):
-        from galaxy_gateway.protocol.aip_v3 import DevicePlatform
-
-        assert device_type_to_platform(DeviceType.ANDROID) == DevicePlatform.ANDROID
-        assert device_type_to_platform(DeviceType.WINDOWS) == DevicePlatform.WINDOWS
-        assert device_type_to_platform(DeviceType.IOS) == DevicePlatform.IOS
-        assert device_type_to_platform(DeviceType.LINUX) == DevicePlatform.LINUX
-
-    def test_unknown_returns_unknown_platform(self):
-        from galaxy_gateway.protocol.aip_v3 import DevicePlatform
-
-        assert device_type_to_platform(DeviceType.BROWSER) == DevicePlatform.UNKNOWN
 
 
 class TestDeviceStatusEnum:

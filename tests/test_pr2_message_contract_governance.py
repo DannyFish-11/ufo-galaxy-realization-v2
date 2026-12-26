@@ -43,7 +43,6 @@ from __future__ import annotations
 import os
 import sys
 import unittest
-from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -85,11 +84,6 @@ class TestMessageInteropImports(unittest.TestCase):
         from core.message_interop import normalize_to_task_envelope
 
         self.assertTrue(callable(normalize_to_task_envelope))
-
-    def test_07_normalize_to_result_envelope_importable(self):
-        from core.message_interop import normalize_to_result_envelope
-
-        self.assertTrue(callable(normalize_to_result_envelope))
 
     def test_08_extract_correlation_importable(self):
         from core.message_interop import extract_correlation

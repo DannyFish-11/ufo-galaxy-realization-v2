@@ -74,9 +74,6 @@ __all__ = [
     # Class
     "NetworkTopologyRuntime",
     # Module-level assimilation / projection helpers
-    "assimilate_nats_state",
-    "assimilate_gateway_state",
-    "assimilate_device_connectivity",
     "assimilate_transport_hierarchy_record",
     "project_transport_path",
     # Singleton helpers
@@ -1375,42 +1372,6 @@ class NetworkTopologyRuntime:
 # ---------------------------------------------------------------------------
 # Module-level assimilation / projection helpers
 # ---------------------------------------------------------------------------
-
-
-def assimilate_nats_state(is_connected: bool, host: str = "", port: int = 0) -> TopologyNode:
-    """Absorb NATS fabric state into the singleton runtime."""
-    return get_network_topology_runtime().absorb_nats_state(is_connected, host, port)
-
-
-def assimilate_gateway_state(
-    gateway_id: str, host: str = "", port: int = 0, is_connected: bool = False
-) -> TopologyNode:
-    """Absorb gateway substrate state into the singleton runtime."""
-    return get_network_topology_runtime().absorb_gateway_state(gateway_id, host, port, is_connected)
-
-
-def assimilate_device_connectivity(
-    device_id: str,
-    *,
-    preferred_path: str = "",
-    effective_routable: bool = False,
-    fallback_available: bool = False,
-    mesh_overlay_available: bool = False,
-    host: str = "",
-    port: int = 0,
-    metadata: Optional[Dict[str, Any]] = None,
-) -> TopologyNode:
-    """Absorb a device connectivity report into the singleton runtime."""
-    return get_network_topology_runtime().absorb_device_connectivity(
-        device_id,
-        preferred_path=preferred_path,
-        effective_routable=effective_routable,
-        fallback_available=fallback_available,
-        mesh_overlay_available=mesh_overlay_available,
-        host=host,
-        port=port,
-        metadata=metadata,
-    )
 
 
 def project_transport_path(

@@ -83,7 +83,6 @@ Class:
     CapabilityAssimilationLayer
 
 Helpers:
-    assimilate_node(node_info_or_dict) -> AssimilationRecord
     get_capability_assimilation_layer() -> CapabilityAssimilationLayer
     reset_capability_assimilation_layer() -> None  # for testing
 """
@@ -119,7 +118,6 @@ __all__ = [
     # Class
     "CapabilityAssimilationLayer",
     # Helpers
-    "assimilate_node",
     "assimilate_device",
     "assimilate_mcp_provider",
     "assimilate_skill",
@@ -155,7 +153,7 @@ ASSIMILATION_CONTRACT_VERSION: str = "v1"
 # Affirms that this layer is now wired into the capability_network_runtime_policy
 # bridge so that runtime events (heartbeat, capability change, device presence)
 # populate this layer via absorb_heartbeat_event() /
-# absorb_capability_change_event() / absorb_device_presence_event().
+# absorb_device_presence_event().
 CAPABILITY_NETWORK_RUNTIME_ASSIMILATION_INTEGRATED: str = (
     "CAPABILITY_ASSIMILATION::CAPABILITY_NETWORK_RUNTIME_ASSIMILATION_INTEGRATED_V1"
 )
@@ -1024,24 +1022,6 @@ def get_capability_assimilation_layer() -> CapabilityAssimilationLayer:
 def reset_capability_assimilation_layer() -> None:
     """Reset the :class:`CapabilityAssimilationLayer` singleton (for testing)."""
     CapabilityAssimilationLayer._instance = None
-
-
-def assimilate_node(
-    node_info_or_dict: Any,
-) -> AssimilationRecord:
-    """Convenience helper: assimilate a NodeInfo-compatible object or dict.
-
-    Delegates to :meth:`CapabilityAssimilationLayer.assimilate_from_node_info`.
-
-    Args:
-        node_info_or_dict: A NodeInfo-compatible object or dict with at least
-            a ``node_id`` key/attribute.
-
-    Returns:
-        The canonical :class:`AssimilationRecord`.
-    """
-    layer = get_capability_assimilation_layer()
-    return layer.assimilate_from_node_info(node_info_or_dict)
 
 
 # ---------------------------------------------------------------------------

@@ -52,20 +52,3 @@ class PlanningPipeline:
         except Exception as exc:
             logger.warning("PlanningPipeline: build_unified_control_plan failed: %s", exc)
             return {}
-
-    @staticmethod
-    def determine_execution_path(
-        openclawd_instance: Any,
-        state_continuum: Any,
-        device_id: str,
-    ) -> str:
-        """Delegate to ``openclawd_instance._determine_execution_path()``."""
-        method = getattr(openclawd_instance, "_determine_execution_path", None)
-        if method is None:
-            logger.warning("PlanningPipeline: _determine_execution_path not found")
-            return "none"
-        try:
-            return method(state_continuum, device_id)
-        except Exception as exc:
-            logger.warning("PlanningPipeline: determine_execution_path failed: %s", exc)
-            return "none"

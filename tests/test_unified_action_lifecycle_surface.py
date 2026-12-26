@@ -28,10 +28,9 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any, Dict, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Dict, Optional
+from unittest.mock import MagicMock, patch
 
-import pytest
 
 from core.unified_action_lifecycle_surface import (
     CROSS_REPO_LIFECYCLE_MAP,
@@ -39,12 +38,8 @@ from core.unified_action_lifecycle_surface import (
     ActionOrigin,
     ClosureState,
     UnifiedActionLifecycleSurface,
-    apply_blocker,
-    apply_confirmation,
-    build_from_dispatch,
     build_from_handoff_response,
     build_from_normalizer_outcome,
-    close_surface,
     derive_visible_action,
 )
 
@@ -212,31 +207,10 @@ class TestAndroidResultSurfaceIntegration:
 class TestBlockerConfirmationSurfaceConvergence:
     """Group B: blocker and confirmation_needed are canonical surface fields."""
 
-    def test_B01_apply_blocker_sets_phase_and_surface_field(self):
-        """apply_blocker() converges blocker into canonical surface and changes phase."""
-        surface = build_from_dispatch(task_id="task-B01")
-        # Sanity: surface starts as dispatched with no blocker
-        assert surface.phase == ActionLifecyclePhase.dispatched
-        assert not surface.has_blocker()
-
-        apply_blocker(
-            surface,
-            blocker={"reason": "missing_permission", "kind": "authorization"},
-            blocker_reason="missing_permission",
-            blocker_kind="authorization",
-        )
-
-        assert surface.has_blocker()
-        assert surface.phase == ActionLifecyclePhase.blocked
-        assert surface.blocker_reason == "missing_permission"
-        assert surface.blocker_kind == "authorization"
-        assert surface.blocker is not None
-
     def test_B02_blocker_in_to_dict(self):
         """Blocker data appears at canonical positions in to_dict() output."""
-        surface = build_from_dispatch(task_id="task-B02")
-        apply_blocker(
-            surface,
+        surface = UnifiedActionLifecycleSurface(
+            phase=ActionLifecyclePhase.blocked,
             blocker={"reason": "device_unavailable"},
             blocker_kind="device_blocker",
         )
@@ -245,41 +219,6 @@ class TestBlockerConfirmationSurfaceConvergence:
         assert d["phase"] == "blocked"
         assert d["blocker"] == {"reason": "device_unavailable"}
         assert d["blocker_kind"] == "device_blocker"
-
-    def test_B03_apply_confirmation_sets_phase_and_flag(self):
-        """apply_confirmation() sets confirmation_needed=True and changes phase."""
-        surface = build_from_dispatch(task_id="task-B03")
-        apply_confirmation(
-            surface,
-            confirmation_context={"reason": "destructive_action", "target": "prod"},
-        )
-
-        assert surface.confirmation_needed is True
-        assert surface.phase == ActionLifecyclePhase.confirmation_needed
-        assert surface.confirmation_context is not None
-        assert surface.confirmation_context["reason"] == "destructive_action"
-
-    def test_B04_confirmation_in_to_dict(self):
-        """confirmation_needed appears at canonical position in to_dict()."""
-        surface = build_from_dispatch(task_id="task-B04")
-        apply_confirmation(surface, reason="needs_user_approval")
-        d = surface.to_dict()
-
-        assert d["phase"] == "confirmation_needed"
-        assert d["confirmation_needed"] is True
-        assert d["confirmation_context"]["reason"] == "needs_user_approval"
-
-    def test_B05_close_surface_sets_closure_state(self):
-        """close_surface() converges closure state into the canonical surface."""
-        surface = build_from_dispatch(task_id="task-B05")
-        assert not surface.is_closed()
-
-        close_surface(surface, reason="android_handoff_result")
-
-        assert surface.is_closed()
-        assert surface.closure_state == ClosureState.closed
-        assert surface.closure_reason == "android_handoff_result"
-        assert surface.phase == ActionLifecyclePhase.closed
 
     def test_B06_handoff_result_auto_closes_surface(self):
         """build_from_handoff_response with terminal result auto-sets closed state."""
@@ -296,15 +235,6 @@ class TestBlockerConfirmationSurfaceConvergence:
 
         assert surface.closure_state == ClosureState.handoff_pending
         assert not surface.is_closed()
-
-    def test_B08_blocker_survives_to_dict_round_trip(self):
-        """Blocker dict in to_dict() matches the original blocker payload."""
-        blocker_payload = {"reason": "quota_exceeded", "kind": "rate_limit", "retry_after": 30}
-        surface = build_from_dispatch()
-        apply_blocker(surface, blocker=blocker_payload)
-        d = surface.to_dict()
-
-        assert d["blocker"] == blocker_payload
 
 
 # ---------------------------------------------------------------------------
@@ -552,7 +482,8 @@ class TestCrossRepoLifecycleMapping:
 
     def test_D10_dispatch_surface_has_correct_phase_and_map(self):
         """Dispatch surface starts at dispatched phase with full lifecycle map."""
-        surface = build_from_dispatch(
+        surface = UnifiedActionLifecycleSurface(
+            phase=ActionLifecyclePhase.dispatched,
             action_id="act-D10",
             task_id="task-D10",
             device_id="dev-D10",
@@ -687,7 +618,7 @@ class TestUnifiedSurfaceUnit:
         assert not surface.is_android_result_first_class()
 
     def test_U02_to_dict_round_trip_preserves_phase(self):
-        surface = build_from_dispatch(task_id="u02")
+        surface = UnifiedActionLifecycleSurface(phase=ActionLifecyclePhase.dispatched, task_id="u02")
         d = surface.to_dict()
         assert d["phase"] == "dispatched"
         assert d["closure_state"] == "open"
@@ -708,13 +639,10 @@ class TestUnifiedSurfaceUnit:
         parsed = uuid.UUID(surface.action_id)
         assert str(parsed) == surface.action_id
 
-    def test_U05_build_from_dispatch_sets_v2_center_origin_by_default(self):
-        surface = build_from_dispatch(task_id="u05")
-        assert surface.origin == ActionOrigin.v2_center
-
     def test_U06_derive_visible_action_from_surface(self):
-        surface = build_from_dispatch(task_id="u06")
-        apply_confirmation(surface, reason="needs_confirmation")
+        surface = UnifiedActionLifecycleSurface(
+            phase=ActionLifecyclePhase.confirmation_needed, confirmation_needed=True, task_id="u06"
+        )
         visible_action = derive_visible_action(surface)
         assert visible_action["phase"] == "confirmation_needed"
         assert visible_action["status_feedback"] == "confirmation_required"

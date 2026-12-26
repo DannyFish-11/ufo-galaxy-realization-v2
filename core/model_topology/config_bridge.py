@@ -35,7 +35,7 @@ into the topology core / routing policy / projection surface.
 from __future__ import annotations
 
 import logging
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional
 
 from .legacy_dashboard_schema import (
     LegacyLLMProviderSnapshot,
@@ -43,7 +43,6 @@ from .legacy_dashboard_schema import (
     LegacyProviderHealthDetail,
     LegacyRouterSemantics,
 )
-from .provider_inventory import ProviderInventory, ProviderInventoryEntry
 from .topology_types import (
     AggregatorKind,
     AggregatorRouterHint,
@@ -158,7 +157,7 @@ class ConfigBridge:
 
         bridge = ConfigBridge()
         snapshots = [LegacyLLMProviderSnapshot.from_dict(d) for d in raw_list]
-        inventory = bridge.build_inventory(snapshots)
+        entries = [bridge.bridge_provider(s) for s in snapshots]
     """
 
     # ------------------------------------------------------------------
@@ -308,76 +307,6 @@ class ConfigBridge:
                 "all_configured": node_entry.all_configured,
             },
         )
-
-    # ------------------------------------------------------------------
-    # Inventory builder
-    # ------------------------------------------------------------------
-
-    def build_inventory(
-        self,
-        provider_snapshots: Sequence[LegacyLLMProviderSnapshot],
-        node_entries: Optional[Sequence[LegacyNodeAPIEntry]] = None,
-        health_map: Optional[Dict[str, LegacyProviderHealthDetail]] = None,
-        router_semantics: Optional[LegacyRouterSemantics] = None,
-    ) -> ProviderInventory:
-        """Build a full ``ProviderInventory`` from dashboard-era input.
-
-        Args:
-            provider_snapshots: LLM provider snapshots (required).
-            node_entries:       Node-API entries (optional, augments inventory).
-            health_map:         provider_id → health detail (optional).
-            router_semantics:   Dashboard router role descriptor (optional,
-                                used to generate aggregator hints).
-
-        Returns:
-            A populated ``ProviderInventory`` ready for V2 topology consumers.
-        """
-        health_map = health_map or {}
-        entries: List[ProviderInventoryEntry] = []
-
-        for snap in provider_snapshots:
-            health = health_map.get(snap.provider)
-            try:
-                top_entry = self.bridge_provider(snap, health=health)
-            except Exception as exc:
-                logger.warning(
-                    "ConfigBridge: skipping provider '%s' due to error: %s",
-                    snap.provider,
-                    exc,
-                )
-                continue
-
-            inv_entry = ProviderInventoryEntry(entry=top_entry)
-            if health:
-                inv_entry.health_status = health.status
-                inv_entry.latency_avg_ms = health.latency_avg_ms
-                inv_entry.error_rate = health.error_rate
-            entries.append(inv_entry)
-
-        for node_entry in node_entries or []:
-            try:
-                top_entry = self.bridge_node_api(node_entry)
-            except Exception as exc:
-                logger.warning(
-                    "ConfigBridge: skipping node '%s' due to error: %s",
-                    node_entry.node_id,
-                    exc,
-                )
-                continue
-            entries.append(ProviderInventoryEntry(entry=top_entry))
-
-        # Aggregator hints
-        agg_hints = self.extract_aggregator_hints(
-            entries=[e.entry for e in entries],
-            router_semantics=router_semantics,
-        )
-
-        inventory = ProviderInventory(entries=entries, aggregator_hints=agg_hints)
-        logger.info(
-            "ConfigBridge: inventory built – %s",
-            inventory,
-        )
-        return inventory
 
     # ------------------------------------------------------------------
     # Aggregator / router semantic hint extraction

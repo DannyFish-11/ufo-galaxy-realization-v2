@@ -10,7 +10,7 @@ Centralised registry of **legacy and deprecated** orchestration entry-point
 paths, together with a structured guardrail helper.
 
 This module builds upon — but does not replace — the existing
-``LEGACY_ORCHESTRATOR_PATHS`` / ``warn_legacy_path`` machinery already
+``LEGACY_ORCHESTRATOR_PATHS`` list already
 present in ``core/constellation_runtime.py``.  It extends that list with
 additional paths identified during PR-9 review and exposes a richer
 :class:`LegacyPathEntry` metadata type so that downstream tooling (authority
@@ -154,7 +154,7 @@ _register(
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,
         recommendation=(
             "Use core.constellation_runtime.get_constellation_runtime() "
-            "or core.e2e_orchestrator.process_user_input() instead."
+            "or core.desktop_presence_runtime.get_desktop_presence_runtime() instead."
         ),
         pr_guardrail_added="PR-1 (constellation_runtime)",
         notes="Node_110 SmartOrchestrator server entry — legacy scheduler path.",
@@ -177,7 +177,7 @@ _register(
         module_path="galaxy_gateway.orchestrator.task_orchestrator",
         status=LegacyPathStatus.LEGACY_COMPATIBILITY,
         recommendation=(
-            "Route new tasks through core.e2e_orchestrator.process_user_input() "
+            "Route new tasks through core.desktop_presence_runtime.get_desktop_presence_runtime() "
             "which delegates to DesktopPresenceRuntime and ConstellationRuntime."
         ),
         pr_guardrail_added="PR-1 (constellation_runtime)",
@@ -863,10 +863,7 @@ def emit_legacy_guardrail(
 ) -> None:
     """Emit a structured ``WARNING`` when a legacy orchestration path is invoked.
 
-    The log format is intentionally identical to the existing
-    ``warn_legacy_path()`` format in ``core/constellation_runtime.py`` so that
-    log-aggregation pipelines see a single consistent ``LEGACY PATH GUARDRAIL``
-    prefix.
+    Every line starts with ``LEGACY PATH GUARDRAIL`` so log pipelines can match it.
 
     Parameters
     ----------
@@ -886,7 +883,7 @@ def emit_legacy_guardrail(
     else:
         recommendation = (
             "Use core.desktop_presence_runtime.get_desktop_presence_runtime() "
-            "or core.e2e_orchestrator.process_user_input() instead."
+            "or core.desktop_presence_runtime.get_desktop_presence_runtime() instead."
         )
 
     status_tag = entry.status.value if entry else "unregistered"
@@ -1101,9 +1098,7 @@ _register(
             "Canonical multi-device execution is:  "
             "OpenClawd → CommandRouter → TaskEnvelope → TaskGraph (core.task_graph) → "
             "DeviceRouter.route_task.  "
-            "MultiDeviceOrchestrator.submit_multi_device_task() now delegates to "
-            "submit_dag_task() which uses core.task_graph for multi-device dispatch.  "
-            "New code must route directly through core.e2e_orchestrator.process_user_input() "
+            "New code must route directly through core.desktop_presence_runtime.get_desktop_presence_runtime() "
             "or DeviceRouter.route_task(), not through this class."
         ),
         pr_guardrail_added="PR-S5",
@@ -1308,15 +1303,15 @@ _register(
             ("galaxy_gateway.task_router.TaskScheduler", "core.task_graph.TaskGraph"),
             ("galaxy_gateway.task_router.TaskRouter", "DeviceRouter.route_task"),
             ("galaxy_gateway.task_decomposer.TaskDecomposer", "core.task_graph.TaskGraph"),
-            ("galaxy_gateway.task_decomposer.IntelligentTaskPlanner", "core.e2e_orchestrator.process_user_input()"),
+            ("galaxy_gateway.task_decomposer.IntelligentTaskPlanner", "core.desktop_presence_runtime"),
             (
                 "galaxy_gateway.capability_registry.GatewayCapabilityRegistry",
                 "core.agent.capability_registry.CapabilityRegistry / core.unified.capability_resolver",
             ),
-            ("fusion.unified_orchestrator", "core.e2e_orchestrator.process_user_input()"),
+            ("fusion.unified_orchestrator", "core.desktop_presence_runtime"),
             ("desktop_projection.projection_engine.ProjectionEngine", "core.projection_surface_bridge"),
             ("galaxy_gateway.smart_transport_router.SmartTransportRouter", "DeviceRouter.route_task"),
-            ("galaxy_gateway.enhanced_nlu_v2.EnhancedNLUEngineV2", "core.e2e_orchestrator.process_user_input()"),
+            ("galaxy_gateway.enhanced_nlu_v2.EnhancedNLUEngineV2", "core.desktop_presence_runtime"),
         )
     )
 )

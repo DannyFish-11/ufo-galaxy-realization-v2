@@ -188,7 +188,7 @@ def enforce_cross_device(
     """Enforce cross-device expansion policy in a single call.
 
     Convenience wrapper for callers that only need the cross-device check
-    (e.g. :func:`~core.e2e_orchestrator.run_multi_device_via_task_graph`).
+    (e.g. the multi-device task orchestrator).
 
     Parameters
     ----------

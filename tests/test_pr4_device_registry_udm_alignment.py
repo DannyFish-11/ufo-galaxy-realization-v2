@@ -19,14 +19,11 @@ Coverage
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -421,20 +418,6 @@ class TestIndexingPreserved:
         ids = [d.device_id for d in mobile_devices]
         assert "disc_grp_01" in ids
         assert "disc_grp_02" not in ids
-
-    @pytest.mark.asyncio
-    async def test_negotiate_capability_returns_capable_device(self):
-        """negotiate_capability() returns a device with the requested capability."""
-        reg = _fresh_registry()
-        await reg.register(
-            device_id="neg_01",
-            device_type="android",
-            capabilities=["camera"],
-        )
-
-        result = reg.negotiate_capability("camera")
-        assert result is not None
-        assert result.device_id == "neg_01"
 
     @pytest.mark.asyncio
     async def test_get_devices_by_group(self):

@@ -100,10 +100,8 @@ P) Observability: policy_hint in DesktopPresenceRuntime
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
-from typing import Any, Dict, List, Optional
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import List, Optional
 
 import pytest
 
@@ -115,11 +113,7 @@ from core.execution_policy import (
 from core.execution_policy import PolicyDecision as PolicyDecisionPublic
 from core.execution_policy import PolicyOutcome as PolicyOutcomePublic  # PR-12 re-exports
 from core.execution_policy import check_cross_device_expansion as check_cross_device_expansion_public
-from core.execution_policy import check_side_effectful_execution as check_side_public
 from core.execution_policy import enforce_execution_intent as enforce_public
-from core.execution_policy import (
-    resolve_policy,
-)
 from core.execution_policy.policy_decision import PolicyDecision, PolicyOutcome
 from core.execution_policy.policy_enforcement import (
     emit_policy_decision,
@@ -134,11 +128,6 @@ from core.execution_policy.policy_guardrails import (
     check_side_effectful_execution,
     filter_executor_levels,
 )
-
-# ---------------------------------------------------------------------------
-# Import subjects
-# ---------------------------------------------------------------------------
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -714,73 +703,6 @@ class TestTaskGraphPolicyIntegration:
         assert result.skipped_nodes == 2
         for nid in result.node_statuses:
             assert result.node_statuses[nid] == "skipped"
-
-
-# ============================================================
-# N) run_multi_device_via_task_graph integration
-# ============================================================
-
-
-class TestRunMultiDevicePolicyIntegration:
-    """Integration tests for run_multi_device_via_task_graph + policy."""
-
-    def _make_subtasks(self, n: int = 2) -> list:
-        class FakeSubtask:
-            def __init__(self, i):
-                self.task_id = f"st_{i}"
-                self.name = f"subtask_{i}"
-                self.description = f"Subtask {i}"
-                self.depends_on = []
-                self.device_id = f"device_{i}"
-
-        return [FakeSubtask(i) for i in range(n)]
-
-    @pytest.mark.asyncio
-    async def test_cross_device_denied_by_policy(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        subtasks = self._make_subtasks(2)
-        result = await run_multi_device_via_task_graph(
-            subtasks,
-            policy=_FULL_LOCAL_POLICY,  # cross_device_allowed=False
-        )
-        assert result["success"] is False
-        assert result.get("policy_outcome") == "cross_device_not_allowed"
-
-    @pytest.mark.asyncio
-    async def test_empty_subtasks_unchanged(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        result = await run_multi_device_via_task_graph(
-            [],
-            policy=_FULL_LOCAL_POLICY,
-        )
-        assert result["success"] is True  # early return, policy not consulted
-
-    @pytest.mark.asyncio
-    async def test_no_policy_backward_compat(self):
-        """Without a policy, behavior is unchanged from PR-2."""
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        subtasks = self._make_subtasks(1)
-        # Should proceed to compile_and_run_dag (may fail due to no handlers, but not policy)
-        result = await run_multi_device_via_task_graph(subtasks, policy=None)
-        assert "policy_outcome" not in result or result.get("policy_outcome") is None
-
-    @pytest.mark.asyncio
-    async def test_policy_result_has_stable_keys(self):
-        from core.e2e_orchestrator import run_multi_device_via_task_graph
-
-        subtasks = self._make_subtasks(2)
-        result = await run_multi_device_via_task_graph(
-            subtasks,
-            policy=_FULL_LOCAL_POLICY,
-        )
-        assert "success" in result
-        assert "policy_outcome" in result
-        assert "policy_band" in result
-        assert "policy_reason" in result
-        assert "error" in result
 
 
 # ============================================================

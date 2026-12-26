@@ -148,13 +148,11 @@ Runtime class:
     MultiDeviceControlIntegrityRuntime
 
 Factory / helper functions:
-    build_entry_unification_record(...)
     build_dispatch_authority_record(...)
     build_formation_truth_record(...)
     build_control_semantic_record(...)
     build_result_surface_record(...)
     record_integrity_event(...)
-    build_integrity_snapshot()
     get_residual_integrity_gaps()
     get_multi_device_integrity_runtime()
     reset_multi_device_integrity_runtime()
@@ -209,13 +207,11 @@ __all__ = [
     # Runtime
     "MultiDeviceControlIntegrityRuntime",
     # Factory / helpers
-    "build_entry_unification_record",
     "build_dispatch_authority_record",
     "build_formation_truth_record",
     "build_control_semantic_record",
     "build_result_surface_record",
     "record_integrity_event",
-    "build_integrity_snapshot",
     "get_residual_integrity_gaps",
     "get_multi_device_integrity_runtime",
     "reset_multi_device_integrity_runtime",
@@ -1110,10 +1106,6 @@ class MultiDeviceIntegritySnapshot:
         """Return only unresolved gaps."""
         return [g for g in self.residual_gaps if not g.is_resolved]
 
-    def gaps_by_area(self, area: str) -> List[ResidualIntegrityGap]:
-        """Return gaps for a specific audit area."""
-        return [g for g in self.residual_gaps if g.area == area]
-
 
 # ---------------------------------------------------------------------------
 # Residual integrity gap catalog
@@ -1574,34 +1566,6 @@ def reset_multi_device_integrity_runtime() -> None:
 # ---------------------------------------------------------------------------
 
 
-def build_entry_unification_record(
-    *,
-    task_id: str = "",
-    trace_id: Optional[str] = None,
-    source_device_id: str = "",
-    entry_kind: EntryUnificationKind = EntryUnificationKind.UNKNOWN,
-    entry_point: str = "",
-    reasons: Optional[List[str]] = None,
-    extra: Optional[Dict[str, Any]] = None,
-) -> EntryUnificationRecord:
-    """Construct an :class:`EntryUnificationRecord`.
-
-    ``is_canonical`` is derived automatically: ``True`` only when
-    *entry_kind* is :attr:`EntryUnificationKind.CANONICAL`.
-    """
-    is_canonical = entry_kind == EntryUnificationKind.CANONICAL
-    return EntryUnificationRecord(
-        task_id=task_id,
-        trace_id=trace_id,
-        source_device_id=source_device_id,
-        entry_kind=entry_kind,
-        is_canonical=is_canonical,
-        entry_point=entry_point,
-        reasons=list(reasons or []),
-        extra=dict(extra or {}),
-    )
-
-
 def build_dispatch_authority_record(
     *,
     task_id: str = "",
@@ -1849,12 +1813,3 @@ def record_integrity_event(
                 result_record.task_graph_updated,
                 result_record.replay_foundation_updated,
             )
-
-
-def build_integrity_snapshot(max_recent: int = 20) -> MultiDeviceIntegritySnapshot:
-    """Build a :class:`MultiDeviceIntegritySnapshot` from the global singleton.
-
-    Suitable for embedding in operator inspection payloads, projection
-    responses, and audit logs.
-    """
-    return get_multi_device_integrity_runtime().snapshot(max_recent=max_recent)

@@ -272,7 +272,7 @@ RELIABILITY_PATH_REGISTRY: Dict[str, ReliabilitySummary] = {
         path_key="nats_task",
         description=(
             "NATS task dispatch and result path (galaxy.task.* topics). "
-            "Used by NATSTopics.publish_task_event() and consumed by "
+            "Published by the typed AIP v3 publishers and consumed by "
             "gateway_nats_adapter.  NATS JetStream consumer groups provide "
             "at-least-once delivery within the broker."
         ),

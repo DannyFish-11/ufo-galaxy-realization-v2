@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -232,28 +230,6 @@ class TestMCPAddonContractInvalid:
         assert err.error_code == "MCP_ADDON_CONTRACT_INVALID"
         assert err.addon_name == "bad"
         assert "v1" in err.violations
-
-
-# ===========================================================================
-# 3. is_valid_mcp_addon_contract helper
-# ===========================================================================
-
-
-class TestIsValidMCPAddonContract:
-    def test_valid_returns_true(self):
-        from core.mcp_addon_contract import is_valid_mcp_addon_contract
-
-        assert is_valid_mcp_addon_contract({"name": "t", "entrypoint": "s.py"}) is True
-
-    def test_invalid_returns_false(self):
-        from core.mcp_addon_contract import is_valid_mcp_addon_contract
-
-        assert is_valid_mcp_addon_contract({"name": "", "entrypoint": ""}) is False
-
-    def test_non_dict_returns_false(self):
-        from core.mcp_addon_contract import is_valid_mcp_addon_contract
-
-        assert is_valid_mcp_addon_contract(None) is False  # type: ignore[arg-type]
 
 
 # ===========================================================================

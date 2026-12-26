@@ -131,13 +131,8 @@ import json
 import os
 import sys
 import threading
-import time
-import types
-import uuid
-from typing import Any, Dict, List, Optional
-from unittest.mock import MagicMock, patch
-
-import pytest
+from typing import List
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -149,7 +144,6 @@ from core.decision_timeline import (
     ExplainabilitySnapshot,
     build_explainability_snapshot,
     get_decision_timeline,
-    record_decision_event,
     record_operator_override_event,
     record_route_selection_event,
     record_source_switch_event,
@@ -560,84 +554,6 @@ class TestSingletons:
 
 
 # ---------------------------------------------------------------------------
-# 7. record_decision_event (public builder)
-# ---------------------------------------------------------------------------
-
-
-class TestRecordDecisionEvent:
-    def setup_method(self):
-        reset_decision_timeline()
-
-    def test_route_selection_kind(self):
-        ev = record_decision_event(
-            kind=DecisionKind.ROUTE_SELECTION,
-            decision_summary="native_multimodal",
-            rationale="tier-1",
-            route_kind="native_multimodal",
-        )
-        assert isinstance(ev, ControlTimelineEvent)
-        assert ev.record.kind == DecisionKind.ROUTE_SELECTION.value
-        assert ev.record.route_kind == "native_multimodal"
-
-    def test_fallback_transition_kind(self):
-        ev = record_decision_event(
-            kind=DecisionKind.FALLBACK_TRANSITION,
-            decision_summary="fallback",
-            rationale="no provider",
-            route_kind="text_only",
-            previous_route_kind="native_multimodal",
-            fallback_reason="provider_unavailable",
-        )
-        assert ev is not None
-        assert ev.record.kind == DecisionKind.FALLBACK_TRANSITION.value
-        assert ev.record.previous_route_kind == "native_multimodal"
-        assert ev.record.fallback_reason == "provider_unavailable"
-
-    def test_operator_override_kind(self):
-        ev = record_decision_event(
-            kind=DecisionKind.OPERATOR_OVERRIDE,
-            decision_summary="override",
-            rationale="maintenance",
-            override_domains=["multimodal_mode"],
-            override_reason="maintenance_window",
-        )
-        assert ev is not None
-        assert ev.record.kind == DecisionKind.OPERATOR_OVERRIDE.value
-        assert ev.record.override_domains == ["multimodal_mode"]
-
-    def test_trust_safety_gating_kind(self):
-        ev = record_decision_event(
-            kind=DecisionKind.TRUST_SAFETY_GATING,
-            decision_summary="gated",
-            rationale="elevated risk",
-            gating_reason="risk_tier_high",
-            gated_domains=["remote_execution"],
-        )
-        assert ev is not None
-        assert ev.record.kind == DecisionKind.TRUST_SAFETY_GATING.value
-        assert ev.record.gated_domains == ["remote_execution"]
-
-    def test_execution_locality_change_kind(self):
-        ev = record_decision_event(
-            kind=DecisionKind.EXECUTION_LOCALITY_CHANGE,
-            decision_summary="locality changed",
-            rationale="cross-device expansion",
-            previous_locality="local",
-            new_locality="remote",
-            causal_policy="cross_device_policy",
-        )
-        assert ev is not None
-        assert ev.record.kind == DecisionKind.EXECUTION_LOCALITY_CHANGE.value
-        assert ev.record.new_locality == "remote"
-
-    def test_event_appended_to_global_timeline(self):
-        tl = get_decision_timeline()
-        before = tl.event_count
-        record_decision_event(kind=DecisionKind.ROUTE_SELECTION, decision_summary="test")
-        assert tl.event_count == before + 1
-
-
-# ---------------------------------------------------------------------------
 # 8. record_route_selection_event
 # ---------------------------------------------------------------------------
 
@@ -810,12 +726,17 @@ class TestRecordSourceSwitchEvent:
 # ---------------------------------------------------------------------------
 
 
+def _log(*, kind, decision_summary="", rationale=""):
+    record = DecisionTraceRecord(kind=kind.value, decision_summary=decision_summary, rationale=rationale)
+    return get_decision_timeline().append(record)
+
+
 class TestBuildExplainabilitySnapshot:
     def setup_method(self):
         reset_decision_timeline()
 
     def test_returns_explainability_snapshot(self):
-        record_decision_event(
+        _log(
             kind=DecisionKind.ROUTE_SELECTION,
             decision_summary="test",
             rationale="test rationale",
@@ -828,14 +749,14 @@ class TestBuildExplainabilitySnapshot:
 
     def test_total_events_matches_event_list(self):
         for _ in range(4):
-            record_decision_event(kind=DecisionKind.ROUTE_SELECTION, decision_summary="x")
+            _log(kind=DecisionKind.ROUTE_SELECTION, decision_summary="x")
         snap = build_explainability_snapshot()
         assert snap.total_events == len(snap.events)
 
     def test_kind_counts_sums_to_total_events(self):
-        record_decision_event(kind=DecisionKind.ROUTE_SELECTION, decision_summary="a")
-        record_decision_event(kind=DecisionKind.FALLBACK_TRANSITION, decision_summary="b")
-        record_decision_event(kind=DecisionKind.ROUTE_SELECTION, decision_summary="c")
+        _log(kind=DecisionKind.ROUTE_SELECTION, decision_summary="a")
+        _log(kind=DecisionKind.FALLBACK_TRANSITION, decision_summary="b")
+        _log(kind=DecisionKind.ROUTE_SELECTION, decision_summary="c")
         snap = build_explainability_snapshot()
         total_from_counts = sum(snap.kind_counts.values())
         assert total_from_counts == snap.total_events
@@ -1049,7 +970,7 @@ class TestExplanationsFromCanonicalDecisions:
         reset_decision_timeline()
 
     def test_events_are_control_timeline_event_objects(self):
-        record_decision_event(
+        _log(
             kind=DecisionKind.ROUTE_SELECTION,
             decision_summary="test",
             rationale="canonical",
@@ -1064,7 +985,7 @@ class TestExplanationsFromCanonicalDecisions:
             DecisionKind.FALLBACK_TRANSITION,
             DecisionKind.OPERATOR_OVERRIDE,
         ]:
-            record_decision_event(kind=kind, decision_summary="test", rationale="x")
+            _log(kind=kind, decision_summary="test", rationale="x")
         snap = build_explainability_snapshot()
         known_values = {member.value for member in DecisionKind}
         for ev in snap.events:
@@ -1123,7 +1044,7 @@ class TestDesktopPresenceRuntimeDecisionTimelineReplay:
         assert result["snapshot_id"] == snap_dict["snapshot_id"]
 
     def test_falls_back_to_live_timeline(self):
-        record_decision_event(kind=DecisionKind.ROUTE_SELECTION, decision_summary="live")
+        _log(kind=DecisionKind.ROUTE_SELECTION, decision_summary="live")
         rt = self._make_runtime()
         result = rt.decision_timeline_replay()  # No result provided
         assert result["total_events"] >= 1

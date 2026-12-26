@@ -90,7 +90,6 @@ __all__ = [
     "SIMULATION_KINDS",
     "resolve_render_posture",
     "render_contract_schema",
-    "tri_state_of",
     # ── 一维遗留投影（旧，仅供既有覆盖层）──
     "PHASE_ANCHORS",
     "PHASE_ORDER",
@@ -398,15 +397,6 @@ _TRI_STATE_MAP: Dict[str, str] = {
     "manifest": "manifest",
     "receding": "silent",
 }
-
-
-def tri_state_of(phase: str) -> str:
-    """四相 → 三态公共投影。未知相位按 ``silent`` 处理。
-
-    渲染端**不应该**用它来决定画什么——那正是把 receding 抹平的那一步。
-    它只是给「必须使用公共三态词汇」的消费者（状态板、API、文档）准备的。
-    """
-    return _TRI_STATE_MAP.get(phase, "silent")
 
 
 @dataclasses.dataclass(frozen=True)

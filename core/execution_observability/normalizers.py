@@ -13,7 +13,7 @@ Covered source paths
 --------------------
 * ``core/e2e_orchestrator.py``
     Context dicts and DAG result dicts produced by
-    ``process_user_input()`` / ``compile_and_run_dag()``.
+    ``compile_and_run_dag()``.
 
 * ``galaxy_gateway/orchestrator/task_orchestrator.py``
     ``TaskEnvelope`` / ``TaskOrchestrator`` trace fields and execution
@@ -59,48 +59,6 @@ _TRACE_RESERVED_KEYS = frozenset(
         "fallback_reason",
     }
 )
-
-
-# ---------------------------------------------------------------------------
-# e2e_orchestrator normaliser
-# ---------------------------------------------------------------------------
-
-
-def normalize_e2e_context(
-    ctx: Dict[str, Any],
-    *,
-    message: str = "",
-    executor_level: ExecutorLevel = ExecutorLevel.ORCHESTRATOR,
-) -> ExecutionEvent:
-    """Build an :class:`ExecutionEvent` from a ``core/e2e_orchestrator.py``
-    context dict.
-
-    The e2e orchestrator stores fields such as ``trace_id``,
-    ``runtime_session_id``, ``tri_state_phase``, and ``runtime_domain`` at
-    the top level of its context dict.
-
-    Parameters
-    ----------
-    ctx:
-        Raw context dict from ``process_user_input()`` or a DAG result dict.
-    message:
-        Optional human-readable annotation.
-    executor_level:
-        Override for the executor level (defaults to ``ORCHESTRATOR``).
-
-    Returns
-    -------
-    ExecutionEvent
-    """
-    trace = TraceCorrelation.from_e2e_context(ctx)
-    return ExecutionEvent.build(
-        trace=trace,
-        executor_level=executor_level,
-        tri_state_phase=ctx.get("tri_state_phase") or ctx.get("phase"),
-        runtime_domain=ctx.get("runtime_domain") or ctx.get("domain"),
-        message=message or ctx.get("message", ""),
-        metadata={k: v for k, v in ctx.items() if k not in _TRACE_RESERVED_KEYS},
-    )
 
 
 # ---------------------------------------------------------------------------

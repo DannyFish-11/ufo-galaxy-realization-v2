@@ -63,12 +63,8 @@ def test_health_url_honours_the_host_override(monkeypatch):
     assert gw.gateway_health_url("10.0.0.7") == "http://10.0.0.7:9444/health"
 
 
-def test_readiness_probe_uses_the_same_url_as_the_waiter(monkeypatch):
-    """``gateway_is_ready()`` 与 ``wait_for_gateway()`` 必须探同一个 URL。
-
-    这是原文件真正在防的那类故障的核心：两条路径各解析各的端口，就会出现
-    "等到了但连不上"。现在它们共用 ``gateway_health_url()`` 一个出口。
-    """
+def test_readiness_probe_asks_the_port_authority(monkeypatch):
+    """探的端口必须来自端口权威那一处；各解析各的，就会出现"等到了但连不上"。"""
     monkeypatch.setattr(_PORT_AUTHORITY, lambda: 9555)
     seen = []
 
@@ -79,8 +75,6 @@ def test_readiness_probe_uses_the_same_url_as_the_waiter(monkeypatch):
     monkeypatch.setattr(gw.urllib.request, "urlopen", _fake_urlopen)
 
     assert gw.gateway_is_ready() is False
-    # timeout 给 0 → 一次都不轮询就返回，避免测试真的睡 90 秒。
-    assert gw.wait_for_gateway(timeout=0.0) is False
     assert seen and all(u.endswith(":9555/health") for u in seen)
 
 

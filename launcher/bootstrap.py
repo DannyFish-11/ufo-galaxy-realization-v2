@@ -14,7 +14,6 @@ imported first without circular-import risk.
 import json
 import logging
 import os
-import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum, auto
@@ -164,7 +163,6 @@ def _detect_tailscale_ip() -> str:
         pass
     try:
         import shutil
-        import subprocess
 
         if shutil.which("tailscale"):
             r = run_text(
@@ -303,19 +301,6 @@ class SystemConfig:
         except Exception:
             pass
         return None
-
-    def has_llm_api(self) -> bool:
-        """检查是否有可用的 LLM API"""
-        return any(
-            [
-                self.openai_api_key,
-                self.gemini_api_key,
-                self.openrouter_api_key,
-                self.xai_api_key,
-                self.deepseek_api_key,
-                self.anthropic_api_key,
-            ]
-        )
 
     def get_status_dict(self) -> Dict[str, Any]:
         """获取状态字典"""

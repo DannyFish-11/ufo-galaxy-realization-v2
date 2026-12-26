@@ -12,11 +12,9 @@
 """
 
 import asyncio
-import json
 import os
 import sys
 import tempfile
-import uuid
 
 import pytest
 
@@ -153,13 +151,10 @@ class TestKnowledgeBaseSystem:
             kb2 = self._make_kb(tmp)
             assert len(kb2.knowledge_entries) == 1
 
-    def test_update_and_delete(self):
+    def test_delete(self):
         with tempfile.TemporaryDirectory() as tmp:
             kb = self._make_kb(tmp)
             entry_id = kb.add_knowledge("原始内容")
-            assert kb.update_knowledge(entry_id, "更新后的内容")
-            assert kb.knowledge_entries[entry_id].content == "更新后的内容"
-
             assert kb.delete_knowledge(entry_id)
             assert entry_id not in kb.knowledge_entries
 

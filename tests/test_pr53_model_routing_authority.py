@@ -74,7 +74,7 @@ from __future__ import annotations
 import os
 import sys
 
-import pytest
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Path setup
@@ -92,7 +92,7 @@ if _REPO_ROOT not in sys.path:
 
 def _make_minimal_inventory():
     """Build a minimal ProviderInventory for TopologyRouter tests."""
-    from core.model_topology import LegacyLLMProviderSnapshot, ProviderInventory
+    from core.model_topology import LegacyLLMProviderSnapshot
     from core.model_topology.config_bridge import ConfigBridge
 
     bridge = ConfigBridge()
@@ -110,7 +110,7 @@ def _make_minimal_inventory():
             }
         ),
     ]
-    return bridge.build_inventory(snapshots)
+    return inventory_of(bridge, snapshots)
 
 
 def _make_route_plan():

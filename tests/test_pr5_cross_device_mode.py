@@ -21,7 +21,6 @@ Validates the unified cross-device takeover conditions in
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -321,68 +320,6 @@ class TestObservabilityEventPayload:
         payload = received[0].payload
         assert "device_count" in payload, f"device_count missing from payload: {payload}"
         assert payload["entry_mode"] == "local"
-
-
-# ---------------------------------------------------------------------------
-# 6. process_user_input accepts target_device
-# ---------------------------------------------------------------------------
-
-
-class TestE2EOrchestratorTargetDevice:
-
-    @pytest.mark.asyncio
-    async def test_target_device_forwarded_to_resolve_entry_mode(self):
-        """process_user_input must pass target_device to resolve_entry_mode."""
-        from core.e2e_orchestrator import process_user_input
-
-        captured_kwargs: Dict[str, Any] = {}
-
-        def _fake_resolve(explicit_entry_mode=None, *, target_device=None, trace_id="", source=""):
-            captured_kwargs["explicit_entry_mode"] = explicit_entry_mode
-            captured_kwargs["target_device"] = target_device
-            return "cross_device"
-
-        with patch("core.unified.entrypoint_router.resolve_entry_mode", side_effect=_fake_resolve):
-            # Mock DesktopPresenceRuntime so we don't need the full stack
-            mock_runtime = MagicMock()
-            mock_runtime.handle_request = MagicMock(return_value={"success": True, "response": "ok", "metadata": {}})
-
-            async def _fake_handle(**kw):
-                return {"success": True, "response": "ok", "metadata": {}}
-
-            mock_runtime.handle_request = _fake_handle
-
-            with patch(
-                "core.desktop_presence_runtime.get_desktop_presence_runtime",
-                return_value=mock_runtime,
-            ):
-                await process_user_input(
-                    message="open chrome on tablet",
-                    target_device="tablet-001",
-                )
-
-        assert (
-            captured_kwargs.get("target_device") == "tablet-001"
-        ), f"target_device not forwarded; captured={captured_kwargs}"
-
-    @pytest.mark.asyncio
-    async def test_no_target_device_does_not_break(self):
-        """process_user_input without target_device must still work."""
-        from core.e2e_orchestrator import process_user_input
-
-        async def _fake_handle(**kw):
-            return {"success": True, "response": "ok", "metadata": {}}
-
-        mock_runtime = MagicMock()
-        mock_runtime.handle_request = _fake_handle
-
-        with patch(
-            "core.desktop_presence_runtime.get_desktop_presence_runtime",
-            return_value=mock_runtime,
-        ):
-            with patch.dict(os.environ, {"GALAXY_CROSS_DEVICE_ENABLED": "0"}):
-                result = await process_user_input(message="hello")
-        assert result.get("success") is True
 
 
 # ---------------------------------------------------------------------------

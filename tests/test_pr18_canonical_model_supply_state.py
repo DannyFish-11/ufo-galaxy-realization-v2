@@ -26,6 +26,7 @@ from typing import Any, Dict, List
 from unittest.mock import MagicMock
 
 import pytest
+from tests.provider_inventory import inventory_of
 
 # ---------------------------------------------------------------------------
 # Shared test fixtures
@@ -89,7 +90,7 @@ def full_inventory(bridge):
     from core.model_topology import LegacyLLMProviderSnapshot
 
     snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT, GROQ_DICT, DEEPSEEK_DICT]]
-    return bridge.build_inventory(snaps)
+    return inventory_of(bridge, snaps)
 
 
 @pytest.fixture
@@ -98,7 +99,7 @@ def mm_only_inventory(bridge):
     from core.model_topology import LegacyLLMProviderSnapshot
 
     snaps = [LegacyLLMProviderSnapshot.from_dict(d) for d in [OPENAI_DICT, ANTHROPIC_DICT]]
-    return bridge.build_inventory(snaps)
+    return inventory_of(bridge, snaps)
 
 
 @pytest.fixture
@@ -107,7 +108,7 @@ def non_mm_inventory(bridge):
     from core.model_topology import LegacyLLMProviderSnapshot
 
     snaps = [LegacyLLMProviderSnapshot.from_dict(GROQ_DICT)]
-    return bridge.build_inventory(snaps)
+    return inventory_of(bridge, snaps)
 
 
 @pytest.fixture
@@ -116,7 +117,7 @@ def unavailable_inventory(bridge):
     from core.model_topology import LegacyLLMProviderSnapshot
 
     snaps = [LegacyLLMProviderSnapshot.from_dict(DEEPSEEK_DICT)]
-    return bridge.build_inventory(snaps)
+    return inventory_of(bridge, snaps)
 
 
 def _make_mock_router(provider_specs: List[Dict]) -> Any:
@@ -1066,8 +1067,6 @@ class TestEdgeCases:
         from core.model_topology import (
             ConfigBridge,
             LegacyLLMProviderSnapshot,
-            ProviderInventory,
-            ProviderInventoryEntry,
             build_canonical_model_supply_state,
         )
 
@@ -1098,7 +1097,7 @@ class TestEdgeCases:
             LegacyLLMProviderSnapshot.from_dict(mm_unavail_dict),
             LegacyLLMProviderSnapshot.from_dict(groq_avail_dict),
         ]
-        inv = bridge.build_inventory(snaps)
+        inv = inventory_of(bridge, snaps)
         state = build_canonical_model_supply_state(inv)
 
         preferred = state.preferred_multimodal_provider_id()

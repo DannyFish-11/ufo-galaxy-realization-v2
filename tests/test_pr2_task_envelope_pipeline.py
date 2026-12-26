@@ -17,8 +17,6 @@ PR-2 smoke tests — 核心链路统一为 TaskEnvelope
 内部唯一任务格式：TaskEnvelope（PR-2 不引入 M2 Schema）。
 """
 
-import asyncio
-import uuid
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -243,7 +241,7 @@ class TestDeviceRouterDispatchTaskEnvelope:
     async def test_dispatch_task_routes_via_aip_transport(self, monkeypatch):
         """dispatch_task sends through AIPTransport, not route_envelope."""
         monkeypatch.setenv("GALAXY_CROSS_DEVICE_ENABLED", "true")  # 往别的设备下发 = 跨设备;本地模式拒绝
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
         from unittest.mock import patch as _patch
 
         from galaxy_gateway.device_router import Device, DeviceRouter
@@ -306,7 +304,6 @@ class TestAgentBridgeEnvelopeDedup:
 
     @pytest.mark.asyncio
     async def test_dedup_by_task_id(self):
-        import galaxy_gateway.agent_bridge as _ab_mod
         from galaxy_gateway.agent_bridge import (
             AgentBridge,
             AgentBridgeConfig,
@@ -341,47 +338,6 @@ class TestAgentBridgeEnvelopeDedup:
         assert result.get("cached") is True
         assert bridge.metrics.dedup_hit_count == 1
 
-    @pytest.mark.asyncio
-    async def test_handoff_from_envelope_entry(self):
-        """handoff_from_envelope is callable and goes through the bridge."""
-        import os
-
-        from galaxy_gateway.agent_bridge import (
-            AgentBridge,
-            AgentBridgeConfig,
-        )
-
-        bridge = AgentBridge(config=AgentBridgeConfig(enabled=False))
-        envelope = TaskEnvelope(
-            task_id="hfe-task",
-            trace_id="hfe-trace",
-            source="test",
-            targets=["dev"],
-            tool_name="noop",
-            args={},
-        )
-
-        # With bridge disabled, handoff_from_envelope returns local_fallback result
-        async def _local(task: dict):
-            return {"success": True, "bridge_source": "local_fallback", "trace_id": "hfe-trace"}
-
-        old_env = os.environ.get("GALAXY_CROSS_DEVICE_ENABLED")
-        os.environ["GALAXY_CROSS_DEVICE_ENABLED"] = "1"
-        try:
-            result = await bridge.handoff_from_envelope(
-                envelope,
-                capability="test",
-                local_fallback=_local,
-            )
-        finally:
-            if old_env is None:
-                os.environ.pop("GALAXY_CROSS_DEVICE_ENABLED", None)
-            else:
-                os.environ["GALAXY_CROSS_DEVICE_ENABLED"] = old_env
-
-        assert result["success"] is True
-        assert result.get("bridge_source") == "local_fallback"
-
 
 # ---------------------------------------------------------------------------
 # 6. TaskOrchestrator.submit_task creates TaskEnvelope immediately
@@ -393,7 +349,7 @@ class TestTaskOrchestratorEnvelope:
 
     @pytest.mark.asyncio
     async def test_submit_task_creates_envelope(self):
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
 
         from galaxy_gateway.orchestrator.task_orchestrator import (
             TaskOrchestrator,

@@ -110,15 +110,6 @@ class MeshSessionCoordinator:
         # Build initial coordinator state from a mesh session contract
         state = handler.from_mesh_session(mesh_session)
 
-        # Update with dispatch result after source dispatches work
-        state = handler.update_with_dispatch_result(state, dispatch_result)
-
-        # Update with takeover result after target executes
-        state = handler.update_with_takeover_result(state, takeover_result, device_id="tablet_01")
-
-        # Update with merged result after cross-runtime merge
-        state = handler.update_with_merged_result(state, merged_result)
-
         # Get lightweight summary
         summary = handler.get_summary(state)
     """
@@ -154,88 +145,6 @@ class MeshSessionCoordinator:
                 return mod.MeshSessionCoordinatorState()
             except Exception:
                 return None
-
-    def update_with_dispatch_result(
-        self,
-        coordinator: Any,
-        dispatch_result: Any,
-    ) -> Any:
-        """Incorporate a source dispatch result into the coordinator state.
-
-        Parameters
-        ----------
-        coordinator:
-            Existing coordinator state.
-        dispatch_result:
-            Source dispatch result (PR-35) or compatible dict.
-
-        Returns
-        -------
-        MeshSessionCoordinatorState
-            Updated state.  Never raises.
-        """
-        try:
-            mod = _import_coordinator_contracts()
-            return mod.update_coordinator_with_dispatch_result(coordinator, dispatch_result)
-        except Exception as exc:
-            _logger.warning("MeshSessionCoordinator.update_with_dispatch_result: error: %s", exc)
-            return coordinator
-
-    def update_with_takeover_result(
-        self,
-        coordinator: Any,
-        takeover_result: Any,
-        *,
-        device_id: Optional[str] = None,
-    ) -> Any:
-        """Incorporate a target takeover result into the coordinator state.
-
-        Parameters
-        ----------
-        coordinator:
-            Existing coordinator state.
-        takeover_result:
-            Target takeover result (PR-34) or compatible dict.
-        device_id:
-            Optional device ID override for the executing device.
-
-        Returns
-        -------
-        MeshSessionCoordinatorState
-            Updated state.  Never raises.
-        """
-        try:
-            mod = _import_coordinator_contracts()
-            return mod.update_coordinator_with_takeover_result(coordinator, takeover_result, device_id=device_id)
-        except Exception as exc:
-            _logger.warning("MeshSessionCoordinator.update_with_takeover_result: error: %s", exc)
-            return coordinator
-
-    def update_with_merged_result(
-        self,
-        coordinator: Any,
-        merged_result: Any,
-    ) -> Any:
-        """Incorporate a cross-runtime merged result into the coordinator state.
-
-        Parameters
-        ----------
-        coordinator:
-            Existing coordinator state.
-        merged_result:
-            Cross-runtime merged result (PR-36) or compatible dict.
-
-        Returns
-        -------
-        MeshSessionCoordinatorState
-            Updated state.  Never raises.
-        """
-        try:
-            mod = _import_coordinator_contracts()
-            return mod.update_coordinator_with_merged_result(coordinator, merged_result)
-        except Exception as exc:
-            _logger.warning("MeshSessionCoordinator.update_with_merged_result: error: %s", exc)
-            return coordinator
 
     def get_summary(
         self,

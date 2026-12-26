@@ -76,7 +76,6 @@ Functions::
 
     get_execution_type_policy(execution_type)
     evaluate_execution_governance(execution_type, device_id, ...)
-    resolve_execution_conflict(incoming_type, active_type, device_id)
     is_takeover_active(device_id)
     get_active_execution_type(device_id)
 """
@@ -2691,85 +2690,6 @@ def _check_execution_conflict(
                     policy=_EXECUTION_TYPE_POLICIES.get(incoming_type),
                 )
     return None
-
-
-# ---------------------------------------------------------------------------
-# resolve_execution_conflict
-# ---------------------------------------------------------------------------
-
-
-def resolve_execution_conflict(
-    incoming_type: ExecutionType,
-    active_type: ExecutionType,
-    device_id: str,
-) -> ConflictResolutionResult:
-    """Compute the canonical conflict resolution for two execution types.
-
-    This function determines which execution type wins and recommends the
-    failure semantic for the loser.  It does NOT automatically cancel or
-    notify — that is the caller's responsibility.
-
-    Parameters
-    ----------
-    incoming_type
-        Execution type being newly requested.
-    active_type
-        Execution type currently active on the device.
-    device_id
-        Target device.
-
-    Returns
-    -------
-    ConflictResolutionResult
-    """
-    incoming_priority = _EXECUTION_TYPE_PRIORITY.get(incoming_type, 99)
-    active_priority = _EXECUTION_TYPE_PRIORITY.get(active_type, 99)
-    incoming_wins = incoming_priority < active_priority
-
-    conflict = ExecutionConflict(
-        incoming_type=incoming_type,
-        active_type=active_type,
-        device_id=device_id,
-        incoming_priority=incoming_priority,
-        active_priority=active_priority,
-        incoming_wins=incoming_wins,
-    )
-
-    if incoming_wins:
-        return ConflictResolutionResult(
-            conflict=conflict,
-            resolution=ConflictResolution.accept_incoming,
-            reason=(
-                f"{incoming_type.value} (priority={incoming_priority}) beats "
-                f"{active_type.value} (priority={active_priority}). "
-                f"Active {active_type.value} should be cancelled."
-            ),
-            recommended_failure_semantic=FailureSemantic.reject_with_reason,
-        )
-    elif incoming_priority == active_priority:
-        # Same priority — FIFO: active wins.
-        return ConflictResolutionResult(
-            conflict=conflict,
-            resolution=ConflictResolution.reject_incoming,
-            reason=(
-                f"{incoming_type.value} and {active_type.value} have the same priority "
-                f"({incoming_priority}). Active execution wins (FIFO). "
-                f"Incoming will be queued."
-            ),
-            recommended_failure_semantic=FailureSemantic.wait_and_requeue,
-        )
-    else:
-        # Active has higher priority — incoming is blocked.
-        return ConflictResolutionResult(
-            conflict=conflict,
-            resolution=ConflictResolution.reject_incoming,
-            reason=(
-                f"{active_type.value} (priority={active_priority}) blocks "
-                f"{incoming_type.value} (priority={incoming_priority}). "
-                f"Incoming is rejected until active completes."
-            ),
-            recommended_failure_semantic=FailureSemantic.wait_and_requeue,
-        )
 
 
 # ---------------------------------------------------------------------------

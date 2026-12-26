@@ -37,15 +37,7 @@ completes the convergence by providing:
    ``TaskGraphRuntime`` before dispatch (closes GAP-512-002 for any
    remaining call sites).
 
-3. :func:`query_routable_executors_for_task` — wrapper that calls the
-   canonical network-path / capability query before target selection
-   (closes GAP-512-004 for new call sites).
-
-4. :func:`assert_scheduling_truth_convergence` — runtime assertion that
-   the three truth sources are mutually consistent for a given task
-   envelope, usable in CI gate tests.
-
-5. Sentinels for CI / architecture test assertions.
+3. Sentinels for CI / architecture test assertions.
 
 Design principles
 -----------------
@@ -81,8 +73,6 @@ Classes:
 
 Functions:
     :func:`ensure_task_registered`
-    :func:`query_routable_executors_for_task`
-    :func:`assert_scheduling_truth_convergence`
     :func:`get_scheduling_truth_harness`
     :func:`reset_scheduling_truth_harness`
 """
@@ -106,8 +96,6 @@ __all__ = [
     "ConvergenceAssertionResult",
     # Functions
     "ensure_task_registered",
-    "query_routable_executors_for_task",
-    "assert_scheduling_truth_convergence",
     "get_scheduling_truth_harness",
     "reset_scheduling_truth_harness",
 ]
@@ -147,8 +135,7 @@ TASK_MUST_BE_REGISTERED_BEFORE_DISPATCH_POLICY: str = (
 ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY: str = (
     "ROUTING_POLICY: Dispatch target selection MUST consult the canonical "
     "capability/network truth sources (CapabilityNetworkRuntimePolicy or "
-    "CanonicalCapabilitySchedulingBasis) before choosing a dispatch target.  "
-    "Use query_routable_executors_for_task() at routing decision points."
+    "CanonicalCapabilitySchedulingBasis) before choosing a dispatch target."
 )
 
 
@@ -159,7 +146,7 @@ ROUTING_MUST_CONSULT_CAPABILITY_NETWORK_TRUTH_POLICY: str = (
 
 @dataclass
 class ConvergenceAssertionResult:
-    """Result of :func:`assert_scheduling_truth_convergence`.
+    """Result of :meth:`SchedulingTruthHarness.assert_convergence`.
 
     Attributes
     ----------
@@ -522,53 +509,3 @@ def ensure_task_registered(
     """
     _harness = harness or get_scheduling_truth_harness()
     return _harness.ensure_task_registered(canonical_task, trace_id=trace_id)
-
-
-def query_routable_executors_for_task(
-    canonical_task: Any,
-    *,
-    candidate_device_ids: Optional[List[str]] = None,
-    harness: Optional[SchedulingTruthHarness] = None,
-) -> List[str]:
-    """Convenience wrapper: query routable executors for a task.
-
-    Parameters
-    ----------
-    canonical_task:
-        ``CanonicalTask`` or compatible dict.
-    candidate_device_ids:
-        Optional pre-filtered candidate device IDs.
-    harness:
-        Optional explicit harness instance.
-
-    Returns
-    -------
-    List[str]
-    """
-    _harness = harness or get_scheduling_truth_harness()
-    return _harness.query_routable_executors(canonical_task, candidate_device_ids=candidate_device_ids)
-
-
-def assert_scheduling_truth_convergence(
-    canonical_task: Any,
-    *,
-    candidate_device_ids: Optional[List[str]] = None,
-    harness: Optional[SchedulingTruthHarness] = None,
-) -> ConvergenceAssertionResult:
-    """Convenience wrapper: assert that scheduling truth sources are convergent.
-
-    Parameters
-    ----------
-    canonical_task:
-        ``CanonicalTask`` or compatible dict.
-    candidate_device_ids:
-        Optional candidate device IDs.
-    harness:
-        Optional explicit harness instance.
-
-    Returns
-    -------
-    ConvergenceAssertionResult
-    """
-    _harness = harness or get_scheduling_truth_harness()
-    return _harness.assert_convergence(canonical_task, candidate_device_ids=candidate_device_ids)

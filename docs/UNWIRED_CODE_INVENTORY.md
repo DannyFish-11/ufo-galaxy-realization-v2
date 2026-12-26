@@ -256,42 +256,43 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 <!-- BEGIN GENERATED: scripts/unwired_inventory.py --write -->
 
-未接线公开能力 **324** 条，分布在 **175** 个文件。
+未接线公开能力 **217** 条，分布在 **123** 个文件。
 
 | 维度 | 数 |
 |---|---|
-| 类方法 / 模块函数 | 208 / 116 |
-| 只有测试在引用（写了、测了、没接） | 271 |
-| 全仓连测试都没引用 | 53 |
+| 类方法 / 模块函数 | 155 / 62 |
+| 只有测试在引用（写了、测了、没接） | 166 |
+| 全仓连测试都没引用 | 51 |
 | 所在模块本身从入口不可达 | 0 |
 
 ### 按名字表明的角色
 
 | 角色 | 合计 | 其中只有测试引用 | 其中连测试都没有 |
 |---|---|---|---|
-| 测试复位钩子 | 7 | 7 | 0 |
-| 序列化/转换 | 19 | 13 | 6 |
-| 事件回调 | 4 | 4 | 0 |
-| 判定谓词 | 65 | 58 | 7 |
-| 只读查询 | 49 | 43 | 6 |
-| 计算/构造 | 37 | 34 | 3 |
-| 动作/变更 | 143 | 112 | 31 |
+| 测试复位钩子 | 5 | 5 | 0 |
+| 序列化/转换 | 14 | 8 | 6 |
+| 事件回调 | 3 | 3 | 0 |
+| 判定谓词 | 51 | 44 | 7 |
+| 只读查询 | 36 | 31 | 5 |
+| 计算/构造 | 23 | 21 | 2 |
+| 动作/变更 | 82 | 51 | 31 |
+| 其他 | 3 | 3 | 0 |
 
 ### 按用途
 
 | 用途 | 条数 | 其中只有测试引用 | 其中连测试都没有 | 文件数 |
 |---|---|---|---|---|
-| 节点服务里的方法 | 13 | 1 | 12 | 5 |
-| 安卓协作的契约、治理与对账层 | 53 | 48 | 5 | 30 |
-| 持久化、重启恢复与断点续跑 | 24 | 24 | 0 | 6 |
-| 指标、可观测与审计记录 | 10 | 10 | 0 | 10 |
-| 架构治理：权威声明、边界断言与自检 | 38 | 36 | 2 | 14 |
-| 多设备编组、协同网络与拓扑 | 31 | 25 | 6 | 18 |
-| 设备与节点：注册、发现、连接、通信、传输 | 38 | 26 | 12 | 18 |
-| 能力、模型与执行路由 | 35 | 29 | 6 | 23 |
-| 智能体、认知与记忆 | 34 | 30 | 4 | 22 |
-| 语音、桌面在场与感知 | 14 | 14 | 0 | 9 |
-| 配置、启动、安全、扩展与通用基础件 | 34 | 28 | 6 | 20 |
+| 节点服务里的方法 | 12 | 0 | 12 | 4 |
+| 安卓协作的契约、治理与对账层 | 52 | 47 | 5 | 30 |
+| 持久化、重启恢复与断点续跑 | 13 | 13 | 0 | 3 |
+| 指标、可观测与审计记录 | 7 | 7 | 0 | 6 |
+| 架构治理：权威声明、边界断言与自检 | 13 | 12 | 1 | 8 |
+| 多设备编组、协同网络与拓扑 | 21 | 15 | 6 | 15 |
+| 设备与节点：注册、发现、连接、通信、传输 | 25 | 13 | 12 | 12 |
+| 能力、模型与执行路由 | 28 | 22 | 6 | 16 |
+| 智能体、认知与记忆 | 23 | 19 | 4 | 14 |
+| 语音、桌面在场与感知 | 9 | 9 | 0 | 7 |
+| 配置、启动、安全、扩展与通用基础件 | 14 | 9 | 5 | 8 |
 
 ### 每个函数放在哪里（安卓部分按所有者安排暂缓，不在其列）
 
@@ -301,28 +302,27 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 |---|---|---|
 | 接上（`wire`） | 24 | 该有人调它：写明调用点（文件、第几行附近、在做什么的时候） |
 | 挂出来（`surface`） | 0 | 该有人读它：写明挂到哪个端点 / 面板 / 诊断输出 |
-| 删掉（`delete`） | 117 | 已被别的实现取代或根本没有用途：写明被什么取代 |
-| 随对象走（`object`） | 125 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
+| 删掉（`delete`） | 11 | 已被别的实现取代或根本没有用途：写明被什么取代 |
+| 随对象走（`object`） | 126 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
 | 测试钩子（`testhook`） | 0 | 只为测试或断言存在（复位、注入、不变量断言），不该进生产路径 |
 | 框架回调（`framework`） | 0 | 由第三方框架按名字回调（zeroconf、asyncio），清单误报 |
 | 产品决定（`product`） | 4 | 接不接是功能取舍，不是技术问题：等所有者定 |
-| （未定） | 1 | 放置表里还没有这一条 |
-| 合计 | 271 | |
+| 合计 | 165 | |
 
 按用途 × 去处：
 
 | 用途 | 接上 | 挂出来 | 删掉 | 随对象走 | 测试钩子 | 框架回调 | 产品决定 | 合计 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 节点服务里的方法 | 0 | 0 | 1 | 12 | 0 | 0 | 0 | 13 |
-| 持久化、重启恢复与断点续跑 | 12 | 0 | 11 | 1 | 0 | 0 | 0 | 24 |
-| 指标、可观测与审计记录 | 0 | 0 | 4 | 6 | 0 | 0 | 0 | 10 |
-| 架构治理：权威声明、边界断言与自检 | 0 | 0 | 27 | 11 | 0 | 0 | 0 | 38 |
-| 多设备编组、协同网络与拓扑 | 6 | 0 | 11 | 12 | 0 | 0 | 2 | 31 |
-| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 14 | 16 | 0 | 0 | 1 | 38 |
-| 能力、模型与执行路由 | 0 | 0 | 12 | 23 | 0 | 0 | 0 | 35 |
-| 智能体、认知与记忆 | 0 | 0 | 12 | 22 | 0 | 0 | 0 | 34 |
-| 语音、桌面在场与感知 | 0 | 0 | 5 | 8 | 0 | 0 | 1 | 14 |
-| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 20 | 14 | 0 | 0 | 0 | 34 |
+| 节点服务里的方法 | 0 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
+| 持久化、重启恢复与断点续跑 | 12 | 0 | 0 | 1 | 0 | 0 | 0 | 13 |
+| 指标、可观测与审计记录 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
+| 架构治理：权威声明、边界断言与自检 | 0 | 0 | 2 | 11 | 0 | 0 | 0 | 13 |
+| 多设备编组、协同网络与拓扑 | 6 | 0 | 1 | 12 | 0 | 0 | 2 | 21 |
+| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 2 | 16 | 0 | 0 | 1 | 25 |
+| 能力、模型与执行路由 | 0 | 0 | 5 | 23 | 0 | 0 | 0 | 28 |
+| 智能体、认知与记忆 | 0 | 0 | 1 | 22 | 0 | 0 | 0 | 23 |
+| 语音、桌面在场与感知 | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 9 |
+| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
 
 <details><summary>接上（wire）— 24 条</summary>
 
@@ -338,161 +338,29 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>删掉（delete）— 117 条</summary>
+<details><summary>删掉（delete）— 11 条</summary>
 
-- `core/ai_intent.py`
-  - `SemanticSearch.index_document`：SemanticSearch 整个类在生产里没人实例化（原唯一调用方是已删的 index_document_vector）；知识检索走 core/rag_memory.py → 知识库节点
-- `core/cache.py`
-  - `CacheManager.set_json`：command_router 自己缓存节点状态 / 会话；这两个 Redis 缓存写入没有对应的读取方
 - `core/capability_assimilation.py`
-  - `assimilate_node`：便捷包装；core/participant_admission.py 等直接调 CapabilityAssimilationLayer
-- `core/capability_aware_routing_default.py`
-  - `apply_capability_aware_default`：command_router / openclawd 只用本模块的 infer_dispatch_capabilities；「能力感知为默认主路径」已在 command_router 里成立
-- `core/capability_bus.py`
-  - `CapabilityBus.seed_from_node_registry`：从 node_registry.json 种总线；节点能力已由 NodeFabricRegistry → CapabilityRegistry 提供
-- `core/capability_network_runtime_policy.py`
-  - `absorb_capability_change_event`：能力变化各来源早已直接写同化层：设备经 UDM 注册 / upsert，MCP / 技能 / 节点经 core/agent/capability_registry 的投影；再从这里写一份会用另一套 node_id 与种类覆盖掉已有记录
-- `core/cognitive/cognitive_activation_budget.py`
-  - `apply_candidate_narrowing`：现行决策点里没有一份可收窄的「候选节点清单」：策略选择只在 single/parallel/… 之间选，预算已经经 get_planner_breadth_guidance 作用在广度上；设备选择 _select_target_from_candidates 只取最高分一台（按列表顺序先截断只会丢掉可能更好的候选）；staged_mesh 的参与方是 mesh 会话计划好的，截掉会让 barrier 等不到人。有测试引用，删除待授权
-- `core/cognitive/cognitive_field_engine.py` — `CognitiveFieldEngine.add_tick_listener`、`CognitiveFieldEngine.remove_tick_listener`：add/remove_tick_listener：每个 tick 已经发 cognitive.tick 事件（_emit_cognitive_event），想跟 tick 的走事件总线；桌面存在面按需读快照（desktop_existence_surface 读 tick_count / is_running），不需要推送。这是第二条重复的通知通道。有测试引用，删除待授权
-- `core/command_router.py`
-  - `CommandRouter.normalize_legacy_ingress`：非信封载荷已在各入口（android_bridge、app.py）各自转信封；这是第二套归一化
-- `core/concurrency_manager.py`
-  - `LockManager.release_all`：ConcurrencyManager 的锁在生产里没有获取方（run_with_lock 无调用），也就没有「持有者结束时释放全部锁」这个时刻。有测试引用，删除待授权
-- `core/config_hot_reload.py`
-  - `HotReloadConfigManager.save_to_file`：生产里唯一在写配置的是 POST /api/config（SYSTEM_STATUS §6.4 复核结论）；第二个写入口不该接
-- `core/config_preflight.py`
-  - `require_env`：预检用 validate 汇总报缺，不逐个抛错；无调用方
-- `core/config_service.py`
-  - `ConfigService.set_provider_api_key`：密钥写入已经走 ConfigService.set_secret（POST /api/config 在用）；这是重复入口
-  - `ConfigService.set_oneapi`：写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力
-  - `ConfigService.set_toggle`：写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力
-  - `ConfigService.set_native_mm_policy`：写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力；native_multimodal_policy 没有运行时读者
-  - `ConfigService.set_network_url`：写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力
-  - `ConfigService.set_android_inference_mode`：写 runtime/config.json 的 provider 开关，运行时没有读者（结论 config-json-provider-dims-have-no-runtime-reader）；所有者答复不要这项新能力；（安卓部分本就暂缓）
-- `core/config_store.py`
-  - `ConfigStore.write_secrets`：批量写密钥；生产走 set_secret 逐条写
-- `core/constellation_runtime.py`
-  - `warn_legacy_path`：为旧编排器路径打弃用告警用；旧路径已登记在 legacy_paths，有统一的 emit_legacy_guardrail
-- `core/cross_device_dispatch_boundary.py` — `classify_dispatch_call`、`is_canonical_dispatch`、`is_controlled_fallback`、`is_compat_fallback`、`is_legacy_bypass`：legacy 的跨设备派发边界分类；派发的规范路径已由 command_router 决定，分类器没有决策点在读
-- `core/dag_evolver.py`
-  - `DAGEvolver.on_missing_capability`：插入的 acquire_capability 节点没有执行方（全仓无此 action 的处理器），接上只会让下游任务被一个必败的前置节点卡死；真实的能力缺口处理在 MCPDynamicGateway.handle_capability_gap（MasterBrain 调，生成 → ACL → 沙箱 → 装载）。有测试引用，删除待授权
-- `core/decision_diff_telemetry.py`
-  - `record_candidate_diff`：迁移期的新旧选路差异遥测（模块自标 legacy）。唯一还在用的是 entrypoint_router 的 record_entry_mode_diff；跨设备候选选择已只剩新路径，没有「旧的」可比
-- `core/decision_timeline.py`
-  - `record_decision_event`：生产里没有写入方也没有读取方
-- `core/delegated_flow_persistence.py` — `persist_session_snapshot`、`restore_sessions`、`persist_contract_snapshot`、`restore_contracts`、`persist_binding_snapshot`、`restore_bindings`、`persist_flow_entity_snapshot`：与 DelegatedFlowPersistenceBundle.persist_all / restore_all 逐项重复：周期落盘走 persist_all（core/periodic_maintenance.py），读回走 restore_all 与 rehydrate_flow_entity_runtime；有测试引用，删除待授权
-- `core/desktop_consumption_adapter.py`
-  - `DesktopClientViewModel.readiness_label`：legacy 的桌面视图模型；面板只认 WS payload.render（docs/RENDER_CONTRACT_DIRECTION.md）
-- `core/device_registry.py`
-  - `DeviceRegistry.check_offline_devices`：兼容缓存的离线扫描；离线判定已由 NodeFabricRegistry.mark_offline_if_stale / UDM 心跳承担
-  - `DeviceRegistry.negotiate_capability`：能力协商已由注册时的能力上报 + core/capability_network_runtime_policy 取代
-- `core/device_types.py`
-  - `device_type_to_platform`：简化 DeviceType → AIP 平台的映射，生产无人调用，只有测试
+  - `CapabilityAssimilationLayer.assimilate_from_node_info`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
+- `core/capability_enforcement_hardener.py`
+  - `audit_capability_override`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
 - `core/e2e_orchestrator.py`
-  - `run_multi_device_via_task_graph`：多设备扇出已由 core/command_router.py 的 _route_parallel_fanout_envelope 承担，并登记进 TaskGraphRuntime
-  - `process_user_input`：「统一用户输入入口」已由 openclawd / command_router 承担；本模块只有 process_wake_event 被 galaxy_gateway/websocket_handler.py 调用
-- `core/execution_observability/normalizers.py`
-  - `normalize_e2e_context`：产出源是 core/e2e_orchestrator.process_user_input，它本身无人调用、判为该删（见「删掉」）；e2e_orchestrator 里真正被用的只有 process_wake_event
-- `core/execution_spine.py`
-  - `route_via_spine`：legacy：CommandRouter.route_envelope 是唯一入口
-- `core/failure_domains.py`
-  - `map_to_pr_b_domain`：对外的失败域（CanonicalTask、operator 面）用的是 canonical_task.FailureDomain 另一套词表；core.failure_domains 的细分域只进本模块的记录，没有要消费 PR-B 归并结果的读取方。有测试引用，删除待授权
-- `core/focus_stack.py`
-  - `FocusStack.drop_current`：模块设计边界写明「不自动结束焦点」（容量 + 陈旧淘汰收口，焦点栈是工作记忆不是任务清单）；没有「用户显式结束一件事」的判定点，这个方法没有该被调用的时刻。有测试引用，删除待授权
-- `core/gateway_capability_default_enforcement.py`
-  - `audit_gateway_override`：网关能力门禁没有任何「显式绕过」分支（device_selection 里不存在 override），审计一个不存在的动作；需要时 capability_enforcement_hardener.audit_capability_override 是同一件事的另一份
-- `core/grounded_planner.py`
-  - `to_task_assign`：core/routes/ui_act.py 的设计是本机经仲裁器执行，跨设备明确拒绝并指向 agent_deploy + agent_execute；把规划动作以 TASK_ASSIGN 直接下发设备正是它刻意不走的路。有测试引用，删除待授权
-- `core/hybrid_orchestration_continuity.py` — `load_hybrid_execution`、`recover_hybrid_executions`：run_startup_recovery 第 4 步已直接用 store 读回；这个便捷包装是重复入口
-- `core/mainline_convergence.py` — `MainlineMetadataFrame.is_mainline`、`MainlineExecutionTrace.visits_openclawd`、`MainlineExecutionTrace.visits_capability_dispatch`、`MainlineExecutionTrace.visits_knowledge`、`MainlineConvergenceRegistry.record_from_response`、`MainlineConvergenceRegistry.list_by_path_class`、`MainlineConvergenceRegistry.assert_mainline_dominant`、`reset_mainline_convergence_registry`、`record_mainline_execution`：legacy 的主线收敛登记；openclawd 只读了 trace 的三个属性，登记 / 断言侧无人调用
-- `core/mcp_addon_contract.py`
-  - `is_valid_mcp_addon_contract`：validate_mcp_addon_contract 的布尔包装
+  - `compile_and_run_dag`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
+- `core/mainline_convergence.py`
+  - `normalize_cross_subsystem_metadata`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
 - `core/mesh/device_role_allocator.py`
-  - `DeviceRoleAllocator.register_capability_rule`：只服务于 allocate_all 的第三套能力→角色映射（见上）。有测试引用，删除待授权
-  - `DeviceRoleAllocator.allocate_all`：角色在接入时就分好了：通用参与方走 core/participant_admission.py 的 body_mesh_roles，安卓走 registration / capability_report 的位掩码映射，两处都直接写 BodyMeshRegistry 并进 Mesh 自动编组。allocate_all 会拿 UDM 全部设备以 session_id=None 重登记、覆盖掉编组的会话归属，是第三套并行的能力→角色映射。有测试引用，删除待授权
-- `core/mesh/mesh_session_coordinator.py` — `MeshSessionCoordinator.update_with_dispatch_result`、`MeshSessionCoordinator.update_with_takeover_result`、`MeshSessionCoordinator.update_with_merged_result`：MeshSessionCoordinator 类是模块函数 coordinate_mesh_session 的无状态重复包装：实跑的 staged_mesh 路径（core/runtime/source_dispatch_orchestrator.py）用 coordinate_mesh_session 建状态、由 core/mesh/live_mesh_runtime_engine.run_live_mesh_session 推进参与方结果与合并；这个类全仓没有实例化。有测试引用，删除待授权
-- `core/message_interop.py`
-  - `normalize_to_result_envelope`：legacy 结果归一；ResultEnvelope 已在各入口直接构造
-- `core/modality_bridge.py`
-  - `resolve_audio_in`：ambient_attention_loop 的注释记录了它原先的短路用法已被撤掉；判定在 core/modality_capability 里
-- `core/model_topology/config_bridge.py`
-  - `ConfigBridge.build_inventory`：legacy：从 dashboard 时代输入建库存；dashboard 已退役
-- `core/model_topology/topology_router.py`
-  - `TopologyRouter.route_all_phases`：legacy：投影用单相 route()，三相一起算无人调用
-- `core/multi_device_control_integrity.py` — `MultiDeviceIntegritySnapshot.gaps_by_area`、`build_entry_unification_record`、`build_integrity_snapshot`：legacy 多设备完整性审计的构造器 / 查询
-- `core/multi_llm_router.py`
-  - `MultiLLMRouter.chat_cascade`：所有者决定：第 2/3/4 项不做，对应函数删除（有测试引用，删除待授权）
-- `core/multimodal/perception_source_registry.py`
-  - `PerceptionSourceRegistry.update_quality`：同上：没有按注册表 source_id 测到时延 / 质量的摄入点，回写的数没有来源。有测试引用，删除待授权
-  - `PerceptionSourceRegistry.degraded_sources`：注册表里登记的麦克风/摄像头是 sounddevice / aiortc 本机设备，而实际进 bus 的帧来自桌面覆盖层 DesktopPerceptionStore，两者不是同一个源，没有按 source_id 回写的摄入点；恢复周期（SourceRecoveryPolicy.run_recovery_cycle）只看主源。有测试引用，删除待授权
-- `core/native_modal.py`
-  - `is_native_active`：modality_bridge 按档位自己判定；布尔包装无人用
-- `core/nats_bus.py`
-  - `NATSBus.publish_legacy_task_result`：[Legacy] 旧 TaskResult 发布；AIP v3 TASK_RESULT 是规范路径
-  - `NATSBus.publish_task_event`：与 AIP v3 发布器重复：galaxy.task.* 平面载的是 AIP v3 消息（派发 / 结果早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种
-  - `NATSBus.publish_device_event`：与 AIP v3 发布器重复：galaxy.device.* / galaxy.capability.* 平面载的是 AIP v3 消息（注册 / 心跳 / 能力上报早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种
-  - `NATSBus.publish_capability_event`：与 AIP v3 发布器重复：galaxy.device.* / galaxy.capability.* 平面载的是 AIP v3 消息（注册 / 心跳 / 能力上报早有发布器且都在调用），往这里再发一种 Unified*Event 形状会让订阅方收到两种格式；没有任何订阅方等这一种
-- `core/network_topology_runtime.py`
-  - `assimilate_nats_state`：与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途
-  - `assimilate_gateway_state`：与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途
-  - `assimilate_device_connectivity`：与 core/capability_network_runtime_policy 的 absorb_* 重复（absorb_* 直接调运行时同名方法，NATS / 网关两处早已接上）；本包装没有独立用途；设备连接状态已由 UDM 在线翻转经 absorb_device_presence_event 写入
-- `core/node_discovery.py`
-  - `NodeDiscoveryService.seed_from_registry`：从 node_registry.json 预填充；实际启动走 core/node_discovery_runtime.seed_fabric_nodes_into_discovery（从 NodeFabricRegistry 种），这条被取代
-- `core/node_lifecycle_governor.py`
-  - `node_governance_snapshot`：legacy 的便利包装
-- `core/openclawd_memory_backflow.py`
-  - `store_result_envelope`：结果收口处 core/cross_device_result_surface 已自己建 ResultEnvelope 并 record_chain_execution；记忆回流由 store_task_result 在 openclawd / 安卓 task_result 处写。这里把两件事又做一遍，接上会重复登记链路记录。有测试引用，删除待授权
-- `core/orchestration/global_arbiter.py`
-  - `GlobalArbiter.suggest_device`：仲裁器登记运行中任务时不带 device_id（request_admission.admit 的 metadata 里没有），负载计数恒为 0、建议恒等于第一个候选；准入这一层也还没有候选设备列表。有测试引用，删除待授权
-- `core/orchestration/helpers.py`
-  - `OrchestrationHelpers.emit_audit`：PR-7 拆 openclawd 留下的门面，全部委托回 openclawd 私有方法且无人调用；真要拆 openclawd 是另一件大事
-- `core/orchestration/planning.py`
-  - `PlanningPipeline.determine_execution_path`：PR-7 拆 openclawd 留下的门面，全部委托回 openclawd 私有方法且无人调用；真要拆 openclawd 是另一件大事
-- `core/orchestration_review_surface.py`
-  - `increment_legacy_dispatch_counter`：已被网关的 galaxy_legacy_dispatch_total 指标（galaxy_gateway/observability.py，含告警规则）取代，两套计数重复
-- `core/perception/desktop_perception_store.py`
-  - `DesktopPerceptionStore.has_fresh_frame`：采集桥（ingest_runtime._desktop_perception_bridge_loop）取帧用 snapshot_media，它本身只返回新鲜帧、隐私暂停时全空 —— 这道门已经在那儿了。有测试引用，删除待授权
-- `core/phase_contract.py`
-  - `tri_state_of`：四相→三态的投影由 core.continuum.types.continuum_to_tri_state 负责（runtime_domain_resolver 等在用）；全仓没有手写的字符串映射可替换。有测试引用，删除待授权
-- `core/scheduling_truth_harness.py` — `query_routable_executors_for_task`、`assert_scheduling_truth_convergence`：便利包装；query_routable_executors 已被 device_pool_manager 直接调用
-- `core/skill_package_contract.py`
-  - `is_valid_skill_package_contract`：validate_* 的布尔包装
-- `core/system_mode.py`
-  - `FabricConfig.is_desktop_local`：legacy；桌面本地判定由 core/presence_line.py 负责
-- `core/target_device_validator.py`
-  - `validate_target_device_from_canonical`：validate_target_device 的薄包装，只多盖一个来源标签；四个调用方（command_router ×2、网关 chat、device_selection）都直接用同样三个参数调 validate_target_device。有测试引用，删除待授权
-- `core/task_graph_runtime.py`
-  - `result_envelope_to_node_update`：被 TaskGraphRuntime.complete_from_result_envelope 取代：后者按 RESULT→COMPLETED/FAILED 走 transition 留记录（command_router / cross_device_result_surface 在用）；本函数就地改节点、不留迁移记录。有测试引用，删除待授权
-- `core/task_lifecycle.py`
-  - `TaskLifecycleManager.run_with_lifecycle`：mark_running / mark_done / mark_failed 的便捷包装；command_router 的标记散在 route_envelope 的不同分支（running 与 failed 在不同位置、done 在结果收口处），不是一个能整体包起来的协程。有测试引用，删除待授权
-- `core/task_result_canonical_truth_chain.py`
-  - `IncompleteResultLedger.all_incomplete`：账本原始视图；对外读面已是本轮的 GET /api/v1/results/isolated（只出类型化字段）
-- `core/unified/error_mapper.py` — `ErrorMapper.from_legacy_gateway_error`、`ErrorMapper.from_legacy_device_error`、`ErrorMapper.from_legacy_executor_error`：legacy 错误串映射；新错误已按规范载荷产出
-- `core/unified_action_lifecycle_surface.py` — `build_from_dispatch`、`apply_blocker`、`apply_confirmation`、`close_surface`：core/desktop_presence_runtime.py 第 1515–1594 行已从执行结果就地拼出这张面（阶段、阻断、确认、收口全在），在跑的是那一份；这几个构造器是重复实现
-- `core/unified_dispatch_readiness_gate.py`
-  - `reset_dispatch_readiness_gate`：空操作，docstring 自称只为 API 对称
-- `core/unified_execution_governance.py`
-  - `resolve_execution_conflict`：resolve_execution_conflict：evaluate_execution_governance 已在同一张 _EXECUTION_TYPE_PRIORITY 表上做冲突裁决（安卓 goal_execution 与 source_dispatch_orchestrator 在用），这是同一规则的第二份计算。有测试引用，删除待授权
+  - `DeviceRoleAllocator.allocate`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
+- `core/model_topology/config_bridge.py` — `ConfigBridge.bridge_provider`、`ConfigBridge.bridge_node_api`、`ConfigBridge.extract_aggregator_hints`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
+- `core/scheduling_truth_harness.py`
+  - `SchedulingTruthHarness.assert_convergence`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
 - `galaxy_gateway/agent_bridge.py`
-  - `AgentBridge.handoff_from_envelope`：device_router 的跨设备分支手里没有 TaskEnvelope（只有 command / analysis / ctx），契约的 task 形状也不同（command+analysis+context vs tool_name+args）—— 换成它会丢掉 analysis 与上下文；全仓没有持 TaskEnvelope 去做 agent 交接的调用点。有测试引用，删除待授权（handoff_contract_from_envelope 随之一起）
-  - `AgentBridge.build_envelope_v2`：旧 HandoffContract → Envelope v2 的转换；只被 legacy_paths 登记引用
+  - `handoff_contract_from_envelope`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
 - `galaxy_gateway/orchestrator/task_orchestrator.py`
-  - `MultiDeviceOrchestrator.submit_multi_device_task`：PR-2 后多设备任务强制经 TaskGraph；本入口只被 legacy_paths 登记
-- `galaxy_gateway/transport/websocket_server.py`
-  - `WebSocketManager.handle_connection`：规范设备 WS 入口是 galaxy_gateway/routes/websocket.py → websocket_handler.handle_websocket
-- `galaxy_gateway/websocket_handler.py`
-  - `handle_response`：TASK_RESULT 在 handle_message 里已整体转给 android_bridge（_ANDROID_DOMAIN_KINDS），本函数没有分派入口
-- `launcher/bootstrap.py`
-  - `SystemConfig.has_llm_api`：「有没有可用 LLM Key」的判据在 launcher/env_check.py（api_keys_configured，doctor 复用的正是它）；这是第二份判据。有测试引用，删除待授权
-- `launcher/gateway.py`
-  - `wait_for_gateway`：模块零导入；launcher/services.py 起网关时自己轮询
-- `nodes/Node_72_KnowledgeBase/knowledge_base_system.py`
-  - `KnowledgeBaseSystem.update_knowledge`：节点 72 的 HTTP 面走 main.py 的 KnowledgeBaseService.update_entry；这个文件的 KnowledgeBaseSystem 只有测试在用。此前唯一的「引用」是 Node_70 模板 help 里写死的字符串 update_knowledge（第 10 轮改成照实列服务上的方法后消失）。有测试引用（tests/test_core_fixes.py），删除待授权
+  - `TaskOrchestrator.submit_dag_task`：唯一的调用方是已删的重复函数（2026-12-26 删 117 个那次）；现在只有测试在用。删除待授权
 
 </details>
 
-<details><summary>随对象走（object）— 125 条</summary>
+<details><summary>随对象走（object）— 126 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer`：send() 已按需临时建连；长连接没有读循环，主动连局域网里所有 _galaxy 广播方也不是该默认做的事
@@ -557,8 +425,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ExecutionEvent.projection_summary`：ExecutionEvent 自带的摘要；/api/v1/observability/execution/* 返回事件时按需调用
 - `core/execution_observability/executor_level.py`
   - `ExecutorLevel.from_win_exec_level`：枚举换算；构造执行事件时用
-- `core/execution_observability/trace_schema.py`
-  - `TraceCorrelation.from_task_graph`：TraceCorrelation 的构造器；从任务图出事件时用（随 normalize_task_graph_result 一起接）
+- `core/execution_observability/trace_schema.py` — `TraceCorrelation.from_e2e_context`、`TraceCorrelation.from_task_graph`：TraceCorrelation 的构造器；从任务图出事件时用（随 normalize_task_graph_result 一起接）
 - `core/huggingface_model_manager.py` — `HuggingFaceModelManager.download_llm`、`HuggingFaceModelManager.download_vlm`、`HuggingFaceModelManager.download_asr`、`HuggingFaceModelManager.download_embedding`：按类别的便捷下载，带默认模型（ASR 默认 faster-whisper-medium、向量默认 bge-large-zh-v1.5）；所有者复核后保留。HTTP 下载接口 POST /api/v1/models/download 走同一个 download()，经 download_background 带进度与去重
 - `core/mesh/body_mesh_registry.py`
   - `BodyEntry.has_role`：条目自带判定；core/routes/panel.py 等读 BodyEntry 的地方按角色筛选时用
@@ -659,50 +526,46 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 | 子系统 | 条数 | 文件数 |
 |---|---|---|
-| `core/（其余单文件）` | 97 | 55 |
+| `core/（其余单文件）` | 40 | 28 |
 | `core/android_*` | 20 | 13 |
-| `core/cognitive/` | 16 | 7 |
-| `galaxy_gateway/` | 16 | 8 |
-| `core/node_*` | 14 | 6 |
-| `core/unified/` | 14 | 6 |
-| `core/delegated_*` | 13 | 3 |
-| `core/mesh/` | 11 | 5 |
+| `core/cognitive/` | 13 | 6 |
+| `galaxy_gateway/` | 12 | 6 |
+| `core/model_topology/` | 11 | 4 |
+| `core/node_*` | 11 | 3 |
+| `core/unified/` | 11 | 5 |
 | `core/attached_runtime_*` | 10 | 5 |
-| `core/model_topology/` | 10 | 5 |
-| `core/capability_*` | 9 | 6 |
-| `core/device_*` | 9 | 5 |
 | `nodes/Node_71_MultiDeviceCoordination/` | 8 | 2 |
+| `core/capability_*` | 7 | 6 |
 | `core/flow_*` | 7 | 1 |
-| `core/cross_*` | 6 | 2 |
-| `core/orchestration/` | 6 | 5 |
-| `core/multimodal/` | 5 | 1 |
-| `core/task_*` | 5 | 4 |
-| `core/execution_observability/` | 4 | 4 |
+| `core/mesh/` | 7 | 4 |
+| `core/delegated_*` | 6 | 2 |
+| `core/device_*` | 6 | 4 |
+| `core/execution_observability/` | 4 | 3 |
 | `core/nodes/` | 4 | 1 |
 | `core/canonical_*` | 3 | 2 |
 | `core/continuum/` | 3 | 2 |
 | `core/control_plane/` | 3 | 2 |
-| `launcher/` | 3 | 3 |
+| `core/multimodal/` | 3 | 1 |
+| `core/orchestration/` | 3 | 2 |
 | `nodes/Node_43_MAVLink/` | 3 | 1 |
 | `core/capability_runtime/` | 2 | 2 |
 | `core/cross_device_policy/` | 2 | 1 |
-| `core/desktop_*` | 2 | 2 |
-| `core/hybrid_*` | 2 | 1 |
-| `core/perception/` | 2 | 1 |
 | `core/presence/` | 2 | 1 |
+| `core/task_*` | 2 | 2 |
 | `core/adapters/` | 1 | 1 |
 | `core/agent/` | 1 | 1 |
+| `core/cross_*` | 1 | 1 |
+| `core/desktop_*` | 1 | 1 |
 | `core/device_formation/` | 1 | 1 |
 | `core/execution/` | 1 | 1 |
-| `core/execution_*` | 1 | 1 |
 | `core/operator_*` | 1 | 1 |
-| `core/orchestration*` | 1 | 1 |
+| `core/perception/` | 1 | 1 |
 | `core/reliability_contract/` | 1 | 1 |
 | `core/runtime_*` | 1 | 1 |
 | `core/ugcp_*` | 1 | 1 |
 | `core/v2_*` | 1 | 1 |
+| `launcher/` | 1 | 1 |
 | `nodes/Node_116_ExternalToolWrapper/` | 1 | 1 |
-| `nodes/Node_72_KnowledgeBase/` | 1 | 1 |
 
 ### 从真实入口不可达的模块
 
@@ -716,7 +579,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 按用途分组，每个函数后面是它**自己的说明**（docstring 第一行，原文照录；没写说明的标「无说明」）。
 标记：`T` 只有测试在引用；`—` 连测试都没有。
 
-<details><summary>节点服务里的方法 — 13 条</summary>
+<details><summary>节点服务里的方法 — 12 条</summary>
 
 - `nodes/Node_116_ExternalToolWrapper/main.py`
   - `ExternalToolWrapper.register_custom_handler` — — 注册自定义处理器
@@ -734,12 +597,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `MultiDeviceCoordinator.ingest_canonical_device_view_dict` — — 将字典格式的规范投影摄取为本地协调视图（canonical intake — PR-7）。
   - `MultiDeviceCoordinator.remove_canonical_device_view` — — 从本地协调运行时中移除设备的规范视图（协调本地操作）。
   - `MultiDeviceCoordinator.list_canonical_views` — — 列出所有本地协调视图。
-- `nodes/Node_72_KnowledgeBase/knowledge_base_system.py`
-  - `KnowledgeBaseSystem.update_knowledge` T — 更新知识条目
 
 </details>
 
-<details><summary>安卓协作的契约、治理与对账层 — 53 条</summary>
+<details><summary>安卓协作的契约、治理与对账层 — 52 条</summary>
 
 - `core/android_acceptance_evidence_store.py`
   - `clear_device_acceptance_evidence` T — 清理 acceptance 证据（测试辅助）。
@@ -823,20 +684,11 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `AndroidBridge.push_decision_to_wearos` — — 向 WearOS 设备推送决策通知。
   - `AndroidBridge.query_elements` T — Android GUI action adapter — translate element query to AIP protocol and send.
   - `AndroidBridge.send_takeover_request` T — Send a ``takeover_request`` downlink to an Android device.
-  - `AndroidBridge.reconnect_device` T — 重新连接设备（WebSocket 断线重连时调用）.
 
 </details>
 
-<details><summary>持久化、重启恢复与断点续跑 — 24 条</summary>
+<details><summary>持久化、重启恢复与断点续跑 — 13 条</summary>
 
-- `core/delegated_flow_persistence.py`
-  - `persist_session_snapshot` T — Persist *sessions* to the durable session store.
-  - `restore_sessions` T — Restore session entries from the durable store.
-  - `persist_contract_snapshot` T — Persist *contracts* to the durable contract store.
-  - `restore_contracts` T — Restore contract records from the durable store.
-  - `persist_binding_snapshot` T — Persist *bindings* to the durable binding store.
-  - `restore_bindings` T — Restore binding records from the durable store.
-  - `persist_flow_entity_snapshot` T — Persist *flow_entities* to the durable flow-entity store.
 - `core/delegated_flow_recovery_coordinator.py`
   - `decide_recovery` T — Convenience wrapper: decide recovery action for *flow_id*.
   - `decide_recovery_from_continuity_artifact` T — Convenience wrapper: decide recovery using a ContinuityDecisionArtifact.
@@ -851,35 +703,22 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `coordinate_duplicate_signal` T — Convenience wrapper: decide continuity for a potential duplicate signal.
   - `coordinate_partial_result` T — Convenience wrapper: decide continuity for a partial-result delivery.
   - `coordinate_v2_restart_recovery` T — Convenience wrapper: decide continuity after a V2 restart.
-- `core/hybrid_orchestration_continuity.py`
-  - `load_hybrid_execution` T — Load a record by *execution_id* from the durable store.
-  - `recover_hybrid_executions` T — Return restart-normalised, non-terminal records from the durable store.
 - `core/task_graph_runtime.py`
   - `TaskGraphRuntime.register_fanout` T — Register a multi-target fanout from one parent to multiple children.
-  - `result_envelope_to_node_update` T — Apply a ``ResultEnvelope`` (or compatible object) to a ``GraphNode``.
-- `core/task_lifecycle.py`
-  - `TaskLifecycleManager.run_with_lifecycle` T — Execute ``coro_factory(envelope)`` with automatic lifecycle bookkeeping.
 
 </details>
 
-<details><summary>指标、可观测与审计记录 — 10 条</summary>
+<details><summary>指标、可观测与审计记录 — 7 条</summary>
 
-- `core/decision_diff_telemetry.py`
-  - `record_candidate_diff` T — Record a cross-device candidate selection legacy-vs-canonical diff.
-- `core/decision_timeline.py`
-  - `record_decision_event` T — Build a :class:`DecisionTraceRecord` from explicit fields, append it to
 - `core/execution_observability/event_schema.py`
   - `ExecutionEvent.projection_summary` T — Return a compact summary suitable for Status Board / Manifest consumers.
 - `core/execution_observability/executor_level.py`
   - `ExecutorLevel.from_win_exec_level` T — Convert a ``WinExecLevel`` enum value (or its string repr).
-- `core/execution_observability/normalizers.py`
-  - `normalize_e2e_context` T — Build an :class:`ExecutionEvent` from a ``core/e2e_orchestrator.py``
 - `core/execution_observability/trace_schema.py`
+  - `TraceCorrelation.from_e2e_context` T — Normalise trace fields from ``core/e2e_orchestrator.py`` context dicts.
   - `TraceCorrelation.from_task_graph` T — Normalise from a :class:`~core.task_graph.TaskGraph` instance.
 - `core/operator_execution_observability_surface.py`
   - `OperatorExecutionEvidenceEntry.requires_operator_attention` T — True iff operator intervention or review is indicated.
-- `core/orchestration_review_surface.py`
-  - `increment_legacy_dispatch_counter` T — Increment the legacy dispatch counter for a named compat surface.
 - `core/slo_metrics.py`
   - `SLOMetrics.startup_duration_ms` T — Startup duration in milliseconds, or ``None`` if not yet recorded.
 - `core/task_cost_ledger.py`
@@ -887,72 +726,38 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>架构治理：权威声明、边界断言与自检 — 38 条</summary>
+<details><summary>架构治理：权威声明、边界断言与自检 — 13 条</summary>
 
 - `core/canonical_ownership_truth_bridge.py`
   - `is_recovery_eligible` T — Return ``True`` when *ownership_boundary* allows canonical recovery admission.
   - `build_ownership_aware_replay_execution_record` T — Return a copy of *base_record* with ``participant_ownership_boundary`` populated.
-- `core/cross_device_dispatch_boundary.py`
-  - `classify_dispatch_call` T — Classify a cross-device dispatch call into one of the four boundary
-  - `is_canonical_dispatch` T — Return True when the call follows the primary canonical path.
-  - `is_controlled_fallback` T — Return True when the call is a controlled canonical fallback.
-  - `is_compat_fallback` T — Return True when the call is a compat fallback.
-  - `is_legacy_bypass` T — Return True when the call is a legacy bypass.
 - `core/mainline_convergence.py`
-  - `MainlineMetadataFrame.is_mainline` T — ``True`` when this frame carries the canonical authority role.
-  - `MainlineExecutionTrace.visits_openclawd` T — ``True`` when the trace passed through the OpenClawd authority stage.
-  - `MainlineExecutionTrace.visits_capability_dispatch` T — ``True`` when capability dispatch was used.
-  - `MainlineExecutionTrace.visits_knowledge` T — ``True`` when any knowledge-core stage was visited.
-  - `MainlineConvergenceRegistry.record_from_response` T — Extract and record a trace from an OpenClawd response dict.
-  - `MainlineConvergenceRegistry.list_by_path_class` T — Return traces whose ``path_class`` matches *path_class*.
-  - `MainlineConvergenceRegistry.assert_mainline_dominant` T — Return ``True`` when mainline traces dominate.
-  - `reset_mainline_convergence_registry` T — Reset the module-level singleton (test helper).
-  - `record_mainline_execution` T — Build, close, and record a :class:`MainlineExecutionTrace` in one call.
-- `core/multi_device_control_integrity.py`
-  - `MultiDeviceIntegritySnapshot.gaps_by_area` T — Return gaps for a specific audit area.
-  - `build_entry_unification_record` T — Construct an :class:`EntryUnificationRecord`.
-  - `build_integrity_snapshot` T — Build a :class:`MultiDeviceIntegritySnapshot` from the global singleton.
+  - `normalize_cross_subsystem_metadata` T — Coerce a raw metadata dict from any subsystem into a canonical frame.
 - `core/multi_subject_closure_machine.py`
   - `ClosureTerminalKind.is_success_family` T — 无说明
   - `ClosureTerminalKind.is_partial_family` T — 无说明
   - `ClosureTerminalKind.is_failure_family` T — 无说明
-- `core/node_lifecycle_governor.py`
-  - `node_governance_snapshot` — — Convenience wrapper — return a governor snapshot.
 - `core/runtime_readiness_matrix.py`
   - `is_release_blocked` T — Return ``True`` when the readiness matrix verdict is BLOCKED.
 - `core/scheduling_truth_harness.py`
-  - `query_routable_executors_for_task` T — Convenience wrapper: query routable executors for a task.
-  - `assert_scheduling_truth_convergence` T — Convenience wrapper: assert that scheduling truth sources are convergent.
+  - `SchedulingTruthHarness.assert_convergence` T — Assert that the three scheduling truth sources are convergent.
 - `core/subject_facing_foreground.py`
   - `SubjectFacingForeground.is_completed` — — Return True iff subject has completed an action.
 - `core/system_orchestrator.py`
   - `SystemOrchestrator.register_hook` T — Register an additional hook to run during *phase*.
-- `core/task_result_canonical_truth_chain.py`
-  - `IncompleteResultLedger.all_incomplete` T — Return a snapshot list of all recorded incomplete outcomes.
 - `core/unified_action_lifecycle_surface.py`
   - `UnifiedActionLifecycleSurface.is_android_result_first_class` T — Return True iff an Android-side result has been set as first-class.
   - `UnifiedActionLifecycleSurface.has_blocker` T — Return True iff a canonical blocker is present.
-  - `build_from_dispatch` T — Create a surface entry when an action is initially dispatched.
   - `build_from_normalizer_outcome` T — Build a surface entry from an AndroidResultNormalizerOutcome.
-  - `apply_blocker` T — Converge a blocker into the surface, advancing phase to ``blocked``.
-  - `apply_confirmation` T — Mark the surface as needing operator/user confirmation.
-  - `close_surface` T — Mark the surface as closed.
-- `core/unified_dispatch_readiness_gate.py`
-  - `reset_dispatch_readiness_gate` T — No-op — this module is stateless.  Kept for API symmetry with other gates.
-- `core/unified_execution_governance.py`
-  - `resolve_execution_conflict` T — Compute the canonical conflict resolution for two execution types.
 
 </details>
 
-<details><summary>多设备编组、协同网络与拓扑 — 31 条</summary>
+<details><summary>多设备编组、协同网络与拓扑 — 21 条</summary>
 
 - `core/capability_network_bridge.py`
   - `explain_joint_selection` T — Produce a full human-readable explanation for a :class:`JointSelectionResult`.
 - `core/capability_network_runtime_policy.py`
-  - `absorb_capability_change_event` T — Absorb an executor/provider capability change into the capability assimilation layer.
   - `query_capable_device_executors` T — Query the canonical runtime for *device*-kind executors that are online
-- `core/constellation_runtime.py`
-  - `warn_legacy_path` T — Log a structured deprecation warning when a legacy orchestrator path is invoked.
 - `core/control_plane/swarm_manifest.py`
   - `SwarmAgentManifest.to_agent_execute_payload` T — Convert to an ``agent_execute`` command payload dict.
 - `core/control_plane/swarm_scaler.py`
@@ -970,23 +775,13 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/mesh/body_mesh_registry.py`
   - `BodyEntry.has_role` — — Return ``True`` if this entry carries the given role.
 - `core/mesh/device_role_allocator.py`
-  - `DeviceRoleAllocator.register_capability_rule` T — Add a custom capability keyword → role mapping.
-  - `DeviceRoleAllocator.allocate_all` T — Allocate roles for all online devices in UnifiedDeviceManager.
+  - `DeviceRoleAllocator.allocate` T — Allocate roles for a single device and update the registry.
 - `core/mesh/live_mesh_session_coordinator.py`
   - `LiveMeshSessionCoordinator.is_complete` T — True when all registered participants have contributed or dropped.
   - `LiveMeshSessionCoordinator.add_participant` T — Register a new participant or update an existing one.
   - `LiveMeshSessionCoordinator.on_android_participant_signal` T — Route an Android-originated mesh participation signal to this coordinator.
-- `core/mesh/mesh_session_coordinator.py`
-  - `MeshSessionCoordinator.update_with_dispatch_result` T — Incorporate a source dispatch result into the coordinator state.
-  - `MeshSessionCoordinator.update_with_takeover_result` T — Incorporate a target takeover result into the coordinator state.
-  - `MeshSessionCoordinator.update_with_merged_result` T — Incorporate a cross-runtime merged result into the coordinator state.
 - `core/network_topology_runtime.py`
   - `NetworkTopologyRuntime.remove_edge` T — Remove an edge; ``False`` if not present.
-  - `assimilate_nats_state` T — Absorb NATS fabric state into the singleton runtime.
-  - `assimilate_gateway_state` T — Absorb gateway substrate state into the singleton runtime.
-  - `assimilate_device_connectivity` T — Absorb a device connectivity report into the singleton runtime.
-- `core/orchestration/global_arbiter.py`
-  - `GlobalArbiter.suggest_device` T — Return the least-loaded candidate device based on current task origin
 - `core/presence/presence_director.py`
   - `PresenceDirector.on_phase_transition` T — React to a cognitive phase transition.
   - `PresenceDirector.refresh_presence` T — Unconditionally project *cognitive_state* to all mesh devices.
@@ -998,7 +793,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>设备与节点：注册、发现、连接、通信、传输 — 38 条</summary>
+<details><summary>设备与节点：注册、发现、连接、通信、传输 — 25 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer` — — 主动连接到 P2P 对等端。
@@ -1009,23 +804,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `DeviceOrchestrator.parallel_commands` T — 并行向多台设备发送命令。
   - `DeviceOrchestrator.sync_clipboard` T — 跨设备剪贴板同步。
 - `core/device_registry.py`
-  - `DeviceRegistry.check_offline_devices` T — Mark timed-out devices as OFFLINE in the local compatibility cache.
-  - `DeviceRegistry.negotiate_capability` T — 协商设备能力
   - `DeviceRegistry.project_to_contract` T — Project a registry-local record into the canonical ``RegisteredRuntimeDevice`` contract.
-- `core/device_types.py`
-  - `device_type_to_platform` T — 将简化 DeviceType 映射为 AIP DevicePlatform。
-- `core/nats_bus.py`
-  - `NATSBus.publish_legacy_task_result` T — [Legacy] Publish TaskResult — auto-converts to AIP v3 TASK_RESULT.
-  - `NATSBus.publish_task_event` T — Publish to the canonical ``galaxy.task.*`` namespace with trace propagation.
-  - `NATSBus.publish_device_event` T — Publish to the canonical ``galaxy.device.*`` namespace with trace propagation.
-  - `NATSBus.publish_capability_event` T — Publish to the canonical ``galaxy.capability.*`` namespace with trace propagation.
 - `core/node_cognition_activation.py`
   - `evaluate_activation_eligibility` T — Evaluate whether *node_id* is eligible to be activated for *role*.
   - `transition_activation_state` T — Validate and apply an activation-state transition.
-- `core/node_communication.py`
-  - `LoadBalancer.select_node` — — 使用加权随机选择节点
-- `core/node_discovery.py`
-  - `NodeDiscoveryService.seed_from_registry` T — 从 node_registry.json 预填充节点，无需等待 UDP 广播。
 - `core/node_protocol.py`
   - `MessageRouter.send_request` — — 发送请求并等待响应
   - `ProtocolAdapter.to_android_format` — — 转换为 Android 端格式
@@ -1044,62 +826,48 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `NodeFabricRegistry.expire_stale_capabilities` T — 从 CapabilityRegistry 中移除来源为 "node" 且超过 TTL 的节点能力条目。
 - `core/target_device_validator.py`
   - `CanonicalValidationInput.from_legacy` T — Build a CanonicalValidationInput from legacy/compat caller data.
-  - `validate_target_device_from_canonical` T — Validate a target device from a pre-normalised :class:`CanonicalValidationInput`.
 - `galaxy_gateway/agent_bridge.py`
-  - `AgentBridge.handoff_from_envelope` T — PR-2 primary entry point: delegate a TaskEnvelope to the agent runtime.
-  - `AgentBridge.build_envelope_v2` T — PR-31: Build a Handoff Envelope v2 from a legacy :class:`HandoffContract`.
+  - `handoff_contract_from_envelope` T — Build a :class:`HandoffContract` from a TaskEnvelope (PR-1 helper).
 - `galaxy_gateway/orchestrator/task_orchestrator.py`
-  - `MultiDeviceOrchestrator.submit_multi_device_task` T — 提交多设备协同任务 — PR-2: 所有多设备任务强制经过 TaskGraph.
+  - `TaskOrchestrator.submit_dag_task` — — Execute a list of subtask objects as a TaskGraph DAG.
 - `galaxy_gateway/ssot.py`
   - `udm_write_upsert` T — Perform a partial or full device state update through UnifiedDeviceManager.
-- `galaxy_gateway/transport/websocket_server.py`
-  - `WebSocketManager.handle_connection` T — 处理设备连接的完整生命周期
-- `galaxy_gateway/websocket_handler.py`
-  - `handle_response` T — 处理任务/命令执行结果（接受 AIPMessage 对象）
 
 </details>
 
-<details><summary>能力、模型与执行路由 — 35 条</summary>
+<details><summary>能力、模型与执行路由 — 28 条</summary>
 
 - `core/capability_assimilation.py`
+  - `CapabilityAssimilationLayer.assimilate_from_node_info` T — Assimilate a :class:`~core.nodes.node_fabric_registry.NodeInfo`-compatible object.
   - `CapabilityAssimilationLayer.mark_stale_if_expired` T — Mark all nodes whose heartbeat is older than *heartbeat_ttl_secs* as STALE.
-  - `assimilate_node` T — Convenience helper: assimilate a NodeInfo-compatible object or dict.
-- `core/capability_aware_routing_default.py`
-  - `apply_capability_aware_default` T — Apply capability-aware routing as the default main path.
 - `core/capability_bus.py`
   - `CapabilityBusRole.from_tool_name` T — Infer :class:`CapabilityBusRole` from a canonical tool name.
-  - `CapabilityBus.seed_from_node_registry` T — Seed :class:`CapabilityBusEntry` records from ``config/node_registry.json``.
+- `core/capability_enforcement_hardener.py`
+  - `audit_capability_override` T — Record an explicit capability gate override with a mandatory audit token.
 - `core/capability_graph_selection.py`
   - `explain_selection` T — Produce a human-readable explanation for why *record* was selected.
 - `core/capability_runtime/capability_constraint.py`
   - `CapabilityConstraintFlags.has_any_constraint` T — Return ``True`` if at least one flag is set.
 - `core/capability_runtime/capability_preference.py`
   - `CapabilityPreference.has_preference` T — Return ``True`` if any non-default preference is expressed.
-- `core/command_router.py`
-  - `CommandRouter.normalize_legacy_ingress` T — Normalize a non-envelope payload to a ``TaskEnvelope`` and record it.
 - `core/concurrency_manager.py`
-  - `LockManager.release_all` T — 释放某持有者的所有锁
   - `ConcurrencyManager.run_with_concurrency` T — 带并发控制的任务执行
   - `ConcurrencyManager.run_with_lock` T — 带锁的任务执行
 - `core/degraded_operation_envelope.py`
   - `envelope_summary` T — Produce a compact, projection-safe summary dict from a
 - `core/execution/decision_executor.py`
   - `PolicyGate.check_action_level` T — Return True when the action level is at least ``assist``.
-- `core/execution_spine.py`
-  - `route_via_spine` T — Normalize *payload* and route it through ``CommandRouter.route_envelope``.
-- `core/gateway_capability_default_enforcement.py`
-  - `audit_gateway_override` T — Record an explicit capability gate override with a mandatory audit token.
 - `core/huggingface_model_manager.py`
   - `HuggingFaceModelManager.download_llm` — — 下载文本生成模型
   - `HuggingFaceModelManager.download_vlm` — — 下载视觉语言模型
   - `HuggingFaceModelManager.download_asr` — — 下载 ASR 模型（默认 faster-whisper-medium）
   - `HuggingFaceModelManager.download_embedding` — — 下载 Embedding 模型
-- `core/modality_bridge.py`
-  - `resolve_audio_in` T — 当前档位的听通路：native / asr_bridge。
 - `core/model_topology/canonical_model_supply_state.py`
   - `NativeMultimodalCapabilityRegistry.register_many` T — Register multiple capability records.
 - `core/model_topology/config_bridge.py`
-  - `ConfigBridge.build_inventory` T — Build a full ``ProviderInventory`` from dashboard-era input.
+  - `ConfigBridge.bridge_provider` T — Translate one ``LegacyLLMProviderSnapshot`` → ``NormalizedTopologyEntry``.
+  - `ConfigBridge.bridge_node_api` T — Translate one ``LegacyNodeAPIEntry`` → ``NormalizedTopologyEntry``.
+  - `ConfigBridge.extract_aggregator_hints` T — Extract aggregator / router semantic hints from a set of topology
 - `core/model_topology/model_supply_graph.py`
   - `ModelSupplyGraph.edges_of_kind` T — 无说明
   - `ModelSupplyGraph.nodes_by_category` T — 无说明
@@ -1109,12 +877,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ProviderInventory.top_by_quality` T — 无说明
   - `ProviderInventory.top_by_speed` T — 无说明
   - `ProviderInventory.top_by_composite` — — 无说明
-- `core/model_topology/topology_router.py`
-  - `TopologyRouter.route_all_phases` T — Produce plans for all three public tri-state phases.
-- `core/multi_llm_router.py`
-  - `MultiLLMRouter.chat_cascade` T — L2 级联路由(任务感知的 FrugalGPT):按任务【实际复杂度】定起步档,再便宜→贵升级。
-- `core/native_modal.py`
-  - `is_native_active` T — 无说明
 - `core/remote_execution_mode_resolver.py`
   - `ModeResolutionResult.as_remote_execution_mode` T — Return the resolved mode as a :class:`RemoteExecutionMode` enum.
 - `core/unified/capability_resolver.py`
@@ -1122,26 +884,20 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>智能体、认知与记忆 — 34 条</summary>
+<details><summary>智能体、认知与记忆 — 23 条</summary>
 
 - `core/agent/policy_loader.py`
   - `reload_policies` T — 强制重新从磁盘加载所有策略文件。
 - `core/agent_manifest.py`
   - `AgentManifest.create_multi_step_agent` T — 创建多步骤顺序执行 Agent
-- `core/ai_intent.py`
-  - `SemanticSearch.index_document` T — 索引文档（优先使用统一向量后端，降级到内置本地索引）
 - `core/cognitive/cognitive_activation_budget.py`
   - `ActivationBudget.is_narrow` T — Return True when breadth mode is narrow (passive/silent).
   - `ActivationBudget.is_moderate` T — Return True when breadth mode is moderate (liminal).
   - `ActivationBudget.is_broad` T — Return True when breadth mode is broad (manifest).
-  - `apply_candidate_narrowing` T — Apply soft candidate narrowing based on activation budget.
 - `core/cognitive/cognitive_execution_policy.py`
   - `CognitiveExecutionHint.is_manifest` — — Return True when the cognitive region is manifest.
   - `CognitiveExecutionHint.is_liminal` — — Return True when the cognitive region is liminal.
   - `CognitiveExecutionHint.is_passive` — — Return True when the cognitive region is passive / silent.
-- `core/cognitive/cognitive_field_engine.py`
-  - `CognitiveFieldEngine.add_tick_listener` T — Register a callable that is invoked on every tick.
-  - `CognitiveFieldEngine.remove_tick_listener` T — Deregister a previously registered tick listener.
 - `core/cognitive/liminal_dynamics.py`
   - `LiminalDynamics.can_transition_to_manifest` T — Return *True* if the system has dwelt long enough in liminal.
 - `core/cognitive/long_term_memory.py`
@@ -1158,24 +914,11 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/continuum/temporal_engine.py`
   - `DwellGuard.remaining_ms` T — Milliseconds remaining until the dwell requirement is satisfied.
   - `TemporalEngine.smoothed_signals` T — Read-only snapshot of the current EMA-smoothed signals.
-- `core/dag_evolver.py`
-  - `DAGEvolver.on_missing_capability` T — Insert a *capability-gap* node before the requesting task.
 - `core/e2e_orchestrator.py`
-  - `run_multi_device_via_task_graph` T — Execute *subtasks* across multiple devices **always** via TaskGraph.
-  - `process_user_input` T — 统一用户输入处理入口。
-- `core/focus_stack.py`
-  - `FocusStack.drop_current` T — 显式结束当前焦点,上一个自动恢复为当前。
-- `core/grounded_planner.py`
-  - `to_task_assign` T — 把规划出的动作落成 AIP v3 TASK_ASSIGN，带上当前结构化界面态。
-- `core/openclawd_memory_backflow.py`
-  - `store_result_envelope` T — Canonical PR-7 backflow entry point for :class:`ResultEnvelope` results.
-- `core/orchestration/helpers.py`
-  - `OrchestrationHelpers.emit_audit` T — Delegate to ``openclawd_instance._emit_audit()``.
+  - `compile_and_run_dag` T — Compile a list of subtask objects into a :class:`~core.task_graph.TaskGraph`
 - `core/orchestration/lifecycle.py`
   - `LifecycleManager.is_cancelled` T — Return True if *task_id* or *group_id* is in the cancel registry.
   - `LifecycleManager.finalise_plan` T — Thin delegation to _finalise_plan_lifecycle logic.
-- `core/orchestration/planning.py`
-  - `PlanningPipeline.determine_execution_path` T — Delegate to ``openclawd_instance._determine_execution_path()``.
 - `core/orchestration/state.py`
   - `SessionMemoryManager.record_turn` T — Append a conversation turn to *session_id*'s history.
 - `core/vector_backend.py`
@@ -1183,10 +926,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>语音、桌面在场与感知 — 14 条</summary>
+<details><summary>语音、桌面在场与感知 — 9 条</summary>
 
-- `core/desktop_consumption_adapter.py`
-  - `DesktopClientViewModel.readiness_label` T — Return a short human-readable readiness label for display.
 - `core/desktop_presence_runtime.py`
   - `DesktopPresenceRuntime.run_source_recovery_cycle` T — PR-31: Run a source recovery cycle on the shell-owned source registry.
 - `core/duplex_presence_bridge.py`
@@ -1194,14 +935,9 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/multimodal/perception_source_registry.py`
   - `PerceptionSourceRegistry.mark_inactive` T — Mark a source as no longer delivering signal.
   - `PerceptionSourceRegistry.mark_degraded` T — Mark a source as degraded but potentially still usable.
-  - `PerceptionSourceRegistry.update_quality` T — Update quality and/or latency metrics for a source.
   - `PerceptionSourceRegistry.sources_by_type` T — Return all records with the given ``source_type``.
-  - `PerceptionSourceRegistry.degraded_sources` T — Return sources whose health is DEGRADED or UNAVAILABLE.
 - `core/perception/desktop_perception_store.py`
-  - `DesktopPerceptionStore.has_fresh_frame` T — 摄像头或屏幕任一有新鲜帧即为 True。隐私暂停时恒为 False。
   - `DesktopPerceptionStore.take_fresh_system_audio_for_autoinject` T — 取一段「新鲜且未被自动注入消费过」的**系统播放声**。
-- `core/phase_contract.py`
-  - `tri_state_of` T — 四相 → 三态公共投影。未知相位按 ``silent`` 处理。
 - `core/streaming_speech.py`
   - `IncrementalSpeaker.spoke_anything` T — 无说明
 - `core/voice_duplex_session.py`
@@ -1211,46 +947,18 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>配置、启动、安全、扩展与通用基础件 — 34 条</summary>
+<details><summary>配置、启动、安全、扩展与通用基础件 — 14 条</summary>
 
-- `core/cache.py`
-  - `CacheManager.set_json` — — 无说明
 - `core/canonical_task.py`
   - `CanonicalTaskRuntime.list_allocation_records` T — Return per-task allocation truth records for operator/runtime surfaces.
-- `core/config_hot_reload.py`
-  - `HotReloadConfigManager.save_to_file` T — 原子保存配置到文件
-- `core/config_preflight.py`
-  - `require_env` T — Return the value of *var* or raise a descriptive RuntimeError.
 - `core/config_service.py`
-  - `ConfigService.set_provider_api_key` T — Store the API key for *provider* in ``runtime/secrets.env``.
-  - `ConfigService.set_oneapi` T — Configure the OneAPI aggregator (lower-horizon position).
-  - `ConfigService.set_toggle` T — Enable or disable a *provider* in ``runtime/config.json``.
-  - `ConfigService.set_native_mm_policy` T — Set the native multimodal routing policy in ``runtime/config.json``.
-  - `ConfigService.set_network_url` T — Set a network endpoint URL in ``runtime/config.json``.
-  - `ConfigService.set_android_inference_mode` T — Set the Android inference mode in ``runtime/config.json``.
   - `ConfigService.is_provider_ready` T — Return ``True`` if *provider* is enabled and has an API key.
-- `core/config_store.py`
-  - `ConfigStore.write_secrets` T — Batch-write *data* to ``runtime/secrets.env``, merging with existing content.
-- `core/failure_domains.py`
-  - `map_to_pr_b_domain` T — Map a PR-13 implementation-specific domain to the PR-B canonical vocab.
-- `core/mcp_addon_contract.py`
-  - `is_valid_mcp_addon_contract` T — Return ``True`` if *raw* passes :func:`validate_mcp_addon_contract`.
-- `core/message_interop.py`
-  - `normalize_to_result_envelope` T — Convert a raw result dict to a canonical ``ResultEnvelope``.
 - `core/reliability_contract/retry_policy.py`
   - `RetryPolicy.has_retries` T — Return ``True`` if this policy defines more than one attempt.
-- `core/skill_package_contract.py`
-  - `is_valid_skill_package_contract` T — Return ``True`` if *raw* passes :func:`validate_skill_package_contract`.
-- `core/system_mode.py`
-  - `FabricConfig.is_desktop_local` T — Return ``True`` when running in ``desktop-local`` mode.
 - `core/unified/command_envelope.py`
   - `CommandEnvelope.make_cancel` T — Create a CANCEL envelope targeting *task_id*.
   - `CommandEnvelope.make_interrupt` T — Create an INTERRUPT envelope targeting *task_id*.
   - `CommandEnvelope.is_cancel` T — Return ``True`` if this envelope carries a cancel or interrupt verb.
-- `core/unified/error_mapper.py`
-  - `ErrorMapper.from_legacy_gateway_error` T — Map a legacy gateway error type string to a canonical payload.
-  - `ErrorMapper.from_legacy_device_error` T — Map a legacy device-level error string to a canonical payload.
-  - `ErrorMapper.from_legacy_executor_error` T — Map a legacy executor-level error string to a canonical payload.
 - `core/unified/idempotency.py`
   - `IdempotencyStore.record_failed` T — Mark *key* as FAILED (allows future re-submission of same key).
 - `core/unified/release_gate.py`
@@ -1261,10 +969,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `TaskState.resolve_failure` — — Remove a failure point (on retry success).
   - `TaskState.set_goal` — — Set the user goal (Interpret step).
   - `TaskState.set_phase` — — Move to the next JudgeLoop phase.
-- `launcher/bootstrap.py`
-  - `SystemConfig.has_llm_api` T — 检查是否有可用的 LLM API
-- `launcher/gateway.py`
-  - `wait_for_gateway` T — 轮询到网关就绪，或超时。返回是否就绪。
 - `launcher/nodes.py`
   - `equivalent_legacy_command` T — 给出这条新命令对应的**老**命令写法。
 
