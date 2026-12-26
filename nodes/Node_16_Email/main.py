@@ -3,6 +3,7 @@ Node 16: Email - 邮件服务节点
 ================================
 提供SMTP发送邮件、邮件模板、批量发送功能
 """
+import asyncio
 import os
 import smtplib
 import ssl
@@ -12,9 +13,10 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.base import MIMEBase
 from email import encoders
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr
+from core import google_account
 from nodes.common.cors_config import get_cors_origins
 
 from nodes.common.node_auth import install_node_auth
@@ -80,21 +82,23 @@ class EmailManager:
             result = result.replace(f"{{{{{key}}}}}", str(value))
         return result
 
-    def send_email(self, to: List[str], subject: str, body: str, 
+    async def send_email(self, to: List[str], subject: str, body: str, 
                    html: bool = False, cc: List[str] = None, 
                    bcc: List[str] = None, attachments: List[str] = None) -> Dict:
         """发送邮件"""
-        if not self.smtp_user or not self.smtp_password:
-            raise RuntimeError("SMTP credentials not configured")
+        by_smtp = bool(self.smtp_user and self.smtp_password)
+        if not by_smtp and not google_account.signed_in():
+            raise RuntimeError("邮箱还没连接:登录 Google,或者配 SMTP_USER / SMTP_PASSWORD")
 
         msg = MIMEMultipart()
-        msg['From'] = self.smtp_user
+        if by_smtp:
+            msg['From'] = self.smtp_user
         msg['To'] = ', '.join(to)
         msg['Subject'] = subject
 
         if cc:
             msg['Cc'] = ', '.join(cc)
-        if bcc:
+        if bcc and not by_smtp:  # Gmail 靠这个头认密送的人、发出去前会去掉;SMTP 不会去掉,写上就让所有人看见了
             msg['Bcc'] = ', '.join(bcc)
 
         # 添加正文
@@ -115,16 +119,11 @@ class EmailManager:
                     )
                     msg.attach(part)
 
-        # 发送邮件
-        context = ssl.create_default_context()
-
-        with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-            if self.smtp_tls:
-                server.starttls(context=context)
-            server.login(self.smtp_user, self.smtp_password)
-
-            all_recipients = to + (cc or []) + (bcc or [])
-            server.sendmail(self.smtp_user, all_recipients, msg.as_string())
+        all_recipients = to + (cc or []) + (bcc or [])
+        if by_smtp:
+            await asyncio.to_thread(self._send_by_smtp, all_recipients, msg)
+        else:
+            await google_account.send_mail(msg)
 
         return {
             "success": True,
@@ -132,7 +131,14 @@ class EmailManager:
             "timestamp": datetime.now().isoformat()
         }
 
-    def send_template_email(self, to: List[str], template_name: str, 
+    def _send_by_smtp(self, recipients: List[str], msg: MIMEMultipart) -> None:
+        with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
+            if self.smtp_tls:
+                server.starttls(context=ssl.create_default_context())
+            server.login(self.smtp_user, self.smtp_password)
+            server.sendmail(self.smtp_user, recipients, msg.as_string())
+
+    async def send_template_email(self, to: List[str], template_name: str, 
                            variables: Dict[str, Any], subject: str = "") -> Dict:
         """发送模板邮件"""
         template = self._templates.get(template_name)
@@ -140,7 +146,7 @@ class EmailManager:
             raise ValueError(f"Template '{template_name}' not found")
 
         body = self._render_template(template, variables)
-        return self.send_email(to, subject or template_name, body, html=True)
+        return await self.send_email(to, subject or template_name, body, html=True)
 
 # 全局邮件管理器
 email_manager = EmailManager()
@@ -165,7 +171,7 @@ async def node_status():
         "node_id": "16",
         "name": "Email",
         "port": 8016,
-        "configured": bool(SMTP_USER and SMTP_PASSWORD),
+        "configured": bool(SMTP_USER and SMTP_PASSWORD) or google_account.signed_in(),
         "smtp_host": SMTP_HOST,
         "timestamp": datetime.now().isoformat()
     }
@@ -174,7 +180,7 @@ async def node_status():
 async def send_email(request: EmailRequest):
     """发送邮件"""
     try:
-        result = email_manager.send_email(
+        result = await email_manager.send_email(
             to=request.to,
             subject=request.subject,
             body=request.body,
@@ -191,7 +197,7 @@ async def send_email(request: EmailRequest):
 async def send_template_email(request: TemplateEmailRequest, subject: str = ""):
     """发送模板邮件"""
     try:
-        result = email_manager.send_template_email(
+        result = await email_manager.send_template_email(
             to=request.to,
             template_name=request.template,
             variables=request.variables,
@@ -200,6 +206,25 @@ async def send_template_email(request: TemplateEmailRequest, subject: str = ""):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/messages/list")
+async def list_messages(
+    query: str = Query("", description="Gmail search, e.g. 'is:unread newer_than:2d', 'from:someone'"),
+    limit: int = Query(10, ge=1, le=50),
+):
+    """列出邮件(要先登录 Google)"""
+    _need_google()
+    return {"success": True, "messages": await google_account.list_mail(query, limit)}
+
+@app.get("/messages/read")
+async def read_message(message_id: str = Query(..., description="id from /messages/list")):
+    """读一封邮件的正文(要先登录 Google)"""
+    _need_google()
+    return {"success": True, "message": await google_account.read_mail(message_id)}
+
+def _need_google() -> None:
+    if not google_account.signed_in():
+        raise HTTPException(status_code=503, detail="收邮件要先登录 Google(SMTP 只能发)")
 
 @app.get("/templates")
 async def list_templates():

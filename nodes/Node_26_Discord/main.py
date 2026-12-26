@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.oauth_connectors import token_for
 from nodes.common.cors_config import get_cors_origins
 from nodes.common.url_guard import guarded_async_client
 
@@ -45,11 +46,11 @@ install_node_auth(app, "Node_26_Discord")
 
 
 def _get_token() -> str:
-    token = os.getenv("DISCORD_BOT_TOKEN", "")
+    token = token_for("discord")
     if not token:
         raise HTTPException(
             status_code=503,
-            detail={"error": "DISCORD_BOT_TOKEN not configured", "success": False},
+            detail={"error": "Discord 还没连接(也没有 DISCORD_BOT_TOKEN)", "success": False},
         )
     return token
 
@@ -129,7 +130,7 @@ async def health():
         "node_id": "26",
         "name": "Discord",
         "port": PORT,
-        "configured": bool(os.getenv("DISCORD_BOT_TOKEN", "")),
+        "configured": bool(token_for("discord")),
         "httpx_available": HTTPX_AVAILABLE,
         "timestamp": datetime.now().isoformat(),
     }
@@ -140,9 +141,9 @@ async def status():
     return {
         "node_id": "26",
         "name": "Discord",
-        "configured": bool(os.getenv("DISCORD_BOT_TOKEN", "")),
+        "configured": bool(token_for("discord")),
         "config_summary": {
-            "token_set": bool(os.getenv("DISCORD_BOT_TOKEN", "")),
+            "token_set": bool(token_for("discord")),
             "default_channel": DISCORD_DEFAULT_CHANNEL_ID or None,
             "default_guild": DISCORD_DEFAULT_GUILD_ID or None,
         },

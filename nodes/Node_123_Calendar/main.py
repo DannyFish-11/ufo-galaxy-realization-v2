@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
+from core import google_account
 from core.atomic_json import atomic_write_json
 from core.data_paths import data_path_or_legacy
 from core.schedule import get_schedule
@@ -172,6 +173,21 @@ class CalendarManager:
 # 全局日历管理器
 calendar_manager = CalendarManager()
 
+# ── 登录过 Google 之后:新日程写进 Google 主日历(手机上也看得见),查的时候两边一起看;
+#    本机原有的日程留在本机,照旧能改能删。提醒一律由本机到点说(core/schedule.py)。
+
+async def _google_events(start: Optional[datetime], end: Optional[datetime]) -> List[Event]:
+    if not google_account.signed_in():
+        return []
+    return [Event(**e) for e in await google_account.list_events(start, end)]
+
+async def _all_events(start: Optional[datetime], end: Optional[datetime]) -> List[Event]:
+    both = calendar_manager.list_events(start=start, end=end) + await _google_events(start, end)
+    return sorted(both, key=lambda e: e.start_time)
+
+def _is_google(event_id: str) -> bool:
+    return event_id not in calendar_manager.events and google_account.signed_in()
+
 # ============ API 端点 ============
 
 @app.get("/health")
@@ -188,7 +204,10 @@ async def health():
 async def create_event(request: CreateEventRequest):
     """创建事件"""
     try:
-        event = calendar_manager.create_event(**request.dict())
+        if not google_account.signed_in():
+            return calendar_manager.create_event(**request.dict())
+        event = Event(**await google_account.create_event(request.dict()))
+        calendar_manager._remind(event.model_copy(update={"recurrence": request.recurrence}))
         return event
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -197,7 +216,7 @@ async def create_event(request: CreateEventRequest):
 async def list_events(start: Optional[datetime] = None, end: Optional[datetime] = None):
     """列出事件"""
     try:
-        events = calendar_manager.list_events(start=start, end=end)
+        events = await _all_events(start, end)
         return {"events": events}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -209,7 +228,8 @@ async def list_events(start: Optional[datetime] = None, end: Optional[datetime] 
 async def get_upcoming_events(days: int = 7):
     """获取即将发生的事件"""
     try:
-        events = calendar_manager.get_upcoming_events(days)
+        now = datetime.now()
+        events = await _all_events(now, now + timedelta(days=days))
         return {"events": events}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -217,6 +237,8 @@ async def get_upcoming_events(days: int = 7):
 @app.get("/events/{event_id}")
 async def get_event(event_id: str):
     """获取事件详情"""
+    if _is_google(event_id):
+        return Event(**await google_account.get_event(event_id))
     event = calendar_manager.get_event(event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
@@ -225,6 +247,10 @@ async def get_event(event_id: str):
 @app.put("/events/{event_id}")
 async def update_event(event_id: str, request: CreateEventRequest):
     """更新事件"""
+    if _is_google(event_id):
+        event = Event(**await google_account.update_event(event_id, request.dict()))
+        calendar_manager._remind(event.model_copy(update={"recurrence": request.recurrence}))
+        return event
     event = calendar_manager.update_event(event_id, **request.dict())
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
@@ -233,6 +259,10 @@ async def update_event(event_id: str, request: CreateEventRequest):
 @app.delete("/events/{event_id}")
 async def delete_event(event_id: str):
     """删除事件"""
+    if _is_google(event_id):
+        await google_account.delete_event(event_id)
+        get_schedule().cancel(f"event:{event_id}")
+        return {"success": True}
     success = calendar_manager.delete_event(event_id)
     if not success:
         raise HTTPException(status_code=404, detail="Event not found")
@@ -243,6 +273,10 @@ async def check_conflicts(start: datetime, end: datetime, exclude_id: Optional[s
     """检查时间冲突"""
     try:
         conflicts = calendar_manager.check_conflicts(start, end, exclude_id)
+        conflicts += [
+            e for e in await _google_events(start, end)
+            if e.id != exclude_id and start < e.end_time and end > e.start_time
+        ]
         return {"conflicts": conflicts}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

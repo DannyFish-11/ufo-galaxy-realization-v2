@@ -589,6 +589,8 @@ def create_oauth_router() -> APIRouter:
     require_auth,生产模式(强制鉴权)下整条授权流程结构性死锁。
     XHR 类连接器端点(list/credentials/disconnect)仍留在鉴权组。
     """
+    from core.connect_page import connect_page, connected_page
+
     router = APIRouter()
 
     @router.get("/api/v1/connectors/{service}/authorize")
@@ -600,8 +602,6 @@ def create_oauth_router() -> APIRouter:
             from core.oauth_connectors import build_authorize_url
 
             url, err = build_authorize_url(service)
-            if err == "needs_config":
-                return JSONResponse({"ok": False, "error": "needs_config"}, status_code=200)
             if err or not url:
                 return JSONResponse({"ok": False, "error": err or "无法生成授权链接"}, status_code=200)
             return RedirectResponse(url)
@@ -616,28 +616,41 @@ def create_oauth_router() -> APIRouter:
         HTML 的值(路径参数 service、上游返回的 account/error)一律 html.escape,
         防反射型 XSS(CodeQL 告警确认过:未转义的 service 可注入脚本)。
         """
-        import html as _html
-
         from fastapi.responses import HTMLResponse
 
         from core.oauth_connectors import handle_callback
 
-        res = await handle_callback(service, code, state)
-        ok = bool(res.get("ok"))
-        svc = _html.escape(str(service))
-        account = _html.escape(str(res.get("account") or ""))
-        if ok:
-            msg = f"{svc} 已连接（{account}），可关闭本页" if account else f"{svc} 连接成功,可关闭本页"
-        else:
-            msg = f"连接失败:{_html.escape(str(res.get('error') or ''))}"
-        page = (
-            "<!doctype html><meta charset='utf-8'><body style='font-family:system-ui;"
-            "background:#11131c;color:#eaf6ff;display:flex;align-items:center;"
-            "justify-content:center;height:100vh;margin:0'><div style='text-align:center'>"
-            f"<h2>{'✓' if ok else '✗'} {msg}</h2>"
-            "<p style='opacity:.6'>本窗口 3 秒后自动关闭</p></div>"
-            "<script>setTimeout(()=>window.close(),3000)</script></body>"
-        )
-        return HTMLResponse(page)
+        return HTMLResponse(connected_page(service, await handle_callback(service, code, state)))
+
+    @router.get("/api/v1/connectors/{service}/connect")
+    async def connector_connect(service: str, ticket: str = ""):
+        """连接页:贴令牌,或填自建应用的编号后去网页登录。凭 ``ticket`` 认人(见 core.oauth_connectors.connect_url)。"""
+        from fastapi.responses import HTMLResponse
+
+        return HTMLResponse(connect_page(service, ticket))
+
+    @router.post("/api/v1/connectors/{service}/connect")
+    async def connector_connect_submit(service: str, request: Request):
+        from fastapi.responses import HTMLResponse, RedirectResponse
+
+        from core import oauth_connectors as oc
+
+        form = await request.form()
+        ticket = str(form.get("ticket") or "")
+        if not oc.ticket_ok(service, ticket):
+            return HTMLResponse(connect_page(service, ticket), status_code=403)
+        if form.get("token"):
+            res = await oc.save_pasted_token(service, str(form["token"]))
+            if not res["ok"]:
+                return HTMLResponse(connect_page(service, ticket, res["error"]))
+            oc.spend_ticket(ticket)
+            return HTMLResponse(connected_page(service, res))
+        if form.get("client_id") and form.get("client_secret"):
+            oc.set_credentials(service, str(form["client_id"]), str(form["client_secret"]))
+        url, err = oc.build_authorize_url(service)
+        if err or not url:
+            return HTMLResponse(connect_page(service, ticket, "还没填全"))
+        oc.spend_ticket(ticket)
+        return RedirectResponse(url, status_code=303)
 
     return router

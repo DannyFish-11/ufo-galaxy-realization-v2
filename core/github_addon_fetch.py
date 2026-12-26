@@ -54,8 +54,10 @@ _COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 def get_token() -> str:
-    """Return GITHUB_TOKEN from env (or empty string)."""
-    return os.environ.get("GITHUB_TOKEN", "").strip()
+    """登录过的 GitHub 令牌,没登录就用 GITHUB_TOKEN,都没有是空串。"""
+    from core.oauth_connectors import token_for
+
+    return token_for("github")
 
 
 def http_get(url: str, headers: Optional[Dict[str, str]] = None) -> Tuple[int, bytes]:

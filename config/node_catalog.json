@@ -266,7 +266,7 @@
       "runnable": true,
       "purpose": "Discord 集成",
       "connector": {
-        "kind": "oauth",
+        "kind": "key",
         "service": "Discord"
       }
     },

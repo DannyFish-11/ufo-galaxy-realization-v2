@@ -11,10 +11,13 @@ core/oauth_connectors.py — 自建 OAuth 连接器(阶段2b,A 方案)
   google  → Node_16 Gmail, Node_123 Calendar(同一 Google OAuth,合并 scope)
   slack   → Node_10 Slack
   notion  → Node_21 Notion
-  discord → Node_26 Discord
+  discord → Node_26 Discord(只能贴机器人令牌:网页登录给的令牌发不了消息)
+
+节点用 :func:`token_for` 拿令牌(快过期自动续)。要连接时,模型把 :func:`connect_url` 那一页给人 ——
+贴一个令牌,或者填自建应用再网页登录。
 
 流程:
-  1. 首次:POST /credentials 存该服务的 client_id/secret(你自建 App 得到)。
+  1. 首次:POST /credentials(或连接页)存该服务的 client_id/secret(你自建 App 得到)。
   2. 授权:GET /authorize → 302 跳到服务授权页(带 redirect_uri + state)。
   3. 回调:GET /callback?code=... → 用 code 换 access_token,存本机。
   4. 断开:POST /disconnect 删 token。
@@ -29,6 +32,8 @@ import json
 import logging
 import os
 import secrets as _secrets
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -63,7 +68,7 @@ CONNECTORS: Dict[str, Dict[str, Any]] = {
         "label": "Slack",
         "authorize_url": "https://slack.com/oauth/v2/authorize",
         "token_url": "https://slack.com/api/oauth.v2.access",
-        "scope": "chat:write channels:read users:read",
+        "scope": "chat:write channels:read channels:history channels:manage users:read reactions:write",
         "create_app_url": "https://api.slack.com/apps",
         "create_hint": "Create New App → OAuth & Permissions;Redirect URLs 填下方 redirect_uri",
     },
@@ -80,13 +85,11 @@ CONNECTORS: Dict[str, Dict[str, Any]] = {
         # form-encoded 发会被判无效凭证,换 token 必然失败——见 handle_callback()。
         "token_auth": "basic_json",
     },
+    # Discord 发消息只认机器人令牌,网页登录给的是「这个人是谁」的令牌,发不了 —— 所以只能贴。
     "discord": {
         "label": "Discord",
-        "authorize_url": "https://discord.com/oauth2/authorize",
-        "token_url": "https://discord.com/api/oauth2/token",
-        "scope": "identify guilds",
         "create_app_url": "https://discord.com/developers/applications",
-        "create_hint": "New Application → OAuth2;Redirects 填下方 redirect_uri",
+        "create_hint": "New Application → Bot → Reset Token,把机器人令牌贴过来;再用 OAuth2 → URL Generator 把它邀请进服务器",
     },
 }
 
@@ -96,7 +99,25 @@ CONNECTORS: Dict[str, Dict[str, Any]] = {
 _USERINFO_URL: Dict[str, str] = {
     "github": "https://api.github.com/user",
     "google": "https://www.googleapis.com/oauth2/v3/userinfo",
-    "discord": "https://discord.com/api/users/@me",
+}
+
+#: 贴进来的令牌先拿去问一句「我是谁」,认得才存;账号名从回答里取
+_WHOAMI: Dict[str, Tuple[str, Dict[str, str]]] = {
+    "github": ("https://api.github.com/user", {"Authorization": "Bearer {token}"}),
+    "slack": ("https://slack.com/api/auth.test", {"Authorization": "Bearer {token}"}),
+    "notion": (
+        "https://api.notion.com/v1/users/me",
+        {"Authorization": "Bearer {token}", "Notion-Version": "2022-06-28"},
+    ),
+    "discord": ("https://discord.com/api/v10/users/@me", {"Authorization": "Bot {token}"}),
+}
+
+#: 没登录时节点照旧认的环境变量
+TOKEN_ENV: Dict[str, str] = {
+    "github": "GITHUB_TOKEN",
+    "slack": "SLACK_BOT_TOKEN",
+    "notion": "NOTION_API_KEY",
+    "discord": "DISCORD_BOT_TOKEN",
 }
 
 
@@ -108,7 +129,6 @@ def _extract_account(service: str, tok: Dict[str, Any], userinfo: Optional[Dict[
       - google:  token 响应无用户信息 → userinfo 是 /userinfo，取 email
       - slack:   token 响应自带 team.name(+ authed_user.id)，无需额外请求
       - notion:  token 响应自带 workspace_name，无需额外请求
-      - discord: token 响应无用户信息 → userinfo 是 /users/@me，取 global_name/username
     取不到就返回 None(不影响连接成功——账号名只是展示用)。
     """
     try:
@@ -121,12 +141,6 @@ def _extract_account(service: str, tok: Dict[str, Any], userinfo: Optional[Dict[
             return team.get("name") or (tok.get("authed_user") or {}).get("id")
         if service == "notion":
             return tok.get("workspace_name")
-        if service == "discord" and userinfo:
-            name = userinfo.get("global_name") or userinfo.get("username")
-            discrim = userinfo.get("discriminator")
-            if name and discrim and discrim != "0":
-                return f"{name}#{discrim}"
-            return name
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -163,8 +177,10 @@ def _save(data: Dict[str, Any]) -> None:
 
 
 def _base_url() -> str:
-    port = os.environ.get("GATEWAY_PORT") or os.environ.get("PORT") or "9000"
-    return f"http://localhost:{port}"
+    from core.electron_launch_guard import resolve_gateway_port
+    from core.gateway_tls import tls_paths
+
+    return f"{'https' if tls_paths() else 'http'}://localhost:{resolve_gateway_port()}"
 
 
 def redirect_uri(service: str) -> str:
@@ -184,11 +200,9 @@ def set_credentials(service: str, client_id: str, client_secret: str) -> Dict[st
 
 
 def _status(service: str, entry: Dict[str, Any]) -> str:
-    if not entry.get("client_id") or not entry.get("client_secret"):
-        return "needs_config"
     if entry.get("access_token"):
-        return "connected"
-    return "disconnected"
+        return "expired" if entry.get("expired") else "connected"
+    return "disconnected" if entry.get("client_id") and entry.get("client_secret") else "needs_config"
 
 
 def list_connectors() -> Dict[str, Any]:
@@ -214,8 +228,8 @@ def list_connectors() -> Dict[str, Any]:
 def build_authorize_url(service: str) -> Tuple[Optional[str], Optional[str]]:
     """返回 (authorize_url, error)。生成带 state 的授权链接并暂存 state 防 CSRF。"""
     meta = CONNECTORS.get(service)
-    if not meta:
-        return None, f"未知连接器: {service}"
+    if not meta or not meta.get("authorize_url"):
+        return None, f"{service} 不支持网页登录"
     data = _load()
     entry = data.get(service, {})
     if not entry.get("client_id"):
@@ -241,17 +255,17 @@ def build_authorize_url(service: str) -> Tuple[Optional[str], Optional[str]]:
 async def handle_callback(service: str, code: str, state: str) -> Dict[str, Any]:
     """用 code 换 token 并存本机。校验 state。"""
     meta = CONNECTORS.get(service)
-    if not meta:
-        return {"ok": False, "error": f"未知连接器: {service}"}
+    if not meta or not meta.get("token_url"):
+        return {"ok": False, "error": f"{service} 不支持网页登录"}
     data = _load()
     entry = data.get(service, {})
     if not code:
         return {"ok": False, "error": "缺少 code"}
     # 修复 CSRF 绕过:原条件 `if state and entry.get("_state") and ...` 在【传入 state
     # 为空】时整体短路、跳过校验——攻击者只要省略 state 就能绕过 CSRF 防护。正确做法:
-    # 只要我们发起流程时存了 _state,回调就【必须】带上非空且匹配的 state,否则拒绝。
+    # 回调【必须】带着我们发起时存下的那个 state;没发起过就来的回调也拒绝(别人能拿自己的 code 塞进来)。
     stored_state = entry.get("_state")
-    if stored_state and (not state or state != stored_state):
+    if not stored_state or state != stored_state:
         return {"ok": False, "error": "state 校验失败(可能是过期或 CSRF)"}
     try:
         import httpx
@@ -284,9 +298,7 @@ async def handle_callback(service: str, code: str, state: str) -> Dict[str, Any]
             access = tok.get("access_token")
             if not access:
                 return {"ok": False, "error": f"换取 token 失败: {tok.get('error') or r.text[:120]}"}
-            entry["access_token"] = access
-            if tok.get("refresh_token"):
-                entry["refresh_token"] = tok["refresh_token"]
+            _remember(entry, tok)
             entry.pop("_state", None)
 
             # 拿真实账号名(不同服务字段不同,见 _extract_account 的文档注释)。
@@ -322,7 +334,149 @@ async def handle_callback(service: str, code: str, state: str) -> Dict[str, Any]
 def disconnect(service: str) -> Dict[str, Any]:
     data = _load()
     if service in data:
-        for k in ("access_token", "refresh_token", "account", "_state"):
+        for k in ("access_token", "refresh_token", "expires_at", "expired", "account", "_state"):
             data[service].pop(k, None)
         _save(data)
     return {"ok": True, "service": service}
+
+
+# ── 节点拿令牌 ────────────────────────────────────────────────────────────────
+# 此前登录得来的令牌只存在文件里、面板上写着「已连接」,节点读的却是环境变量,登录了也用不上;
+# Google 的令牌一小时过期,也没有人续。
+
+#: 离过期不到这么多秒就先续
+_REFRESH_AHEAD_S = 120
+_refresh_lock = threading.Lock()
+
+
+def _remember(entry: Dict[str, Any], tok: Dict[str, Any]) -> None:
+    """把一次令牌回答记进这条连接(续期回答里没有新的续期令牌时,旧的照用)。"""
+    entry["access_token"] = tok["access_token"]
+    if tok.get("refresh_token"):
+        entry["refresh_token"] = tok["refresh_token"]
+    entry.pop("expired", None)
+    entry.pop("expires_at", None)
+    if tok.get("expires_in"):
+        entry["expires_at"] = time.time() + float(tok["expires_in"])
+
+
+def token_for(service: str) -> str:
+    """这个服务现在能用的令牌:登录来的优先(快过期就先续),没登录就用环境变量里的;都没有是空串。
+
+    续期要发一次请求(阻塞),所以 :func:`core.node_tools` 在调节点之前先在工作线程里叫一次,节点里再叫就是现成的。
+    """
+    entry = _load().get(service) or {}
+    if entry.get("access_token") and entry.get("expires_at", float("inf")) - time.time() < _REFRESH_AHEAD_S:
+        entry = _refresh(service)
+    if entry.get("access_token") and not entry.get("expired"):
+        return str(entry["access_token"])
+    return os.environ.get(TOKEN_ENV.get(service, ""), "").strip()
+
+
+def _refresh(service: str) -> Dict[str, Any]:
+    with _refresh_lock:
+        data = _load()
+        entry = data.get(service) or {}
+        if entry.get("expires_at", float("inf")) - time.time() >= _REFRESH_AHEAD_S:
+            return entry  # 等锁的时候别人续好了
+        try:
+            import httpx
+
+            if not entry.get("refresh_token"):
+                raise PermissionError("没有续期令牌")
+            answer = httpx.post(
+                CONNECTORS[service]["token_url"],
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": entry["refresh_token"],
+                    "client_id": entry.get("client_id"),
+                    "client_secret": entry.get("client_secret"),
+                },
+                headers={"Accept": "application/json"},
+                timeout=20,
+            )
+            tok = answer.json()
+            if not tok.get("access_token"):
+                raise PermissionError(tok.get("error") or f"HTTP {answer.status_code}")
+            _remember(entry, tok)
+        except PermissionError as exc:  # 对面说这份登录不算数了:要人重新登录
+            logger.warning("%s 的登录续不上了,要重新登录: %s", service, exc)
+            entry["expired"] = True
+        except Exception as exc:  # noqa: BLE001 — 网没通:没到点的旧令牌还能用一会儿,下次再续
+            logger.warning("%s 的令牌这次没续上: %s", service, exc)
+            return {} if entry["expires_at"] <= time.time() else entry
+        data[service] = entry
+        _save(data)
+        return entry
+
+
+async def save_pasted_token(service: str, token: str) -> Dict[str, Any]:
+    """人直接贴来的令牌:先问对面一句「我是谁」,认得才存。"""
+    if service not in _WHOAMI:
+        return {"ok": False, "error": f"{service} 只能网页登录,不能贴令牌"}
+    import httpx
+
+    url, headers = _WHOAMI[service]
+    token = (token or "").strip()
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            answer = await client.get(url, headers={k: v.format(token=token) for k, v in headers.items()})
+        said = answer.json()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"没连上 {CONNECTORS[service]['label']}: {exc}"}
+    if answer.status_code != 200 or said.get("ok") is False:
+        return {
+            "ok": False,
+            "error": f"{CONNECTORS[service]['label']} 不认这个令牌({said.get('error') or answer.status_code})",
+        }
+    account = said.get("login") or said.get("team") or said.get("name") or said.get("username")
+    data = _load()
+    entry = data.setdefault(service, {})
+    for stale in ("refresh_token", "_state"):
+        entry.pop(stale, None)
+    _remember(entry, {"access_token": token})
+    entry["account"] = account
+    _save(data)
+    return {"ok": True, "service": service, "account": account}
+
+
+# ── 连接页 ────────────────────────────────────────────────────────────────────
+
+#: 不登录也能干活的节点:这个环境变量填了就行(空 = 本来就能在本机干活)
+_WORKS_WITHOUT: Dict[int, str] = {16: "SMTP_USER", 123: ""}
+_TICKET_S = 1800
+_tickets: Dict[str, Tuple[str, float]] = {}
+
+
+def has_app(service: str) -> bool:
+    entry = _load().get(service) or {}
+    return bool(entry.get("client_id") and entry.get("client_secret"))
+
+
+def connect_url(service: str) -> str:
+    """一次性的连接页网址。页面在开放路由上(浏览器带不了 Bearer),凭网址里这张票认人,半小时作废。"""
+    now = time.time()
+    for old in [t for t, (_s, until) in _tickets.items() if until < now]:
+        _tickets.pop(old, None)
+    ticket = _secrets.token_urlsafe(24)
+    _tickets[ticket] = (service, now + _TICKET_S)
+    return f"{_base_url()}/api/v1/connectors/{service}/connect?ticket={ticket}"
+
+
+def ticket_ok(service: str, ticket: str) -> bool:
+    known, until = _tickets.get(ticket or "", ("", 0.0))
+    return known == service and until > time.time()
+
+
+def spend_ticket(ticket: str) -> None:
+    _tickets.pop(ticket, None)
+
+
+def sign_in_needed(node_num: int) -> Optional[Dict[str, str]]:
+    """这个节点要先连接账号才能用吗。要的话给出连接页网址;不要(或已经连上)是 None。会续期,阻塞。"""
+    service = NODE_TO_SERVICE.get(node_num)
+    if service is None or token_for(service):
+        return None
+    if node_num in _WORKS_WITHOUT and (not _WORKS_WITHOUT[node_num] or os.environ.get(_WORKS_WITHOUT[node_num])):
+        return None
+    return {"service": CONNECTORS[service]["label"], "url": connect_url(service)}

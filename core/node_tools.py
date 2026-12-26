@@ -212,6 +212,20 @@ async def _invoke(node: str, action: str, params: Dict[str, Any], reason: str, s
             "params": hit.params,
         }
 
+    from core.oauth_connectors import sign_in_needed
+
+    # 先看账号连了没有,免得人批准完才说没登录;顺手把快过期的令牌续上
+    number = found_dir.split("_")[1]
+    sign_in = await asyncio.to_thread(sign_in_needed, int(number)) if number.isdigit() else None
+    if sign_in:
+        return {
+            "success": False,
+            "node": found_dir,
+            "action": action,
+            "sign_in": sign_in,
+            "error": f"还没连接 {sign_in['service']},没有执行。请用户在这台电脑上打开 {sign_in['url']} 连接,连好再来一次",
+        }
+
     risk = hit.grade.to_dict()
     target = approval_target(params)
     what = _what(found_dir, action, target, reason)

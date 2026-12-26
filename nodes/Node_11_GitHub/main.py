@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.oauth_connectors import token_for
 from nodes.common.cors_config import get_cors_origins
 
 try:
@@ -24,7 +25,6 @@ except ImportError:
 
 # ── 配置 ──────────────────────────────────────────────────────────────────────
 PORT = 8011
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_DEFAULT_OWNER = os.getenv("GITHUB_DEFAULT_OWNER", "")
 GITHUB_DEFAULT_REPO = os.getenv("GITHUB_DEFAULT_REPO", "")
 GITHUB_API_BASE = "https://api.github.com"
@@ -51,10 +51,10 @@ _stats: Dict[str, int] = {"total_requests": 0, "success_count": 0}
 # ── 辅助函数 ──────────────────────────────────────────────────────────────────
 
 def _require_token() -> None:
-    if not GITHUB_TOKEN:
+    if not token_for("github"):
         raise HTTPException(
             status_code=503,
-            detail={"error": "GITHUB_TOKEN not configured", "success": False},
+            detail={"error": "GitHub 还没连接(也没有 GITHUB_TOKEN)", "success": False},
         )
     if not HTTPX_AVAILABLE:
         raise HTTPException(
@@ -65,7 +65,7 @@ def _require_token() -> None:
 
 def _headers() -> Dict[str, str]:
     return {
-        "Authorization": f"token {GITHUB_TOKEN}",
+        "Authorization": f"Bearer {token_for('github')}",
         "Accept": "application/vnd.github.v3+json",
         "X-GitHub-Api-Version": "2022-11-28",
     }
@@ -187,7 +187,7 @@ async def health():
         "node_id": "11",
         "name": "GitHub",
         "port": PORT,
-        "configured": bool(GITHUB_TOKEN),
+        "configured": bool(token_for("github")),
         "httpx_available": HTTPX_AVAILABLE,
         "timestamp": datetime.now().isoformat(),
     }
@@ -196,14 +196,14 @@ async def health():
 @app.get("/status")
 async def status():
     rate_limit_info = None
-    if GITHUB_TOKEN and HTTPX_AVAILABLE:
+    if token_for("github") and HTTPX_AVAILABLE:
         try:
             rate_limit_info = await _get("/rate_limit")
         except Exception as exc:
             logger.warning("Exception suppressed: %s", exc)
     return {
         "success": True,
-        "token_set": bool(GITHUB_TOKEN),
+        "token_set": bool(token_for("github")),
         "default_owner": GITHUB_DEFAULT_OWNER or None,
         "default_repo": GITHUB_DEFAULT_REPO or None,
         "rate_limit_info": rate_limit_info,
@@ -221,9 +221,10 @@ async def repo_info(request: RepoInfoRequest):
 
 
 @app.get("/repos/list")
-async def repos_list(owner: str = Query(..., description="GitHub user or org name")):
+async def repos_list(owner: str = Query("", description="GitHub user or org name; empty = the signed-in user")):
     _require_token()
-    data = await _get(f"/users/{owner}/repos?per_page=100&sort=updated")
+    whose = f"/users/{owner}" if owner else "/user"  # 不写是谁 = 登录的这个人(含私有仓库)
+    data = await _get(f"{whose}/repos?per_page=100&sort=updated")
     return {"success": True, "owner": owner, "repos": data, "count": len(data)}
 
 

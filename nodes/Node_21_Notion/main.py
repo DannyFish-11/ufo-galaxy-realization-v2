@@ -9,12 +9,12 @@ Notion API 集成
 
 import asyncio
 import logging
-import os
 import requests
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from core.oauth_connectors import token_for
 from nodes.common.cors_config import get_cors_origins
 
 logger = logging.getLogger("Galaxy.Node21.Notion")
@@ -39,7 +39,6 @@ app.add_middleware(
 # Configuration
 # =============================================================================
 
-NOTION_API_KEY = os.getenv("NOTION_API_KEY", "")
 NOTION_VERSION = "2022-06-28"
 NOTION_BASE_URL = "https://api.notion.com/v1"
 
@@ -53,20 +52,18 @@ class NotionTools:
     """
     
     def __init__(self):
-        self.api_key = NOTION_API_KEY
         self.base_url = NOTION_BASE_URL
         self.version = NOTION_VERSION
-        self.initialized = bool(self.api_key)
-        
-        if not self.initialized:
-            # 原本是 print() —— 库模块构造时直接抢屏,真跑 `python main.py --check-only`
-            # 时它会插在"节点导入检查"中间(还是英文、还不走对勾列)。改进日志。
-            logger.warning("NOTION_API_KEY 未配置,Notion 节点以未初始化状态存在")
+
+    @property
+    def initialized(self) -> bool:
+        """每次现看:载入之后才登录的也算数。"""
+        return bool(token_for("notion"))
         
     def _get_headers(self) -> dict:
         """获取请求头"""
         return {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {token_for('notion')}",
             "Content-Type": "application/json",
             "Notion-Version": self.version
         }
@@ -327,7 +324,7 @@ async def node_status():
         "node_id": "21",
         "name": "Notion",
         "port": 8021,
-        "configured": bool(NOTION_API_KEY),
+        "configured": tools.initialized,
         "timestamp": datetime.now().isoformat()
     }
 
@@ -342,8 +339,8 @@ async def mcp_call(request: Dict[str, Any]):
     tool = request.get("tool", "")
     params = request.get("params", {})
     
-    if not NOTION_API_KEY:
-        raise HTTPException(status_code=503, detail={"error": "NOTION_API_KEY not configured", "success": False})
+    if not tools.initialized:
+        raise HTTPException(status_code=503, detail={"error": "Notion 还没连接(也没有 NOTION_API_KEY)", "success": False})
     try:
         result = await tools.call_tool(tool, params)
         return {"success": True, "result": result}

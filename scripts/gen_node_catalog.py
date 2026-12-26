@@ -44,7 +44,7 @@ _ROWS = [
     (23, "Time", "tool-integration", True, None, "时间/时区服务"),
     (24, "Weather", "tool-integration", True, "key:OpenWeather", "天气服务"),
     (25, "GoogleSearch", "tool-integration", True, "key:GoogleCSE", "Google 可编程搜索"),
-    (26, "Discord", "tool-integration", True, "oauth:Discord", "Discord 集成"),
+    (26, "Discord", "tool-integration", True, "key:Discord", "Discord 集成"),
     (27, "SmartHome", "device-automation", True, None, "智能家居设备控制"),
     (28, "PluginManager0", "infra-adapter", True, None, "插件管理节点"),
     (29, "ExtensionRegistry", "infra-adapter", True, None, "扩展注册节点"),
