@@ -7,7 +7,11 @@ session_truth_snapshot.json restored=200」—— 从仓库里读回了别处留
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,17 +61,24 @@ _RUNTIME_STATE = {
 }
 
 
-def test_machine_state_that_used_to_live_in_runtime_follows_the_data_dir():
-    """测试会话里数据目录是 conftest 的临时目录,仓库自己的旧位置不算 —— 这些路径都该落进去。"""
-    import importlib
-    import os
-
-    data_dir = Path(os.environ["GALAXY_DATA_DIR"]).resolve()
-    stray = {}
-    for module, attr in _RUNTIME_STATE.items():
-        where = Path(getattr(importlib.import_module(module), attr)).resolve()
-        if not where.is_relative_to(data_dir):
-            stray[f"{module}.{attr}"] = str(where)
+def test_machine_state_that_used_to_live_in_runtime_follows_the_data_dir(tmp_path):
+    """这些路径在模块第一次加载时定下来,所以放到全新的进程里查 —— 不受前面哪个测试先加载过它们影响。"""
+    code = (
+        "import importlib, json, sys\n"
+        "print(json.dumps({f'{m}.{a}': str(getattr(importlib.import_module(m), a))"
+        " for m, a in json.loads(sys.argv[1]).items()}))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code, json.dumps(_RUNTIME_STATE)],
+        cwd=ROOT,
+        env={**os.environ, "GALAXY_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0, out.stderr[-2000:]
+    where = json.loads(out.stdout.strip().splitlines()[-1])
+    stray = {k: v for k, v in where.items() if not Path(v).resolve().is_relative_to(tmp_path.resolve())}
     assert not stray, f"这些状态没跟数据目录走: {stray}"
 
 
