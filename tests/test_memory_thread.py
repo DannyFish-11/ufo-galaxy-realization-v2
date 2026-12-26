@@ -17,6 +17,7 @@ fork_session() 也写好了,缺的只有一条「什么时候算接着上次」�
 from __future__ import annotations
 
 import asyncio
+import re
 import json
 import os
 
@@ -128,15 +129,16 @@ def test_remembered_root_survives_a_restart(tmp_path, monkeypatch):
     assert b.metadata["memory_thread_basis"] == "continued_root_only"
 
 
-def test_all_four_points_go_through_one_authority():
-    """四处都得调 _apply_thread —— 判据只能有一份。
+def test_every_construction_goes_through_one_authority():
+    """每一处构造都得调 _apply_thread —— 判据只能有一份。
 
     这一条查的是源码本身:构造点旁边没有 _apply_thread 就是漏了,而漏掉的那处
     在运行时只表现为「这类对话接不上」,单看行为不容易归因到具体哪一处。
     """
     src = open(sm_mod.__file__, encoding="utf-8").read()
-    assert src.count("self._apply_thread(") == 4, "Session 构造点与 _apply_thread 调用数对不上"
-    assert src.count("Session(\n") >= 4
+    built = re.findall(r"= Session\((?:.|\n)*?\n\s+\)\n\s+(\S+)", src)
+    assert built and len(built) == src.count(" = Session("), "有一处构造没认出来"
+    assert all(after.startswith("self._apply_thread(") for after in built), "有一处构造之后没接 _apply_thread"
 
 
 # ══════════════════════════════════════════════════════════════════════════
