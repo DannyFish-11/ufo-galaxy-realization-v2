@@ -60,6 +60,10 @@ class McpConnection:
         self._loop = asyncio.get_running_loop()
         ready: asyncio.Future = self._loop.create_future()
         self._task = self._loop.create_task(self._live(ready), name=f"mcp:{self._server.id}")
+        # 还没走第一步就被关掉的任务,里面的 except 一行都不会跑:在外面告诉等着的人,不然要干等到超时
+        self._task.add_done_callback(
+            lambda _: ready.done() or ready.set_exception(McpConnectionLost("还没连上就被关掉了"))
+        )
         limit = LOGIN_S if self._server.url else CONNECT_S
         try:
             return await asyncio.wait_for(ready, limit)

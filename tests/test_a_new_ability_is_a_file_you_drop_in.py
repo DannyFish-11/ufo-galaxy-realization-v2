@@ -136,6 +136,24 @@ def test_mcp_json_starts_restarts_and_stops_servers(data_dir):
     asyncio.run(go())
 
 
+def test_closing_a_server_that_has_not_begun_to_connect_does_not_leave_anyone_waiting(data_dir):
+    """刚要连就被关掉 / 重启:等着的那一方立刻知道,不是干等到握手超时(本机 2 分钟、远程 5 分半)。"""
+    from types import SimpleNamespace
+
+    from core.mcp_connection import McpConnection, McpConnectionLost
+
+    async def go():
+        spec = SimpleNamespace(id="x", url="", command=[sys.executable], args=["-c", ""], env={}, cwd="")
+        connection = McpConnection(spec)
+        opening = asyncio.ensure_future(connection.open())
+        await asyncio.sleep(0)  # open 已经把连接任务排上,它还没轮到跑
+        await connection.close()
+        with pytest.raises(McpConnectionLost):
+            await asyncio.wait_for(opening, 5)
+
+    asyncio.run(go())
+
+
 def test_the_next_sentence_already_has_the_new_skill(data_dir):
     """模型的工具表有缓存;放进来以后不能等它过期。"""
     from core.agent.capability_registry import get_capability_registry
