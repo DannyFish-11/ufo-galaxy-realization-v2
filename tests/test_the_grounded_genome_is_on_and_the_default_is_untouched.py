@@ -30,10 +30,12 @@ def _grounding() -> str:
     return gm.load_genome("grounded", root=GENOMES).component("instructions")["grounding"].strip()
 
 
-def test_the_repository_ships_with_the_grounded_genome_active():
-    assert gm.active_genome_name(GENOMES) == "grounded"
-    loaded = gm.load_genome("grounded", root=GENOMES)
-    assert loaded.lineage == ("galaxy:grounded", "galaxy:default")
+def test_the_active_genome_is_grounded_or_grown_from_it():
+    """守的是「有据回答的规矩不丢」,不是指针的名字:写死名字的话,元层换提示词的补丁永远验不过 ——
+    它一生效指针就指向进化出来的那份。"""
+    active = gm.load_genome(gm.active_genome_name(GENOMES), root=GENOMES)
+    assert active.lineage[-2:] == ("galaxy:grounded", "galaxy:default")
+    assert active.component("instructions")["grounding"].strip()
 
 
 def test_the_default_genome_has_no_grounding_and_still_reproduces_the_old_prompt():
@@ -47,7 +49,8 @@ def test_the_grounded_genome_only_declares_the_rules():
     assert set(own) == {"grounding"}, "只声明多出来的那一格,其余继承 default(G1)"
 
 
-def test_both_prompts_carry_the_same_rules():
+def test_both_prompts_carry_the_same_rules(monkeypatch):
+    monkeypatch.setenv("GALAXY_GENOME", "grounded")
     rules = _grounding()
     assert gm.system_prompt() == f"{gm.BUILTIN_SYSTEM_PROMPT}\n\n{rules}"
     builtin = "你是一个写代码的 Agent。"
@@ -105,7 +108,7 @@ def test_harness_rsi_evolves_on_top_of_the_active_genome(tmp_path):
     root = live / "config" / "genomes"
     shutil.copytree(GENOMES / "default", root / "default")
     shutil.copytree(GENOMES / "grounded", root / "grounded")
-    shutil.copy(GENOMES / gm.ACTIVE_POINTER, root / gm.ACTIVE_POINTER)
+    (root / gm.ACTIVE_POINTER).write_text('{"genome": "grounded"}', encoding="utf-8")
 
     store = ArtifactStore(tmp_path / "store")
     payload = proposal_payload("instructions", ["system_prompt"], "你是 Galaxy。直接回答。", "更短")

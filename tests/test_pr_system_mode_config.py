@@ -638,7 +638,8 @@ class TestModeStatusEndpoint:
         import core.routes.system as system_routes
 
         for env in ({"GALAXY_CROSS_DEVICE_ENABLED": "0"}, {"GALAXY_SYSTEM_MODE": "desktop-cross-device"}):
-            assert self._call_mode_status_with_env(env)["takeover_available"] is False, env  # 没有手机
+            with patch.object(system_routes.connection_manager, "online_device_ids", return_value=[]):  # 没有手机
+                assert self._call_mode_status_with_env(env)["takeover_available"] is False, env
             with (
                 patch.object(system_routes.connection_manager, "online_device_ids", return_value=["phone-1"]),
                 patch.dict(system_routes.registered_devices, {"phone-1": {"device_type": "android_phone"}}),
