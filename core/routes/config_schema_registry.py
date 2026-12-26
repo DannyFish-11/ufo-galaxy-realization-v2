@@ -955,15 +955,15 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "type": "string",
         "category": "agent",
         "description": (
-            "B 档 MiniCPM-o 官方 server 的地址。原生听/说与双工的本地 realtime 地址都由它推导;"
-            "可以不带 scheme(localhost:32550 也认)"
+            "本机全模态服务的地址(跑着 MiniCPM-o 的 vLLM-Omni 或 SGLang-Omni,要自己起,见 INSTALL.md)。"
+            "自己听、自己说、实时对话都用它;可以不带 scheme(localhost:32550 也认)"
         ),
     },
     "GALAXY_NATIVE_MODAL_AUTO": {
         "default": "true",
         "type": "boolean",
         "category": "perception",
-        "description": ("切到 B 档时自动激活原生后端(后台补装客户端依赖 + 探测 server)。" "关掉则只能手动激活"),
+        "description": "感知位选了 MiniCPM-o 时,自动去接它的全模态服务(没起来就在后台等)。关掉 = 听和说一直走 Whisper / TTS",
     },
     "GALAXY_PERCEPTION_MODEL": {
         "default": "",

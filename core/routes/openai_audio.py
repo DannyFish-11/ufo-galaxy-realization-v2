@@ -217,12 +217,14 @@ async def audio_capabilities() -> Dict[str, Any]:
     """
     out: Dict[str, Any] = {"tts": {}, "asr": {}}
     try:
-        from core.speech_output import current_engine_name, get_tts_degraded_reason, native_speech_backend_registered
+        from core.speech_output import current_engine_name, get_tts_degraded_reason
 
         out["tts"]["active_engine"] = current_engine_name()
         out["tts"]["degraded_reason"] = get_tts_degraded_reason()
-        # 全模态模型"自己说"的通路有没有登记。没登记时即使档位判成原生也会回落 TTS。
-        out["tts"]["native_backend_registered"] = native_speech_backend_registered()
+        # 全模态模型的服务有没有接上。没接上时听/说都走桥(Whisper / TTS)。
+        from core.native_modal import get_active_backend
+
+        out["tts"]["native_connected"] = get_active_backend() is not None
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS 能力探测失败", exc_info=True)
         out["tts"]["error"] = type(exc).__name__

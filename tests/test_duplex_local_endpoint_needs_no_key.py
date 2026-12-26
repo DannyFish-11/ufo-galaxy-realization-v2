@@ -5,8 +5,7 @@
 ``DuplexSessionConfig.from_env()`` 无条件要求 key,拿不到就返回 ``None`` 并告警"缺少
 API key"。但本地服务根本没有 key 这个概念。
 
-B 档切过去之后 ``core.native_modal.activate()`` 会把 MiniCPM-o 官方 server 拉起来
-(默认 ``localhost:32550``)并置 ``GALAXY_NATIVE_AUDIO=1``。这时::
+本机的全模态服务(默认 ``localhost:32550``)在跑时,``core.native_modal`` 接上它并置 ``GALAXY_NATIVE_AUDIO=1``。这时::
 
     GALAXY_REALTIME_URL=ws://localhost:32550/v1/realtime
     GALAXY_NATIVE_AUDIO=1

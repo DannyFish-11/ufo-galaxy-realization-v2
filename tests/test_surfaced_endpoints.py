@@ -140,7 +140,7 @@ class TestGithub:
 class TestSmallReads:
     def test_audio_capabilities_report_native_speech(self, client):
         caps = client.get("/v1/audio/capabilities", headers=AUTH).json()
-        assert "native_backend_registered" in caps["tts"]
+        assert "native_connected" in caps["tts"]
 
     def test_channel_unload_unknown_is_404(self, client):
         assert client.delete("/api/v1/channels/nope", headers=AUTH).status_code == 404

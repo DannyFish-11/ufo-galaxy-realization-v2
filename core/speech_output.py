@@ -53,39 +53,6 @@ _last_ts = 0.0
 _active_speaker: Optional[Any] = None  # 当前 StreamingSpeaker（供 barge-in 打断）
 _runtime_warned = False  # 运行期合成/播放失败首次升 WARNING(此后降 debug 防刷屏)
 
-# ── 原生语音输出("说"按档自适配)──────────────────────────────────────────────
-# 说的通路由统一模态协商层(core.modality_capability)按【当前档位】决定:
-#   A 档(Gemma:说=TTS 桥)     → resolve_audio_out()=="tts_bridge" → 走下方 TTS 引擎链
-#   B 档(MiniCPM-o:说=原生)   → resolve_audio_out()=="native"     → 走【原生语音后端】
-# 原生后端是【可插拔】的:B 档全模态模型在支持音频输出的服务端上跑起来后,注册一个
-# backend(text, source)->awaitable[bool] 即接入;未注册时(当前默认,Ollama 不吐音频)
-# _maybe_speak_native() 恒返回 False,行为与既有【完全一致】,零回归。
-_native_speech_backend: Optional[Callable[[str, str], Any]] = None
-
-
-def register_native_speech_backend(fn: Callable[[str, str], Any]) -> None:
-    """注册原生语音后端(B 档全模态模型直接发声时用)。
-
-    fn(text, source) 返回 awaitable[bool]:True=已由原生后端发声。约定:后端若无法
-    发声应返回 False 或抛异常,本模块会如实告警(不静默丢句)。未注册=当前默认,一律 TTS。
-    """
-    global _native_speech_backend
-    _native_speech_backend = fn
-
-
-def native_speech_backend_registered() -> bool:
-    return _native_speech_backend is not None
-
-
-def _native_audio_out_selected() -> bool:
-    """统一协商层是否判定当前档位【说=原生】。异常一律按非原生(走 TTS),不影响朗读。"""
-    try:
-        from core.modality_bridge import resolve_audio_out
-
-        return resolve_audio_out() == "native"
-    except Exception:  # noqa: BLE001
-        return False
-
 
 def _log_speak_failure(kind: str, exc: BaseException) -> None:
     """朗读运行期失败:首次 WARNING(用户看得见"为什么不说话"),后续 debug。"""
@@ -281,7 +248,16 @@ def _select_engine() -> Optional[Any]:
     except Exception as exc:  # noqa: BLE001 — 预检失败绝不影响出声
         logger.debug("TTS 算力预检跳过: %s", exc)
 
+    def _try_native():
+        if "NativeOmniEngine" in _failed_engine_types:
+            return None
+        from core.tts.native_engine import NativeOmniEngine
+
+        eng = NativeOmniEngine()
+        return eng if eng.available() else None
+
     _factories = {
+        "native": _try_native,
         "indextts": _try_indextts,
         "edge": _try_edge,
         "melo": _try_melo,
@@ -302,7 +278,8 @@ def _select_engine() -> Optional[Any]:
         logger.debug("TTS 回退链过滤跳过: %s", exc)
         _chain = _base_chain
 
-    for _name in _chain:
+    # 当前档位的模型自己会说、服务也接上了 → 由它说;接不上或念失败,落到下面原来那条链
+    for _name in ["native", *_chain]:
         _factory = _factories.get(_name)
         if _factory is None:
             continue
@@ -349,6 +326,15 @@ def _note_engine_choice(eng: Any) -> None:
     else:
         # 用上了神经引擎(edge/kokoro/melo/piper)→ 清除降级态。
         _tts_degraded_reason = None
+
+
+def reselect_engine() -> None:
+    """重新选一次引擎(原生听/说接上或断开时)。别的引擎此前的失败记录保留。"""
+    global _engine, _engine_failed
+    with _engine_lock:
+        _failed_engine_types.discard("NativeOmniEngine")
+        _engine, _engine_failed = None, False
+    warm_speech_engine()
 
 
 def demote_current_engine(reason: str = "", failed_engine: Any = None) -> Optional[Any]:
@@ -478,11 +464,7 @@ def _dispatch_speech(coro: Any) -> None:
 
 
 async def _speak_via_tts_engine(spoken: str, source: str = "") -> None:
-    """A 档 TTS 引擎链发声(分句流式 / 整段批处理),含失败降级换引擎重试一次。
-
-    这是"说"的桥接实现,也是【原生说失败后的兜底】:原生后端返回 False / 抛异常时
-    由 :func:`_run_native_speech` 回落到这里,确保绝不因原生失败而彻底哑火。
-    """
+    """发声(分句流式 / 整段批处理),失败换下一个引擎重试一次。原生说也是引擎链上的一员。"""
     engine = await speech_engine_ready()
     if engine is None:
         return
@@ -573,48 +555,6 @@ async def _speak_via_tts_engine(spoken: str, source: str = "") -> None:
             _set_speaking(False)
 
 
-async def _run_native_speech(backend: Callable[[str, str], Any], text: str, source: str) -> None:
-    """执行原生发声;后端返回 False 或抛异常都如实告警,并【回落 TTS 兜底】。
-
-    绝不因原生说失败(server 掉线/未发声)而让用户听不到——契约要求"由 A 档 TTS
-    兜底逻辑接管",这里如实兑现:原生没出声就当场走 TTS 引擎链再念一遍。
-    """
-    try:
-        ok = await backend(text, source)
-        if ok:
-            return
-        _log_speak_failure("原生语音输出", RuntimeError("原生语音后端未发声(返回 False),回落 TTS"))
-    except Exception as exc:  # noqa: BLE001
-        _log_speak_failure("原生语音输出", exc)
-    # 原生没出声 → 兜底走 TTS,绝不哑火。
-    await _speak_via_tts_engine(text, source)
-
-
-def _maybe_speak_native(text: str, source: str) -> bool:
-    """当前档位判定【说=原生】且原生后端已注册 → 调度原生发声,返回 True(跳过 TTS)。
-
-    否则返回 False(走 TTS 桥)。这是 core.modality_capability 在"说"这条路上的真实
-    消费:换档/换模型自动切换原生 vs 桥,零 per-model 分支。原生后端未注册(当前默认)
-    时恒 False → 与既有 TTS 行为完全一致,零回归。
-    """
-    backend = _native_speech_backend
-    if backend is None or not _native_audio_out_selected():
-        return False
-    try:
-        loop = asyncio.get_running_loop()
-        _bt = loop.create_task(_run_native_speech(backend, text, source))
-        _BACKGROUND_TASKS.add(_bt)
-        _bt.add_done_callback(_BACKGROUND_TASKS.discard)
-        return True
-    except RuntimeError:
-        # 无运行中的事件循环:同步兜底执行原生发声。
-        try:
-            asyncio.run(_run_native_speech(backend, text, source))
-            return True
-        except Exception:  # noqa: BLE001
-            return False
-
-
 def speak_response(text: str, *, source: str = "") -> None:
     """默认朗读一段回复。非阻塞、去重、降级安全;永不抛出影响主流程。
 
@@ -651,14 +591,6 @@ def speak_response(text: str, *, source: str = "") -> None:
     except Exception as _exc:  # noqa: BLE001 — 登记失败最多漏挡一句回声,不能影响朗读
         logger.debug("反自激励登记跳过(非致命): %s", _exc)
 
-    # 说的通路按【当前档位】自适配:B 档(说=原生)且原生后端已注册 → 原生发声,跳过
-    # TTS;A 档 / 原生后端未就绪 → 落到下面的 TTS 引擎链。原生后端未注册时(当前默认)
-    # 本调用恒 False,与既有行为完全一致。
-    if _maybe_speak_native(spoken, source):
-        return
-
-    # A 档 / 原生未就绪 → 走 TTS 引擎链(分句流式或整段批处理,含降级换引擎)。
-    # 抽成模块级 _speak_via_tts_engine 后,原生说失败也能回落到同一条路,绝不哑火。
     _dispatch_speech(_speak_via_tts_engine(spoken, source))
 
 

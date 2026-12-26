@@ -129,6 +129,11 @@ class VoiceLoop:
 
         warm_speech_engine()
 
+        # 上次选的档位若由全模态模型自己听和说,先接上它的服务(没起来就在后台等,这里最多两秒)
+        from core.native_modal import resume_for_saved_tier
+
+        await asyncio.to_thread(resume_for_saved_tier)
+
         # 0. 双工优先:开关打开且会话建得起来 → 走持续上下行链路,不再初始化
         #    ASR/TTS(那是回合制的部件)。建不起来则如实退回回合制,原因已在
         #    open_duplex_session 里记过日志。
@@ -574,11 +579,6 @@ class VoiceLoop:
         try:
             # 1. 听 —— 走 modality_bridge 这个"听的收口":B 档原生后端激活时先让全模态
             #    模型自己听懂,拿不到再回落 ASR。
-            #
-            #    此前这里是直接 self.asr.transcribe(...),完全绕过收口。后果是 B 档最核心
-            #    的那件事没生效:切到 B 档后【说】确实走原生(speech_output 认
-            #    register_native_speech_backend),而【听】永远是 Whisper —— 一半原生一半
-            #    桥,且没有任何报错,用户以为模型在听,其实模型压根没收到音频。
             #
             #    ASR 的构造放进 fallback 里惰性执行:原生这条路走通时,Whisper 模型根本
             #    不必加载(那是几百 MB 的权重和可观的启动时间)。

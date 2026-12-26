@@ -128,8 +128,8 @@ def native_realtime_url() -> str:
 
     为什么是"推导 + 去试",而不是等人确认协议
     ----------------------------------------
-    B 档切过去后 ``core.native_modal`` 会把 MiniCPM-o server 拉起来(地址在
-    ``GALAXY_MINICPM_SERVER_URL``,默认 ``http://localhost:32550``)。它到底有没有
+    本机跑着的全模态服务(地址在 ``GALAXY_MINICPM_SERVER_URL``,默认
+    ``http://localhost:32550``)由人自己起。它到底有没有
     OpenAI 兼容的 realtime 端点,只有那台机器上才知道 —— 在这里猜没有意义,**编造帧
     协议更是错的**。
 
@@ -211,8 +211,7 @@ def is_local_endpoint(url: str) -> bool:
     为什么需要这个判断
     ------------------
     ``from_env()`` 原先无条件要求 key,拿不到就返回 None 并告警"缺少 API key"。但本地
-    服务根本没有 key 这个概念 —— B 档切换后 ``core.native_modal`` 会把 MiniCPM-o 官方
-    server 拉起来(默认 ``localhost:32550``),这时:
+    服务根本没有 key 这个概念 —— 本机的全模态服务(默认 ``localhost:32550``)在跑时:
 
         GALAXY_REALTIME_URL=ws://localhost:32550/...   # 指向本地
         GALAXY_NATIVE_AUDIO=1                          # 原生听/说已就绪
@@ -457,8 +456,7 @@ class DuplexSessionConfig:
                 )
 
         if not key and is_local_endpoint(url):
-            # 本地服务不需要 key。B 档切过去之后 core.native_modal 会把 MiniCPM-o
-            # 官方 server 拉起来(默认 localhost:32550),这条路径正是给它用的。
+            # 本地服务不需要 key。这条路径正是给本机的全模态服务(默认 localhost:32550)用的。
             #
             # 这里打的是 configured_url 而**不是** url,两层理由:
             #
@@ -580,6 +578,7 @@ class DuplexSession:
         self.responding = False
         self.answers = 0  # 对方开始过几段回答
         self._dropped = 0  # 叫停的是第几段:它已经在路上的剩余部分不要了
+        self._ears: Any = None  # 对面不给人那句话的文字时,自己听写(core.voice_duplex_transcript)
 
     @property
     def input_rate(self) -> int:
@@ -636,6 +635,10 @@ class DuplexSession:
             logger.warning("双工会话没谈成,退回回合制语音: %s", self.last_error or "对方断开")
             await self.close()
             return False
+        if not self.adapter.transcribes_user:
+            from core.voice_duplex_transcript import OwnEars
+
+            self._ears = OwnEars(self.config.sample_rate, self._emit)
         logger.info("双工语音会话已建立(%s, model=%s)", self.adapter.name, self.config.model)
         return True
 
@@ -650,6 +653,8 @@ class DuplexSession:
                 await reader
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+        if self._ears is not None:
+            self._ears.close()
         await self._hard_close()
         await self._emit(DuplexEvent(DuplexEventType.SESSION_CLOSED))
 
@@ -692,6 +697,8 @@ class DuplexSession:
         ok = await self._send_json(self.adapter.audio_frame(self._resample(pcm16)))
         if ok:
             self.bytes_uplinked += len(pcm16)
+            if self._ears is not None:
+                self._ears.hear(pcm16)
         return ok
 
     def supports_video_uplink(self) -> bool:
@@ -833,7 +840,7 @@ class DuplexSession:
                 if not isinstance(msg, dict):
                     continue
                 for ev in self.adapter.decode_all(msg):
-                    if not self._keep(ev):
+                    if not self._keep(ev) or self._ears is not None and not self._ears.keep(ev):
                         continue
                     if ev.type is DuplexEventType.ERROR:
                         self.last_error = ev.error

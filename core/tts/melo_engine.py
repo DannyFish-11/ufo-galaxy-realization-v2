@@ -103,7 +103,9 @@ class MeloTTSEngine:
             self._load_failed = True
         return self._model
 
-    async def synthesize(self, text: str, voice: Optional[str] = None) -> Optional[str]:
+    async def synthesize(
+        self, text: str, voice: Optional[str] = None, output_path: Optional[str] = None
+    ) -> Optional[str]:
         """文本 → wav 临时文件路径;不可用返回 None(优雅降级)。"""
         text = (text or "").strip()
         if not text:
@@ -114,8 +116,10 @@ class MeloTTSEngine:
 
         def _synth() -> Optional[str]:
             try:
-                fd, path = tempfile.mkstemp(suffix=".wav", prefix="galaxy_melo_")
-                os.close(fd)
+                path = output_path
+                if path is None:
+                    fd, path = tempfile.mkstemp(suffix=".wav", prefix="galaxy_melo_")
+                    os.close(fd)
                 m.tts_to_file(text, self._spk_id, path, speed=self.speed)
                 return path
             except Exception as exc:  # noqa: BLE001

@@ -280,7 +280,7 @@ class TestWiredIntoTheSpeakingPaths:
         from core.voice_echo_guard import get_echo_guard, reset_echo_guard
 
         reset_echo_guard()
-        monkeypatch.setattr(so, "_maybe_speak_native", lambda *_a, **_k: True)  # 不真发声
+        monkeypatch.setattr(so, "_dispatch_speech", lambda coro: coro.close())  # 不真发声
         monkeypatch.setattr(so, "speak_enabled", lambda: True)
         so._last_text, so._last_ts = "", 0.0  # 绕开 3 秒去重
         so.speak_response("北京今天多云,气温22到30度。", source="chat")

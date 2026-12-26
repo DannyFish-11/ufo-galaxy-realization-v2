@@ -99,6 +99,23 @@ bash stop.sh           # Linux/macOS
 - **跑过 `install.sh` 也照样会问。** 生成的 `.env` 里 `OLLAMA_MODEL` 刻意留空；
   一旦它有值，选档界面就会被跳过（`resolve_main_brain` 的第一条判据就是它）。
 
+### 让 MiniCPM-o 自己听、自己说
+
+Ollama 里的 MiniCPM-o 只能看图和读写文字，它的耳朵和嘴用不上。要用，得另外起一个能收发声音的服务，
+程序会自己接上（没起来之前照常用 Whisper 听、TTS 说，起来后自动换过去）：
+
+```bash
+# Linux + NVIDIA 显卡（Windows 用 WSL2）
+pip install vllm vllm-omni
+vllm serve openbmb/MiniCPM-o-4_5 --omni --trust-remote-code --port 32550
+```
+
+地址不是 `localhost:32550` 就改 `GALAXY_MINICPM_SERVER_URL`。SGLang-Omni 起的同样能用来听和说；
+边听边说的实时对话目前只对接了 vLLM-Omni 的接口。
+
+**先看显存。** 官方给的单卡配置面向大显存卡；24 GB 的卡，光思考那一部分的权重就要约 17.5 GB，
+官方是拆到六张卡上跑。8 GB / 12 GB 的卡跑不了这一套 —— 这样的机器用桥接的听和说，或者配云端实时语音。
+
 ### C 档：把推理位真正架起来
 
 推理位登记的驻留量是 7.3 GB，而权重有 18 GB —— 这个差额**完全来自专家卸载**

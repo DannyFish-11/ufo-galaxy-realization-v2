@@ -10,8 +10,7 @@
 
 于是 B 档切过去之后:
 
-* **说** 走原生 —— ``native_modal.activate()`` 调
-  ``speech_output.register_native_speech_backend()``,这条是通的;
+* **说** 走原生 —— 这条是通的;
 * **听** 永远是 Whisper —— 主语音循环压根不问原生后端在不在。
 
 一半原生一半桥,而且**没有任何报错**:用户切到 B 档、看到"原生已就绪",以为全模态模型在

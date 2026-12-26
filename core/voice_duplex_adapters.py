@@ -126,6 +126,8 @@ class ProtocolAdapter:
     resume_handle = ""
     #: 这家的会话能不能声明工具、调工具。不能的话通话照样能聊,只是没法把事交给智能体去做。
     supports_tools = False
+    #: 会不会把人说的话写成文字发回来。不会的由 ``core.voice_duplex_transcript`` 自己听写。
+    transcribes_user = True
 
     def session_update(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
         raise NotImplementedError
@@ -181,13 +183,19 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
 
     name = "openai_realtime"
     supports_tools = True
+    _frames_with_audio = False
 
     def headers(self, cfg: DuplexSessionConfig) -> Dict[str, str]:
         return {"Authorization": f"Bearer {cfg.api_key}"}
 
     def session_update(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
+        self.transcribes_user = not cfg.self_hosted  # 自建的各不相同:先当它不给,给了就以它的为准
+        self._frames_with_audio = bool(cfg.self_hosted)
         if cfg.self_hosted:
-            return self._flat_session(cfg)
+            frame = self._flat_session(cfg)
+            # 不说清楚的话,vLLM-Omni 当 16000 收:人声慢一半、低沉,它听不懂
+            frame["session"]["sample_rate_hz"] = self.input_rate
+            return frame
         pcm = {"type": "audio/pcm", "rate": 24000}
         session: Dict[str, Any] = {
             "type": "realtime",
@@ -268,7 +276,10 @@ class OpenAIRealtimeAdapter(ProtocolAdapter):
 
     def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
         """一张画面 = 对话里的一条图片消息(正式版的 ``input_image``)。不带 ``response.create``:画面是陪着话一起来的。"""
-        url = f"data:{mime};base64,{base64.b64encode(jpeg).decode('ascii')}"
+        data = base64.b64encode(jpeg).decode("ascii")
+        if self._frames_with_audio:  # 自建的全模态服务(vLLM-Omni):画面随声音那条通道走,不收 input_image
+            return {"type": "input_audio_buffer.append", "video_frames": [data]}
+        url = f"data:{mime};base64,{data}"
         return {
             "type": "conversation.item.create",
             "item": {"type": "message", "role": "user", "content": [{"type": "input_image", "image_url": url}]},
@@ -578,6 +589,7 @@ class StepRealtimeAdapter(OpenAIRealtimeAdapter):
     #: 和第三条一样没有可核实的一手资料;往 session 里塞没核实过的字段,失败方向是整个会话被拒。
     #: 所以阶跃上的通话照样能聊,只是不能把事交给智能体去做(通话那边会照实这么说)。
     supports_tools = False
+    transcribes_user = False  # 见第三条:没去要,就自己听写
 
     def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
         return None  # 官方文档里没有画面上行

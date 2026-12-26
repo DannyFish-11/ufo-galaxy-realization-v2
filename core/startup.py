@@ -821,6 +821,10 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
         from core.ambient_attention_loop import ambient_loop_enabled, get_ambient_loop
 
         if ambient_loop_enabled():
+            # 它要听麦克风:上次选的档位若由全模态模型自己听,服务也要接上(在旁边的线程里接,不耽误启动)
+            from core.native_modal import resume_for_saved_tier
+
+            asyncio.get_running_loop().run_in_executor(None, resume_for_saved_tier)
             _ambient = get_ambient_loop()
             await _ambient.start()
             results["ambient_attention_loop"] = {"status": "ok"}

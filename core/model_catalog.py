@@ -1256,8 +1256,7 @@ def save_tier(key: str, *, main_brain: Optional[str] = None) -> str:
     if pslot is None or not pslot.accepts(perception):
         perception = pslot.tag if pslot is not None else ""
     _write_state(key, chosen, perception)
-    # 档位联动:切 B 档 → 激活 MiniCPM-o 官方 server 原生听/说(依赖后台自动装、
-    # server 探测就绪才注册);切 A 档 → 注销回落桥。best-effort,绝不拖垮切档。
+    # 档位联动:感知位是 MiniCPM-o → 去接它的全模态服务(没起来就在后台等);不是 → 断开走桥。
     try:
         from core.native_modal import on_tier_changed
 

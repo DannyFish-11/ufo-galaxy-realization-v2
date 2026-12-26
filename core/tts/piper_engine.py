@@ -62,7 +62,9 @@ class PiperTTSEngine:
             self._load_failed = True
         return self._voice
 
-    async def synthesize(self, text: str, voice: Optional[str] = None) -> Optional[str]:
+    async def synthesize(
+        self, text: str, voice: Optional[str] = None, output_path: Optional[str] = None
+    ) -> Optional[str]:
         """文本 → wav 临时文件路径;不可用返回 None(优雅降级)。"""
         text = (text or "").strip()
         if not text:
@@ -75,8 +77,10 @@ class PiperTTSEngine:
             import wave
 
             try:
-                fd, path = tempfile.mkstemp(suffix=".wav", prefix="galaxy_piper_")
-                os.close(fd)
+                path = output_path
+                if path is None:
+                    fd, path = tempfile.mkstemp(suffix=".wav", prefix="galaxy_piper_")
+                    os.close(fd)
                 with wave.open(path, "wb") as wf:
                     v.synthesize(text, wf)
                 return path

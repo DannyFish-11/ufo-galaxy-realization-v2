@@ -291,6 +291,17 @@ def _pcm_to_wav_b64(audio_np, sample_rate: int) -> Optional[str]:
         return None
 
 
+def wav_b64_of(audio_b64: str, mime: str) -> Optional[str]:
+    """任意容器的 base64 音频 → base64 的 WAV。全模态服务只保证认得 WAV(浏览器录的是 webm)。"""
+    if "wav" in (mime or "").lower():
+        return audio_b64 or None
+    try:
+        pcm = _decode_audio_to_pcm(base64.b64decode(audio_b64))
+    except ValueError:
+        return None
+    return None if pcm is None else _pcm_to_wav_b64(pcm, 16000)
+
+
 def transcribe_pcm(
     audio_np,
     *,
@@ -306,10 +317,7 @@ def transcribe_pcm(
     不行再 Whisper"。但它收的是 base64 容器化音频,而 ``core/voice_loop.py`` 手里是裸
     PCM —— 于是语音循环**绕过了收口**,直接 ``self.asr.transcribe(audio_np, ...)``。
 
-    后果是 B 档最核心的那件事没生效:切到 B 档后 ``native_modal`` 把 MiniCPM-o server
-    拉起来、注册了原生听/说,**说**那一头确实走原生(``speech_output`` 认
-    ``register_native_speech_backend``),而**听**永远是 Whisper。一半原生一半桥,而且没有
-    任何报错 —— 用户以为自己在用全模态模型听,其实模型压根没收到音频。
+    后果是切到全模态的档之后,说是原生、听却永远是 Whisper,而且没有任何报错。
 
     Args:
         fallback: 回落用的转写函数 ``(audio_np, sample_rate, language) -> str``。
@@ -345,6 +353,24 @@ def transcribe_pcm(
         if asr is None:
             return None
         return (asr.transcribe(audio_np, sample_rate=sample_rate, language=language) or "").strip() or None
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("转写失败: %s", exc)
+        return None
+
+
+def transcribe_quickly(pcm16: bytes, sample_rate: int) -> Optional[str]:
+    """实时对话里人那一句的听写:只用已经就绪的本机引擎,不排队等它下载。没就绪返回 None,没听清返回空串。
+
+    不去问全模态服务:它这时正忙着听和答,再塞一次请求会拖慢它开口。
+    """
+    if asr_state() != "ready":
+        warm_asr_in_background()
+        return None
+    import numpy as np
+
+    pcm = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
+    try:
+        return (_get_asr().transcribe(pcm, sample_rate=sample_rate, language="zh") or "").strip()
     except Exception as exc:  # noqa: BLE001
         logger.debug("转写失败: %s", exc)
         return None
