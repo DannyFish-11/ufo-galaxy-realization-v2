@@ -245,7 +245,10 @@ def _check_single_implementation(report: DoctorReport) -> None:
             if path == owner_file:
                 continue
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"))
+                source = path.read_text(encoding="utf-8", errors="ignore")
+                if not any(symbol in source for symbol in symbols):
+                    continue  # 全文没出现过这几个名字,不必解析(全仓解析四遍要十几秒)
+                tree = ast.parse(source)
             except (SyntaxError, ValueError, OSError):
                 continue
             # 只看**赋值定义**，不看引用 —— 引用是正常使用，定义才是第二份实现。

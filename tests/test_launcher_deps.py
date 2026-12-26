@@ -604,3 +604,15 @@ def test_windows_also_gets_the_system_audio_loopback_wheel(monkeypatch):
     assert deps.platform_core_modules().get("pyaudiowpatch") == "PyAudioWPatch"
     monkeypatch.setattr(deps.os, "name", "posix")
     assert "pyaudiowpatch" not in deps.platform_core_modules()
+
+
+def test_every_core_module_is_actually_installed_by_requirements():
+    """体检说"缺核心依赖"的东西,照着 README 装完必须就在:清单里有、安装文件里没有,新机器上永远是红的。"""
+    import re
+
+    def norm(name: str) -> str:
+        return re.sub(r"[-_.]+", "-", name).lower()
+
+    lines = (Path(deps.PROJECT_ROOT) / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    installed = {norm(m.group(0)) for line in lines if (m := re.match(r"[A-Za-z0-9_.-]+", line))}
+    assert [name for name in deps.CORE_MODULES.values() if norm(name) not in installed] == []

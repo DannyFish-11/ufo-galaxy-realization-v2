@@ -129,7 +129,6 @@ CORE_MODULES: Dict[str, str] = {
     "httpx": "httpx",
     "uvicorn": "uvicorn",
     "starlette": "starlette",
-    "ollama": "ollama",
     "nats": "nats-py",
     "websockets": "websockets",
     "jsonschema": "jsonschema",  # 事件总线 schema 校验

@@ -22,6 +22,7 @@ import pytest
 
 
 def test_an_occupied_gateway_port_raises_the_dedicated_error():
+    from galaxy_gateway.bootstrap.transports import close_transport_adapters
     from launcher.service_manager import ServiceManager
     from launcher.services import GatewayPortTaken, SystemConfig, UnifiedWebUI
 
@@ -33,8 +34,16 @@ def test_an_occupied_gateway_port_raises_the_dedicated_error():
         config.web_ui_port = port
         config.host = "127.0.0.1"
         ui = UnifiedWebUI(ServiceManager(config), config)
+
+        async def _start() -> None:
+            # 产品里这时进程直接退出;测试进程还要接着跑,把已经起来的传输关掉
+            try:
+                await ui.start()
+            finally:
+                await close_transport_adapters()
+
         with pytest.raises(GatewayPortTaken, match=str(port)):
-            asyncio.run(ui.start())
+            asyncio.run(_start())
 
 
 def test_start_stops_right_there_instead_of_starting_a_second_copy():
