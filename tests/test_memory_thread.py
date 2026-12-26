@@ -7,7 +7,7 @@ fork_session() 也写好了,缺的只有一条「什么时候算接着上次」�
 
 这份测试按要紧程度排:
 
-1. **四个构造点每一个都真的接上了。** SessionManager 里有四处在 Session(...),
+1. **每一个构造点都真的接上了。** SessionManager 里有几处在 Session(...),
    判据漏掉任何一处,表现都是「有些对话接上了、有些没接上」—— 没人会立刻发现。
    这一组排第一,而且四条分开写,不合并:合并之后一条挂了看不出是哪一处。
 2. 认不出人的时候**不硬接**,而且这一档要与「没有上一条」分得开。
@@ -17,9 +17,9 @@ fork_session() 也写好了,缺的只有一条「什么时候算接着上次」�
 from __future__ import annotations
 
 import asyncio
-import re
 import json
 import os
+import re
 
 import pytest
 
@@ -136,9 +136,11 @@ def test_every_construction_goes_through_one_authority():
     在运行时只表现为「这类对话接不上」,单看行为不容易归因到具体哪一处。
     """
     src = open(sm_mod.__file__, encoding="utf-8").read()
-    built = re.findall(r"= Session\((?:.|\n)*?\n\s+\)\n\s+(\S+)", src)
+    built = re.findall(r"= Session\(((?:.|\n)*?)\n\s+\)\n\s+(\S+)", src)
     assert built and len(built) == src.count(" = Session("), "有一处构造没认出来"
-    assert all(after.startswith("self._apply_thread(") for after in built), "有一处构造之后没接 _apply_thread"
+    for args, after in built:
+        # 分叉(fork_session)是唯一自己写明接在哪条根上的
+        assert after.startswith("self._apply_thread(") or "root_id=" in args, f"这处构造没接上记忆线: {args}"
 
 
 # ══════════════════════════════════════════════════════════════════════════
