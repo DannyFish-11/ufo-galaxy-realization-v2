@@ -104,6 +104,10 @@ def with_earlier_pictures(session_id: str, multimodal_context: Any, *, room: int
     return (multimodal_context or MultiModalContext()).model_copy(update={"images": [*earlier, *now]})
 
 
+#: 没人开口、智能体看到什么自己去做的那一轮,对话里以这个开头。
+SELF_STARTED = "(没人吩咐,我自己看到后去做的)"
+
+
 async def record_session_turn(
     *,
     conversation_session_id: str,
@@ -118,6 +122,12 @@ async def record_session_turn(
     """``pictures``:随这句话发来的图(:func:`sent_pictures`),留在内存里给后面几句用。"""
     if not conversation_session_id:
         return
+    if role == "user":
+        from core.presence_line import background_turn
+
+        if background_turn():
+            # 注意力循环 / 主动感知派给自己的活走的也是请求正门。不是人说的:不当他的原话进记忆,也不算他在做的事
+            role, content = "system", f"{SELF_STARTED}{content}"
 
     if _is_adjacent_duplicate(
         conversation_session_id,

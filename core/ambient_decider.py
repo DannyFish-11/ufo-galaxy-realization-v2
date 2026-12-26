@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 from core.ambient_types import RECENT_MEMORY_N as _RECENT_MEMORY_N
@@ -24,6 +25,9 @@ from core.ambient_types import (
 )
 
 logger = logging.getLogger("Galaxy.Ambient")
+
+#: 答案只有两三行,这是给会先思考的模型留的:200 时光思考就用完了,正文是空的,循环永远判沉默。
+_MAX_TOKENS = 2000
 
 #: 模态协商层不可用时只告警一次(循环 2 秒一拍,每拍刷一条就成噪音)。
 _VISION_NEGOTIATION_WARNED = False
@@ -151,7 +155,7 @@ class LLMRouterDecider:
         router = self._get_router()
         messages = await asyncio.to_thread(self._build_messages, obs)  # 里面要缩图,别占住事件循环
         try:
-            resp = await router.chat(messages, temperature=0.2, max_tokens=200)
+            resp = await router.chat(messages, temperature=0.2, max_tokens=_MAX_TOKENS)
             text = (resp.content or "").strip()
         except Exception as exc:  # noqa: BLE001 — 多模态发送失败等
             # 纯文本降级重试一次
@@ -167,7 +171,7 @@ class LLMRouterDecider:
                         ),
                     }
                 ]
-                resp = await router.chat(fallback, temperature=0.2, max_tokens=200)
+                resp = await router.chat(fallback, temperature=0.2, max_tokens=_MAX_TOKENS)
                 text = (resp.content or "").strip()
             except Exception as exc2:  # noqa: BLE001
                 logger.debug("Ambient decider 纯文本降级也失败: %s", exc2)
@@ -175,42 +179,41 @@ class LLMRouterDecider:
         return parse_decision(text)
 
 
+#: 决定所在的那一行:可以带编号、加粗、「决定:」这类开头,但动作词必须是这一行的主语 ——
+#: 正文里提到「没必要 SPEAK」不算决定。
+_ACTION_LINE = re.compile(
+    r"[\W\d_]*(?:(?:决定|判断|结论|动作|选择|ACTION|DECISION)[\W_]*)?(SPEAK|SILENT|DELEGATE)(?![A-Z])", re.I
+)
+#: 「说:」「派:」开头的那一行。只认开头这一个冒号,后面的 15:30、https:// 都是内容。
+_SAY_LINE = re.compile(r"[\s*#>\-]*(说|派)[*\s]*[：:][*\s]*(.*)")
+
+
 def parse_decision(text: str) -> AmbientDecision:
     """把主脑的自由文本解析成严格三选一。
 
-    第一行的第一个可辨识词决定 action;拿不准一律 SILENT(克制优先)。
+    头一行以动作词为主语的话决定 action;一行都没有就是没说清,一律 SILENT(克制优先)。
     """
     if not text:
         return AmbientDecision(action=AmbientAction.SILENT, rationale="空响应")
+    # 有的模型把思考过程写在正文里;那不是决定
+    text = re.sub(r"<think>.*?(</think>|\Z)", "", text, flags=re.S | re.I)
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    head = lines[0].upper() if lines else "SILENT"
-
-    if head.startswith("SPEAK"):
-        action = AmbientAction.SPEAK
-    elif head.startswith("DELEGATE"):
-        action = AmbientAction.DELEGATE
-    elif head.startswith("SILENT"):
-        action = AmbientAction.SILENT
-    else:
-        # 首行不规范：在全文里找线索，否则保守 SILENT
-        upper = text.upper()
-        if "DELEGATE" in upper:
-            action = AmbientAction.DELEGATE
-        elif "SPEAK" in upper:
-            action = AmbientAction.SPEAK
-        else:
-            action = AmbientAction.SILENT
+    at, found = next(((i, m) for i, m in enumerate(map(_ACTION_LINE.match, lines)) if m), (len(lines), None))
+    action = AmbientAction(found.group(1).lower()) if found else AmbientAction.SILENT
 
     rationale = ""
-    utterance = ""
-    task = ""
-    for ln in lines[1:]:
-        if ln.startswith("说：") or ln.startswith("说:"):
-            utterance = ln.split("：", 1)[-1].split(":", 1)[-1].strip()
-        elif ln.startswith("派：") or ln.startswith("派:"):
-            task = ln.split("：", 1)[-1].split(":", 1)[-1].strip()
+    said: Dict[str, List[str]] = {"说": [], "派": []}
+    current: Optional[List[str]] = None
+    for ln in lines[at + 1 :] if found else lines[1:]:
+        m = _SAY_LINE.match(ln)
+        if m:
+            current = said[m.group(1)]
+            current.append(m.group(2))
+        elif current is not None:  # 要说的话 / 要派的活不止一行
+            current.append(ln)
         elif not rationale:
-            rationale = ln
+            rationale = re.sub(r"^[\s*]*理由[*\s]*[：:][*\s]*", "", ln)
+    utterance, task = ("\n".join(x for x in said[k] if x).strip() for k in ("说", "派"))
 
     # SPEAK 但没给出要说的话 → 用理由兜底；仍为空则降级 SILENT（不空口说白话）
     if action == AmbientAction.SPEAK and not utterance:

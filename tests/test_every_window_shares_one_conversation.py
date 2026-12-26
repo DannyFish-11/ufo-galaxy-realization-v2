@@ -189,3 +189,19 @@ def test_a_phones_offline_talk_is_adopted_into_a_conversation_every_window_sees(
     _say(sm, "local-9", "离线时说的", "phone-1")
     asyncio.run(reconcile_session_to_canonical(local_session_id="local-9", device_id="phone-1", session_manager=sm))
     assert "离线时说的" in _texts(sm, mainline_session_id())
+
+
+@pytest.mark.parametrize("source, whose", [("ambient", "system"), ("desktop", "user")])
+def test_what_it_decided_to_do_by_itself_is_not_written_down_as_the_persons_words(sm, monkeypatch, source, whose):
+    from types import SimpleNamespace
+
+    from core import liminal_activity
+    from core.focus_stack import get_focus_stack
+    from core.session_memory_facade import record_session_turn
+
+    desk = _desktop_chat(sm)
+    monkeypatch.setattr(liminal_activity, "current_runtime_session", lambda: SimpleNamespace(source=source))
+    asyncio.run(record_session_turn(conversation_session_id=desk.id, role="user", content="查一下编译报错"))
+    last = sm.get_full_history(desk.id)[-1]
+    assert last["role"] == whose and "查一下编译报错" in last["content"]
+    assert ("查一下编译报错" in str(get_focus_stack(desk.id).current)) is (whose == "user")

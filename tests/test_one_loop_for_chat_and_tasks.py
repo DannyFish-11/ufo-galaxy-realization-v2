@@ -145,3 +145,23 @@ def test_what_a_person_added_is_always_in_hand():
         for t in Toolbox([_tool("devices__list"), _tool("mcp__notes__add"), _tool("skill__shopping")]).tools
     ]
     assert names == ["devices__list", "mcp__notes__add", "skill__shopping"]
+
+
+def test_when_it_spoke_or_acted_unprompted_the_turns_still_alternate_and_stay_in_order():
+    """有的本地模型只收一人一句的历史;注意力循环会先开口、会连着说两句、会自己去做事。"""
+    from core.agent.turn import _split, _with_gaps_marked
+    from core.session_memory_facade import SELF_STARTED
+
+    past = [
+        {"role": "assistant", "content": "你 15:30 有个会"},
+        {"role": "user", "content": "好"},
+        {"role": "assistant", "content": "嗯"},
+        {"role": "system", "content": SELF_STARTED + "查一下报错"},
+        {"role": "assistant", "content": "少了个括号"},
+    ]
+    _, said, extra = _split(past)
+    sent = _with_gaps_marked(said, "改了吗") + [{"role": "user", "content": "改了吗"}]
+    assert [m["role"] for m in sent] == ["user", "assistant"] * (len(sent) // 2) + ["user"]
+    assert extra == []
+    texts = [m["content"] for m in sent if m["role"] == "assistant"]
+    assert texts == ["你 15:30 有个会", "嗯", SELF_STARTED + "查一下报错", "少了个括号"]

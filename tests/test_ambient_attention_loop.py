@@ -162,6 +162,29 @@ class TestParseDecision:
         # 首行 SILENT 即便正文出现 speak 字样也应沉默
         assert parse_decision("SILENT\n没必要 speak").action == AmbientAction.SILENT
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "**SILENT**\n画面没有需要 SPEAK 的内容",
+            "决定：SILENT\n没必要 SPEAK 或 DELEGATE",
+            "1. SILENT\n不需要 DELEGATE",
+            "<think>\nSPEAK 还是不说呢\n</think>\nSILENT\n用户在写代码",
+            "<think>\n要不要\nDELEGATE 出去",  # 字数用完,没想完
+            "我看没必要 SPEAK",
+        ],
+    )
+    def test_silent_written_another_way_is_still_silent(self, text):
+        assert parse_decision(text).action == AmbientAction.SILENT
+
+    def test_a_time_or_an_address_inside_the_words_is_kept(self):
+        assert parse_decision("SPEAK\n快开会了\n说：你 15:30 有个会").utterance == "你 15:30 有个会"
+        assert parse_decision("DELEGATE\n整理\n派: 看 https://a.b/c：第二节").task == "看 https://a.b/c：第二节"
+
+    def test_markdown_and_more_than_one_line(self):
+        d = parse_decision("**SPEAK**\n**理由**：有报错\n**说：** 第 3 行少了括号\n要我改吗？")
+        assert (d.action, d.rationale) == (AmbientAction.SPEAK, "有报错")
+        assert d.utterance == "第 3 行少了括号\n要我改吗？"
+
 
 # ── FrameGate ────────────────────────────────────────────────────────────────
 class TestFrameGate:

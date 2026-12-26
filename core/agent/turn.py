@@ -31,7 +31,7 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
     """把上下文分成:长期笔记、说过的话、这一轮附带的别的说明。"""
     from core.agent.multimodal_messages import build_user_message_content
     from core.schemas.multimodal import MultiModalContext
-    from core.session_memory_facade import NOTES_HEADING
+    from core.session_memory_facade import NOTES_HEADING, SELF_STARTED
 
     notes, said, extra = "", [], []
     for item in context or []:
@@ -44,6 +44,8 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
             said.append({"role": role, "content": text})
         elif str(text).startswith(NOTES_HEADING):
             notes = str(text)
+        elif str(text).startswith(SELF_STARTED):  # 没人吩咐、它自己去做的那一轮:留在原来的位置,结果就在下一条
+            said.append({"role": "assistant", "content": str(text)})
         else:
             extra.append(str(text))
     return notes, said, extra
@@ -52,14 +54,21 @@ def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str,
 #: 有一句没回成(超时、断网、被叫停)时,历史里它的回答那个位置放这句。空着的话两句用户的话连在一起,
 #: 有的本地模型(对话模板要求一人一句)不收这种历史。
 UNANSWERED = "(这一句当时没回成。)"
+#: 反过来:注意力循环自己开的口、自己去做的事,前面没有人说话。同样的模型同样不收。
+UNPROMPTED = "(这时没人说话,下面是你自己开的口。)"
 
 
 def _with_gaps_marked(said: List[Dict[str, Any]], words: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
+    before = "assistant"
     for item, after in zip(said, [*said[1:], {"role": "user", "content": words}]):
+        if item["role"] == before == "assistant":
+            out.append({"role": "user", "content": UNPROMPTED})
         out.append(item)
+        before = item["role"]
         if item["role"] == after["role"] == "user" and item["content"] != after["content"]:
             out.append({"role": "assistant", "content": UNANSWERED})
+            before = "assistant"
     return out
 
 
