@@ -230,6 +230,8 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
 - `core/meta/drafting.py` - 没人写提案时由 GEPA 起草，只写 Genome 的 `instructions.learned` 一格（人写的几格不碰）；考试在
   `core/eval/prompt_exam.py`（隔离副本 + 子进程 + 替身设备），Kernel 另跑 `scripts/check_new_prompt.py` 新旧对考。
   机器写的（`PatchProposal.author != "owner"`）任何档位都不自动生效，要 `scripts/meta_rsi.py approve <补丁> --yes`
+- `core/self_practice.py` - 主智能体的工具 `practice__self`：用户当面说了才跑一轮（`core/presence_line.py` 的 `SPOKEN_SOURCES`），后台另一个进程；
+  练出来的经 `core/approval_gate.py` 请人批准。工具里没有「批准」，**别加**；也别让定时任务能发起
 - 三个算子各一个可写面：`data_rsi` → `config/eval_cases/`；`harness_rsi` → `config/genomes/`；
   `model_rsi` 阶段一不开写。算子**不得改验证器**（scripts/、tests/、scorer、证据模型 —— G6）
 - `core/meta/curriculum.py` - 横轴：下一轮跑哪个算子（调度统计，不是裁决），每次选择可审计

@@ -25,6 +25,7 @@
 | M5 模型与模态供给 | `core/agent_supply.py` · `core/meta/supply.py` · `scripts/check_agent_supply_declaration.py` | `tests/test_agent_supply.py` |
 | M6 轨迹 → 用例 + 结论保鲜 | `core/meta/operators/data_rsi.py` · `core/eval/cases.py` | `tests/test_data_rsi.py` |
 | M7 Curriculum | `core/meta/curriculum.py` | `tests/test_curriculum.py` |
+| 智能体的工具：用户说了才跑一轮，练完请人批准 | `core/self_practice.py` | `tests/test_it_practises_only_when_asked.py` |
 | 提案由 GEPA 起草，主人批准才生效 | `core/meta/drafting.py` · `core/eval/prompt_exam.py` · `scripts/check_new_prompt.py` | `tests/test_gepa_drafts_and_the_owner_decides.py` |
 
 ---

@@ -124,6 +124,7 @@ from core.orchestration.lifecycle import (  # noqa: E402
     _SubtaskEntry,
 )
 from core.schedule import SCHEDULE_TOOLS, dispatch_schedule_tool  # noqa: E402
+from core.self_practice import PRACTICE_TOOLS, dispatch_practice_tool  # noqa: E402
 from core.smart_home_tools import HOME_BUILTIN_TOOLS, dispatch_home_tool, home_tools_enabled  # noqa: E402
 from core.team_tool import TEAM_TOOLS, dispatch_team_tool  # noqa: E402
 from core.tuning import dispatch_tuning_tool, tuning_tools_for_agent  # noqa: E402
@@ -7089,14 +7090,13 @@ class OpenClawd:
 
         # ── Governed system resource layer tools (始终收集, PR-7) ─────────
         tools.extend(_RESOURCE_BUILTIN_TOOLS)
-
         tools.extend(_ASK_HUMAN_BUILTIN_TOOLS)
         if home_tools_enabled():  # 智能家居:配了 Home Assistant 才出现 —— 见 core/smart_home_tools.py
             tools.extend(HOME_BUILTIN_TOOLS)
         tools.extend(devices_tools_for_agent())  # 设备:看、接入、调用(不分模式,只看设备接入开关)—— 见 agent_tools.py
         tools.extend(tuning_tools_for_agent())  # 按人的话调「调数据方式」的参数(不上面板)—— 见 core/tuning.py
         tools.extend(SCHEDULE_TOOLS)  # 到点提醒、到点做事 —— 见 core/schedule.py
-        tools.extend(TEAM_TOOLS)  # 叫几个 Agent 一起做 —— 见 core/team_tool.py
+        tools.extend([*TEAM_TOOLS, *PRACTICE_TOOLS])  # 叫人一起做(team_tool.py);你说了才练(self_practice.py)
         tools.extend(nodes_tools_for_agent())  # 节点:查、调(危险的先问人)—— 见 core/node_tools.py
 
         # ── computer use 闭环工具(仅开关开启时暴露,避免广告死工具) ────────
@@ -7164,6 +7164,7 @@ class OpenClawd:
             "nodes__",
             "schedule__",
             "team__",
+            "practice__",
         )
         _is_inline_only = tool_name.startswith(_INLINE_ONLY_PREFIXES)
         from core.approval_gate import mark_interactive
@@ -7401,8 +7402,8 @@ class OpenClawd:
                 return await self._dispatch_ask_human_tool(action, arguments)
 
             elif tool_name.startswith(
-                ("devices__", "tuning__", "home__", "nodes__", "schedule__", "team__")
-            ):  # 同形的六族：(动作, 参数, 会话)
+                ("devices__", "tuning__", "home__", "nodes__", "schedule__", "team__", "practice__")
+            ):  # 同形的七族：(动作, 参数, 会话)
                 _family, _, _action = tool_name.partition("__")
                 _fam = {
                     "devices": dispatch_devices_tool,
@@ -7411,10 +7412,9 @@ class OpenClawd:
                     "nodes": dispatch_nodes_tool,
                     "schedule": dispatch_schedule_tool,
                     "team": dispatch_team_tool,
+                    "practice": dispatch_practice_tool,
                 }
-                return await _fam[_family](
-                    _action, arguments, session_id=getattr(self, "_current_session_id", "") or ""
-                )
+                return await _fam[_family](_action, arguments, session_id=self._current_session_id or "")
 
             elif tool_name.startswith("computer_use__"):
                 # computer use 自主闭环: computer_use__run

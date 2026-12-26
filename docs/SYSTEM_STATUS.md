@@ -176,7 +176,7 @@ python scripts/check_assessment_freshness.py
 
 | 设计 | 结论 | 依据 |
 |---|---|---|
-| 元层与 RSI（`META_LAYER_RSI_ARCHITECTURE_CN_2026.md`） | **测试钉住**：阶段一的 M0–M7 全部落地 | 该文「落地状态」表，每一行都对应一个测试。总闸 `GALAXY_META_RSI` **默认 off**：是否默认打开由仓库所有者决定。`model_rsi` 阶段一不开写。没人写提案时由 GEPA 起草（`core/meta/drafting.py`），机器写的一律等主人批准 |
+| 元层与 RSI（`META_LAYER_RSI_ARCHITECTURE_CN_2026.md`） | **测试钉住**：阶段一的 M0–M7 全部落地 | 该文「落地状态」表，每一行都对应一个测试。总闸 `GALAXY_META_RSI` **默认 off**：是否默认打开由仓库所有者决定。`model_rsi` 阶段一不开写。没人写提案时由 GEPA 起草（`core/meta/drafting.py`），机器写的一律等主人批准；对智能体说「去练一练」跑一轮（`core/self_practice.py`） |
 | 入口分流 / 桌面三态（`core/presence_line.py`） | **实测可用** | 第 2.3 节 |
 | 参与方通用接入（非安卓设备） | **实测可用** | 注册 → 提交 → 心跳 → 断开全链真实 HTTP 通过 |
 | 设备接入平面 V1（`docs/architecture/DEVICE_ONBOARDING_PLANE_V1.md`） | **测试钉住** | `core/device_onboarding/` 共 15 个模块（taxonomy / join_paths / drivers / agent_tools / service…） |

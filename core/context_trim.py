@@ -47,6 +47,7 @@ _CORE_TOOL_MARKERS = (
     "devices__delegate",
     "devices__plan",
     "team__work",
+    "practice__self",
     "computer_use__",
 )
 

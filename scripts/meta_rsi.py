@@ -42,7 +42,36 @@ if __name__ == "__main__":  # 与后端读同一份密钥；要赶在 core 的�
 
 from core.meta import META_MODE_ENV, meta_rsi_mode  # noqa: E402
 from core.meta.artifacts import ARTIFACT_TYPES  # noqa: E402
+from core.meta.operators.harness_rsi import PROPOSAL_KIND  # noqa: E402
 from core.meta.store import ArtifactStore  # noqa: E402
+
+
+def _described(store: ArtifactStore, patch) -> dict:
+    """一个补丁说给人听的样子：写了什么、为什么、谁写的。"""
+    parents = [store.get(i) for i in patch.lineage.parents]
+    said = next((a.payload for a in parents if a is not None and a.payload.get("kind") == PROPOSAL_KIND), None)
+    if said is None:
+        value = "改动文件：" + "、".join(c["path"] for c in patch.payload["changes"])
+    elif said["value"] is None:
+        value = f"删掉 {said['component']} 的 {'.'.join(said['path'])}，用回原来的"
+    else:
+        value = said["value"] if isinstance(said["value"], str) else json.dumps(said["value"], ensure_ascii=False)
+    return {
+        "patch": patch.artifact_id,
+        "value": value,
+        "why": patch.payload["rationale"],
+        "author": patch.payload.get("author", "owner"),
+    }
+
+
+def _in_effect(store: ArtifactStore) -> List[dict]:
+    """生效了、还没撤回的，最近的在最后。"""
+    live: List[str] = []
+    for commit in store.commits():
+        live = [p for p in live if p != commit["patch_id"]]
+        if not commit["verdict_id"].startswith("revert:"):
+            live.append(commit["patch_id"])
+    return [_described(store, p) for p in map(store.get, live) if p is not None]
 
 
 def _status(store: ArtifactStore) -> int:
@@ -57,7 +86,8 @@ def _status(store: ArtifactStore) -> int:
         "store": str(store.root),
         "artifacts": counts,
         "commits": store.commits()[-10:],
-        "waiting_for_owner": [{"patch": p.artifact_id, "why": p.payload["rationale"]} for p in waiting_patches(store)],
+        "waiting_for_owner": [_described(store, p) for p in waiting_patches(store)],
+        "in_effect": _in_effect(store),
         "operators": registered_operators(),
         "recent_lessons": [a.payload for a in store.list("lesson", limit=5)],
         "meta_supply": meta_supply_status(),

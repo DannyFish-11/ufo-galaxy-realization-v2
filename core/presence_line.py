@@ -122,6 +122,22 @@ AGENT_LOOP_SOURCES: FrozenSet[str] = REMOTE_SOURCES | frozenset(
 #: 所以不在这里朗读；是在别的设备上定的，进度和要点头的事就回到那台设备。
 AGENT_AUTONOMOUS_SOURCES: FrozenSet[str] = frozenset({"schedule", "carry_on"})
 
+#: 有人当面说的（打字、说话、在自己的设备上说）。只有你说了才做的事（:mod:`core.self_practice`）认这张表，表外的一律不算。
+SPOKEN_SOURCES: FrozenSet[str] = frozenset(
+    {
+        "chat",
+        "voice",
+        "voice_wake",
+        "voice_duplex",
+        "openclawd",
+        "operator",
+        "device_voice",
+        "device_call",
+        "device_chat",
+        "android_goal_execution",
+    }
+)
+
 #: 后台自发工作的来源 —— 没有人要过它们的结果。它们给「人在等」的请求让路，不是反过来。
 #: 到点的事不在里面：那是你要的，不占「主动打扰」的额度，也不让路。
 BACKGROUND_SOURCES: FrozenSet[str] = frozenset({"ambient", "active_perception"})

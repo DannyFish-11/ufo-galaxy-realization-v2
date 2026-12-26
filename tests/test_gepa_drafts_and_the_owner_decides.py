@@ -61,6 +61,9 @@ def live(tmp_path):
     root = tmp_path / "live"
     for rel in ("config/genomes", prompt_exam.QUESTIONS_REL):
         shutil.copytree(REPO / rel, root / rel)
+    # 从人写的那份开始。照抄仓库此刻生效的不行：练出来的规矩一落进去，这些测试就会红，而它们正是那条规矩要过的验证
+    shutil.rmtree(root / "config/genomes/rsi", ignore_errors=True)
+    (root / "config/genomes/active.json").write_text('{"genome": "grounded"}\n', encoding="utf-8")
     return root
 
 
@@ -170,13 +173,19 @@ def test_rules_that_break_something_else_are_not_handed_in(store, live, sandbox)
         return ("如实" in rules) if q in HARD else not (q.startswith("09") and "如实" in rules)
 
     proposal, why = _draft(store, live, sandbox, _writer(GOOD), _take(right))
-    assert proposal == "" and "09_two_phones" in why
+    assert proposal == "" and "两台手机都有日历" in why
 
 
 def test_nothing_to_learn_when_everything_is_right(store, live, sandbox):
     write = _writer(GOOD)
     proposal, why = _draft(store, live, sandbox, write, _take(lambda q, rules: True))
     assert proposal == "" and "全对" in why and write.seen == [], "一次写规矩的模型都不用调"
+
+
+def test_it_spends_nothing_when_the_checks_could_not_run(store, live, sandbox, monkeypatch):
+    monkeypatch.setattr(drafting, "find_spec", lambda name: None if name == "pytest" else object())
+    proposal, why = _draft(store, live, sandbox, None, take=None)
+    assert proposal == "" and "requirements-dev.txt" in why
 
 
 def test_a_prompt_pinned_by_a_human_stops_it(store, live, sandbox, monkeypatch):
@@ -230,6 +239,7 @@ def test_an_unverified_patch_cannot_be_approved(store, live, sandbox):
         op, op.collect(store), store=store, verifier=_Red(), mode="on", sandbox_factory=sandbox, live_root=live
     )
     assert report.outcomes[0].outcome == "rolled_back"
+    assert report.outcomes[0].reason.startswith("相关测试没全过"), "说得出是哪一步没过"
     assert "没通过验证" in approve_patch(report.outcomes[0].patch_id, store=store, live_root=live)
 
 

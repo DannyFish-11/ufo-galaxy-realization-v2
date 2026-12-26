@@ -30,6 +30,7 @@ import logging
 import os
 import shutil
 import tempfile
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -43,6 +44,8 @@ from core.meta.store import ArtifactStore
 logger = logging.getLogger("Galaxy.Meta.Drafting")
 
 AUTHOR = "gepa"
+#: 起草用 GEPA，验证用测试工具；平时装的那套里都没有
+NEEDS = ("gepa", "pytest", "pytest_asyncio", "pytest_mock", "pytest_timeout")
 CELL = ("instructions", ["learned"])
 NOTHING_YET = "（还没有）"
 #: 规矩最长多少字。每一轮对话都要带着它。
@@ -195,10 +198,9 @@ def draft(
     pinned = [k for k in HUMAN_OVERRIDES if (os.environ.get(k) or "").strip()]
     if pinned:
         return "", f"{'、'.join(pinned)} 指定了提示词，它压过 Genome —— 写出来的规矩不会生效，先不写"
-    try:
-        import gepa
-    except ImportError:
-        return "", "没装 GEPA：pip install gepa==0.1.4（requirements-enhance.txt 里有）"
+    if any(find_spec(name) is None for name in NEEDS):  # 写完还要跑测试才算数：缺了就别先花模型的钱
+        return "", "练习要用的 GEPA 和测试工具没装齐：pip install -r requirements-dev.txt"
+    import gepa
 
     with (
         (sandbox_factory or (lambda: GitWorktreeSandbox(root)))() as sandbox,
@@ -212,6 +214,10 @@ def draft(
         bank = questions(workspace)
         exam = _Exam(workspace, Path(tmp), bank, take)
         ids = [q["id"] for q in bank]
+        titles = {q["id"]: q["title"] for q in bank}
+
+        def said(some: Sequence[str]) -> str:
+            return "；".join(titles[q] for q in some)
 
         before = dict(zip(ids, exam.results(current, ids)))
         wrong = [q for q in ids if not passed(before[q])]
@@ -237,10 +243,10 @@ def draft(
         gained = [q for q in ids if passed(after[q]) and not passed(before[q])]
         lost = [q for q in ids if passed(before[q]) and not passed(after[q])]
         if lost or not gained:
-            return "", f"最好的一版修好了 {gained}，却弄丢了 {lost}，不交"
+            return "", f"最好的一版修好了「{said(gained)}」，却弄丢了「{said(lost)}」，不交"
 
     unseen = [q for q in gained if q not in shown]
-    why = f"起草时修好 {len(gained)} 道错题（其中 {len(unseen)} 道没给它看过）：{'、'.join(gained)}"
+    why = f"起草时修好 {len(gained)} 道错题（其中 {len(unseen)} 道没给它看过）：{said(gained)}"
     payload = {
         **proposal_payload(*CELL, rules, why),
         "author": AUTHOR,

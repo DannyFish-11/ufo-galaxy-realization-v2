@@ -464,6 +464,23 @@ def _lesson(
     return store.put(lesson)
 
 
+def _what_failed(observations: Sequence[Any]) -> str:
+    """哪几步没过，说给人听。"""
+    said = []
+    for seen in observations:
+        if seen.exit_code == 0:
+            continue
+        command = " ".join(seen.command)
+        if "check_new_prompt.py" in command:
+            what = "新规矩和旧的对考，没有更好" if seen.exit_code == 1 else "新旧对考没考成"
+        elif "pytest" in command:
+            what = "相关测试没全过"
+        else:
+            what = f"{next((Path(a).name for a in seen.command if a.endswith('.py')), seen.requested)} 没过"
+        said.append(what + ("（超时）" if seen.timed_out else seen.rejection and f"（{seen.rejection}）"))
+    return "、".join(said)
+
+
 def run_cycle(
     operator: RSIOperator,
     signals: SignalBundle,
@@ -573,7 +590,7 @@ def run_cycle(
         # 5 生效或回滚。
         newly_stale: List[str] = []
         if level is not EvidenceTrustLevel.trusted:
-            outcome, reason = "rolled_back", f"裁决为 {level.value}，不生效（G7）"
+            outcome, reason = "rolled_back", f"{_what_failed(observations) or '证据不全'}（裁决为 {level.value}，G7）"
         elif mode != "on":
             outcome, reason = "shadow", "shadow 档：裁决为 trusted，但不会自己生效"
         elif proposal.author != OWNER:

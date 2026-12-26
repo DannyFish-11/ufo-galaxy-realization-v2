@@ -168,7 +168,7 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 
 `core/meta/`：一次改进 = 采集 → 提案 → 由 harness 跑验证 → 四值证据裁决 → 生效或回滚，每一步留 lineage。
 没有人写的提案时，由 GEPA 起草：在隔离副本里考一遍（`scripts/eval_device_choice.py`，设备是替身）、看错题、写规矩、再考；
-循环自己另考一场新旧对比，过了也要主人 `approve` 才生效。提案者自报的成败只记为 claimed，不算数；算子不得改验证器。总闸 `GALAXY_META_RSI=off|shadow|on`，**默认 off**，
+循环自己另考一场新旧对比，过了也要主人批准才生效。打开开关后对智能体说「去练一练」就在后台跑一轮，练完弹卡请你批准（`core/self_practice.py`）；你不说它不跑。提案者自报的成败只记为 claimed，不算数；算子不得改验证器。总闸 `GALAXY_META_RSI=off|shadow|on`，**默认 off**，
 面板「全部设置 → 自我改进」里就这一个开关。CLI：`python scripts/meta_rsi.py`。
 
 ### 10. 节点（124 个，按需启动）

@@ -1956,7 +1956,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "meta",
         "description": (
             "自我改进循环（off=不跑 / shadow=只在隔离区验证、不会自己生效 / on=跑的时候，人写的补丁通过验证就生效 · "
-            "机器自己写的一律等人批准 · 不会自己跑，每轮手动运行 scripts/meta_rsi.py run · 默认 off）"
+            "机器自己写的一律等人批准 · 不会自己跑，对智能体说「去练一练」才跑一轮 · 默认 off）"
         ),
         "options": ["off", "shadow", "on"],
     },

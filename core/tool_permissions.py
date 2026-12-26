@@ -111,6 +111,7 @@ _AGENT_WRITES = (
     "nodes__invoke",
     "schedule__set",
     "schedule__cancel",
+    "practice__self",
     "ask_human__*",
 )
 #: MCP 服务器上常见的写文件类动作。
@@ -194,6 +195,7 @@ DEFAULT_POLICIES: List[ToolPermissionPolicy] = [
     # 只读的登记为 SAFE(只查、不改任何东西);会改东西的登记为 MODERATE —— 它们各自已经有自己的门:
     # home__ 写动作过节点拨盘门(core.approval_gate),github__install 过插件准入(core.github_addon_admission),
     # engineer__apply 只推进补丁阶段、验证由 harness 跑,computer_use__run 在本机落手前过仲裁器,
+    # practice__self 只认用户当面说的,练出来的另过批准入口(core/self_practice.py),
     # nodes__invoke 按节点动作的档(core/node_action_risk.py)问人:危险与极危险总要问。
     *[
         ToolPermissionPolicy(tool_pattern=p, risk_level=ToolRiskLevel.SAFE, max_calls_per_minute=600)
