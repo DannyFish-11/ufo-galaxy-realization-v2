@@ -25,6 +25,7 @@
 | M5 模型与模态供给 | `core/agent_supply.py` · `core/meta/supply.py` · `scripts/check_agent_supply_declaration.py` | `tests/test_agent_supply.py` |
 | M6 轨迹 → 用例 + 结论保鲜 | `core/meta/operators/data_rsi.py` · `core/eval/cases.py` | `tests/test_data_rsi.py` |
 | M7 Curriculum | `core/meta/curriculum.py` | `tests/test_curriculum.py` |
+| 提案由 GEPA 起草，主人批准才生效 | `core/meta/drafting.py` · `core/eval/prompt_exam.py` · `scripts/check_new_prompt.py` | `tests/test_gepa_drafts_and_the_owner_decides.py` |
 
 ---
 
@@ -572,7 +573,7 @@ ManifestStageController 负责显现台阶段
 ### PR-M2 · Loop Kernel 骨架（只有骨架，零算子）
 
 - 新包 `core/meta/`：`kernel.py`（Signal/Proposal/Verdict/Commit + 调度）、`registry.py`
-- `GALAXY_META_RSI` = `off`（默认）| `shadow` | `on`
+- `GALAXY_META_RSI` = `off`（默认）| `shadow` | `on`（机器自己写的补丁任何一档都要主人批准）
 - CI 守卫：`core/meta/` 不得被 `openclawd.py` / `command_router.py` import（R2.x 对照）
 - **验收**：单测覆盖四段 + 回滚；默认 off 时全系统行为逐位不变
 

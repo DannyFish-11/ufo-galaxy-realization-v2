@@ -42,7 +42,7 @@ META_SUPPLY_IS_ISOLATED: str = (
 #: RSI API 槽位：只记意图，不落实现（R6.1）。``None`` 表示形状未定、不猜。
 RSI_API_SLOT: Dict[str, Any] = {
     "status": "reserved",
-    "consumer": "core.meta 算子的提案调用",
+    "consumer": "core.meta.drafting（GEPA 写规矩时调的模型；--writer 可以点名）",
     "attach_to": "core.meta.supply.meta_llm_router（不是 get_unified_llm_router）",
     "config_entry": "core/routes/user_providers.py",
     "when_unconfigured": "skip",

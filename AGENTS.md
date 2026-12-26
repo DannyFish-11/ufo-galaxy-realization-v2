@@ -227,6 +227,9 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
   （内容寻址、lineage 一等）。`GALAXY_META_RSI=off|shadow|on`，默认 off。CLI：`scripts/meta_rsi.py`
 - 面板「全部设置 → 自我改进」只列 `GALAXY_META_RSI` 这一个总闸。同组其余键（Agent 供给、Genome、验证超时）
   默认即生效，登记在 `core/routes/config.py::PANEL_HIDDEN_KEYS`：能存能读，只是不列给面板
+- `core/meta/drafting.py` - 没人写提案时由 GEPA 起草，只写 Genome 的 `instructions.learned` 一格（人写的几格不碰）；考试在
+  `core/eval/prompt_exam.py`（隔离副本 + 子进程 + 替身设备），Kernel 另跑 `scripts/check_new_prompt.py` 新旧对考。
+  机器写的（`PatchProposal.author != "owner"`）任何档位都不自动生效，要 `scripts/meta_rsi.py approve <补丁> --yes`
 - 三个算子各一个可写面：`data_rsi` → `config/eval_cases/`；`harness_rsi` → `config/genomes/`；
   `model_rsi` 阶段一不开写。算子**不得改验证器**（scripts/、tests/、scorer、证据模型 —— G6）
 - `core/meta/curriculum.py` - 横轴：下一轮跑哪个算子（调度统计，不是裁决），每次选择可审计

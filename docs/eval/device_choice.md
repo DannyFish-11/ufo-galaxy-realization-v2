@@ -10,6 +10,7 @@
 python scripts/eval_device_choice.py --model <模型> [--provider <服务商>]
 ```
 
+- 发给模型的消息和真的一轮对话同一处拼（`core/agent/turn.py`），此刻生效的提示词就在里面；`--model auto` 考平时用的那个模型。
 - 跑的是真的推理循环（`OpenClawd._react_loop`）加真的工具执行：设备工具、设备边界（`core/device_boundaries.py`）、规范派发链。
 - 设备是按剧本回话的替身，人对提问的回答也按剧本；只有模型是真的。
 - 用例在 `config/eval_cases/devices/*.jsonl`，第一批是设计文档里的 12 个场景。手表、手机的自述取自安卓仓 Kotlin 构造器真拼出来的那几份。

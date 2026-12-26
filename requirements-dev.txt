@@ -67,3 +67,7 @@ webrtcvad-wheels>=2.0.14 ; platform_system != "Emscripten"
 # 通话,不静默假装接通)。test_voice_call_bridge_real_webrtc 里另有一条守卫,确保这个
 # 依赖被拿掉时测试是**红**的而不是静默跳过。
 aiortc>=1.9.0 ; platform_system != "Emscripten"
+
+# gepa —— 自我改进循环里写提案的那一步(core/meta/drafting.py),生产可选。tests/test_gepa_drafts_and_the_owner_decides.py
+# 跑的是真的 GEPA;缺了就是红的,不静默跳过。
+gepa==0.1.4

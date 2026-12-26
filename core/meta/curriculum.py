@@ -39,7 +39,7 @@ from core.meta.store import ArtifactStore
 
 #: 阶段一可写的算子（model_rsi 不开写，不进横轴）。
 HORIZONTAL_ARMS: Tuple[str, ...] = ("data_rsi", "harness_rsi")
-_TRUSTED_OUTCOMES = ("committed", "shadow")
+_TRUSTED_OUTCOMES = ("committed", "shadow", "awaiting_owner")
 _CHEAP_LEVELS = ("L0", "L1")
 
 

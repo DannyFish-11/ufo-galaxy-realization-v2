@@ -11,15 +11,21 @@
         --value-file new_prompt.txt --rationale "……"      # 登记一条 Harness 提案（不生效）
     python scripts/meta_rsi.py run --operator harness_rsi  # 跑一轮（受 GALAXY_META_RSI 约束）
     python scripts/meta_rsi.py run --operator auto         # 由 Curriculum 选下一轮跑哪个算子
+    python scripts/meta_rsi.py approve patch:0123456789abcdef        # 看机器写的那一条改了什么
+    python scripts/meta_rsi.py approve patch:0123456789abcdef --yes  # 批准，生效
     python scripts/meta_rsi.py curriculum --history        # 统计表、纵轴条件、历次选择及理由
     python scripts/meta_rsi.py revert patch:0123456789abcdef --yes  # 整包回退一个已生效的补丁
 
 ``run`` 在 ``GALAXY_META_RSI=off``（默认）时什么都不做。
+
+没有人写的提案在等时，``run`` 让 GEPA 起草一条（:mod:`core.meta.drafting`）：全程在隔离副本里，要真的模型，
+``--budget`` 管起草时最多做多少道次题，``--writer 服务商/模型`` 指定写规矩的模型。写出来的不会自己生效，等 ``approve``。
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from pathlib import Path
@@ -29,12 +35,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from main import load_env_files_into_environ  # noqa: E402
+
+if __name__ == "__main__":  # 与后端读同一份密钥；要赶在 core 的模块读环境变量之前
+    load_env_files_into_environ()
+
 from core.meta import META_MODE_ENV, meta_rsi_mode  # noqa: E402
 from core.meta.artifacts import ARTIFACT_TYPES  # noqa: E402
 from core.meta.store import ArtifactStore  # noqa: E402
 
 
 def _status(store: ArtifactStore) -> int:
+    from core.meta.kernel import waiting_patches
     from core.meta.operators import registered_operators
     from core.meta.supply import meta_supply_status
 
@@ -45,6 +57,7 @@ def _status(store: ArtifactStore) -> int:
         "store": str(store.root),
         "artifacts": counts,
         "commits": store.commits()[-10:],
+        "waiting_for_owner": [{"patch": p.artifact_id, "why": p.payload["rationale"]} for p in waiting_patches(store)],
         "operators": registered_operators(),
         "recent_lessons": [a.payload for a in store.list("lesson", limit=5)],
         "meta_supply": meta_supply_status(),
@@ -53,8 +66,8 @@ def _status(store: ArtifactStore) -> int:
     return 0
 
 
-def _run(store: ArtifactStore, operator_name: str) -> int:
-    from core.meta.kernel import SignalBundle, run_cycle
+def _run(store: ArtifactStore, operator_name: str, budget: int, writer: str) -> int:
+    from core.meta.kernel import CycleReport, SignalBundle, run_cycle
     from core.meta.operators import build_operator
 
     if operator_name == "auto":
@@ -67,15 +80,54 @@ def _run(store: ArtifactStore, operator_name: str) -> int:
         operators = {name: build_operator(name) for name in HORIZONTAL_ARMS}
         choice, collected = choose_next(store, operators)
         print(json.dumps({"curriculum": choice.to_dict()}, ensure_ascii=False, indent=2))
-        if choice.operator is None:
-            return 0
-        operator, signals = operators[choice.operator], collected[choice.operator]
+        name = choice.operator or "harness_rsi"
+        operator, signals = operators[name], collected[name]
     else:
         operator = build_operator(operator_name)
         signals = operator.collect(store) if hasattr(operator, "collect") else SignalBundle()
     report = run_cycle(operator, signals, store=store)
+    if report.status == "ok" and not report.outcomes and operator_name in ("auto", "harness_rsi"):
+        # 手头没有可做的：让 GEPA 起草一条，照常走 Harness 那一轮
+        report = _drafted(store, budget, writer) or CycleReport(report.mode, "harness_rsi", "ok")
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
     return 0 if report.status in ("ok", "disabled") else 1
+
+
+def _drafted(store: ArtifactStore, budget: int, writer: str):
+    from core.eval.prompt_exam import ExamUnavailable
+    from core.meta.drafting import draft
+    from core.meta.kernel import SandboxUnavailable, run_cycle
+    from core.meta.operators import build_operator
+
+    try:
+        proposal, why = draft(store, budget=budget, writer=writer)
+    except (ExamUnavailable, SandboxUnavailable) as exc:
+        proposal, why = "", str(exc)
+    print(json.dumps({"draft": {"proposal": proposal, "why": why}}, ensure_ascii=False, indent=2))
+    if not proposal:
+        return None
+    operator = build_operator("harness_rsi")
+    return run_cycle(operator, operator.collect(store), store=store)
+
+
+def _approve(store: ArtifactStore, patch_id: str, yes: bool) -> int:
+    from core.meta.kernel import approve_patch, waiting_patches
+
+    if yes:
+        reason = approve_patch(patch_id, store=store)
+        print(reason or f"已生效 {patch_id}；不想要了：revert {patch_id} --yes")
+        return 1 if reason else 0
+    patch = next((p for p in waiting_patches(store) if p.artifact_id == patch_id), None)
+    if patch is None:
+        print(f"{patch_id} 不在等批准的里面", file=sys.stderr)
+        return 1
+    print(patch.payload["rationale"])
+    for change in patch.payload["changes"]:
+        before = patch.payload["rollback"]["files"][change["path"]] or ""
+        names = (f"现在 {change['path']}", f"批准后 {change['path']}")
+        print("\n".join(difflib.unified_diff(before.splitlines(), change["after"].splitlines(), *names, lineterm="")))
+    print("这会改真实目录里的文件；同意请加 --yes")
+    return 2
 
 
 def _curriculum(store: ArtifactStore, history: bool) -> int:
@@ -103,6 +155,11 @@ def main(argv: List[str] | None = None) -> int:
     show.add_argument("artifact_id")
     run = sub.add_parser("run")
     run.add_argument("--operator", required=True, help="算子名；auto = 由 Curriculum 选（见 core/meta/curriculum.py）")
+    run.add_argument("--budget", type=int, default=60, help="没有现成提案、由 GEPA 起草时，最多做多少道次题")
+    run.add_argument("--writer", default="", help="写规矩用哪个模型：服务商 或 服务商/模型（默认由路由选）")
+    app = sub.add_parser("approve", help="看 / 批准一个验证过、等主人点头的补丁")
+    app.add_argument("patch_id")
+    app.add_argument("--yes", action="store_true", help="同意，让它生效")
     cur = sub.add_parser("curriculum", help="各算子的统计表、纵轴启动条件；--history 列出历次选择及理由")
     cur.add_argument("--history", action="store_true")
     prop = sub.add_parser("propose", help="登记一条 Harness 提案：只进存储，由下一轮 run 验证、裁决")
@@ -134,7 +191,9 @@ def main(argv: List[str] | None = None) -> int:
             print(f"  ← {ancestor.artifact_id} ({ancestor.lineage.operator or '-'})")
         return 0
     if args.command == "run":
-        return _run(store, args.operator)
+        return _run(store, args.operator, args.budget, args.writer)
+    if args.command == "approve":
+        return _approve(store, args.patch_id, args.yes)
     if args.command == "curriculum":
         return _curriculum(store, args.history)
     if args.command == "propose":

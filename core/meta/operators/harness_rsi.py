@@ -7,8 +7,8 @@
 ==============
 算子读的是 lesson 型 artifact 里 ``kind == "harness_proposal"`` 的那些：一条带前置条件的
 操作性假设，「把 instructions 的某个字段换成这个值，会更好」。提案可以由人
-（``scripts/meta_rsi.py propose``）或由元层自己的供给通道（设计规格 §04H）写进存储；算子
-不关心来源，只关心它是不是一条合法的、还没被消费过的提案。
+（``scripts/meta_rsi.py propose``）写，也可以由 GEPA 写（:mod:`core.meta.drafting`）；算子一视同仁，只把作者
+照实带上 —— 机器写的要多考一场、还要主人批准，那是 Kernel 的事。
 
 它写什么
 ========
@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.genome import ACTIVE_POINTER, DEFAULT_GENOME, GENOME_SCHEMA_VERSION, GenomeError, load_genome, merge_overrides
 from core.meta.artifacts import Artifact
-from core.meta.kernel import REPO_ROOT, FileChange, PatchProposal, SignalBundle
+from core.meta.kernel import OWNER, REPO_ROOT, FileChange, PatchProposal, SignalBundle
 from core.meta.store import ArtifactStore
 
 PROPOSAL_KIND = "harness_proposal"
@@ -151,7 +151,8 @@ class HarnessRSIOperator:
         )
         slot = f"{self.evolved}:{component}." + ".".join(path)
         rationale = str(payload.get("hypothesis") or "")
-        return PatchProposal("harness", slot, changes, rationale, parents=(lesson.artifact_id,)), ""
+        author = str(payload.get("author") or OWNER)
+        return PatchProposal("harness", slot, changes, rationale, parents=(lesson.artifact_id,), author=author), ""
 
     def propose(self, signals: SignalBundle) -> List[PatchProposal]:
         proposals: List[PatchProposal] = []

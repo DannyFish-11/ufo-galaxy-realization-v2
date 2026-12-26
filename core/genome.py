@@ -59,7 +59,7 @@ READ_ONLY_COMPONENTS: Tuple[str, ...] = ("model",)
 COMPONENT_CONTRACTS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "instructions": {
         "required": ("system_prompt",),
-        "non_empty": ("system_prompt", "agent_templates.*", "grounding"),
+        "non_empty": ("system_prompt", "agent_templates.*", "grounding", "learned"),
     },
     "model": {"required": ("routing_policy",), "non_empty": ("routing_policy",)},
 }
@@ -300,14 +300,16 @@ BUILTIN_SYSTEM_PROMPT = (
 )
 
 
-def _grounded(prompt: str, genome: Optional[Genome]) -> str:
-    """Genome 的 ``instructions.grounding``（有据回答的几条规矩，``config/genomes/grounded/``）接在提示词后面。
+def _with_rules(prompt: str, genome: Optional[Genome], *cells: str) -> str:
+    """把 Genome 里的规矩接在提示词后面。默认 Genome 没有这些格，出来的提示词与原先逐字节相同（G9）。
 
-    一份规矩、两处提示词（对着人说话的那一份 / Agent 模板）共用 —— 不各抄一份。
-    默认 Genome 没有这一格，出来的提示词与原先逐字节相同（G9）。
+    * ``grounding`` —— 有据回答的几条规矩（``config/genomes/grounded/``），人定的；对着人说话的提示词与 Agent 模板共用。
+    * ``learned``   —— 元层自己从做错的事里总结的（:mod:`core.meta.drafting`），单独一格：人写的那几格它不碰，
+      写 ``null`` 就整格撤掉。只接在对着人说话的提示词上 —— 它只在那条路上考过。
     """
-    value = genome.component("instructions").get("grounding") if genome else None
-    return f"{prompt}\n\n{value.strip()}" if isinstance(value, str) and value.strip() else prompt
+    rules = genome.component("instructions") if genome else {}
+    texts = [rules.get(c) for c in cells]
+    return "\n\n".join([prompt, *(t.strip() for t in texts if isinstance(t, str) and t.strip())])
 
 
 def system_prompt(builtin: str = BUILTIN_SYSTEM_PROMPT, *, explicit: Optional[str] = None) -> str:
@@ -322,7 +324,7 @@ def system_prompt(builtin: str = BUILTIN_SYSTEM_PROMPT, *, explicit: Optional[st
         return env_value
     genome = active_genome()
     value = genome.component("instructions").get("system_prompt") if genome else None
-    return _grounded(value if isinstance(value, str) and value.strip() else builtin, genome)
+    return _with_rules(value if isinstance(value, str) and value.strip() else builtin, genome, "grounding", "learned")
 
 
 def agent_template_prompt(template_name: str, builtin: str) -> str:
@@ -330,7 +332,7 @@ def agent_template_prompt(template_name: str, builtin: str) -> str:
     genome = active_genome()
     templates = genome.component("instructions").get("agent_templates") if genome else None
     value = templates.get(template_name) if isinstance(templates, dict) else None
-    return _grounded(value if isinstance(value, str) and value.strip() else builtin, genome)
+    return _with_rules(value if isinstance(value, str) and value.strip() else builtin, genome, "grounding")
 
 
 __all__ = [

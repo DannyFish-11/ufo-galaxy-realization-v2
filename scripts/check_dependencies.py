@@ -47,6 +47,7 @@ OPTIONAL_DEPS = {
     "paramiko": "paramiko",
     "paho.mqtt.client": "paho-mqtt",
     "edge_tts": "edge-tts",
+    "gepa": "gepa",
     "PIL": "Pillow",
     "cv2": "opencv-python",
     "pandas": "pandas",

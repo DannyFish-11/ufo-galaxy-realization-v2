@@ -12,6 +12,7 @@
     3 验证  → score                 （验证器；在隔离工作区里跑，提案者写不了）
     4 裁决  → verdict               （权威边界；四值 EvidenceTrustLevel，不是分数） ← 唯一的那一刀
     5 生效或回滚 → lesson            （只有 trusted 且档位为 on 才落到真实目录；lesson 回流）
+                                    机器自己写的补丁停在这里，等主人批准（:func:`approve_patch`）
 
 算子之间的区别只在**写什么**，不在怎么跑、怎么验、怎么审计。
 
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -49,7 +51,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
-from core.execution_evidence_model import EvidenceTrustLevel, classify_execution_evidence
+from core.execution_evidence_model import EvidenceTrustLevel, ExecutionEvidenceState, classify_execution_evidence
 from core.meta import meta_rsi_mode
 from core.meta.artifacts import Artifact, create_artifact
 from core.meta.store import ArtifactStore
@@ -84,6 +86,7 @@ VERIFIER_SURFACES: Tuple[str, ...] = (
     ".github/",
     "core/eval/scorer.py",
     "core/eval/runner.py",
+    "core/eval/prompt_exam.py",
     "core/execution_evidence_model.py",
     "core/engineering_verification.py",
     "core/verification_ladder.py",
@@ -94,6 +97,11 @@ VERIFIER_SURFACES: Tuple[str, ...] = (
 
 #: 验证默认跑到阶梯的哪一档（见 core.verification_ladder）。
 DEFAULT_VERIFY_LEVEL = "L1"
+
+#: 人写的提案（:attr:`PatchProposal.author`）。
+OWNER = "owner"
+#: 新旧对考最多等多久（秒）：每道题两版各考几遍，都是真模型。
+EXAM_TIMEOUT_S = 3600.0
 
 
 # ---------------------------------------------------------------------------
@@ -128,12 +136,15 @@ class PatchProposal:
     rationale: str
     parents: Tuple[str, ...] = ()
     verify_level: str = DEFAULT_VERIFY_LEVEL
+    #: 谁写的。``owner`` = 人；别的 = 机器自己写的：要多考一场新旧对比，而且裁决过了也得主人点头才生效。
+    author: str = OWNER
 
     def payload(self) -> Dict[str, Any]:
         return {
             "scope": self.scope,
             "slot": self.slot,
             "rationale": self.rationale,
+            "author": self.author,
             "verify_level": self.verify_level,
             "changes": [c.to_dict() for c in self.changes],
             "rollback": {"kind": "restore_files", "files": {c.path: c.before for c in self.changes}},
@@ -286,15 +297,18 @@ class GitWorktreeSandbox:
         self.path = None
 
 
+def _read(root: Path, path: str) -> Optional[str]:
+    target = root / _normalize(path)
+    return target.read_text(encoding="utf-8") if target.is_file() else None
+
+
 def apply_changes(root: Path, changes: Sequence[FileChange]) -> str:
     """把改动落到 *root* 下；落之前核对每个文件当前内容等于 ``before``。
 
     核对不过返回原因、且一个文件都不写 —— 补丁是基于旧内容算的，照写就是覆盖别人的改动。
     """
     for change in changes:
-        target = root / _normalize(change.path)
-        current = target.read_text(encoding="utf-8") if target.is_file() else None
-        if current != change.before:
+        if _read(root, change.path) != change.before:
             return f"{change.path} 的当前内容与补丁记录的改动前内容不一致 —— 补丁已过期"
     for change in changes:
         target = root / _normalize(change.path)
@@ -313,17 +327,37 @@ def apply_changes(root: Path, changes: Sequence[FileChange]) -> str:
 
 
 class LadderVerifier:
-    """默认验证器：在隔离工作区里按改动路径跑验证阶梯的某一档。只产出观测。"""
+    """默认验证器：在隔离工作区里按改动路径跑验证阶梯的某一档。只产出观测。
+
+    机器写的提案再加一场：测试只说明「没改坏」，说明不了「更好」，所以拿改动前后两版提示词对考
+    （``scripts/check_new_prompt.py``）。前面已经红了就不考 —— 考一场要花真模型的钱。
+    """
 
     def run(self, proposal: PatchProposal, workspace: Path) -> List[Any]:
-        from core.engineering_verification import verify
+        from core.engineering_verification import observation_to_evidence, run_verification, verify
+        from core.user_providers import STORE_FILE
 
-        return verify(
+        proposal_id = f"meta-{uuid.uuid4().hex[:12]}"
+        observations = verify(
             f"ladder:{proposal.verify_level}",
             target_files=[c.path for c in proposal.changes],
-            proposal_id=f"meta-{uuid.uuid4().hex[:12]}",
+            proposal_id=proposal_id,
             cwd=workspace,
         )
+        if proposal.author == OWNER or any(
+            observation_to_evidence(o)[0] is not ExecutionEvidenceState.locally_executed for o in observations
+        ):
+            return observations
+        with tempfile.TemporaryDirectory(prefix="galaxy-meta-before-", ignore_cleanup_errors=True) as tmp:
+            before = Path(tmp) / "config" / "genomes"
+            shutil.copytree(workspace / "config" / "genomes", before)
+            apply_changes(Path(tmp), [FileChange(c.path, c.after, c.before) for c in proposal.changes])
+            providers = Path(tmp) / STORE_FILE.name  # 清单抄一份带进去：隔离副本里没有用户的数据目录
+            if STORE_FILE.is_file():
+                shutil.copyfile(STORE_FILE, providers)
+            exam = ("python", "scripts/check_new_prompt.py", "--against", str(before), "--providers", str(providers))
+            timeout = max(EXAM_TIMEOUT_S, float(os.environ.get("GALAXY_ENGINEERING_VERIFY_TIMEOUT_S") or 0))
+            return [*observations, run_verification(exam, proposal_id=proposal_id, timeout_s=timeout, cwd=workspace)]
 
 
 class EvidenceAuthority:
@@ -541,7 +575,9 @@ def run_cycle(
         if level is not EvidenceTrustLevel.trusted:
             outcome, reason = "rolled_back", f"裁决为 {level.value}，不生效（G7）"
         elif mode != "on":
-            outcome, reason = "shadow", "shadow 档：裁决为 trusted，但永不生效"
+            outcome, reason = "shadow", "shadow 档：裁决为 trusted，但不会自己生效"
+        elif proposal.author != OWNER:
+            outcome, reason = "awaiting_owner", f"裁决为 trusted；这是 {proposal.author} 写的，等主人批准"
         else:
             stale_before = set(stale_claims()) if stale_claims else set()
             live_reason = apply_changes(live_root, proposal.changes)
@@ -557,6 +593,33 @@ def run_cycle(
         report.outcomes.append(PatchOutcome(patch_id, outcome, reason, score_id, verdict_id, lesson_id, level.value))
         logger.info("元层循环 | operator=%s patch=%s level=%s outcome=%s", name, patch_id, level.value, outcome)
     return report
+
+
+def waiting_patches(store: ArtifactStore, *, live_root: Path = REPO_ROOT) -> List[Artifact]:
+    """验证过了、还没生效、现在也还能落的补丁：等主人看一眼的就是这些。"""
+    settled = {c["patch_id"] for c in store.commits()}
+    trusted = {v.lineage.parents[0] for v in store.list("verdict") if v.payload["level"] == "trusted"}
+    return [
+        p
+        for p in store.list("patch")
+        if p.artifact_id in trusted - settled
+        and all(_read(live_root, c["path"]) == p.payload["rollback"]["files"][c["path"]] for c in p.payload["changes"])
+    ]
+
+
+def approve_patch(patch_id: str, *, store: Optional[ArtifactStore] = None, live_root: Path = REPO_ROOT) -> str:
+    """主人点头：让一个已经验证过的补丁生效。返回原因，成功返回空串。没有 trusted 裁决的批不了（G7）。"""
+    store = store or ArtifactStore()
+    patch = next((p for p in waiting_patches(store, live_root=live_root) if p.artifact_id == patch_id), None)
+    if patch is None:
+        return f"{patch_id} 批不了：没有这个补丁、没通过验证、已经处理过，或者它要改的内容后来又变了"
+    before = patch.payload["rollback"]["files"]
+    changes = [FileChange(c["path"], before[c["path"]], c["after"]) for c in patch.payload["changes"]]
+    reason = apply_changes(live_root, changes)
+    if not reason:
+        verdict = next(v for v in store.list("verdict") if v.lineage.parents[0] == patch_id)
+        store.record_commit(patch.payload["scope"], patch_id, verdict.artifact_id, _now())
+    return reason
 
 
 def revert_patch(patch_id: str, *, store: Optional[ArtifactStore] = None, live_root: Path = REPO_ROOT) -> str:
@@ -594,8 +657,10 @@ __all__ = [
     "SandboxUnavailable",
     "SignalBundle",
     "apply_changes",
+    "approve_patch",
     "freshness_violation",
     "revert_patch",
     "run_cycle",
+    "waiting_patches",
     "write_surface_violation",
 ]

@@ -62,6 +62,7 @@ import json
 import logging
 import os
 import shlex
+import site
 import subprocess
 import sys
 import time
@@ -256,6 +257,14 @@ def normalize_verification_command(
 # ---------------------------------------------------------------------------
 
 
+def isolated_env(home: Path) -> Dict[str, str]:
+    """隔离副本里跑的子进程用的环境：家目录换成 *home*，智能体记在 ``~/.galaxy`` 里的偏好、反馈才不会被它写花。"""
+    home.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    env.setdefault("PYTHONUSERBASE", site.getuserbase())  # ``pip install --user`` 装的包仍要找得到
+    return env
+
+
 def _timeout_s(explicit: Optional[float]) -> float:
     if explicit is not None and explicit > 0:
         return float(explicit)
@@ -321,7 +330,9 @@ def run_verification(
             started_at=started,
         )
 
+    env = None
     if cwd is not None and Path(cwd).resolve() != REPO_ROOT:
+        env = isolated_env(Path(cwd).resolve().parent / "home")
         # 在隔离工作区里跑：守卫脚本的绝对路径换成工作区里的那一份，否则验的是活树而不是补丁。
         root, sandbox = str(REPO_ROOT), str(Path(cwd).resolve())
         argv = tuple(sandbox + a[len(root) :] if a.startswith(root + os.sep) else a for a in argv)
@@ -335,6 +346,7 @@ def run_verification(
         proc = subprocess.run(  # noqa: S603 — argv 来自白名单，无 shell
             list(argv),
             cwd=str(cwd or REPO_ROOT),
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -568,6 +580,7 @@ __all__ = [
     "VerificationObservation",
     "assess_relevance",
     "evidence_for",
+    "isolated_env",
     "normalize_verification_command",
     "observation_to_evidence",
     "run_verification",

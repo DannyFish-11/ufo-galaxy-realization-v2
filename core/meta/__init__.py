@@ -16,8 +16,8 @@
 ``GALAXY_META_RSI = off | shadow | on``，默认 ``off``：
 
 * ``off``    —— Kernel 拒绝运行。系统行为与未引入元层时逐位一致（G12）。
-* ``shadow`` —— 完整跑循环、落全部 artifact，但**永不生效**：补丁只在隔离工作区里验证。
-* ``on``     —— 只有拿到 ``trusted`` 裁决的补丁才落到真实目录。
+* ``shadow`` —— 完整跑循环、落全部 artifact，但**不会自己生效**：补丁只在隔离工作区里验证。
+* ``on``     —— 人写的补丁拿到 ``trusted`` 裁决就落到真实目录；机器自己写的仍要主人批准。
 """
 
 from __future__ import annotations

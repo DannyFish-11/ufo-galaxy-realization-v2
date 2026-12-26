@@ -147,6 +147,11 @@ _EXEMPT_MODULES = (
 #: 逐名豁免。**先想想能不能用结构判据**(见 :func:`_is_singleton_reset`)——
 #: 逐名清单只会越来越长,而且没人敢删。
 _EXEMPT_NAMES: Dict[str, str] = {
+    "make_reflective_dataset": (
+        "**调用方是 gepa 库,不在本仓库里**。core/meta/drafting.py 的 _Exam 是交给 gepa.optimize() 的适配器,"
+        "GEPA 每次要写新规矩之前调它,拿「哪些题做错、错在哪」。名字由 GEPA 的 GEPAAdapter 协议定死。"
+        "tests/test_gepa_drafts_and_the_owner_decides.py 用真的 GEPA 跑,断言写规矩的模型收到的就是它给的错题。"
+    ),
     "validate_host_public_key": (
         "**调用方是 asyncssh,不在本仓库里**。core/ssh_host_keys.py 里这个方法是 "
         "asyncssh.SSHClient 的钩子:握手拿到对方主机公钥时由 asyncssh 自己调,"
