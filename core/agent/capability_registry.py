@@ -330,8 +330,7 @@ class CapabilityRegistry:
 
     # ── PR-C04: AssimilationLayer projection helper ────────────────────────
 
-    @staticmethod
-    def _assimilate_to_capability_layer(item: CapabilityItem) -> None:
+    def _assimilate_to_capability_layer(self, item: CapabilityItem) -> None:
         """Project a registered CapabilityItem into the CapabilityAssimilationLayer.
 
         This is a best-effort, fire-and-forget projection.  Failure is logged at

@@ -118,3 +118,22 @@ def test_an_offline_device_offers_nothing_until_it_is_back(table):
     assert table.list_tools() == []
     devices.update_device_status("p1", UnifiedDeviceStatus.ONLINE)
     assert len(table.list_tools()) == 1
+
+
+def test_what_the_phone_reports_later_also_reaches_routing(table):
+    from core.capability_network_runtime_policy import query_routable_executors
+    from core.unified.models import UnifiedDeviceStatus
+    from galaxy_gateway.android.handlers.capability_report import _sync_supported_actions_to_capability_authority
+
+    def who(need):
+        return [e.node_id for e in query_routable_executors([need])]
+
+    devices = get_unified_device_manager()
+    devices.register_device(_phone(capabilities=["camera"], status=UnifiedDeviceStatus.ONLINE))
+    _sync_supported_actions_to_capability_authority(
+        device_id="p1", supported_actions=["tap", "message_me"], capability_schemas=[], version="1.0"
+    )
+    for need in ("camera", "tap", "message_me"):
+        assert "p1" in who(need), need
+    devices.update_device_status("p1", UnifiedDeviceStatus.OFFLINE)
+    assert "p1" not in who("tap")

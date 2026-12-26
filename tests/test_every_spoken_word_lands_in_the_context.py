@@ -33,7 +33,7 @@ class _FakeSessions:
     def get_primary_session_id(self):
         return self.primary
 
-    def get_or_create_session_sync(self, owner, device_id):
+    def get_or_create_session_sync(self, owner, device_id, *, usable=None):
         self.create_calls.append((owner, device_id))
         return types.SimpleNamespace(id=self.created)
 

@@ -169,3 +169,23 @@ def test_ambient_work_and_the_panel_read_the_same_selector(sm):
 
     assert "get_primary_session_id" in inspect.getsource(ambient_attention_loop)
     assert sm.get_primary_session_id() == mainline_session_id()
+
+
+def test_when_only_a_side_thread_exists_the_phone_opens_a_real_conversation(sm):
+    """主人名下最近那条是旁支(设备自己另起的、自发工作的)时,不能接着用它 —— 那里的话哪扇窗口都看不见。"""
+    for sid, device in (("phone-made-this-up", "phone-1"), ("ambient-1", "")):
+        asyncio.run(sm.ensure_session(sid, user_id=DEFAULT_MAINLINE_OWNER, device_id=device))
+        assert mainline_session_id() == ""
+    opened = window_conversation_id()
+    assert opened not in ("phone-made-this-up", "ambient-1")
+    _say(sm, opened, "帮我订车", "phone-1")
+    assert mainline_session_id() == opened and window_conversation_id() == opened
+
+
+def test_a_phones_offline_talk_is_adopted_into_a_conversation_every_window_sees(sm):
+    from core.routes.sessions import reconcile_session_to_canonical
+
+    asyncio.run(sm.ensure_session("local-9", user_id="session::local-9", device_id="phone-1"))
+    _say(sm, "local-9", "离线时说的", "phone-1")
+    asyncio.run(reconcile_session_to_canonical(local_session_id="local-9", device_id="phone-1", session_manager=sm))
+    assert "离线时说的" in _texts(sm, mainline_session_id())

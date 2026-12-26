@@ -35,6 +35,13 @@ def clean_env(monkeypatch):
         "OPENROUTER_API_KEY",
     ):
         monkeypatch.delenv(k, raising=False)
+    # 配置在建起来那一刻会把环境变量抄一份:上一个测试设的密钥会留在那份里,所以每次重读
+    from core.unified_config import config
+
+    config.reload()
+    yield
+    monkeypatch.undo()
+    config.reload()
 
 
 class TestOneGoogleKeyWorksForBothLanes:

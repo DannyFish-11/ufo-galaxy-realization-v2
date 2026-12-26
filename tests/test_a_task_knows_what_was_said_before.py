@@ -67,7 +67,9 @@ def _seen(router):
     return json.dumps(router.asked[0], ensure_ascii=False)
 
 
-def test_a_single_agent_sees_the_earlier_turns_and_no_second_copy_of_the_tools(session):
+def test_a_single_agent_sees_the_earlier_turns_and_no_second_copy_of_the_tools(session, monkeypatch):
+    # 智能体工厂整个进程只有一个,一直用头一次拿到的那个 router:这里要的是自己这个
+    monkeypatch.setattr("core.agent_factory._factory_instance", None)
     router = _Router()
     result = asyncio.run(ExecutionPlanner(llm_router=router)._run_single_agent(_plan(session), [], []))
     seen = _seen(router)

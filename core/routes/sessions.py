@@ -127,7 +127,7 @@ async def reconcile_session_to_canonical(
     # 1. 目标主线
     target = sm.resolve_session_alias(canonical_session_id) if canonical_session_id else ""
     if not target and owner == DEFAULT_MAINLINE_OWNER:
-        target = mainline_session_id()
+        target = mainline_session_id(create=True)
     if not target:
         target = sm.get_or_create_session_sync(owner, device_id or "").conversation_session_id
     canonical = sm.resolve_session_alias(target)

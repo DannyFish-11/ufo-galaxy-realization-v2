@@ -144,8 +144,9 @@ class TestCanonicalPathAlignment:
             "core.android_device_state_store must be importable — " "it is the V2-side Android state truth path."
         )
         # The ecosystem summary should never fabricate device data.
-        from core.android_device_state_store import get_device_ecosystem_summary
+        from core.android_device_state_store import get_device_ecosystem_summary, reset_android_device_state_store
 
+        reset_android_device_state_store()  # 「全新环境」:同一进程里前面的测试可能登记过手机
         summary = get_device_ecosystem_summary()
         assert isinstance(summary, dict)
         # In a fresh environment, there must be no fabricated devices.

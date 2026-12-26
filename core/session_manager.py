@@ -35,7 +35,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core.atomic_json import atomic_write_json
 from core.data_paths import data_path_or_legacy
@@ -334,7 +334,7 @@ class SessionManager:
         return found
 
     def _create_session_locked(self, user_id: str, device_id: str = "") -> Session:
-        """create_session 的持锁内核——调用方必须已持有 self._lock。
+        """create_session 的持锁内核——调用方必须已持有 self._lock(同步版持的是 _evidence_lock)。
 
         asyncio.Lock 不可重入:get_or_create_session 持锁期间再 await
         create_session() 拿同一把锁会【死锁】(真机表现:首次会话创建的
@@ -461,29 +461,21 @@ class SessionManager:
             self._persist_state()
             return session
 
-    def get_or_create_session_sync(self, user_id: str, device_id: str = "") -> Session:
-        """get_or_create_session 的同步版本（语义一致）。"""
+    def get_or_create_session_sync(
+        self, user_id: str, device_id: str = "", *, usable: Optional[Callable[[str, Session], bool]] = None
+    ) -> Session:
+        """get_or_create_session 的同步版本（语义一致）。``usable``：现有那条不合用（返回 False）就另开一条。"""
         with self._evidence_lock:
             session_id = self._user_active_session.get(user_id)
-            if session_id and session_id in self._sessions:
+            current = self._sessions.get(session_id) if session_id else None
+            if current is not None and (usable is None or usable(session_id, current)):
                 session = self._sessions[session_id]
                 if device_id and device_id not in session.devices:
                     session.devices.append(device_id)
                 if device_id:
                     session.active_device = device_id
                 return session
-            new_id = f"session_{uuid.uuid4().hex[:12]}"
-            session = Session(
-                id=new_id,
-                user_id=user_id,
-                devices=[device_id] if device_id else [],
-                active_device=device_id,
-            )
-            self._apply_thread(session, user_id)
-            self._sessions[new_id] = session
-            self._user_active_session[user_id] = new_id
-            self._persist_state()
-            return session
+            return self._create_session_locked(user_id, device_id)
 
     # ── 别名/对账（跨设备统一上下文主线）──
     # 一个设备本地(常见于离线)自建的 session_id,重连后通过 reconcile 被「认领」到

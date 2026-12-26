@@ -129,7 +129,8 @@ def mainline_session_id(*, create: bool = False) -> str:
         sid = sm.get_primary_session_id() or ""
         if sid or not create:
             return sid
-        return sm.get_or_create_session_sync(DEFAULT_MAINLINE_OWNER, "").id
+        # 主人名下最近那条可能是旁支(设备另起的、自发工作的):接着用它,话就落在主线看不见的地方
+        return sm.get_or_create_session_sync(DEFAULT_MAINLINE_OWNER, "", usable=session_is_a_conversation).id
     except Exception as exc:  # noqa: BLE001 — 找不到主线不该拖垮说话
         logger.debug("对话主线解析失败(调用方退回原行为): %s", exc)
         return ""
