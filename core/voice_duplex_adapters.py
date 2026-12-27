@@ -32,12 +32,13 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:  # pragma: no cover - 仅用于类型标注,运行期不导入(否则循环)
     from core.voice_duplex_session import DuplexSessionConfig
@@ -50,6 +51,7 @@ __all__ = [
     "GeminiLiveAdapter",
     "OpenAIRealtimeAdapter",
     "ProtocolAdapter",
+    "QwenRealtimeAdapter",
     "StepRealtimeAdapter",
     "get_adapter",
 ]
@@ -111,7 +113,7 @@ def _tool_args(raw: Any) -> Dict[str, Any]:
 class ProtocolAdapter:
     """provider 帧格式适配器。
 
-    已实现:``OpenAIRealtimeAdapter``、``GeminiLiveAdapter``、``StepRealtimeAdapter``。
+    已实现:``OpenAIRealtimeAdapter``、``QwenRealtimeAdapter``、``GeminiLiveAdapter``、``StepRealtimeAdapter``。
     新增 provider 时要在 ``_ADAPTERS`` 里登记 —— 未登记的名字显式抛错,绝不静默退回
     默认实现。
     """
@@ -157,6 +159,10 @@ class ProtocolAdapter:
         先问一句;抛异常则会把"这家不支持"和"这帧发失败了"混成同一种现象。
         """
         return None
+
+    def fit_picture(self, data: bytes, mime: str) -> Optional[Tuple[bytes, str]]:
+        """把这一张改成这家肯收的样子;现在还不能发就返回 None。默认什么都收。"""
+        return data, mime
 
     def text_frame(self, text: str) -> List[Dict[str, Any]]:
         raise NotImplementedError
@@ -610,12 +616,114 @@ class StepRealtimeAdapter(OpenAIRealtimeAdapter):
         return frame
 
 
+class QwenRealtimeAdapter(OpenAIRealtimeAdapter):
+    """阿里 Qwen-Omni 实时(``wss://dashscope.aliyuncs.com/api-ws/v1/realtime``)的帧格式。
+
+    样子像 OpenAI,比它窄。字段以阿里自己的两份代码为准(dashscope SDK 2.1.8、AgentScope 2.0.13):
+
+    * ``session`` 平铺,但声音格式写在 ``audio.input/output.format`` 里;收 16 kHz、发 24 kHz;
+    * 工具要多包一层 ``function``;调用以 ``response.function_call_arguments.done`` 为准,名字可能只在
+      前一帧 ``response.output_item.added`` 里;
+    * **不收文字消息**:对话里能插的只有工具结果。要它开口说一件事(做完的回报、智能体要问的),写进那一次
+      ``response.create`` 的 ``instructions`` —— 它会顶掉会话的说明,所以连会话的说明一起带上;
+    * 画面走 ``input_image_buffer.append``:只收 JPEG,转成 base64 不能超过 256 KB,而且要先有过声音。
+    """
+
+    name = "qwen_realtime"
+    input_rate = 16000
+    output_rate = 24000
+    #: 官方建议 480p / 720p。
+    image_edge = 1280
+    _IMAGE_MAX = 190 * 1024  # 转成 base64 约 253 KB
+
+    def __init__(self) -> None:
+        self._instructions = ""
+        self._names: Dict[str, str] = {}
+        self._heard_sound = False
+
+    def session_update(self, cfg: DuplexSessionConfig) -> Dict[str, Any]:
+        self._instructions = cfg.instructions
+        speaker: Dict[str, Any] = {"format": {"type": "pcm", "sample_rate": self.output_rate}}
+        session: Dict[str, Any] = {
+            "modalities": ["text", "audio"],
+            "audio": {"input": {"format": {"type": "pcm", "sample_rate": self.input_rate}}, "output": speaker},
+            "input_audio_transcription": {"model": "qwen3-asr-flash-realtime"},
+            # 按意思判断说没说完:「嗯」和背景里的响动不会打断它
+            "turn_detection": {"type": "semantic_vad", "threshold": 0.5, "silence_duration_ms": int(cfg.silence_ms)},
+        }
+        # 音色 3.8 起写在 audio.output 里,之前的在最外层
+        (speaker if cfg.model.startswith("qwen3.8-") else session)["voice"] = cfg.voice
+        if cfg.instructions:
+            session["instructions"] = cfg.instructions
+        if cfg.tools:
+            session["tools"] = [
+                {
+                    "type": "function",
+                    "function": {k: t.get(k, "") for k in ("name", "description", "parameters")},
+                }
+                for t in cfg.tools
+            ]
+        return {"type": "session.update", "session": session}
+
+    def audio_frame(self, pcm16: bytes) -> Dict[str, Any]:
+        self._heard_sound = True
+        return super().audio_frame(pcm16)
+
+    def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
+        return {"type": "input_image_buffer.append", "image": base64.b64encode(jpeg).decode("ascii")}
+
+    def fit_picture(self, data: bytes, mime: str) -> Optional[Tuple[bytes, str]]:
+        if not self._heard_sound:
+            return None
+        if mime == "image/jpeg" and len(data) <= self._IMAGE_MAX:
+            return data, mime
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        while True:  # 先降画质,再不行就缩小
+            for quality in (75, 60, 45):
+                out = io.BytesIO()
+                img.save(out, "JPEG", quality=quality)
+                if out.tell() <= self._IMAGE_MAX:
+                    return out.getvalue(), "image/jpeg"
+            img = img.resize((max(1, img.width * 3 // 4), max(1, img.height * 3 // 4)))
+
+    def _say(self, about: str) -> List[Dict[str, Any]]:
+        words = f"{self._instructions}\n\n{about}".strip()
+        return [{"type": "response.create", "response": {"instructions": words}}]
+
+    def note_frames(self, text: str) -> List[Dict[str, Any]]:
+        return self._say(f"现在就开口说这件事:\n{text}")
+
+    def text_frame(self, text: str) -> List[Dict[str, Any]]:
+        return self._say(f"用户刚打字说:\n{text}\n现在回答他。")
+
+    def decode(self, msg: Dict[str, Any]) -> Optional[DuplexEvent]:
+        kind, item = msg.get("type"), msg.get("item")
+        if kind == "response.output_item.added" and isinstance(item, dict) and item.get("type") == "function_call":
+            self._names[str(item.get("call_id") or "")] = str(item.get("name") or "")
+            return None
+        if kind == "response.output_item.done":
+            return None
+        if kind == "response.function_call_arguments.done":
+            call_id = str(msg.get("call_id") or "")
+            return DuplexEvent(
+                DuplexEventType.TOOL_CALL,
+                tool_call_id=call_id,
+                tool_name=str(msg.get("name") or self._names.pop(call_id, "")),
+                tool_args=_tool_args(msg.get("arguments")),
+                raw=msg,
+            )
+        return super().decode(msg)
+
+
 #: 已实现的适配器。新增 provider 时在这里登记 —— 未登记的显式抛错,
 #: **绝不**静默退回某个默认实现(那会让用户以为在用 A、实际发的是 B 的帧)。
 _ADAPTERS = {
     OpenAIRealtimeAdapter.name: OpenAIRealtimeAdapter,
     GeminiLiveAdapter.name: GeminiLiveAdapter,
     StepRealtimeAdapter.name: StepRealtimeAdapter,
+    QwenRealtimeAdapter.name: QwenRealtimeAdapter,
 }
 
 

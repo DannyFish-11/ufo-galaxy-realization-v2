@@ -41,9 +41,11 @@ _QUIET_S = 0.35
 _RETRY_S = (0.3, 1.0, 2.0)
 #: 一条连接活过这么久(秒)才算「接上了」,之前的失败次数清零;否则连上就断会没完没了地重来。
 _STABLE_S = 20.0
-#: 人开口后的这段时间(秒)里,画面变了就给它看;每次至少隔 _LOOK_EVERY_S。
-_LOOK_FOR_S = 15.0
-_LOOK_EVERY_S = 3.0
+#: 画面变了就给它看,离上次有人说话越久看得越慢:(多少秒以内, 隔几秒看一次)。再久就不发了 ——
+#: 每张都算钱,还一直留在它的上下文里;那时候由 core.ambient_attention_loop 看着,有事要说才叫它开口。
+_LOOK_PACE = ((15.0, 2.0), (120.0, 10.0))
+#: 摄像头画面的最长边:人一直在动,张张都算「变了」,所以比屏幕小。
+_CAMERA_EDGE = 768
 #: 画面里变了的点少于这个比例就当没变:岛上的声波、时钟在走,不值得再发一张(每张都算钱,还一直留在上下文里)。
 _SAME_PICTURE = 0.005
 
@@ -59,6 +61,15 @@ class _Turn:
     talking: bool = True
     held_since: float = 0.0
     settled: bool = False
+
+
+#: 本机此刻正在进行的那场实时对话。
+_live: Optional["DuplexDialog"] = None
+
+
+def live_dialog() -> Optional["DuplexDialog"]:
+    """本机正开着的实时对话;没有就是 None。它在,自己开口的话就由它说 —— 别另起一个声音。"""
+    return _live
 
 
 def _tiny(data: str) -> Any:
@@ -108,19 +119,24 @@ class DuplexDialog:
         self._voice = asyncio.Event()  # 有声音排上队了
         self._watch: Optional[asyncio.Task] = None  # 人开了口:一直说下去就停
         self._look = asyncio.Event()
-        self._look_until = 0.0
+        self._talked_at = 0.0  # 上次有人(人或它)说话
         self._shown: dict = {}  # 画面来源 → 上次给它看的那一张(缩小的灰度图)
 
     # ── 生命周期 ──────────────────────────────────────────────────────────
 
     async def start(self) -> None:
+        global _live
         self.player.start()
         if self.bridge is not None:
             await self.bridge.open()
         loops = (self._run(), self._captions_loop(), self._mouth_loop(), self._look_loop())
         self._tasks = [asyncio.ensure_future(t) for t in loops]
+        _live = self
 
     async def close(self) -> None:
+        global _live
+        if _live is self:
+            _live = None
         tasks, self._tasks = self._tasks + ([self._watch] if self._watch else []), []
         for t in tasks:
             if t is not asyncio.current_task():
@@ -147,6 +163,30 @@ class DuplexDialog:
         self.player.flush()
         self.player.unduck()
         await self._said()
+
+    # ── 它自己要开口 ──────────────────────────────────────────────────────
+
+    def quiet_for(self) -> float:
+        """多少秒没人说话了;正说着是 0。"""
+        if self.player.speaking or any(t.talking for t in self._turns):
+            return 0.0
+        return time.monotonic() - self._talked_at
+
+    def recent(self) -> List[dict]:
+        """最近说过的几句(``role`` / ``content``)。"""
+        return list(self.agent.transcript) if self.agent is not None else []
+
+    async def speak_up(self, note: str) -> bool:
+        """没人问,它有话要说:先看一眼现在的画面,再由这同一个声音说。人正说着就等他说完。"""
+        if not self.session.connected:
+            return False
+        try:
+            await self.look()
+        except Exception as exc:  # noqa: BLE001 — 看不见也能说
+            logger.debug("双工:开口前没看成: %s", exc)
+        if self.agent is not None:
+            return await self.agent.say(note)
+        return await self.session.send_note(note)
 
     # ── 连接 ──────────────────────────────────────────────────────────────
 
@@ -221,8 +261,7 @@ class DuplexDialog:
 
     async def _on_speech_started(self, ev: DuplexEvent) -> None:
         now = time.monotonic()
-        self._look_until = now + _LOOK_FOR_S
-        self._look.set()
+        self._talk_goes_on()
         turn = _Turn(self.player.queued, ev.answer, self.player.speaking or bool(self._captions), now)
         if ev.interrupted:  # 对方已经判定是打断(Gemini),那一句不会再有了;人的话此前已经给出来
             await self._settle(turn, interrupt=True)
@@ -246,8 +285,7 @@ class DuplexDialog:
 
         # 没有「开口」事件的(Gemini 只在打断时才说):它没在说话,就是正经一句
         turn = self._turns.popleft() if self._turns else _Turn(0, 0, False, time.monotonic())
-        self._look_until = time.monotonic() + _LOOK_FOR_S
-        self._look.set()
+        self._talk_goes_on()
         text = ev.text.strip()
         if not text or classify_asr_text(text)[0] == VERDICT_SELF_ECHO:  # 咳嗽、噪声,或自己的声音绕了回来
             await self._settle(turn, interrupt=False)
@@ -318,6 +356,7 @@ class DuplexDialog:
     def _speak_words(self, text: str) -> None:
         if not text:
             return
+        self._talked_at = time.monotonic()
         if self.bridge is not None:
             self.bridge.note_assistant_delta(text)
         self._panel("ai", text, final=False)
@@ -374,25 +413,32 @@ class DuplexDialog:
         except Exception as exc:  # noqa: BLE001
             logger.debug("set_ai_speaking 跳过(非致命): %s", exc)
 
-    # ── 说话时看得见 ──────────────────────────────────────────────────────
+    # ── 说着话就一直看得见 ────────────────────────────────────────────────
+
+    def _talk_goes_on(self) -> None:
+        self._talked_at = time.monotonic()
+        self._look.set()
 
     async def _look_loop(self) -> None:
-        """人说话的前后一小段时间里,把感知里的屏幕 / 摄像头画面(变了的)给它看。
+        """说着话,就一直把感知里的屏幕 / 摄像头画面(变了的)给它看;没人说话就越看越慢,再久就停。
 
-        画面只取感知那边已经在采的:没开感知、按了隐私暂停,这里就什么都没有。不说话时不发 ——
-        每张图都算钱,而且会一直留在它的上下文里。
+        画面只取感知那边已经在采的:没开感知、按了隐私暂停,这里就什么都没有。
         """
         while True:
-            if time.monotonic() > self._look_until:
+            quiet = time.monotonic() - self._talked_at
+            every = next((gap for within, gap in _LOOK_PACE if quiet < within), 0.0)
+            if not every or not self._talked_at:
                 self._look.clear()
                 await self._look.wait()
+                every = _LOOK_PACE[0][1]
             self._look.clear()
             try:
                 await self.look()
             except Exception as exc:  # noqa: BLE001 — 看不见不影响说话
                 logger.debug("双工:画面没送出去: %s", exc)
-            try:
-                await asyncio.wait_for(self._look.wait(), timeout=_LOOK_EVERY_S)
+            await asyncio.sleep(_LOOK_PACE[0][1])
+            try:  # 看得慢的时候,一有人开口马上看一眼
+                await asyncio.wait_for(self._look.wait(), timeout=every - _LOOK_PACE[0][1])
             except asyncio.TimeoutError:
                 pass
 
@@ -411,6 +457,8 @@ class DuplexDialog:
             if _same_picture(self._shown.get(kind), tiny):
                 continue
             edge = self.session.adapter.image_edge
+            if kind == "camera":
+                edge = min(edge, _CAMERA_EDGE)
             small, mime = await asyncio.to_thread(fit_for_model, data, media[f"{kind}_mime"], edge)
             if await self.session.send_video_frame(base64.b64decode(small.split(",", 1)[-1]), mime):
                 self._shown[kind] = tiny

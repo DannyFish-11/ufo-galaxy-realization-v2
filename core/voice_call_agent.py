@@ -12,21 +12,25 @@
 server)—— 它负责**说**。**做**由中心智能体负责(``DesktopPresenceRuntime.handle_request``,和面板、
 设备上的语音问答是同一个智能体、同一套工具与权限)。事情怎么交过去,看说话的模型会不会调工具:
 
-**会调工具**(设备通话,接的是 OpenAI / Gemini 这类云端实时接口)—— 它自己把事交过来,靠三个工具,
+**会调工具**(设备通话,接的是 OpenAI / Gemini 这类云端实时接口)—— 它自己把事交过来,靠四个工具,
 声明在实时会话里:
 
 * ``agent_do(what)`` —— 把要做的事交给智能体。**立刻**回「已经开始做」,模型据此答应一声、接着说话;
   事情在后台跑。做完以后往通话里插一条以【回报】开头的系统消息,模型据此把结果说给人听。
   后台做完再插消息,而不是让工具调用一直挂着等:实时接口里一个挂着的调用会让对话卡住,
   而各家「异步工具调用」的支持参差不齐(Gemini 有的型号收到 scheduling 字段反而断开会话)。
+* ``agent_change(what)`` —— 人对正在做的事改口。
 * ``agent_status()`` —— 人问「做到哪了」时看一眼。
 * ``agent_stop(task_id?)`` —— 人说「算了不用了」时停下。
 
 **不会调工具,或者是本机自己的实时语音** —— 智能体自己旁听:人说完一句(实时转写,不是模型的转述),
-快档模型(``fast_response``,本地优先)判一下这句是要做事、要停、问进展,还是只是在聊;要做事就把**人的
+快档模型(``fast_response``,本地优先)判一下这句是要做事、要停、改口、问进展,还是只是在聊;要做事就把**人的
 原话**交给智能体,和上面同一套后台做、回报。阶跃没有可核实的工具资料、本机 server 收不收 ``tools``
 没法预知,都走这一路;本机这边一律走这一路 —— 智能体在本机上本来就听得见人,交过去的是人的原话,
 和回合制语音一样算人说的(来源 ``voice_duplex``)。
+
+做到一半人又开口:手先停住(``core.change_of_mind``),听清了再说 —— 是改口,正在做的那一趟当场改过来,不另起
+一件;卡在一个长步骤里听不进去的,停掉、带着新的话重做;不相干的话就接着做。
 
 智能体做事的途中要问人(高风险操作要批准、``ask_human`` 要人选一个)时,问题也进通话
 (【智能体在问】),人在电话里答:
@@ -51,8 +55,10 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
+
+from core.change_of_mind import Course, on_course
 
 logger = logging.getLogger("Galaxy.VoiceCallAgent")
 
@@ -67,6 +73,8 @@ ANSWER_SOURCE = "device_call_voice"
 MAX_CONTEXT_TURNS = 12
 #: 回报里结果最多说多少字(模型会再概括成一两句)。
 MAX_REPORT_CHARS = 600
+#: 他改口以后,正在做的那一趟这么久(秒)还没听进去(正卡在一个长步骤里),就停掉重来。
+HEAR_WITHIN_S = 10.0
 #: 插了一条消息之后,最多等这么久的回复;等不到(provider 没回)就不再挡着后面的回报。
 NOTE_REPLY_WAIT_S = 15.0
 
@@ -75,10 +83,11 @@ LISTEN_PROMPT = (
     "你在旁听用户和语音助手的对话,判断用户刚说的这句话要不要交给执行部分。只回一个字:\n"
     "做 —— 要办一件事(操作设备或应用,查实时的信息,发消息,记事,提醒,改设置,找文件……);\n"
     "停 —— 让交出去、正在做的事别做了;\n"
+    "改 —— 对正在做的那件事改口或补充(「不对,是后天」「换成红色的」「顺便再加一份」);没有正在做的事就不选这个;\n"
     "问 —— 问交出去的事做到哪了;\n"
     "不 —— 闲聊、问常识、打招呼、附和,语音助手自己接就行。"
 )
-_LISTEN_VERDICTS = {"做": "do", "停": "stop", "问": "status"}
+_LISTEN_VERDICTS = {"做": "do", "停": "stop", "改": "change", "问": "status"}
 
 _DENY_IDS = frozenset({"deny", "no", "reject", "cancel"})
 _DENY_LABELS = frozenset({"不要", "拒绝", "取消", "不"})
@@ -98,6 +107,15 @@ CALL_TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "agent_change",
+        "description": "用户对正在做的那件事改口或补充时用(「不对,是后天」)。正在做的会当场改过来;不要为此再调 agent_do。",
+        "parameters": {
+            "type": "object",
+            "properties": {"what": {"type": "string", "description": "改成什么,把他的意思说完整"}},
+            "required": ["what"],
+        },
+    },
+    {
         "name": "agent_status",
         "description": "看看交出去的事做到哪了。用户问进展时用。",
         "parameters": {"type": "object", "properties": {}},
@@ -112,7 +130,8 @@ CALL_TOOLS: List[Dict[str, Any]] = [
 
 _NOTES_HOWTO = (
     "有以【智能体在问】开头的系统消息时,把问题原样问他,然后等他回答 —— 他的原话系统会直接交过去,"
-    "你不用为这个做什么。以【提醒】、【进展】开头的系统消息照着告诉他。"
+    "你不用为这个做什么。以【提醒】、【进展】开头的系统消息照着告诉他;"
+    "以【开口】开头的是你自己想说的话,像自己注意到的那样自然地说,不要提到有消息。"
 )
 
 
@@ -153,7 +172,7 @@ def call_instructions(mode: str, *, device_id: str) -> str:
         return text + (
             "他要你做事时,调用 agent_do 交给你的执行部分,同时继续和他说话(比如先答应一声);"
             "做完会有以【回报】开头的系统消息,收到后用一两句话告诉他结果;没有回报之前不要说做完了。"
-            "他问进展就用 agent_status,他说不用了就用 agent_stop。" + _NOTES_HOWTO
+            "他对正在做的事改口就用 agent_change,他问进展就用 agent_status,他说不用了就用 agent_stop。" + _NOTES_HOWTO
         )
     if mode == "listen":
         return text + (
@@ -242,6 +261,7 @@ class _Task:
     state: str = "running"  # running / done / failed / stopped
     result: str = ""
     future: Optional["asyncio.Task[None]"] = None
+    course: Course = field(default_factory=Course)
 
 
 class CallAgent:
@@ -297,6 +317,8 @@ class CallAgent:
             return True
         if name == "user_speech_started":
             self._user_speaking = True
+            for t in self._running():  # 还不知道他要说什么:手先停住
+                t.course.hold()
         elif name == "user_speech_stopped":
             self._user_speaking = False
         elif name == "final_transcript" and ev.text:
@@ -318,6 +340,8 @@ class CallAgent:
                 self._remember("assistant", self._reply.strip())
             self._reply = ""
             self._answer_asks()
+            if not self.listening:  # 要改要停,它这一轮里已经调了工具
+                self._carry_on()
         await self._flush_notes()
         return False
 
@@ -361,13 +385,18 @@ class CallAgent:
         from core.voice_dialog_policy import BARGE_IN_BACKCHANNEL, get_dialog_policy
 
         if get_dialog_policy().classify_barge_in(text) == BARGE_IN_BACKCHANNEL:
+            self._carry_on()
             return  # 「嗯」「对」:附和,不是在要什么
-        verdict = await _judge(text, context, [t.what for t in self.tasks.values() if t.state == "running"])
+        verdict = await _judge(text, context, [t.what for t in self._running()])
+        if verdict not in ("change", "stop"):
+            self._carry_on()
         if self.closed or not verdict:
             return
         logger.info("call=%s 旁听:%s ← %s", self.call_id, verdict, text[:60])
         if verdict == "do":
             self._start(text)
+        elif verdict == "change":
+            self._change(text)
         elif verdict == "stop":
             self._stop("")
         elif verdict == "status" and self.tasks:
@@ -381,6 +410,8 @@ class CallAgent:
         name, args = ev.tool_name, dict(ev.tool_args or {})
         if name == "agent_do":
             out = self._start(str(args.get("what") or "").strip())
+        elif name == "agent_change":
+            out = self._change(str(args.get("what") or "").strip())
         elif name == "agent_status":
             out = self._status()
         elif name == "agent_stop":
@@ -400,17 +431,54 @@ class CallAgent:
         self._tell_device(f"在做:{what}")
         return {"ok": True, "task_id": task.task_id, "status": "已经开始做,做完会告诉你"}
 
+    def _running(self) -> List[_Task]:
+        return [t for t in self.tasks.values() if t.state == "running"]
+
+    def _carry_on(self) -> None:
+        for t in self._running():
+            t.course.go()
+
+    def _change(self, text: str) -> Dict[str, Any]:
+        """改口:最近交出去、还在做的那件当场听到;它已经做完了就当新的一件。"""
+        running = self._running()
+        if not running or not text:
+            return self._start(text)
+        task = running.pop()
+        for t in running:
+            t.course.go()
+        task.course.say(text)
+        self._tell_device(f"改了:{text}")
+        self._track(self._or_start_over(task))
+        return {"ok": True, "task_id": task.task_id, "status": "已经告诉正在做的那一边,改着做"}
+
+    async def _or_start_over(self, task: _Task) -> None:
+        """正在做的那一步太长,听不进话:停掉,带着改口重新做。"""
+        if task.future is not None:
+            await asyncio.wait({task.future}, timeout=HEAR_WITHIN_S)
+        if task.state == "running" and task.course.unheard:
+            self._stop(task.task_id)
+            self._start_over(task)
+
+    def _start_over(self, task: _Task) -> None:
+        later = ";".join(task.course.unheard)
+        self._start(f"{task.what}(做到一半他又说:{later}。以后说的为准;前面可能已经做了一部分,先看清现状)")
+
     async def _run(self, task: _Task, context: List[Dict[str, str]]) -> None:
         try:
             from core.desktop_presence_runtime import get_desktop_presence_runtime
 
-            rt = await get_desktop_presence_runtime().handle_request(
-                message=task.what,
-                source=self.source,
-                device_id=self.device_id,
-                session_id=self.session_id,
-                context=_said_before(self.started) + context,
-            )
+            with on_course(task.course):
+                rt = await get_desktop_presence_runtime().handle_request(
+                    message=task.what,
+                    source=self.source,
+                    device_id=self.device_id,
+                    session_id=self.session_id,
+                    context=_said_before(self.started) + context,
+                )
+            if task.course.unheard and not rt.get("stopped"):  # 刚做完他才改口:接着改,别先报一个旧结果
+                task.state, task.result = "stopped", "他改口了,接着改"
+                self._start_over(task)
+                return
             reply = str(rt.get("response") or rt.get("error") or "").strip()
             if rt.get("stopped"):
                 task.state, task.result = "stopped", "被停下了"
@@ -452,6 +520,14 @@ class CallAgent:
             if t.future is not None and not t.future.done():
                 t.future.cancel()
         return {"ok": True, "stopped": [t.task_id for t in targets]}
+
+    async def say(self, note: str) -> bool:
+        """让说话的模型开口说一件事;谁正说着就等那一句说完。"""
+        if self.closed:
+            return False
+        self._notes.append((note, ""))
+        await self._flush_notes()
+        return True
 
     # ── 回报 ────────────────────────────────────────────────────────────
 

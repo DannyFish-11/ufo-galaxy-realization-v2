@@ -11,12 +11,14 @@
 循环形状(每步):
   1. 感知:取 DesktopPerceptionStore 里【新鲜】的屏幕帧(桌面覆盖层持续采集);
   2. 规划:把「任务 + 已执行步骤史 + 当前屏幕截图」交给视觉模型(经
-     multi_llm_router,本地 Ollama VLM / 云端多模态均可),要求返回单步动作 JSON;
+     multi_llm_router,本地 Ollama VLM / 云端多模态均可);同一眼里连着能做的几步可以一次给全,
+     先动手、后核对 —— 每接着做一步之前,自己比一比要点的地方还是不是模型看到的样子,变了就停下重看;
   3. 安全门:动作必须在白名单内;连续 3 次重复同一动作视为死循环,中止;
   4. 执行:交给桌面自动化整体(core.desktop_automation,经 Windows 执行仲裁器)——按现场挑方式:
      系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36);
      别的节点(如安卓)经 invoke_node 直接派,动作别名复用 core.routes.ui_act 的 _ACTION_ALIAS;
   5. 静置:等画面反应完、静下来(最多 GALAXY_CU_SETTLE_S,默认 1s),回到 1。
+人中途开口:手先停住;是改口就当场作废正在想的和没做的,带着新的话重看(core.change_of_mind)。
 终止:模型宣布 done/fail、步数达 GALAXY_CU_MAX_STEPS(默认 15)、循环检测命中、
 或感知不可用(如实报错,绝不闭眼乱点)。
 
@@ -40,7 +42,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from core.change_of_mind import Ear
 from core.computer_use_dialects import map_action_to_screen, measure_screenshot
+from core.computer_use_island import island_finished, island_step
 from core.computer_use_memory import ComputerUseEpisodicMemory
 from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS
 from core.perception.screen_now import ScreenNow
@@ -100,10 +104,10 @@ def _script_system_prompt() -> str:
     )
 
 
-_PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤和当前屏幕截图,决定【下一步】动作。
+_PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤和当前屏幕截图,决定接下来的动作。
 
-只返回一个 JSON 对象,不要任何其它文字:
-{"action": "<动作>", "reason": "<一句话理由>", ...动作参数}
+只返回一个 JSON 数组,按顺序放接下来的 1 到 5 个动作,不要任何其它文字:
+[{"action": "<动作>", "reason": "<几个字的理由>", ...动作参数}, ...]
 
 可用动作与参数:
   click / double_click / right_click: {"x": <int>, "y": <int>}
@@ -117,7 +121,9 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
   done: {"result": "<任务完成的结果说明>"}    (任务已完成)
   fail: {"result": "<无法完成的原因>"}        (确认无法完成,如实说明)
 
-规则:每次只做一步;坐标以截图像素为准;看不清/没把握就先 wait 或宣布 fail,
+规则:这张截图上看得到、不用再看一眼就能接着做的,一次给全(如:点输入框 → 输入 → 点旁边的按钮);
+会换页、弹窗、要加载的动作放在最后一个;done / fail 单独给 —— 看过做完之后的截图才能说做完了。
+坐标以截图像素为准;看不清/没把握就先 wait 或宣布 fail,
 绝不猜坐标乱点;任务完成立即 done,不做多余动作。"""
 
 
@@ -147,6 +153,8 @@ def _settle_s() -> float:
 _CLEAR_THE_STAGE_S = 1.5
 #: 连着「等一下」这么多次还没等到,才算等不来。
 _WAITS_IN_A_ROW = 6
+#: 看一眼之后,最多接着做几步。
+_ON_ONE_LOOK = 5
 
 
 @dataclass
@@ -180,7 +188,12 @@ class StepRecord:
 
 
 def _parse_action_json(text: str) -> Optional[Dict[str, Any]]:
-    """模型回复 → 规范动作 dict;认不出返回 None。
+    """模型回复里的第一个动作;认不出返回 None。"""
+    return next(iter(_parse_actions(text)), None)
+
+
+def _parse_actions(text: str) -> List[Dict[str, Any]]:
+    """模型回复 → 按顺序的规范动作;认不出返回空。
 
     走 :mod:`core.computer_use_dialects` 的方言表,而不是只认本仓自己那套扁平 JSON。
 
@@ -190,18 +203,18 @@ def _parse_action_json(text: str) -> Optional[Dict[str, Any]]:
     ``left_click_drag``)。直接喂给旧解析器一条都认不出来。
 
     方言表让"支持哪几种"变成一处登记,而不是散在这个函数里的一串 if。
-    **认不出一律 None** —— 猜错会在无关位置点一下,认不出只是这一步不执行。
+    **认不出就是空** —— 猜错会在无关位置点一下,认不出只是这一步不执行。
     """
     if not text:
-        return None
+        return []
     actions, dialect, why = _translate_all(text)
     if not actions:
         if why:
             logger.debug("动作解析失败: %s", why)
-        return None
+        return []
     if dialect and dialect != "native":
         logger.info("按 %s 方言解出 %d 个动作", dialect, len(actions))
-    return actions[0]
+    return actions
 
 
 def _translate_all(payload):
@@ -255,17 +268,16 @@ def _native_tool_enabled() -> bool:
     return os.environ.get(_NATIVE_TOOL_ENV, "0").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _parse_tool_calls(tool_calls: Any) -> Optional[Dict[str, Any]]:
-    """路由归一化后的 ``tool_calls`` → 规范动作 dict;认不出返回 None。
+def _parse_tool_calls(tool_calls: Any) -> List[Dict[str, Any]]:
+    """路由归一化后的 ``tool_calls`` → 按顺序的规范动作;认不出返回空。
 
     各家适配器都会把厂商的工具调用归一成 OpenAI 形状
     (``{"function": {"name", "arguments"}}``,arguments 是 JSON 串)。这里把它**还原成
     一个 tool_use 块**再交给方言表,而不是另写一套解析 —— 动作名到底怎么映射(``key``
     → ``press_key``、``coordinate`` → x/y)只能有一处说了算,散成两处迟早对不上。
     """
-    if not tool_calls:
-        return None
-    for call in tool_calls:
+    found: List[Dict[str, Any]] = []
+    for call in tool_calls or []:
         if not isinstance(call, dict):
             continue
         fn = call.get("function")
@@ -293,10 +305,10 @@ def _parse_tool_calls(tool_calls: Any) -> Optional[Dict[str, Any]]:
         actions, dialect, why = _translate_all(block)
         if actions:
             logger.info("按 %s 方言从 tool_calls 解出动作: %s", dialect, actions[0].get("action"))
-            return actions[0]
-        if why:
+            found += actions
+        elif why:
             logger.debug("tool_calls 解析失败: %s", why)
-    return None
+    return found
 
 
 async def _screen_size_via_node(node_id: str) -> Optional[Tuple[int, int]]:
@@ -435,6 +447,7 @@ class ComputerUseLoop:
         self._perceive = perceive_fn or (self._eyes.look if self._eyes else _default_perceive)
         self._act = act_fn or _default_act
         self._node_id = node_id
+        self._ear = Ear()
         self._island_id = ""  # 这一轮在灵动岛上那张卡的 id(run() 里起名,dry_run 不上岛)
         # 情景记忆:失败的步骤(带截图)与任务结局写进跨模态记忆,开跑前召回一次。
         # 没配记忆后端时整体是 no-op —— 见 core/computer_use_memory 的说明。
@@ -465,8 +478,8 @@ class ComputerUseLoop:
         screen_b64: str,
         experience: str = "",
         experience_media: Optional[List[Dict[str, Any]]] = None,
-    ) -> Optional[Dict]:
-        """一步规划:任务 + 步骤史 + 截图 (+ 过往经验) → 动作 JSON。
+    ) -> List[Dict[str, Any]]:
+        """看一眼:任务 + 步骤史 + 截图 (+ 过往经验) → 接下来的几个动作。拿不到是空。
 
         *experience* 是本次运行开跑前召回的跨模态记忆(见
         :mod:`core.computer_use_memory`)。空串表示「没有可用记忆或没命中」——
@@ -485,7 +498,7 @@ class ComputerUseLoop:
                 "type": "text",
                 "text": (
                     f"任务:{instruction}{exp_text}\n\n已执行步骤:\n{hist_text}"
-                    "\n\n当前屏幕见截图。请给出下一步动作 JSON。"
+                    "\n\n当前屏幕见截图。请给出接下来的动作。"
                 ),
             },
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"}},
@@ -523,18 +536,25 @@ class ComputerUseLoop:
 
         try:
             resp = await asyncio.wait_for(
-                self._get_router().chat(messages=messages, task_type="agent_control", max_tokens=512, tools=tools),
+                self._get_router().chat(messages=messages, task_type="agent_control", max_tokens=1024, tools=tools),
                 timeout=60.0,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("computer_use 规划调用失败: %s", exc)
-            return None
+            return []
         # 原生工具走的是 tool_calls,不是 content。两条都试:方言表本来就吃 Anthropic
         # 的 tool_use 形状,所以这里只需要把它交给同一个解析口。
-        action = _parse_action_json(getattr(resp, "content", "") or "")
-        if action is None:
-            action = _parse_tool_calls(getattr(resp, "tool_calls", None))
-        return action
+        return _parse_actions(getattr(resp, "content", "") or "") or _parse_tool_calls(
+            getattr(resp, "tool_calls", None)
+        )
+
+    async def _still_there(self, action: str, params: Dict[str, Any]) -> bool:
+        """看完那一眼已经动过手了:接下来这一步还能不能照着那一眼做。看不了现场就不能。"""
+        if self._eyes is None or action in ("done", "fail"):
+            return False
+        x, y = params.get("x", params.get("start_x")), params.get("y", params.get("start_y"))
+        spot = (x, y) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None
+        return await self._eyes.still_as_seen(spot)
 
     async def _ask_for_script(
         self,
@@ -613,7 +633,9 @@ class ComputerUseLoop:
         """
         from core.desktop_script import run_script  # noqa: PLC0415
 
-        source = await self._ask_for_script(instruction, steps, screen, experience)
+        source = await self._ear.unless_changed(self._ask_for_script(instruction, steps, screen, experience))
+        if self._ear.news:
+            return None
         if not source:
             return {
                 "success": False,
@@ -630,6 +652,8 @@ class ComputerUseLoop:
             # 不变式的权威是 ALLOWED_ACTIONS,两处对不上时以它为准。
             if action not in ALLOWED_ACTIONS:
                 return {"success": False, "error": f"动作不在白名单: {action}"}
+            if not await self._ear.clear_to_act():
+                return {"success": False, "error": "他改口了,后面的没做"}
             mapped, why = map_action_to_screen(
                 {"action": action, **params}, shot_size=shot_size, screen_size=screen_size
             )
@@ -651,6 +675,8 @@ class ComputerUseLoop:
         )
         steps.append(rec)
 
+        if self._ear.news:
+            return None
         if result.terminal:
             return {
                 "success": result.terminal == "done",
@@ -708,7 +734,7 @@ class ComputerUseLoop:
                 _cv.reset(_guard_token)
         if self._island_id:
             result["run_id"] = self._island_id
-            _island_finished(self._island_id, result)
+            island_finished(self._island_id, result)
 
         # 结局写在这一层,而不是 _run_guarded 里:那个函数有六个 return 点
         # (disabled / bad_request / no_perception / plan_failed / action_rejected /
@@ -756,6 +782,7 @@ class ComputerUseLoop:
             return {"success": False, "stop_reason": "bad_request", "message": "instruction 不能为空", "steps": []}
 
         limit = max_steps if max_steps else _max_steps()
+        self._ear = Ear()
         steps: List[StepRecord] = []
         recent_sig: List[str] = []  # 循环检测:最近动作签名
         t0 = time.monotonic()
@@ -785,47 +812,60 @@ class ComputerUseLoop:
         if self._eyes is not None:  # 覆盖层的光影从屏幕上收干净了再看第一眼
             await self._eyes.settle(_CLEAR_THE_STAGE_S)
 
-        for i in range(1, limit + 1):
+        plan: List[Dict[str, Any]] = []  # 看完那一眼、还没做的
+        screen: Optional[str] = None
+        while len(steps) < limit:
+            i = len(steps) + 1
             if self._island_id:
-                _island_step(self._island_id, i, limit, steps[-1].action if steps else "")
-            # ── 1. 感知 ────────────────────────────────────────────────
-            screen = await self._perceive()
-            if not screen:
-                return {
-                    "success": False,
-                    "stop_reason": "no_perception",
-                    "message": (
-                        "拿不到新鲜的屏幕画面——桌面覆盖层的屏幕感知未开启或未授权。"
-                        "请在 Electron 弹窗允许屏幕采集(或设 GALAXY_DESKTOP_PERCEPTION=1)后重试。"
-                    ),
-                    "steps": [s.to_dict() for s in steps],
-                }
+                island_step(self._island_id, i, limit, steps[-1].action if steps else "")
+            if self._ear.news:
+                plan = []
+                instruction += "".join(f"\n(做到一半他又说,以这句为准:{w})" for w in self._ear.take())
+                recent_sig.clear()
+            fresh = not plan
+            if fresh:
+                # ── 1. 感知 ────────────────────────────────────────────────
+                screen = await self._perceive()
+                if not screen:
+                    return {
+                        "success": False,
+                        "stop_reason": "no_perception",
+                        "message": (
+                            "拿不到新鲜的屏幕画面——桌面覆盖层的屏幕感知未开启或未授权。"
+                            "请在 Electron 弹窗允许屏幕采集(或设 GALAXY_DESKTOP_PERCEPTION=1)后重试。"
+                        ),
+                        "steps": [s.to_dict() for s in steps],
+                    }
 
-            # ── 2'. 脚本模式 ───────────────────────────────────────────
-            # 一次问出一小段脚本,而不是一个动作。语言是受限的(见
-            # core.desktop_script:不能 import、不能属性调用、循环上界必须是字面量),
-            # 而且**解释执行,不 exec** —— 受限命名空间的 exec 是出了名的能逃。
-            # 每一个动作照样过坐标换算 + 白名单 + 同一条派发路径,一步都没绕。
-            if computer_use_strategy() == STRATEGY_SCRIPT:
-                if screen_size is _SCREEN_SIZE_UNRESOLVED:
-                    screen_size = await self._real_size()
-                outcome = await self._run_one_script(
-                    instruction, steps, screen, experience, experience_media, screen_size, i, t0
-                )
-                if outcome is not None:
-                    return outcome
-                await self._let_it_settle()
-                continue
+                # ── 2'. 脚本模式 ───────────────────────────────────────────
+                # 一次问出一小段脚本,而不是一个动作。语言是受限的(见
+                # core.desktop_script:不能 import、不能属性调用、循环上界必须是字面量),
+                # 而且**解释执行,不 exec** —— 受限命名空间的 exec 是出了名的能逃。
+                # 每一个动作照样过坐标换算 + 白名单 + 同一条派发路径,一步都没绕。
+                if computer_use_strategy() == STRATEGY_SCRIPT:
+                    if screen_size is _SCREEN_SIZE_UNRESOLVED:
+                        screen_size = await self._real_size()
+                    outcome = await self._run_one_script(
+                        instruction, steps, screen, experience, experience_media, screen_size, i, t0
+                    )
+                    if outcome is not None:
+                        return outcome
+                    await self._let_it_settle()
+                    continue
 
-            # ── 2. 规划 ────────────────────────────────────────────────
-            planned = await self._plan_step(instruction, steps, screen, experience, experience_media)
-            if not planned:
-                return {
-                    "success": False,
-                    "stop_reason": "plan_failed",
-                    "message": "规划模型未返回可解析的动作 JSON",
-                    "steps": [s.to_dict() for s in steps],
-                }
+                # ── 2. 规划 ────────────────────────────────────────────────
+                thinking = self._plan_step(instruction, steps, screen, experience, experience_media)
+                plan = (await self._ear.unless_changed(thinking) or [])[:_ON_ONE_LOOK]
+                if self._ear.news:
+                    continue
+                if not plan:
+                    return {
+                        "success": False,
+                        "stop_reason": "plan_failed",
+                        "message": "规划模型未返回可解析的动作 JSON",
+                        "steps": [s.to_dict() for s in steps],
+                    }
+            planned = plan.pop(0)
             # ── 2.5 坐标归位 ───────────────────────────────────────────
             # 模型给的坐标属于**它看到的那张截图**;手最终点在**真实屏幕**上。
             # 两边尺寸一旦不同(DPI 缩放、采集端压缩),每一次点击都按同一个比例偏,
@@ -843,6 +883,10 @@ class ComputerUseLoop:
             action = str(planned.get("action", "")).strip().lower()
             reason = str(planned.get("reason", ""))
             params = {k: v for k, v in planned.items() if k not in ("action", "reason")}
+            if not fresh and not await self._still_there(action, params):
+                logger.info("computer_use:画面跟刚才看的不一样了,后面 %d 步先不做,重看一眼", len(plan) + 1)
+                plan = []
+                continue
 
             # ── 3. 安全门 ──────────────────────────────────────────────
             if action not in ALLOWED_ACTIONS:
@@ -879,6 +923,8 @@ class ComputerUseLoop:
                     "steps": [s.to_dict() for s in steps],
                 }
 
+            if not dry_run and not await self._ear.clear_to_act():
+                continue
             rec = StepRecord(i, action, params, reason, said=said)
 
             # ── 4. 执行 ────────────────────────────────────────────────
@@ -918,6 +964,7 @@ class ComputerUseLoop:
             # 需要知道的。带上**当时那张截图** —— 让下次能凭「这个界面」召回,
             # 而不只是凭任务描述的字面相似。
             if not rec.success:
+                plan = []  # 后面的是照着「这一步成了」想的
                 try:
                     await self._memory.remember_failure(
                         instruction,
@@ -941,57 +988,6 @@ class ComputerUseLoop:
             "steps": [s.to_dict() for s in steps],
             "duration_s": round(time.monotonic() - t0, 1),
         }
-
-
-#: 岛上那一句里动作怎么说(没列的照原名写)
-_ACTION_WORD = {
-    "click": "点击",
-    "double_click": "双击",
-    "right_click": "右键",
-    "type": "输入",
-    "press_key": "按键",
-    "hotkey": "组合键",
-    "scroll": "滚动",
-    "move": "移动",
-    "drag": "拖动",
-    "wait": "等一下",
-}
-
-
-def _island_step(card_id: str, step: int, limit: int, last_action: str) -> None:
-    """灵动岛:走到第几步(带进度)。进行中的卡不过期,岛上画「停下」。"""
-    from core.island_cards import post_card
-
-    last = _ACTION_WORD.get(last_action, last_action)
-    post_card(
-        card_id,
-        kind="computer_use",
-        title="正在操作电脑",
-        subtitle=f"第 {step}/{limit} 步" + (f" · 刚{last}" if last else ""),
-        progress=(step - 1) / max(1, limit),
-        priority="high",
-        ttl_s=None,
-        action="stop",
-    )
-
-
-def _island_finished(card_id: str, result: Dict[str, Any]) -> None:
-    """灵动岛:跑完了。说做完了的先写「核对中」,核对的结论(core.computer_use_verdict)接着原地换上;
-    没做完的直接写没做成 —— 那本来就没说做完,不进核对。"""
-    from core.island_cards import post_card
-
-    if result.get("stop_reason") == "done":
-        post_card(card_id, kind="computer_use", title="做完了", subtitle="对着屏幕核对中…", progress=1.0, ttl_s=30)
-        return
-    post_card(
-        card_id,
-        kind="computer_use",
-        title="没做成",
-        subtitle=str(result.get("message") or result.get("stop_reason") or ""),
-        body=str(result.get("message") or ""),
-        tone="error",
-        ttl_s=12,
-    )
 
 
 async def run_computer_use_task(

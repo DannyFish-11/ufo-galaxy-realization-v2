@@ -21,7 +21,7 @@ from core.voice_duplex_session import _ADAPTERS, get_adapter
 
 
 def _options() -> set:
-    return set(CONFIG_SCHEMA["GALAXY_REALTIME_PROVIDER"]["options"])
+    return set(CONFIG_SCHEMA["GALAXY_REALTIME_PROVIDER"]["options"]) - {""}  # 空 = 自动
 
 
 class TestTheTwoListsAgree:
@@ -33,8 +33,9 @@ class TestTheTwoListsAgree:
         extra = _options() - set(_ADAPTERS)
         assert not extra, f"面板里选得到但没实现，用户选中会抛异常: {sorted(extra)}"
 
-    def test_the_default_is_one_of_the_options(self):
-        assert CONFIG_SCHEMA["GALAXY_REALTIME_PROVIDER"]["default"] in _options()
+    def test_the_default_is_automatic(self):
+        entry = CONFIG_SCHEMA["GALAXY_REALTIME_PROVIDER"]
+        assert entry["default"] == "" and "" in entry["options"]
 
     def test_each_option_really_constructs(self):
         """判据不停在"名字对得上"——真的把每个都造出来一次。

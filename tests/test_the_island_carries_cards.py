@@ -180,10 +180,10 @@ def test_a_fresh_overlay_gets_the_cards_already_up(fresh_island, monkeypatch):
 
 def test_computer_use_steps_then_verdict_on_one_card(fresh_island, monkeypatch):
     import core.computer_use_verdict as verdict
-    from core.computer_use_loop import _island_finished, _island_step
+    from core.computer_use_island import island_finished, island_step
 
-    _island_step("cu:1", 1, 5, "")
-    _island_step("cu:1", 3, 5, "click")
+    island_step("cu:1", 1, 5, "")
+    island_step("cu:1", 3, 5, "click")
     [c] = fresh_island.active()
     assert (c["title"], c["subtitle"], c["progress"], c["action"], c["expires_in_s"]) == (
         "正在操作电脑",
@@ -192,7 +192,7 @@ def test_computer_use_steps_then_verdict_on_one_card(fresh_island, monkeypatch):
         "stop",
         None,
     )
-    _island_finished("cu:1", {"stop_reason": "done"})
+    island_finished("cu:1", {"stop_reason": "done"})
     assert fresh_island.active()[0]["subtitle"] == "对着屏幕核对中…"
 
     async def screen():
@@ -207,9 +207,9 @@ def test_computer_use_steps_then_verdict_on_one_card(fresh_island, monkeypatch):
 
 
 def test_a_run_the_model_gave_up_on_says_so(fresh_island):
-    from core.computer_use_loop import _island_finished
+    from core.computer_use_island import island_finished
 
-    _island_finished("cu:2", {"stop_reason": "max_steps", "message": "15 步用完了"})
+    island_finished("cu:2", {"stop_reason": "max_steps", "message": "15 步用完了"})
     [c] = fresh_island.active()
     assert (c["title"], c["tone"], c["subtitle"]) == ("没做成", "error", "15 步用完了")
 
@@ -218,13 +218,13 @@ def test_the_loop_puts_its_progress_on_the_island(fresh_island, monkeypatch):
     import core.computer_use_loop as cul
 
     seen: List[str] = []
-    real = cul._island_step
+    real = cul.island_step
 
     def spy(card_id, step, limit, last):
         seen.append(f"{step}/{limit}")
         real(card_id, step, limit, last)
 
-    monkeypatch.setattr(cul, "_island_step", spy)
+    monkeypatch.setattr(cul, "island_step", spy)
     monkeypatch.setattr(cul, "computer_use_enabled", lambda: True)
 
     async def no_screen():

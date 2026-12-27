@@ -495,6 +495,10 @@ class AmbientAttentionLoop(AmbientYieldMixin):
                 pass
             self.governor.charge(decision.action)  # 动手的这一刻才记额度：被 hold 压下的不扣
             self._last_action_ts = time.time()
+            from core.speaking_up import in_live_talk
+
+            if await in_live_talk(f"【开口】{decision.utterance}"):
+                return  # 正开着实时对话:由那同一个声音说,说出口的它自己记
             try:
                 from core.speech_output import speak_response
 

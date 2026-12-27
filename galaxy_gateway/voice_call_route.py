@@ -212,15 +212,10 @@ class VoiceCallRoute:
     async def _open_session(self) -> Optional[Any]:
         """开一条 provider 双工会话。不可用返回 None(原因已由该模块记日志)。"""
         try:
-            from core.voice_duplex_session import DuplexSessionConfig, open_duplex_session
-
-            cfg = DuplexSessionConfig.from_env()
-            if cfg is None:
-                return None
             from core.voice_call_agent import configure_call_session
+            from core.voice_duplex_session import open_realtime
 
-            configure_call_session(cfg, device_id=self.device_id)
-            return await open_duplex_session(cfg)
+            return await open_realtime(lambda cfg: configure_call_session(cfg, device_id=self.device_id))
         except Exception as exc:  # noqa: BLE001
             logger.warning("device=%s 打开双工会话失败: %s", self.device_id, exc)
             return None

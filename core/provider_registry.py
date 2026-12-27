@@ -203,6 +203,11 @@ PROVIDER_REGISTRY: List[Dict[str, Any]] = [
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "models": ["qwen4-max", "qwen3.8-flash", "qwen3.8-max"],
         "default_model": "qwen4-max",
+        # 实时语音 + 画面(wss://dashscope.aliyuncs.com/api-ws/v1/realtime),国内直连,按量计费。
+        # 音色从阿里自己的 AgentScope 型号卡取;一条会话最长 2 小时。
+        "realtime_models": ["qwen3.8-omni-flash-realtime", "qwen3.5-omni-plus-realtime", "qwen3.5-omni-flash-realtime"],
+        "default_realtime_model": "qwen3.8-omni-flash-realtime",
+        "default_realtime_voice": "Tina",
         "cost_in": 0.0015,
         "cost_out": 0.0045,
         "extra": {"multimodal": True},

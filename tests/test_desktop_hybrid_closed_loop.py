@@ -312,7 +312,7 @@ def test_arbiter_does_not_recurse_into_vlm_while_the_loop_runs(monkeypatch) -> N
 
     async def _plan(self, instruction, history, screen_b64):
         # 第一步就发一个动作；动作会打回仲裁器
-        return {"action": "click", "reason": "test", "x": 1, "y": 2}
+        return [{"action": "click", "reason": "test", "x": 1, "y": 2}]
 
     real_arb = WindowsExecutionArbiter(use_defaults=False)
     real_arb._vlm = __import__(

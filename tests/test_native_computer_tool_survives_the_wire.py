@@ -239,12 +239,9 @@ class TestTheLoopSide:
                 },
             }
         ]
-        assert _parse_tool_calls(calls) == {
-            "action": "click",
-            "x": 100,
-            "y": 200,
-            "reason": "anthropic:left_click",
-        }
+        first = {"action": "click", "x": 100, "y": 200, "reason": "anthropic:left_click"}
+        assert _parse_tool_calls(calls) == [first]
+        assert _parse_tool_calls(calls * 2) == [first, first]  # 一次给好几步:按顺序都在
 
     def test_tool_calls_reuse_the_dialect_table(self):
         """动作名映射只有一处 —— ``key`` → ``press_key`` 在这条路上也得成立。"""
@@ -258,30 +255,30 @@ class TestTheLoopSide:
                 }
             }
         ]
-        action = _parse_tool_calls(calls)
+        (action,) = _parse_tool_calls(calls)
         assert action["action"] == "press_key"
         assert action["key"] == "Return"
 
     def test_no_tool_calls_is_not_an_error(self):
         from core.computer_use_loop import _parse_tool_calls
 
-        assert _parse_tool_calls(None) is None
-        assert _parse_tool_calls([]) is None
+        assert _parse_tool_calls(None) == []
+        assert _parse_tool_calls([]) == []
 
     def test_unparseable_arguments_yield_nothing(self):
-        """认不出一律 None —— 猜错会在无关位置点一下。"""
+        """认不出就是空 —— 猜错会在无关位置点一下。"""
         from core.computer_use_loop import _parse_tool_calls
 
         calls = [{"function": {"name": "computer", "arguments": "{{{"}}]
-        assert _parse_tool_calls(calls) is None
+        assert _parse_tool_calls(calls) == []
 
     def test_unknown_action_yields_nothing(self):
         from core.computer_use_loop import _parse_tool_calls
 
         calls = [{"function": {"name": "computer", "arguments": json.dumps({"action": "teleport"})}}]
-        assert _parse_tool_calls(calls) is None
+        assert _parse_tool_calls(calls) == []
 
     def test_malformed_entries_are_skipped_not_crashed(self):
         from core.computer_use_loop import _parse_tool_calls
 
-        assert _parse_tool_calls(["junk", {"no_function": 1}, {"function": "not a dict"}]) is None
+        assert _parse_tool_calls(["junk", {"no_function": 1}, {"function": "not a dict"}]) == []

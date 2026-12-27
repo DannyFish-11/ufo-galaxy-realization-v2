@@ -34,6 +34,11 @@ logger = logging.getLogger("Galaxy.Ambient")
 _REST_FACTOR = 3.0
 #: 看一眼要发到云端时，两次之间至少隔这么久。见 :func:`_rest_after`。
 _CLOUD_REST_S = 300.0
+#: 正和人实时说着话(这么久以内有人开过口)时,云端也看得勤一点:他就在面前,这时才像在场。
+_IN_TALK_S = 300.0
+_IN_TALK_REST_S = 30.0
+#: 话音刚落这么久以内不看:对话正一来一回,由说话的模型自己接。
+_JUST_TALKED_S = 8.0
 #: 决策调用进行中，每隔这么久看一眼有没有用户的请求到了。
 _FOREGROUND_POLL_S = 0.25
 
@@ -47,6 +52,18 @@ def _foreground_busy() -> bool:
     except Exception as exc:  # noqa: BLE001
         logger.debug("Ambient: 查前台请求失败(按没有处理): %s", exc)
         return False
+
+
+def _quiet_in_talk() -> Optional[float]:
+    """正开着实时对话的话,已经多少秒没人说话了;没开着是 None。"""
+    try:
+        from core.voice_duplex_dialog import live_dialog
+
+        dialog = live_dialog()
+        return None if dialog is None else dialog.quiet_for()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Ambient: 查实时对话失败(按没开处理): %s", exc)
+        return None
 
 
 def _rest_after(took: float) -> float:
@@ -63,7 +80,9 @@ def _rest_after(took: float) -> float:
     except Exception as exc:  # noqa: BLE001 — 说不清就按贵的算
         logger.debug("Ambient: 判断不了模型在本机还是云端(按云端算): %s", exc)
         local = False
-    return max(_REST_FACTOR * took, 0.0 if local else _CLOUD_REST_S)
+    quiet = _quiet_in_talk()
+    cloud = _IN_TALK_REST_S if quiet is not None and quiet < _IN_TALK_S else _CLOUD_REST_S
+    return max(_REST_FACTOR * took, 0.0 if local else cloud)
 
 
 class AmbientYieldMixin:
@@ -83,7 +102,8 @@ class AmbientYieldMixin:
 
     def _should_yield_now(self) -> bool:
         """本拍要不要让路（用户的请求在跑，或上一次决策刚占了很久）。挡下就记成延后。"""
-        if _foreground_busy():
+        quiet = _quiet_in_talk()
+        if _foreground_busy() or quiet is not None and quiet < _JUST_TALKED_S:
             self.yielded += 1
         elif time.time() >= self._rest_until:
             return False

@@ -59,7 +59,8 @@ async def tell_person(text: str, *, source: str, device_id: str = "", recorded: 
         await put_in_conversation(text, source=source)
     if device_id and await _on_device(device_id, text):
         return
-    _aloud(text, source)
+    if not _holding() and not await in_live_talk(f"【提醒】用一两句话告诉他(全文已经在他面板上了):{text[:600]}"):
+        _aloud(text, source)
 
 
 async def do_and_tell(
@@ -91,6 +92,28 @@ async def do_and_tell(
     return ok, text if ok else why
 
 
+async def in_live_talk(note: str) -> bool:
+    """正开着实时对话:交给那个声音说,它说出口的自己会上面板、进对话。没开着返回 False。"""
+    try:
+        from core.voice_duplex_dialog import live_dialog
+
+        dialog = live_dialog()
+        return dialog is not None and await dialog.speak_up(note)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("没能交给实时对话说: %s", exc)
+        return False
+
+
+def _holding() -> bool:
+    """你说了「先别说话」:面板上有,就不出声。"""
+    try:
+        from core.voice_dialog_policy import get_dialog_policy
+
+        return get_dialog_policy().is_holding()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _on_device(device_id: str, text: str) -> bool:
     try:
         from core.interaction.agent_message import dispatch_notify_tool
@@ -106,13 +129,10 @@ async def _on_device(device_id: str, text: str) -> bool:
 def _aloud(text: str, source: str) -> None:
     try:
         from core.speech_output import speak_response
-        from core.voice_dialog_policy import get_dialog_policy
 
-        if get_dialog_policy().is_holding():  # 你说了「先别说话」:面板上有,就不出声
-            return
         speak_response(text, source=source)
     except Exception as exc:  # noqa: BLE001
         logger.debug("没念出来: %s", exc)
 
 
-__all__ = ["do_and_tell", "put_in_conversation", "tell_person"]
+__all__ = ["do_and_tell", "in_live_talk", "put_in_conversation", "tell_person"]

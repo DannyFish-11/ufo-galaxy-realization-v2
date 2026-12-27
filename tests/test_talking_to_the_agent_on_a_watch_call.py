@@ -53,7 +53,7 @@ def ev(kind: str, **kw: Any) -> DuplexEvent:
 def test_openai_declares_the_tools_and_decodes_a_call_once():
     a = get_adapter("openai_realtime")
     session = a.session_update(_cfg(tools=TOOLS))["session"]
-    assert [t["name"] for t in session["tools"]] == ["agent_do", "agent_status", "agent_stop"]
+    assert [t["name"] for t in session["tools"]] == ["agent_do", "agent_change", "agent_status", "agent_stop"]
     assert session["tools"][0]["type"] == "function" and session["tool_choice"] == "auto"
     assert "tools" not in a.session_update(_cfg())["session"], "没配工具就不声明"
 
@@ -82,7 +82,7 @@ def test_gemini_declares_functions_and_decodes_several_calls_in_one_frame():
     a = get_adapter("gemini_live")
     setup = a.session_update(_cfg("gemini_live", model="m", tools=TOOLS))["setup"]
     decl = setup["tools"][0]["functionDeclarations"]
-    assert [d["name"] for d in decl] == ["agent_do", "agent_status", "agent_stop"]
+    assert [d["name"] for d in decl] == ["agent_do", "agent_change", "agent_status", "agent_stop"]
     assert decl[0]["parameters"]["type"] == "OBJECT" and decl[0]["parameters"]["properties"]["what"]["type"] == "STRING"
     assert setup["inputAudioTranscription"] == {}, "要知道人说了什么(上下文、手表字幕)"
     assert "tools" not in a.session_update(_cfg("gemini_live", model="m"))["setup"]
@@ -261,7 +261,12 @@ async def test_a_real_session_declares_tools_surfaces_calls_and_sends_results_ba
     try:
         assert await sess.connect()
         (upd,) = await srv.wait_for(lambda m: m.get("type") == "session.update")
-        assert [t["name"] for t in upd["session"]["tools"]] == ["agent_do", "agent_status", "agent_stop"]
+        assert [t["name"] for t in upd["session"]["tools"]] == [
+            "agent_do",
+            "agent_change",
+            "agent_status",
+            "agent_stop",
+        ]
         await srv.send(_fc("c9", "agent_do", {"what": "关客厅的灯"}))
         while True:
             got = await sess.next_event(timeout=5)

@@ -27,6 +27,11 @@ _WAIT_FOR_FRAME_S = 3.0
 #: 缩小 4 倍后的灰度图里,变了的点:多于前者算「有反应」(光标闪不算),少于后者(占比)算「静下来了」。
 _REACTED_PX = 12
 _STILL_FRACTION = 0.002
+#: 接着做下一步之前:要点的那一小块(缩小图上左右 / 上下各几个点)变了超过 _SPOT_CHANGED,就不是刚才那个东西了;
+#: 不指位置的动作(打字、按键)看整屏,变了超过 _PAGE_CHANGED 就是换了页。
+_SPOT = (10, 4)
+_SPOT_CHANGED = 0.2
+_PAGE_CHANGED = 0.3
 
 
 def _grab() -> Any:
@@ -90,6 +95,20 @@ class ScreenNow:
             return seen
         self._last, self.size = shot[1], shot[0].size
         return await asyncio.to_thread(self._encode, shot[0])
+
+    async def still_as_seen(self, spot: Optional[Tuple[int, int]] = None) -> bool:
+        """模型看过那一眼之后,``spot``(屏幕坐标;不给就看整屏)还是不是原来的样子。说不准就算不是。"""
+        shot = await self._shot() if self._last is not None else None
+        if shot is None or shot[1].size != self._last.size:
+            return False
+        before, now, limit = self._last, shot[1], _PAGE_CHANGED
+        if spot is not None:
+            (x, y), (dx, dy), (w, h) = (int(spot[0]) // 4, int(spot[1]) // 4), _SPOT, now.size
+            box = (max(0, x - dx), max(0, y - dy), min(w, x + dx + 1), min(h, y + dy + 1))
+            if box[0] >= box[2] or box[1] >= box[3]:
+                return False
+            before, now, limit = before.crop(box), now.crop(box), _SPOT_CHANGED
+        return _moved(before, now) <= limit * now.size[0] * now.size[1]
 
     @staticmethod
     def _encode(img: Any) -> str:

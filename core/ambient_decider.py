@@ -49,6 +49,26 @@ _DECISION_FORMAT = (
 )
 
 
+def _in_talk_lines() -> List[str]:
+    """正和人实时说着话:把刚说过的给决策脑看,并告诉它这时候接一句是自然的。"""
+    try:
+        from core.voice_duplex_dialog import live_dialog
+
+        dialog = live_dialog()
+        said = dialog.recent()[-6:] if dialog is not None else []
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("取不到实时对话: %s", exc)
+        return []
+    if not said:
+        return []
+    lines = [f"{'用户' if m['role'] == 'user' else '你'}：{m['content'][:120]}" for m in said]
+    return [
+        "你正和他面对面说着话，刚才说到：",
+        *lines,
+        "他给你看东西、做了和刚才说的有关的事，可以自然地接一句；说过的不要再说，没有新东西就 SILENT。",
+    ]
+
+
 class LLMRouterDecider:
     """默认决策脑：走系统统一 LLM 路由（与面板/克隆界面选好的主脑一致）。
 
@@ -92,6 +112,8 @@ class LLMRouterDecider:
             text_lines.append(f"（麦克风此刻听到：「{obs.audio_transcript}」）")
         elif obs.audio_b64:
             text_lines.append("（麦克风此刻有新的声音输入。）")
+
+        text_lines.extend(_in_talk_lines())
 
         # 可打扰性:把「克制是美德」从祈使句变成可测量的输入。
         # 没有可用证据时是空串 —— 不写模棱两可的话进提示词。

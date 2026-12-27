@@ -8427,6 +8427,7 @@ class OpenClawd:
             _token_sink = _current_token_stream()
         except Exception:  # noqa: BLE001
             _token_sink = None
+        from core import change_of_mind
         from core.live_check import full_answer, take_correction
 
         async def _inner_loop():
@@ -8456,18 +8457,13 @@ class OpenClawd:
                 except Exception:  # noqa: BLE001 — 修剪失败绝不影响主流程
                     pass
 
-                # 修剪只是**丢**；长会话还要**压**。上面那一步把老工具结果换成存根,
-                # 省了字节但信息真没了 —— 第 5 轮定下的约束聊到第 40 轮时已经是
-                # "…[已修剪]"。压缩层负责在丢之前把它并进一条锚定摘要，让远处的历史
-                # 变短而不是变没。触发点按**窗口占用比例**，窗口大小问调度器
-                # (同一套代码在 24 GB 卡上能开十几万 token，在 9 GB 卡上只有两千)。
+                # 修剪只是**丢**；长会话还要**压**:在丢之前并进一条锚定摘要，让远处的历史变短而不是变没。
+                # 触发点按**窗口占用比例**，窗口大小问调度器(24 GB 卡上十几万 token，9 GB 卡上只有两千)。
                 self._compact_context_if_needed(messages)
+                change_of_mind.take_in(messages)  # 上一轮动手时人改口了
 
-                # 让 context__ 那两个工具够得着这一轮的消息列表。挂在实例上而不是
-                # 就地处理，是为了让它们仍然走规范派发路径(参数校验/限频/超时/记录)
-                # ——见 _execute_context_tool 的说明。循环退出时在 finally 里摘掉:
-                # 留着的话，下一次**不在循环里**的工具调用会拿到一份陈旧的列表，
-                # 对它做压缩就是在改一个没人在读的东西，而工具照样回"已归档"。
+                # 让 context__ 那两个工具够得着这一轮的消息列表(仍走规范派发,见 _execute_context_tool)。
+                # 循环退出时在 finally 里摘掉:留着的话，不在循环里的调用会去压缩一份没人在读的旧列表。
                 self._react_messages = messages
 
                 # PR-3: Use chat_with_tools() which is defined on both UnifiedLLMRouter
@@ -8491,6 +8487,10 @@ class OpenClawd:
                 last_response = response
                 total_tokens += response.input_tokens + response.output_tokens
 
+                if change_of_mind.take_in(messages):  # 它想的时候人改口了:想出来的作废,带着新的话重想
+                    if _token_sink is not None and _token_sink.chars:
+                        _token_sink.reset()
+                    continue
                 if not response.tool_calls:
                     _fix = take_correction(_token_sink, response.content)  # 核对线中途驳倒一句:带着更正接着说
                     if _fix is not None:
@@ -8528,6 +8528,9 @@ class OpenClawd:
                     tc_func = tc.get("function", {})
                     tc_name = tc_func.get("name", "")
                     tc_id = tc.get("id", f"call_{tc_name}")
+                    if change_of_mind.changed():
+                        _answer_remaining_tool_calls("[系统] 用户刚改口了,这一个没有做")
+                        break
 
                     # 解析参数
                     try:
@@ -8595,11 +8598,7 @@ class OpenClawd:
 
                     # 执行工具 (带计时 + 单工具超时)
                     #
-                    # 超时预算不再是写死的 30 秒。30 秒对机器工具合理,对**等人的
-                    # 工具**是错的:人不可能在 30 秒内感到手腕震动、抬腕、看清、
-                    # 再点下去。写死的后果是 ask_human__request 声明的 timeout_s
-                    # 形同虚设,而高风险工具的确认闸刚把决策推上手表就被取消 ——
-                    # 用户手指落下时已经没人在等那个答案了。详见 tool_call_timeout_s。
+                    # 期限按工具定:等人的工具(手表上点批准)比机器工具长得多,见 tool_call_timeout_s。
                     # 等人点头、等设备做完的那一段不算进预算(core/human_wait.py:它们各有自己的期限)
                     from core.human_wait import run_within
                     from core.tool_permissions import tool_call_timeout_s

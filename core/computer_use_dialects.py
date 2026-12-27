@@ -106,19 +106,35 @@ def _first_json_object(text: str) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+def _json_objects(text: str) -> List[Dict[str, Any]]:
+    """文字里挨个的 JSON 对象(数组、一行一个都行);遇到不完整的就到此为止。"""
+    t, at, found = _strip_code_fence(text), 0, []
+    while (at := t.find("{", at)) != -1:
+        try:
+            obj, at = json.JSONDecoder().raw_decode(t, at)
+        except ValueError:
+            break
+        found.append(obj)
+    return found
+
+
+def _native_all(payload: Any) -> Tuple[List[Dict[str, Any]], str]:
+    objs = payload if isinstance(payload, list) else [payload] if isinstance(payload, dict) else None
+    if objs is None:
+        objs = _json_objects(payload) if isinstance(payload, str) else []
+    if not objs or not all(isinstance(o, dict) and "action" in o and "input" not in o for o in objs):
+        return [], "不是本仓约定的扁平动作 JSON"
+    return [dict(o) for o in objs], ""
+
+
 def _native_detect(payload: Any) -> bool:
-    """扁平 JSON 且顶层就有 action。"""
-    if isinstance(payload, dict):
-        return "action" in payload and "input" not in payload
-    obj = _first_json_object(payload) if isinstance(payload, str) else None
-    return bool(obj and "action" in obj and "input" not in obj)
+    """扁平 JSON 且顶层就有 action;可以一次给好几个。"""
+    return bool(_native_all(payload)[0])
 
 
 def _native_translate(payload: Any) -> Tuple[Optional[Dict[str, Any]], str]:
-    obj = payload if isinstance(payload, dict) else _first_json_object(payload)
-    if not obj or "action" not in obj:
-        return None, "不是本仓约定的扁平动作 JSON"
-    return dict(obj), ""
+    actions, why = _native_all(payload)
+    return (actions[0] if actions else None), why
 
 
 # ---------------------------------------------------------------------------
@@ -639,6 +655,7 @@ DIALECTS: List[ActionDialect] = [
         label="本仓扁平动作 JSON",
         detect=_native_detect,
         translate=_native_translate,
+        translate_all=_native_all,
     ),
 ]
 

@@ -26,7 +26,8 @@ TTS 整段合成播放。每一步都要等上一步结束,所以"同一时刻�
 * **真实 provider 连接在本仓库的测试环境里无法验证**(没有 key、没有出网)。可验证的是
   协议编解码(抽成纯函数)、会话状态机、以及跑在**本地真 WebSocket 服务端**上的完整
   会话流程 —— 那不是 mock,是真的建连、真的收发帧。
-* 已实现两个适配器:OpenAI Realtime 与 Gemini Live(``BidiGenerateContent``)。两家不只是
+* 适配器在 ``core/voice_duplex_adapters.py``:OpenAI Realtime、阿里 Qwen-Omni、阶跃、Gemini Live
+  (``BidiGenerateContent``)。Gemini 与其余几家不只是
   字段名不同,是**结构不同** —— 配置帧的位置与时机、音频上行的载体、下行 parts 的混合
   数组、回合边界的表达、鉴权方式(Gemini 的 key 在 URL query 里)全都不一样,所以是两份
   实现而不是参数化的一份。未登记的 provider 名显式抛错,**绝不**静默退回某个默认实现。
@@ -75,6 +76,7 @@ _REALTIME_FALLBACK_MODEL = {
     "openai": "gpt-realtime-2.1",
     "google": "gemini-4-live",
     "step": "stepaudio-3-realtime",
+    "qwen": "qwen3.8-omni-flash-realtime",
 }
 _REALTIME_FALLBACK_API_VERSION = "v1beta"
 
@@ -108,6 +110,46 @@ def _registry_realtime_api_version(provider_name: str) -> str:
     """Live API 的接口版本(仅 Gemini 用)。"""
     spec = _registry_spec(provider_name)
     return str(spec.get("realtime_api_version") or _REALTIME_FALLBACK_API_VERSION)
+
+
+@dataclass(frozen=True)
+class _Cloud:
+    """云端的一家:在 PROVIDER_REGISTRY 里叫什么、钥匙在哪、没指定音色时用哪个、默认地址。"""
+
+    registry: str
+    keys: tuple
+    voice: str
+    #: 带 ``{model}``;Gemini 的钥匙在地址里,另带 ``{key}`` 和 ``{version}``。
+    url: str
+
+
+#: 没指定用哪家时按这个顺序找第一家有钥匙的;连不上就换下一家。
+_CLOUDS: Dict[str, _Cloud] = {
+    "openai_realtime": _Cloud("openai", ("OPENAI_API_KEY",), "alloy", "wss://api.openai.com/v1/realtime?model={model}"),
+    "qwen_realtime": _Cloud(
+        "qwen",
+        ("QWEN_API_KEY", "DASHSCOPE_API_KEY"),
+        "Tina",
+        "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model={model}",
+    ),
+    "gemini_live": _Cloud(
+        "google",
+        ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+        "Puck",
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.{version}.GenerativeService."
+        "BidiGenerateContent?key={key}",
+    ),
+    "step_realtime": _Cloud(
+        "step", ("STEP_API_KEY",), "linjiajiejie", "wss://api.stepfun.com/v1/realtime?model={model}"
+    ),
+}
+
+
+def _with_model(url: str, model: str) -> str:
+    """自己填的阿里地址(业务空间专属的、新加坡的)通常不带型号,而它只认地址里的型号:补上。"""
+    if not url or "model=" in url:
+        return url
+    return f"{url}{'&' if '?' in url else '?'}model={model}"
 
 
 def _native_audio_on() -> bool:
@@ -350,7 +392,7 @@ class DuplexSessionConfig:
             self.self_hosted = is_local_endpoint(self.url)
 
     @classmethod
-    def from_env(cls, *, probe: bool = False) -> Optional["DuplexSessionConfig"]:
+    def from_env(cls, *, probe: bool = False, skip: tuple = ()) -> Optional["DuplexSessionConfig"]:
         """从配置构造;缺 key 或缺 url 时返回 None 并**说明缺什么**。
 
         返回 None 而不是抛异常:双工默认关闭,缺配置是预期情形而非错误。但原因要能
@@ -359,9 +401,8 @@ class DuplexSessionConfig:
         ``probe=True`` 把解释性日志降到 debug:能力探针拿本函数问"能不能建连",那种
         场合下"缺 key"是在问问题而不是出故障,按 WARNING 报既吵又不准确。
 
-        provider 由 ``GALAXY_REALTIME_PROVIDER`` 选,默认 ``openai_realtime``。两家的
-        默认 URL、默认模型、鉴权方式都不同(Gemini 的 key 在 URL query 里,没有
-        Authorization 头),所以要分开组。
+        用哪家由 ``GALAXY_REALTIME_PROVIDER`` 定;没定就看填了哪家的钥匙(``_CLOUDS`` 的顺序)。
+        ``skip``:刚才没连上的那几家,这次换下一家(见 :func:`open_realtime`)。
 
         密钥为什么不用 ``os.getenv``
         ----------------------------
@@ -387,45 +428,36 @@ class DuplexSessionConfig:
         _say = logger.debug if probe else logger.info
         _warn = logger.debug if probe else logger.warning
 
-        provider = (os.getenv("GALAXY_REALTIME_PROVIDER") or "openai_realtime").strip()
         # configured_url 是**用户配的那个值本身**,下面永远不会被重新赋值。
-        # url 会:Gemini 那一支在缺 URL 时会拿 key 现拼一个(?key=…)。所以凡是要**打日志**
-        # 的地方一律用 configured_url,绝不用 url —— 详见下面本地分支处的说明。
+        # url 会:Gemini 那一家的地址里带着 key。所以凡是要**打日志**的地方一律用 configured_url,
+        # 绝不用 url —— 详见下面本地分支处的说明。
         configured_url = (os.getenv("GALAXY_REALTIME_URL") or "").strip()
-        url = configured_url
-        model = (os.getenv("GALAXY_REALTIME_MODEL") or "").strip()
-
-        if provider == "step_realtime":
-            # 阶跃(StepFun)。协议与 OpenAI Realtime 同构,差别只在三处:
-            # 端点、鉴权头没有 OpenAI-Beta、以及 **voice 必填**。
-            key = resolve_secret("GALAXY_REALTIME_API_KEY", "STEP_API_KEY")
-            model = model or _registry_realtime_model("step")
-            voice = (os.getenv("GALAXY_REALTIME_VOICE") or "").strip() or _registry_realtime_voice(
-                "step", "linjiajiejie"
-            )
-            if not url:
-                url = f"wss://api.stepfun.com/v1/realtime?model={model}"
-            missing = "GALAXY_REALTIME_API_KEY 或 STEP_API_KEY"
-        elif provider == "gemini_live":
-            # 专用键优先于通用键:专门给双工配的那把先用,没配才退回该家的通用 key。
-            key = resolve_secret("GALAXY_REALTIME_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY")
-            model = model or _registry_realtime_model("google")
-            voice = (os.getenv("GALAXY_REALTIME_VOICE") or "Puck").strip()
-            if not url and key:
-                api_version = _registry_realtime_api_version("google")
-                url = (
-                    "wss://generativelanguage.googleapis.com/ws/"
-                    f"google.ai.generativelanguage.{api_version}.GenerativeService."
-                    f"BidiGenerateContent?key={key}"
-                )
-            missing = "GALAXY_REALTIME_API_KEY 或 GOOGLE_API_KEY"
+        own_key = resolve_secret("GALAXY_REALTIME_API_KEY")
+        chosen = (os.getenv("GALAXY_REALTIME_PROVIDER") or "").strip()
+        if chosen and chosen not in _CLOUDS:
+            get_adapter(chosen)  # 不认识的名字照旧明说,不悄悄换成别家
+        # 指定了就只用那一家;没指定:填了哪家的钥匙就用哪家。专用钥匙、自己填的地址说不出是哪家,按 OpenAI 算
+        if chosen or own_key or configured_url:
+            provider = chosen or "openai_realtime"
         else:
-            key = resolve_secret("GALAXY_REALTIME_API_KEY", "OPENAI_API_KEY")
-            model = model or _registry_realtime_model("openai")
-            voice = (os.getenv("GALAXY_REALTIME_VOICE") or "alloy").strip()
-            if not url:
-                url = f"wss://api.openai.com/v1/realtime?model={model}"
-            missing = "GALAXY_REALTIME_API_KEY 或 OPENAI_API_KEY"
+            usable = [n for n, c in _CLOUDS.items() if n not in skip and resolve_secret(*c.keys)]
+            if skip and not usable:
+                return None
+            provider = usable[0] if usable else "openai_realtime"
+        cloud = _CLOUDS[provider]
+        # 专用键优先于通用键:专门给双工配的那把先用,没配才退回该家的通用 key。
+        key = own_key or resolve_secret(*cloud.keys)
+        model = (os.getenv("GALAXY_REALTIME_MODEL") or "").strip() or _registry_realtime_model(cloud.registry)
+        voice = (os.getenv("GALAXY_REALTIME_VOICE") or "").strip() or _registry_realtime_voice(
+            cloud.registry, cloud.voice
+        )
+        missing = f"GALAXY_REALTIME_API_KEY 或 {cloud.keys[0]}"
+        url = configured_url
+        if provider == "qwen_realtime":
+            url = _with_model(url, model)
+        if not url and (key or "{key}" not in cloud.url):
+            version = _registry_realtime_api_version(cloud.registry)
+            url = cloud.url.format(model=model, key=key, version=version)
 
         # 没显式配地址、B 档原生已就绪 → 跟实际情况走(所有者 2026-10-21):
         #
@@ -437,7 +469,7 @@ class DuplexSessionConfig:
         #
         # 显式配了 URL 的不参与:明示的意图不能被自动化覆盖。想在本地开着时仍用云端,就把
         # GALAXY_REALTIME_URL 配成云端地址。
-        if not configured_url and _native_audio_on():
+        if not configured_url and not skip and _native_audio_on():
             derived = native_realtime_url()
             if derived and (not key or _answers(derived)):
                 configured_url = derived
@@ -508,6 +540,7 @@ from core.voice_duplex_adapters import (  # noqa: E402,F401  (E402:贴着上面�
     GeminiLiveAdapter,
     OpenAIRealtimeAdapter,
     ProtocolAdapter,
+    QwenRealtimeAdapter,
     StepRealtimeAdapter,
     get_adapter,
 )
@@ -523,10 +556,12 @@ __all__ = [
     "OpenAIRealtimeAdapter",
     "PcmPlayer",
     "ProtocolAdapter",
+    "QwenRealtimeAdapter",
     "StepRealtimeAdapter",
     "duplex_enabled",
     "get_adapter",
     "open_duplex_session",
+    "open_realtime",
 ]
 
 # ── 会话 ─────────────────────────────────────────────────────────────────────
@@ -722,12 +757,14 @@ class DuplexSession:
             return False
         if not self._connected:
             return False
-        frame = self.adapter.video_frame(jpeg, mime)
-        if frame is None:
+        if not self.supports_video_uplink():
             self.last_error = f"video_unsupported_by_{self.adapter.name}"
             logger.debug("双工会话:%s 不支持视频上行,该帧未发送", self.adapter.name)
             return False
-        ok = await self._send_json(frame)
+        fitted = await asyncio.to_thread(self.adapter.fit_picture, jpeg, mime)
+        if fitted is None:
+            return False
+        ok = await self._send_json(self.adapter.video_frame(*fitted))
         if ok:
             self.frames_uplinked += 1
         return ok
@@ -939,6 +976,22 @@ async def open_duplex_session(
     if not await sess.connect():
         return None
     return sess
+
+
+async def open_realtime(prepare: Callable[[DuplexSessionConfig], Any]) -> Optional[DuplexSession]:
+    """挑一家连上。``prepare`` 给配置加上说明和工具。没指定用哪家时,这家连不上就换下一家有钥匙的。"""
+    tried: List[str] = []
+    while True:
+        cfg = DuplexSessionConfig.from_env(skip=tuple(tried))
+        if cfg is None:
+            return None
+        prepare(cfg)
+        session = await open_duplex_session(cfg)
+        pinned = any(os.getenv(k) for k in ("GALAXY_REALTIME_PROVIDER", "GALAXY_REALTIME_URL"))
+        if session is not None or pinned or cfg.provider in tried:
+            return session
+        # 本机的服务没连上:云端从头挑;云端的这家没连上:跳过它
+        tried.append("local" if not tried and is_local_endpoint(cfg.url) else cfg.provider)
 
 
 def pcm16_from_float(samples: Any) -> bytes:

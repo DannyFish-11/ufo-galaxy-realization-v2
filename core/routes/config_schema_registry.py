@@ -909,13 +909,13 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "description": "双讲检测余量(dB,调高=更不容易把用户说话误判成回声)",
     },
     "GALAXY_REALTIME_PROVIDER": {
-        "default": "openai_realtime",
+        "default": "",
         "type": "select",
         "category": "agent",
-        "description": "全双工语音的 provider（仅在全双工开启时生效）",
-        # 这三个要与 core.voice_duplex_session._ADAPTERS 完全一致 —— 面板选不到的
+        "description": "全双工语音的 provider(空=填了哪家的钥匙就用哪家,连不上换下一家)",
+        # 除了空(自动),要与 core.voice_duplex_session._ADAPTERS 完全一致 —— 面板选不到的
         # provider 等于没接。漂移由 tests/test_duplex_provider_options_match_adapters.py 挡住。
-        "options": ["openai_realtime", "gemini_live", "step_realtime"],
+        "options": ["", "openai_realtime", "qwen_realtime", "gemini_live", "step_realtime"],
     },
     "GALAXY_DUPLEX_VIDEO_FPS": {
         "default": "1.0",

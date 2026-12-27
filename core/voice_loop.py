@@ -201,9 +201,8 @@ class VoiceLoop:
         try:
             from core.voice_call_agent import CallAgent, call_agent_enabled, configure_call_session
             from core.voice_duplex_session import (
-                DuplexSessionConfig,
                 duplex_enabled,
-                open_duplex_session,
+                open_realtime,
                 pcm16_from_float,
             )
         except Exception as exc:  # noqa: BLE001
@@ -212,12 +211,8 @@ class VoiceLoop:
 
         if not duplex_enabled():
             return False
-        cfg = DuplexSessionConfig.from_env()
-        if cfg is None:
-            return False
         # 边说边做:实时模型负责说,智能体旁听、要做的事接过去做,做完把回报插回会话(core.voice_call_agent)
-        configure_call_session(cfg, device_id="")  # 本机自己的实时语音
-        session = await open_duplex_session(cfg)
+        session = await open_realtime(lambda cfg: configure_call_session(cfg, device_id=""))
         if session is None:
             return False
 
@@ -230,12 +225,13 @@ class VoiceLoop:
 
         async def _reopen(old: Any) -> Any:
             """断了接回来:说明里带上刚聊过的(见 configure_call_session),对方给了句柄就接着那条说。"""
-            fresh = DuplexSessionConfig.from_env()
-            if fresh is None:
-                return None
-            fresh.resume_handle = old.adapter.resume_handle
-            configure_call_session(fresh, device_id="")
-            return await open_duplex_session(fresh)
+
+            def _again(cfg: Any) -> None:
+                if cfg.provider == old.config.provider:
+                    cfg.resume_handle = old.adapter.resume_handle
+                configure_call_session(cfg, device_id="")
+
+            return await open_realtime(_again)
 
         # 轮次记进**当前对话主线** —— 面板读的就是这一条,面板关了再开,双工里说过的
         # 话也在。此前缺省是每开一次自建一条 duplex-<时间戳>:话记下了,但记在一个
@@ -288,7 +284,7 @@ class VoiceLoop:
 
     async def _rechoose(self) -> None:
         from core.multimodal.audio_capture_service import AudioCaptureConfig, AudioCaptureService
-        from core.voice_duplex_session import DuplexSessionConfig, duplex_enabled
+        from core.voice_duplex_session import DuplexSessionConfig, duplex_enabled, is_local_endpoint
 
         self._rechoosing = self._rechoosing or asyncio.Lock()
         async with self._rechoosing:
@@ -296,6 +292,8 @@ class VoiceLoop:
             using = self._duplex.session.config.url if self._duplex is not None else ""
             if not self._running or (cfg.url if cfg else "") == using:
                 return
+            if using and cfg and not is_local_endpoint(using) and not is_local_endpoint(cfg.url):
+                return  # 都是云端:现在这家是挨个试出来的(open_realtime),别为了换回排在前面的那家断掉对话
             if not using:  # 一问一答 → 实时:先接通再放下旧的,接不通就什么都没变
                 old = self.capture
                 if await self._try_start_duplex(AudioCaptureConfig, AudioCaptureService) and old is not None:
