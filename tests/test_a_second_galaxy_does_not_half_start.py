@@ -47,12 +47,14 @@ def test_an_occupied_gateway_port_raises_the_dedicated_error():
 
 
 def test_start_stops_right_there_instead_of_starting_a_second_copy():
-    from launcher.services import GalaxyUnified
+    from launcher.keep_alive import crashed
+    from launcher.services import GalaxyUnified, GatewayPortTaken
 
+    assert not crashed(GatewayPortTaken.exit_code, up_s=3600)
     src = inspect.getsource(GalaxyUnified.start)
     handler = src[src.index("except GatewayPortTaken") :]
     handler = handler[: handler.index("except Exception")]
-    assert "raise SystemExit(EXIT_PORT_IN_USE)" in handler, "端口被占时要在这里停下,而且不能算崩溃(会被反复重拉)"
+    assert "raise SystemExit(exc.exit_code)" in handler, "端口被占时要在这里停下,而且不能算崩溃(会被反复重拉)"
     assert src.index("except GatewayPortTaken") < src.index("cs = CoreServiceLauncher("), "要在起核心服务之前停"
 
 

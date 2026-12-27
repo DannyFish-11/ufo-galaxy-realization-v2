@@ -381,7 +381,6 @@ from core.local_brain_policy import CLOUD_KEY_ENV_VARS as _CLOUD_LLM_KEY_ENV_VAR
 
 # 端口预检与「端口被占就不往下起」在 launcher/port_guard.py(原地 re-export:doctor 与测试按 launcher.services 取)
 from launcher.port_guard import _PORT_PROBE_HOST, GatewayPortTaken, _probe_port_bindable  # noqa: E402,F401
-from launcher.record import EXIT_PORT_IN_USE  # noqa: E402
 
 
 def _model_tag_root(tag: str) -> str:
@@ -779,14 +778,10 @@ class UnifiedWebUI:
                 try:
                     self._serve_task.result()
                 except SystemExit as exc:
-                    if _probe_port_bindable(self.config.web_ui_port):  # 自检之后、绑定之前被别人抢先了
-                        raise GatewayPortTaken(
-                            f"API 网关端口 {self.config.web_ui_port} 刚刚被另一个程序占了。"
-                        ) from exc
-                    # uvicorn 在启动失败时走的是 `sys.exit(1)`,抛出的 SystemExit
-                    # 继承自 BaseException —— 下面所有 `except Exception` 都接不住,
-                    # 它会一路穿透启动器把整个进程带走(真机上就是那段裸 traceback)。
-                    # 转成普通异常,交给既有的失败分支如实汇报。
+                    if _probe_port_bindable(self.config.web_ui_port):  # 自检之后才被抢走的
+                        raise GatewayPortTaken(f"端口 {self.config.web_ui_port} 刚被另一个程序占了") from exc
+                    # uvicorn 启动失败走 `sys.exit(1)`,SystemExit 下面的 `except Exception` 接不住,会带走
+                    # 整个进程(真机上就是那段裸 traceback);转成普通异常,交给失败分支如实汇报。
                     raise RuntimeError(
                         f"API 网关启动失败:uvicorn 以退出码 {exc.code} 中止"
                         f"(端口 {self.config.web_ui_port},详见上方日志)。"
@@ -2023,7 +2018,7 @@ class GalaxyUnified:
             # 横幅却照样写「就绪 · 接口 http://localhost:9000」—— 那个地址上答话的是另一个进程(第 8 轮真跑)。
             _emit("API 网关", f"端口 {port} 已被占用,这一份不再往下起", "fail")
             logger.error(f"API gateway: {exc}")
-            raise SystemExit(EXIT_PORT_IN_USE) from exc  # 不是 1:撑过一分钟才撞上时,1 会被当成崩溃反复重拉
+            raise SystemExit(exc.exit_code) from exc
         except Exception as exc:
             _emit("API 网关", "启动失败", "fail")
             logger.error(f"API gateway: {exc}")

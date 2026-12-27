@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import socket
 
+from launcher.record import EXIT_PORT_IN_USE
+
 #: 端口预检专用的探测地址。刻意只探环回口,绝不绑通配地址,详见
 #: :func:`_probe_port_bindable`。
 _PORT_PROBE_HOST = "127.0.0.1"
@@ -16,6 +18,9 @@ _PORT_PROBE_HOST = "127.0.0.1"
 
 class GatewayPortTaken(RuntimeError):
     """API 网关的端口绑不上(多半是已经有一个 Galaxy 在跑)。启动在这里停下,不半起第二份。"""
+
+    #: 不是 1:撑过一分钟才撞上时,1 会被当成崩溃反复重拉(launcher/keep_alive.py)
+    exit_code = EXIT_PORT_IN_USE
 
 
 def someone_listens(port: int) -> bool:

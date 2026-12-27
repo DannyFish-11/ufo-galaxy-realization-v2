@@ -47,9 +47,7 @@ def load_env_files_into_environ(root: str = "") -> None:
         migrate_former_cross_device_members(os.path.join(_root, ".env"), _dotenv)
         _data = os.environ.get("GALAXY_DATA_DIR")
         if _data is None:  # 与下面的加载纪律一致:.env 里空的、# 开头的都不算
-            _data = (
-                "" if (_dotenv.get("GALAXY_DATA_DIR") or "#").lstrip().startswith("#") else _dotenv["GALAXY_DATA_DIR"]
-            )
+            _data = "" if (_dotenv.get("GALAXY_DATA_DIR") or "#").lstrip().startswith("#") else _dotenv["GALAXY_DATA_DIR"]
         _store = os.path.join(_data.strip() or "data", "secrets.env")
         if not os.path.exists(_store) and os.path.exists(os.path.join(_root, "runtime", "secrets.env")):
             _store = os.path.join(_root, "runtime", "secrets.env")
@@ -1580,7 +1578,9 @@ def main() -> int:
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="详细模式：展开每个启动阶段的逐项明细（默认折叠成一行）"
     )
-    parser.add_argument("--autostart", action="store_true", help="设好开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy")
+    parser.add_argument(
+        "--autostart", action="store_true", help="设好开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy"
+    )
     parser.add_argument("--autostart-remove", action="store_true", help="取消开机自启")
     # 子命令走**可选位置参数**而不是 argparse 的 subparsers。
     #
@@ -1711,12 +1711,9 @@ def main() -> int:
         return _run_nodes_command(args)
 
     if args.stop:
-        from core.port_config import get_service_port
-        from launcher import keep_alive as _keep_alive
-        from launcher.one_copy import stop_leftovers
+        from launcher import one_copy as _one_copy
 
-        said = [_keep_alive.stop(), stop_leftovers(args.port or get_service_port("unified_launcher"))]
-        print_item(";".join(filter(None, said)) or "没有在跑的后端", "ok")
+        print_item(_one_copy.stop(args.port) or "没有在跑的后端", "ok")
         return 0
 
     # ── --docker-full / --status / --check-only：都是"做完就退"，不进启动序列 ──
@@ -1746,9 +1743,7 @@ def main() -> int:
         from launcher import autostart as _autostart
 
         ok, said = _autostart.uninstall() if args.autostart_remove else _autostart.install()
-        done = (
-            "已取消开机自启" if args.autostart_remove else "已设好开机自启，下次开机（或被 WOL 盒子唤醒）登录后自动启动"
-        )
+        done = "已取消开机自启" if args.autostart_remove else "已设好开机自启，下次开机（或被 WOL 盒子唤醒）登录后自动启动"
         print_item(f"{done}（{said}）" if ok else f"开机自启没设成: {said}", "ok" if ok else "error")
         return 0 if ok else 1
 
@@ -1759,16 +1754,10 @@ def main() -> int:
         return _run_setup_wizard()
 
     # 往下是真的要把整套系统跑起来：外面留一个进程看着，里面那个意外没了就重新拉（launcher/keep_alive.py）
-    from launcher import keep_alive as _keep_alive
+    from launcher import keep_alive, one_copy
 
-    if not _keep_alive.is_the_backend():
-        from core.port_config import get_service_port  # 和真去开端口的那处(launcher/bootstrap.py)读的是同一个
-        from launcher.one_copy import make_way
-
-        done = make_way(args.port or get_service_port("unified_launcher"), print_item, _run_desktop_only)
-        if done is not None:
-            return done
-        return _keep_alive.watch(lambda text: print_item(text, "warn"))
+    if not keep_alive.is_the_backend():
+        return one_copy.start(args.port, print_item, _run_desktop_only)
 
     # ── PR-01: entrypoint role contract enforcement ──────
     if not assert_single_unique_main_entrypoint():

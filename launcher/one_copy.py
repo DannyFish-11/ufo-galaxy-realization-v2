@@ -124,8 +124,25 @@ def make_way(port: int, say: Callable[..., None], open_window: Callable[[], int]
     return None
 
 
+def _port(asked: Optional[int]) -> int:
+    from core.port_config import get_service_port  # 和真去开端口的那处(launcher/bootstrap.py)读的是同一个
+
+    return asked or get_service_port("unified_launcher")
+
+
+def start(asked: Optional[int], say: Callable[..., None], open_window: Callable[[], int]) -> int:
+    """``main.py`` 外面那个进程要做的全部:给这一份腾地方,起后端并看着它。返回退出码。"""
+    done = make_way(_port(asked), say, open_window)
+    return keep_alive.watch(lambda text: say(text, "warn")) if done is None else done
+
+
+def stop(asked: Optional[int]) -> str:
+    """``main.py --stop``:记着的和没记着的都停。返回一句人话,没有在跑的就是空串。"""
+    return ";".join(filter(None, [keep_alive.stop(), stop_leftovers(_port(asked))]))
+
+
 def stop_leftovers(port: int) -> str:
-    """``.backend.pid`` 没记着、却还在跑的那些(``main.py --stop``)。返回一句人话,没有就是空串。"""
+    """``.backend.pid`` 没记着、却还在跑的那些。"""
     try:
         import psutil  # noqa: F401
     except ImportError:
@@ -137,4 +154,4 @@ def stop_leftovers(port: int) -> str:
     return f"已停止(pid {'、'.join(str(proc.pid) for proc in found)})" if found else ""
 
 
-__all__ = ["make_way", "stop_leftovers"]
+__all__ = ["make_way", "start", "stop", "stop_leftovers"]
