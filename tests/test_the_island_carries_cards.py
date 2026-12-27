@@ -298,19 +298,14 @@ def test_a_stranger_at_the_door_is_on_the_island(fresh_island, tmp_path, monkeyp
 
 def test_once_the_owner_decides_the_card_leaves(fresh_island, monkeypatch):
     from core.device_onboarding import service as onboarding
+    from core.device_onboarding.models import Candidate
 
-    class _Cands:
-        def __init__(self):
-            self.rows = {"cand-1": type("C", (), {"status": "needs_human", "to_dict": lambda self: {}})()}
-
-        def get(self, cid):
-            return self.rows.get(cid)
-
+    class _Cands(dict):
         def put(self, cid, cand):
-            self.rows[cid] = cand
+            self[cid] = cand
 
     svc = onboarding.OnboardingService.__new__(onboarding.OnboardingService)
-    svc.candidates = _Cands()
+    svc.candidates = _Cands({"cand-1": Candidate("cand-1", "self_register", "k", name="平板")})
     fresh_island.post("device:pending:cand-1", kind="device", title="有设备在等你同意", ttl_s=None)
     assert svc.ignore("cand-1")["success"] is True
     assert fresh_island.active() == [], "人已经在面板上定了,岛上那张卡还挂着就是一句过时的话"

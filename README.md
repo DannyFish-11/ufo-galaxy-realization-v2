@@ -125,7 +125,10 @@ ollama → anthropic → openai → meta → deepseek → …，偏好表 `TASK_
 
 - 安卓：规范入口 `galaxy_gateway/routes/websocket.py` 的 `/ws/device/{device_id}`（AIP v3）。
 - 非安卓设备：`POST /api/v1/participants/register` → `/tasks` → `/heartbeat` → `/disconnect`，全程不经安卓命名模块。
-- **第一次配对要在电脑上点「批准」**（`core/pairing_consent.py`）：设备填了配对码或点了链接，电脑面板和岛弹出「让「某某」接入」，
+- **接设备**：面板「全部设置」最上面「附近的设备」列出同一个网络里扫到的东西，点「接入」，走哪条接法由系统挑、不通自动换下一条。
+- **手机、手表、另一台电脑在同一个 Wi-Fi 里不用配对码**：在它上面点「连接」，两边显示同一组数字，对得上就在电脑上点「接入」；
+  不在同一个网络就用配对码。
+- **第一次配对要在电脑上点「接入」**（`core/pairing_consent.py`）：电脑面板和岛弹出「让「某某」接入」，
   点了才算数；5 分钟没人点就不接。以前批过的设备重新连不再问。
 - 互传文件（`core/file_passing.py`）：跟智能体说「把某某文件发到手机」「把手机上那张图发过来」；手机上「分享 → Galaxy」也行。
   断了接着传，收完核对内容；发到电脑的放在「下载/Galaxy」。

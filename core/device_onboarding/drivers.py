@@ -19,12 +19,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 
+from core import lan_services
 from core.device_onboarding.join_paths import SELF_REGISTER_SOURCE, JoinPath, register_join_path
 from core.device_onboarding.models import Candidate, HumanStep, JoinOutcome, MemberRecord
 from core.device_onboarding.store import JsonRecordStore
@@ -158,8 +160,8 @@ class KnownDriverPath(JoinPath):
         return JoinOutcome.joined(member)
 
 
-# 比「经 HA」「HA 集成」这些泛化路径更专门:已经知道用哪个驱动了,就先用它。
-register_join_path(KnownDriverPath(), first=True)
+# 已经知道用哪个驱动了,就先于各种泛化的接法用它。
+register_join_path(KnownDriverPath(), before="matter_via_ha")
 
 
 # ── 在已装的里找 ─────────────────────────────────────────────────────────────────
@@ -216,3 +218,60 @@ async def search_installed(cand: Candidate, limit: int = 5) -> List[Dict[str, An
         logger.debug("查已装驱动失败: %s", exc)
     rows.sort(key=lambda r: (-r["score"], r["tool"]))
     return rows[:limit]
+
+
+# ── 已装的工具里正好有能控制它的 ───────────────────────────────────────────────────
+
+#: 说得出「是哪家的、哪一款」的字段。名字和大类(「客厅」「电视」)对上不算数 —— 那会拿一台的驱动去控另一台。
+_MAKER_KEYS = ("model", "md", "manufacturer", "vendor", "ty")
+
+
+def _maker_terms(cand: Candidate) -> set:
+    p = cand.properties or {}
+    row = lan_services.describe(str(p.get("service_type") or ""), str(p.get("device_type_urn") or ""))
+    return _terms(*(str(p.get(k) or "") for k in _MAKER_KEYS), *(row.ha if row else ()))
+
+
+def _takes_our_call(schema: Any) -> bool:
+    """``devices__invoke`` 交给驱动的是 ``{device, action, params}``;不收这个形状的工具绑上了也调不动。"""
+    try:
+        props = (json.loads(schema) if isinstance(schema, str) else schema or {}).get("properties") or {}
+    except (ValueError, AttributeError):
+        return False
+    return "device" in props and "action" in props
+
+
+class InstalledToolPath(JoinPath):
+    """已装的 MCP 工具里有控制这一款的:用它。说得准(厂家 / 型号对上、只有一个)才自己用,有几个就让人挑。"""
+
+    name = "installed_tool"
+    human_step = HumanStep.APPROVE
+    description = "用已经装好的工具控制它"
+    just_a_try = True
+
+    def can_handle(self, cand: Candidate) -> bool:
+        return cand.source in ("mdns", "ssdp", "bluetooth") and not cand.properties.get("is_computer")
+
+    async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
+        from core.mcp_gateway import get_mcp_gateway
+
+        want = _maker_terms(cand)
+        fits = [
+            t.name
+            for t in (await get_mcp_gateway().list_all_tools() if want else [])
+            if _takes_our_call(t.input_schema) and want & _terms(t.name, t.description, t.server_name)
+        ]
+        chosen = str(inputs.get("tool") or "") or (fits[0] if len(fits) == 1 else "")
+        if chosen in fits:
+            get_driver_book().remember(cand, chosen)
+            return JoinOutcome.joined(member_for(cand, chosen))
+        if not fits:
+            return JoinOutcome.fail("")
+        return JoinOutcome.ask(
+            HumanStep.APPROVE,
+            f"有几个装好的工具都像是能控制「{cand.name}」,用哪个?",
+            inputs=[{"name": "tool", "label": "用哪个工具", "required": True, "type": "select", "options": fits}],
+        )
+
+
+register_join_path(InstalledToolPath(), before="via_home_assistant")

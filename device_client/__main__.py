@@ -1,7 +1,8 @@
 """python -m device_client —— 把这台电脑接到主脑上。
 
-python -m device_client --pair 7KQ2MX           第一次:主脑给的配对码(同网段自动找主脑)
+python -m device_client --pair                  第一次:和主脑在同一个网络里,自动找到它,两边核对数字
 python -m device_client --pair 7KQ2MX --gateway http://192.168.1.10:9000
+                                                 不在同一个网络:主脑给的配对码和地址
 python -m device_client                          之后:直接连
 python -m device_client --install-autostart      开机自己连上(--uninstall-autostart 取消)
 python -m device_client --status                 看看本机能做哪些动作、缺什么
@@ -57,7 +58,13 @@ def _pair(
 def main(argv: Optional[List[str]] = None, *, default_executor: Optional[str] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ap = argparse.ArgumentParser(prog="python -m device_client", description="把这台电脑接到主脑上")
-    ap.add_argument("--pair", metavar="CODE", help="主脑给的一次性配对码")
+    ap.add_argument(
+        "--pair",
+        metavar="CODE",
+        nargs="?",
+        const="",
+        help="接到主脑上。同一个局域网里不用码:两边核对数字;不在一个网络里就带上主脑给的一次性配对码",
+    )
     ap.add_argument("--gateway", help="主脑地址,如 http://192.168.1.10:9000(不给就在局域网里自动找)")
     ap.add_argument("--name", help="这台电脑在设备列表里叫什么")
     ap.add_argument("--device-id", help="自定义设备 id(默认第一次生成后固定)")
@@ -94,7 +101,7 @@ def main(argv: Optional[List[str]] = None, *, default_executor: Optional[str] = 
     state = _dp.load_state(state_file)
     if args.device_id:
         state["device_id"] = args.device_id
-    if args.pair:
+    if args.pair is not None:
         rc = _pair(
             args,
             state,
@@ -118,7 +125,7 @@ def main(argv: Optional[List[str]] = None, *, default_executor: Optional[str] = 
     if args.no_run:
         return 0
     if not state.get("token"):
-        print("这台电脑还没配对。让主脑给一个配对码,然后运行:python -m device_client --pair <配对码>")
+        print("这台电脑还没配对。和主脑在同一个网络里就运行:python -m device_client --pair")
         return 2
 
     client = DeviceClient(

@@ -143,7 +143,8 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
 - `core/routing_tail.py` - 偏好表没列、但已配好可用的厂商（用户自加端点、OneAPI、只配了 Groq 的人做推理任务）排在失败转移链的最后几档；有意不自动参与的（智谱编码套餐）不进这一档
 
 ### 要人点头的操作（批准）
-- `core/pairing_consent.py` - **新设备第一次配对要人在电脑上点「批准」**，信任级别只由这一下决定；设备自己说的 `trust` / `auto_accept` 不算数。手机、手表都靠配对码换令牌，没有账号登录
+- `core/pairing_consent.py` - **新设备第一次配对要人在电脑上点「接入」**，信任级别只由这一下决定；设备自己说的 `trust` / `auto_accept` 不算数。手机、手表都靠配对码换令牌，没有账号登录。
+  同一个局域网里可以不用码：设备自己带一串随机数来问（`POST /api/v1/pair/claim` 的 `ask`，只认局域网来源），两边显示同一组 4 位数字给人核对
 - `core/approval_gate.py` - 「问人批准」的**唯一入口** `request_approval()`：查授权 → 判在哪问 → 问 → 等 → 落授权。工具门（`openclawd` 内联 / `CanonicalDispatcher`）、
   节点拨盘门（`GALAXY_AUTONOMY`，`core/node_invocation.py` → `gate_node_call`）、智能家居、GitHub 插件准入都调它，**别再各写一份「问完再试」**。
   从哪发起就在哪批：电脑发起的在面板上批（WS `type="approvals"` 只带摘要，令牌走带鉴权的 `GET /api/v1/approvals`；岛上一张「等你批准」卡），
@@ -367,7 +368,7 @@ Windows 真机日志里「一堆请求在同一毫秒一起完成、各自显示
 
 ### 设备管理
 - `POST /api/v1/devices/register` - 注册设备。**陌生设备不带凭据来登记不直接进 UDM**：记成接入候选（`core/routes/_self_register.py` →
-  `core/device_onboarding/join_paths.py::SelfRegisteredPath`，回 202），主人在面板「全部设置」最上面「等你同意的设备」点「接入」才写进去；
+  `core/device_onboarding/join_paths.py::SelfRegisteredPath`，回 202），主人在面板「全部设置」最上面「附近的设备」点「接入」才写进去；
   鉴权关着、带主人令牌、本来就是成员的照旧直接登记。旧的 `/api/devices/register` 同一条规则
 - `GET /api/v1/devices` - 列出设备
 - `GET /api/v1/devices/discover` - 发现设备

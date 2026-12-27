@@ -19,13 +19,18 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import os
 import re
 import socket
 import time
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
 
+import httpx
+
+from core import lan_services
 from core.device_onboarding import ha_client
 from core.device_onboarding.models import CandidateStatus, Observation
 from core.device_onboarding.service import get_onboarding_service, onboarding_enabled
@@ -121,24 +126,67 @@ def ssdp_search(timeout_s: float = 3.0) -> List[Dict[str, str]]:
     return list(found.values())
 
 
+#: 说明书网址 → 里面的名字、厂家、型号。每分钟扫一次,同一台不重复去取
+_described: Dict[str, Dict[str, str]] = {}
+_DESCRIPTION_MAX = 256 * 1024
+
+
+def ssdp_description(location: str, address: str) -> Dict[str, str]:
+    """它自己的说明书(UPnP device description)里写的名字、厂家、型号。回应里只有一串系统版本,人认不出是哪台。
+
+    网址是对方给的:只去它自己那个地址取,不跟跳转,限大小和时间。取不到返回空的。"""
+    if location in _described:
+        return _described[location]
+    where = urlsplit(location)
+    if where.scheme != "http" or where.hostname != address:
+        return {}
+    try:
+        with httpx.Client(timeout=2.0, follow_redirects=False, trust_env=False) as client:
+            with client.stream("GET", location) as resp:
+                body = b""
+                for chunk in resp.iter_bytes():
+                    body += chunk
+                    if len(body) > _DESCRIPTION_MAX:
+                        break
+    except httpx.HTTPError as exc:
+        logger.debug("取不到 %s 的说明书,只能显示它回应里那串版本: %s", address, exc)
+        return {}
+    text, out = body.decode("utf-8", errors="replace"), {}
+    for tag, key in (("friendlyName", "friendly_name"), ("manufacturer", "manufacturer"), ("modelName", "model")):
+        m = re.search(rf"<{tag}>([^<]{{1,200}})</{tag}>", text)
+        if m:
+            out[key] = html.unescape(m.group(1)).strip()
+    _described[location] = out
+    return out
+
+
 def ssdp_observation(r: Dict[str, str]) -> Observation:
-    kind = r.get("types", "").lower()
-    name = r.get("server", "") or r["uuid"]
+    kind = r.get("types", "")
+    server = r.get("server", "")
+    row = lan_services.describe(device_type_urn=kind)
     return Observation(
         source="ssdp",
         key=r["uuid"],
-        name=name,
-        kind_hint="tv" if "mediarenderer" in kind else "iot",
+        name=lan_services.spoken_name(r, server or r["uuid"]),
+        kind_hint=row.kind if row else "iot",
         addresses=[r["address"]] if r.get("address") else [],
         identity={"ip": r.get("address", "")},
-        properties={"device_type_urn": r.get("types", ""), "location": r.get("location", ""), "server": name},
+        properties={
+            "device_type_urn": kind,
+            "location": r.get("location", ""),
+            "server": server or r["uuid"],
+            "label": row.label if row else "",
+            **{k: r[k] for k in ("manufacturer", "model") if r.get(k)},
+        },
     )
 
 
 async def scan_ssdp() -> int:
     if os.getenv("GALAXY_ONBOARDING_SSDP", "true").strip().lower() in ("0", "false", "no", "off"):
         return 0
-    results = await asyncio.to_thread(ssdp_search)
+    results = await asyncio.to_thread(
+        lambda: [{**r, **ssdp_description(r["location"], r["address"])} for r in ssdp_search()]
+    )
     svc = get_onboarding_service()
     for r in results:
         svc.observe(ssdp_observation(r))

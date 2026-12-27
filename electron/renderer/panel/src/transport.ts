@@ -1634,8 +1634,10 @@ export interface PendingApproval {
   readonly requestedAt: number;
   /** 还剩几秒就不等了(只有 waiting 的才有) */
   readonly waitS: number | null;
-  /** 只能批这一次、下回还得问(新设备接入) —— 那就只给「批准」和「不要」 */
+  /** 只能批这一次、下回还得问(新设备接入) —— 那就只给两个按钮 */
   readonly onceOnly: boolean;
+  /** 答应的那个按钮上写什么;空 = 「批准」 */
+  readonly verb: string;
 }
 
 export type ApprovalScope = 'session' | 'once' | 'always';
@@ -1658,6 +1660,7 @@ function readApproval(raw: unknown): PendingApproval | null {
     requestedAt: Number.isFinite(at) ? at : 0,
     waitS: typeof ctx['wait_s'] === 'number' ? ctx['wait_s'] : null,
     onceOnly: Array.isArray(ctx['grant_choices']) && !ctx['grant_choices'].includes('session'),
+    verb: typeof ctx['verb'] === 'string' ? ctx['verb'] : '',
   };
 }
 
@@ -1703,84 +1706,155 @@ export async function decideApproval(
   }
 }
 
-// ── 等你同意的设备(自己从 REST 来登记的) ─────────────────────────────────────
+// ── 附近的设备 ──────────────────────────────────────────────────────────────
 //
-// 后端:core/routes/_self_register.py + core/device_onboarding/join_paths.py::SelfRegisteredPath。
-// 陌生设备不带凭据来登记,后端不写设备表,只记成接入候选;这里点「接入」就是那一下确认。
-// 读的是接入平面的总览,只挑这一类 —— 要配网码、凭据的那几类候选在对话里办。
+// 后端:core/device_onboarding(一张候选表,各种来源都往里记)。扫到的、自己来登记的都在这里;
+// 点「接入」走哪条接法由后端挑,要人做一件具体的事时把它写在 needs 里交回来。
 
-export interface PendingDevice {
+/** 接入时要人填的一格 */
+export interface NearbyInput {
+  readonly name: string;
+  /** 后端给的叫法;空 = 按字段名认 */
+  readonly label: string;
+  /** 只能从这几个里挑(空 = 随便填) */
+  readonly options: readonly string[];
+  readonly value: string;
+}
+
+export interface NearbyDevice {
   readonly candidateId: string;
   readonly deviceId: string;
   readonly name: string;
+  /** 一句「这是什么」(安卓电视、Hue 灯桥……);自己来登记的没有 */
+  readonly label: string;
   readonly deviceType: string;
   readonly address: string;
-  readonly firstSeen: number;
-  /** 上一次接入没成的原因(空 = 没试过或没出错) */
+  /** 它是自己找上门来登记的,没带任何凭据 */
+  readonly selfRegistered: boolean;
+  /** 点了接入会怎么接 */
+  readonly how: string;
+  /** 正等着人做一件事:下面四项说的就是它 */
+  readonly waiting: boolean;
+  readonly what: string;
+  readonly inputs: readonly NearbyInput[];
+  readonly url: string;
+  readonly commands: readonly string[];
+  /** 上一次没接成的原因(空 = 没试过或没出错) */
   readonly error: string;
 }
 
 /** 接入路径名,与 SelfRegisteredPath.name 一致 */
 const SELF_REGISTERED = 'self_registered';
 
-function readPendingDevice(raw: unknown): PendingDevice | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const o = raw as Record<string, unknown>;
-  if (o['join_path'] !== SELF_REGISTERED) return null;
-  if (o['status'] === 'joined' || o['status'] === 'ignored') return null;
-  const id = typeof o['candidate_id'] === 'string' ? o['candidate_id'] : '';
-  if (!id) return null;
-  const props = (o['properties'] ?? {}) as Record<string, unknown>;
-  const reg = (props['registration'] ?? {}) as Record<string, unknown>;
-  const ident = (o['identity'] ?? {}) as Record<string, unknown>;
-  const addrs = Array.isArray(o['addresses']) ? (o['addresses'] as unknown[]) : [];
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const arr = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : []);
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+function readNearbyDevice(raw: unknown): NearbyDevice | null {
+  const o = obj(raw);
+  const id = str(o['candidate_id']);
+  if (!id || o['status'] === 'joined' || o['status'] === 'ignored') return null;
+  const waiting = o['status'] === 'needs_human';
+  if (o['present'] === false && !waiting) return null; // 已经不在网络里了
+  const props = obj(o['properties']);
+  const needs = obj(o['needs']);
+  const url = str(needs['url']);
   return {
     candidateId: id,
-    deviceId: typeof ident['device_id'] === 'string' ? ident['device_id'] : String(o['key'] ?? ''),
-    name: typeof o['name'] === 'string' ? o['name'] : id,
-    deviceType: typeof reg['device_type'] === 'string' ? reg['device_type'] : '',
-    address: typeof addrs[0] === 'string' ? addrs[0] : '',
-    firstSeen: typeof o['first_seen'] === 'number' ? o['first_seen'] : 0,
-    error: typeof o['error'] === 'string' ? o['error'] : '',
+    deviceId: str(obj(o['identity'])['device_id']) || str(o['key']),
+    name: str(o['name']) || id,
+    label: str(props['label']),
+    deviceType: str(obj(props['registration'])['device_type']),
+    address: str(arr(o['addresses'])[0]),
+    selfRegistered: o['join_path'] === SELF_REGISTERED,
+    how: str(o['how']),
+    waiting,
+    what: str(needs['what']),
+    inputs: arr(needs['inputs']).map((x) => {
+      const f = obj(x);
+      const dflt = f['default'];
+      return {
+        name: str(f['name']),
+        label: str(f['label']),
+        options: arr(f['options']).map(String),
+        value: dflt === undefined || dflt === null ? '' : String(dflt),
+      };
+    }),
+    url: /^https?:\/\//.test(url) ? url : '',
+    commands: arr(needs['commands']).map(String),
+    error: o['status'] === 'failed' ? str(o['error']) : '',
   };
 }
 
-/** 拉等你同意的设备。拉不到返回 null —— 与「一台都没有」是两件事。 */
-export async function fetchPendingDevices(base: string): Promise<readonly PendingDevice[] | null> {
+/** 拉附近的设备。拉不到返回 null —— 与「一台都没有」是两件事。 */
+export async function fetchNearbyDevices(base: string): Promise<readonly NearbyDevice[] | null> {
   try {
     const resp = await fetchT(base + '/api/v1/onboarding/overview', { headers: { Accept: 'application/json' } }, READ_MS);
     if (!resp.ok) {
-      console.error('[hud] 拉等待接入的设备失败:', resp.status);
+      console.error('[hud] 拉附近的设备失败:', resp.status);
       return null;
     }
     const body = (await resp.json()) as Record<string, unknown>;
     if (body['enabled'] === false) return [];
-    const rows = Array.isArray(body['candidates']) ? (body['candidates'] as unknown[]) : [];
-    return rows.map(readPendingDevice).filter((x): x is PendingDevice => x !== null);
+    const rows = arr(body['candidates']).map(readNearbyDevice).filter((x): x is NearbyDevice => x !== null);
+    // 找上门来的和等着人做事的排前面,其余按名字 —— 每几秒刷新一次,不能一会儿一个样
+    const first = (d: NearbyDevice): number => (d.selfRegistered ? 0 : d.waiting ? 1 : 2);
+    return rows.sort((a, b) => first(a) - first(b) || a.name.localeCompare(b.name) || a.candidateId.localeCompare(b.candidateId));
   } catch (err) {
-    console.error('[hud] 拉等待接入的设备失败:', err);
+    console.error('[hud] 拉附近的设备失败:', err);
     return null;
   }
 }
 
-/** 接入 / 不接入。返回后端给的结论:true = 办成了;false = 后端说没成;null = 请求本身没发出去。 */
-export async function decidePendingDevice(
+/** 让后端现在就扫一遍(UPnP、蓝牙、串口……;mDNS 一直在听)。扫到的下次刷新就在列表里。 */
+export function scanNearby(base: string): void {
+  fetchT(base + '/api/v1/onboarding/scan', { method: 'POST' }, WRITE_MS).catch((err: unknown) => {
+    console.error('[hud] 让后端扫一遍失败:', err);
+  });
+}
+
+export interface JoinResult {
+  readonly kind: 'joined' | 'needs_human' | 'failed';
+  /** 后端的话:接好之后会怎样 / 要人做什么 / 为什么没成 */
+  readonly text: string;
+}
+
+/** 接别的机器要等它装好客户端、Home Assistant 第一次用某个集成要先装依赖:给足时间 */
+const JOIN_MS = 360_000;
+
+/** 接入一台。null = 请求没发出去。 */
+export async function joinNearby(
   base: string,
   candidateId: string,
-  accept: boolean,
-): Promise<boolean | null> {
+  inputs: Record<string, string>,
+): Promise<JoinResult | null> {
   try {
-    const url = base + '/api/v1/onboarding/candidates/' + encodeURIComponent(candidateId) + (accept ? '/join' : '/ignore');
-    const resp = await fetchT(url, {
+    const resp = await fetchT(base + '/api/v1/onboarding/candidates/' + encodeURIComponent(candidateId) + '/join', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: accept ? JSON.stringify({ inputs: {} }) : undefined,
-    }, WRITE_MS);
-    if (!resp.ok) return resp.status >= 500 ? null : false;
+      body: JSON.stringify({ inputs }),
+    }, JOIN_MS);
+    if (resp.status >= 500) return null;
     const body = (await resp.json()) as Record<string, unknown>;
-    return body['success'] === true;
+    const outcome = obj(body['outcome']);
+    const kind = outcome['kind'] === 'joined' || outcome['kind'] === 'needs_human' ? outcome['kind'] : 'failed';
+    const text = str(obj(outcome['needs'])['what']) || str(outcome['error']) || str(body['error']);
+    return { kind, text };
   } catch (err) {
-    console.error('[hud] 处理等待接入的设备失败:', err);
+    console.error('[hud] 接入设备失败:', err);
+    return null;
+  }
+}
+
+/** 不接入,以后也不再列出来。true = 记上了;false = 后端说没成;null = 没发出去。 */
+export async function ignoreNearby(base: string, candidateId: string): Promise<boolean | null> {
+  try {
+    const url = base + '/api/v1/onboarding/candidates/' + encodeURIComponent(candidateId) + '/ignore';
+    const resp = await fetchT(url, { method: 'POST', headers: { Accept: 'application/json' } }, WRITE_MS);
+    if (!resp.ok) return resp.status >= 500 ? null : false;
+    return ((await resp.json()) as Record<string, unknown>)['success'] === true;
+  } catch (err) {
+    console.error('[hud] 标记不接入失败:', err);
     return null;
   }
 }

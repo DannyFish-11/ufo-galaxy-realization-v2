@@ -16,6 +16,8 @@ from typing import Any, Dict, Optional
 #: 单次 REST 超时。配网这类 WS 命令另给更长的时间(Matter 入网常要几十秒)。
 REST_TIMEOUT_S = 15.0
 COMMISSION_TIMEOUT_S = 120.0
+#: 推进一个配置流:HA 第一次用某个集成时要先装它的依赖,还可能要在网络里找一圈
+FLOW_TIMEOUT_S = 90.0
 
 
 class HAUnavailable(Exception):
@@ -39,17 +41,21 @@ def ha_configured() -> bool:
 def _require() -> Dict[str, str]:
     s = ha_settings()
     if not (s["url"] and s["token"]):
-        raise HAUnavailable("没配 Home Assistant:在面板「设备」里填 HOME_ASSISTANT_URL 和令牌")
+        raise HAUnavailable(
+            "没连 Home Assistant:在面板「附近的设备」里点它的「接入」登录一次,或者在「设备」里填它的地址和令牌"
+        )
     return s
 
 
-async def ha_rest(method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Any:
+async def ha_rest(
+    method: str, path: str, body: Optional[Dict[str, Any]] = None, *, timeout_s: float = REST_TIMEOUT_S
+) -> Any:
     """调 HA REST。返回解析后的 JSON。"""
     s = _require()
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=REST_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=timeout_s) as client:
             resp = await client.request(
                 method,
                 f"{s['url']}{path}",
@@ -76,11 +82,13 @@ def _ws_url(base: str) -> str:
     return "ws://" + base + "/api/websocket"
 
 
-async def ha_ws_command(payload: Dict[str, Any], *, timeout_s: float = COMMISSION_TIMEOUT_S) -> Any:
-    """发一条 HA WebSocket 命令,等它的 result。成功返回 ``result`` 字段。"""
+async def ha_ws_command(
+    payload: Dict[str, Any], *, timeout_s: float = COMMISSION_TIMEOUT_S, settings: Optional[Dict[str, str]] = None
+) -> Any:
+    """发一条 HA WebSocket 命令,等它的 result。成功返回 ``result`` 字段。*settings*:还没存进设置的那一份(登录时)。"""
     import asyncio
 
-    s = _require()
+    s = settings or _require()
     import websockets
 
     async def _run() -> Any:

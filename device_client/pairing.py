@@ -5,7 +5,8 @@ Windows / Linux / macOS 共用;在本机怎么动手由执行插件决定(``devi
 和手机/手表走同一条配对链(``core/routes/pairing.py``),不另起一套:
 
     主脑(智能体)          devices__invite kind=laptop → 一次性配对码 + 一条命令
-    这台电脑              python -m device_client --pair 123456            (同一局域网里自己找主脑;找不到再加 --gateway)
+    这台电脑              python -m device_client --pair                   (同一局域网:自己找主脑,两边核对数字,不用码)
+                          python -m device_client --pair 123456 [--gateway …] (不在一个网络里:凭配对码)
                           ├─ POST /api/v1/pair/claim   → 能力令牌 + 按可达性排好的连接地址 + tailnet 钥匙
                           ├─ 有 tailscale 且没登录任何网 → 用那把钥匙自己进自建 tailnet(带出门也连得回来)
                           └─ 凭据存本机;之后直接 python -m device_client 就行
@@ -22,6 +23,7 @@ import json
 import logging
 import os
 import platform
+import secrets
 import shutil
 import socket
 import subprocess
@@ -36,7 +38,7 @@ logger = logging.getLogger("galaxy-device-client.pairing")
 
 #: 离过期还剩这么久就换新令牌:7 天的令牌大约每天换一次,关机好几天回来手里的还能用。
 RENEW_AHEAD_S = 6 * 24 * 3600.0
-#: 等人在主脑那台电脑上点「批准」最多这么久(主脑自己等 5 分钟,多留一点收结果)
+#: 等人在主脑那台电脑上点「接入」最多这么久(主脑自己等 5 分钟,多留一点收结果)
 WAIT_FOR_CLICK_S = 330.0
 
 #: 向主脑申请的令牌有效期(与 /api/v1/pair/claim 的默认一致)。
@@ -179,11 +181,14 @@ def pair(
     post: Callable[[str, Dict[str, Any]], Dict[str, Any]] = _post_json,
     now: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """凭主脑给的一次性配对码配对。成功后把凭据写进 *state* 并返回 claim 的响应。"""
+    """向主脑请求接入。*code* 是主脑给的一次性配对码;空 = 同一个局域网里直接请求,两边核对数字。
+
+    成功后把凭据写进 *state* 并返回 claim 的响应。"""
     base = _base(gateway)
     did = stable_device_id(state)
     body = {
-        "code": str(code).strip(),
+        # 没有码就自己带一串随机数:主脑只把令牌交给拿得出它的那台
+        **({"code": str(code).strip()} if str(code).strip() else {"ask": secrets.token_urlsafe(24)}),
         "device_id": did,
         "name": name or socket.gethostname(),
         "device_type": device_type or detect_device_type(),
@@ -196,14 +201,16 @@ def pair(
     resp = post(f"{base}/api/v1/pair/claim", body)
     give_up = time.monotonic() + WAIT_FOR_CLICK_S
     if resp.get("pending"):
-        print("在主脑那台电脑上点一下「批准」,这边等着……", flush=True)
+        number = resp.get("number")
+        same = f"看到的数字是 {number} 就" if number else ""
+        print(f"在主脑那台电脑上,{same}点一下「接入」,这边等着……", flush=True)
     while resp.get("pending") and time.monotonic() < give_up:
         time.sleep(1.0)
         resp = post(f"{base}/api/v1/pair/claim", body)
     if not resp.get("success"):
         raise PairingError(
             f"配对失败:{resp.get('error') or resp}",
-            "让主脑重新给一个配对码(10 分钟内有效,只能用一次)",
+            "让主脑给一个配对码(10 分钟内有效,只能用一次),运行 --pair <配对码>",
         )
     token = resp.get("capability_token")
     if not token:

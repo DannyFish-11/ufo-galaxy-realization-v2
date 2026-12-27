@@ -274,6 +274,8 @@ def test_matter_needs_the_physical_code_even_when_auto_is_approve(plane, monkeyp
     LanDiscovery().ingest_service("_matterc._udp.local.", "PLUG-01._matterc._udp.local.", "192.168.1.60", 5540, {})
     [cand] = plane.overview()["candidates"]
     assert (cand["join_path"], cand["human_step"], cand["status"]) == ("matter_via_ha", "physical_code", "new")
+    monkeypatch.setenv("HOME_ASSISTANT_URL", "http://ha.local:8123")
+    monkeypatch.setenv("HOME_ASSISTANT_TOKEN", "t")
     out = asyncio.run(plane.join(cand["candidate_id"]))
     assert out["candidate"]["status"] == "needs_human"
     assert out["outcome"]["needs"]["inputs"][0]["name"] == "code"
@@ -292,6 +294,17 @@ def test_galaxy_peer_gets_a_real_one_time_pairing_code(plane):
 
 
 # ── 经 Home Assistant 接入(REST 配置流 + WS 配网命令) ──────────────────────
+
+
+def _field(name):
+    return {"name": name, "required": True, "type": "string"}
+
+
+FORMS = {
+    "f-cast": {"handler": "cast", "data_schema": []},
+    "f-hk": {"handler": "homekit_controller", "data_schema": [_field("pairing_code")]},
+    "f-new": {"handler": "shelly", "data_schema": [_field("host")]},
+}
 
 
 class _FakeHA:
@@ -327,6 +340,9 @@ class _FakeHA:
                 outer.calls.append(("GET", self.path, None))
                 if self.path == "/api/config/config_entries/flow":
                     return self._reply([{"flow_id": k, "step_id": "confirm", **v} for k, v in outer.flows.items()])
+                fid = self.path.rsplit("/", 1)[-1]
+                if fid in FORMS:
+                    return self._reply({"type": "form", "flow_id": fid, "errors": {}, **FORMS[fid]})
                 self._reply({}, 404)
 
             def do_POST(self):
@@ -336,17 +352,13 @@ class _FakeHA:
                 fid = self.path.rsplit("/", 1)[-1]
                 if fid == "f-cast":
                     return self._reply({"type": "create_entry", "title": "Living Room TV", "handler": "cast"})
-                if fid == "f-hk":
-                    if body.get("pairing_code"):
-                        return self._reply({"type": "create_entry", "title": "Lock", "handler": "homekit_controller"})
-                    return self._reply(
-                        {
-                            "type": "form",
-                            "handler": "homekit_controller",
-                            "data_schema": [{"name": "pairing_code", "required": True, "type": "string"}],
-                            "errors": {},
-                        }
-                    )
+                if fid == "flow":  # 发起一个集成的流
+                    return self._reply({"type": "form", "flow_id": "f-new", "errors": {}, **FORMS["f-new"]})
+                missing = [f["name"] for f in FORMS.get(fid, {}).get("data_schema", []) if f["name"] not in body]
+                if missing:  # 真的 HA 就是这样:没填必填项不会再给一次表单,是 400
+                    return self._reply({"errors": {k: "required key not provided" for k in missing}}, 400)
+                if fid in FORMS:
+                    return self._reply({"type": "create_entry", "title": fid, "handler": FORMS[fid]["handler"]})
                 self._reply({"type": "abort", "reason": "unknown"})
 
         self.http = HTTPServer(("127.0.0.1", 0), H)
@@ -408,6 +420,17 @@ def test_a_chromecast_is_joined_through_the_matching_ha_flow(plane, ha):
     out = asyncio.run(plane.join(cand["candidate_id"]))
     assert out["outcome"]["kind"] == "joined", out
     assert ("POST", "/api/config/config_entries/flow/f-cast", {}) in ha.calls
+
+
+def test_when_ha_has_not_seen_it_we_start_the_flow_and_fill_in_the_address(plane, ha):
+    from core.lan_discovery import LanDiscovery
+
+    LanDiscovery().ingest_service("_shelly._tcp.local.", "plug-1._shelly._tcp.local.", "192.168.1.77", 80, {})
+    [cand] = plane.overview()["candidates"]
+    out = asyncio.run(plane.join(cand["candidate_id"]))
+    assert out["outcome"]["kind"] == "joined", out
+    assert ("POST", "/api/config/config_entries/flow", {"handler": "shelly"}) in ha.calls
+    assert ("POST", "/api/config/config_entries/flow/f-new", {"host": "192.168.1.77"}) in ha.calls
 
 
 def test_a_homekit_lock_asks_for_its_pairing_code_then_joins(plane, ha):

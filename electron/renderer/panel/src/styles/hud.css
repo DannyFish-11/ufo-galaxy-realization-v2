@@ -927,6 +927,7 @@ html[data-shell='desktop'] {
 .ap-head { margin-bottom: 2px; font-size: var(--t-mini); color: var(--ink-2); }
 .approvals .up-card { padding: 6px 4px; }
 .up-btn.ap-primary { color: var(--ink); }
+a.up-btn { text-decoration: none; }
 
 /* ── 边说边核的修订(core/live_check.py) ──
    驳倒的原句留着、划掉(所有者的决定:留原文),后面跟一句更正;查不到的后面一个小「未核实」。

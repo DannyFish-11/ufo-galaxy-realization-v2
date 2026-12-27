@@ -101,6 +101,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             from core.device_onboarding.service import get_onboarding_service
 
             out = await get_onboarding_service().join(candidate_id, body.inputs)
+            needs = (out.get("outcome") or {}).get("needs") or {}
+            if str(needs.get("url") or "").startswith(("http://", "https://")):
+                # 人就在这台电脑前点的「接入」:要登录的那一页直接打开(打不开时面板那一行上还有链接)
+                import asyncio
+                import webbrowser
+
+                await asyncio.to_thread(webbrowser.open, needs["url"])
             return JSONResponse(out, status_code=200 if out.get("candidate") else 404)
         except Exception as exc:  # noqa: BLE001
             return _error("onboarding_join", exc)
@@ -143,5 +150,44 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             return JSONResponse({"success": True, "sources": await scan_once()})
         except Exception as exc:  # noqa: BLE001
             return _error("onboarding_scan", exc)
+
+    return router
+
+
+def create_ha_login_router() -> APIRouter:
+    """Home Assistant 登录完回来的那一页。浏览器跳转带不了 Bearer,挂在开放路由组:只认我们自己发起、没用过的 state。"""
+    from fastapi.responses import HTMLResponse
+
+    from core.device_onboarding import ha_client, ha_login
+
+    router = APIRouter()
+
+    @router.get(ha_login.CALLBACK)
+    async def ha_login_done(code: str = "", state: str = ""):
+        from html import escape
+
+        from core.connect_page import page
+        from core.device_onboarding.service import get_onboarding_service
+        from core.routes.config import ConfigUpdateRequest, update_config
+
+        try:
+            got = await ha_login.finish(code, state)
+        except ha_client.HAUnavailable as exc:
+            return HTMLResponse(page(f"<h2>没有连上 Home Assistant</h2><p class='bad'>{escape(exc.reason)}</p>"))
+        await update_config(
+            ConfigUpdateRequest(
+                config={
+                    "HOME_ASSISTANT_URL": got["url"],
+                    "HOME_ASSISTANT_TOKEN": got["token"],
+                }
+            )
+        )
+        get_onboarding_service().home_assistant_connected(got["then"])
+        return HTMLResponse(
+            page(
+                "<h2>Home Assistant 已接入</h2><p>它管着的家电会自动出现在设备列表里。可以关掉这一页。</p>"
+                "<script>setTimeout(()=>window.close(),3000)</script>"
+            )
+        )
 
     return router

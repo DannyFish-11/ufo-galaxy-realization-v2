@@ -1,4 +1,4 @@
-"""新设备配对:电脑上点了「批准」才发令牌。真的走配对接口、批准登记册和批准接口,同一个事件循环里跑。"""
+"""新设备配对:电脑上点了「接入」才发令牌。真的走配对接口、批准登记册和批准接口,同一个事件循环里跑。"""
 
 import asyncio
 
@@ -168,7 +168,8 @@ async def test_installing_for_you_asks_before_it_starts(monkeypatch):
 
     monkeypatch.setattr(pairing_consent, "ask_person", no)
     monkeypatch.setattr(remote_install, "install_and_pair", install)
-    cand = Candidate(candidate_id="c", source="mdns", key="k", name="书房电脑", addresses=["10.0.0.9"])
+    here = {"is_computer": True, "remote_login": True}
+    cand = Candidate("c", "mdns", "k", name="书房电脑", addresses=["10.0.0.9"], properties=here)
     out = await join_paths.RemoteInstallPath().join(cand, {"username": "u", "password": "p"})
     assert "没有批准" in str(out.to_dict() if hasattr(out, "to_dict") else vars(out))
 
@@ -185,3 +186,94 @@ def test_hearing_its_own_broadcast_is_not_a_new_device(monkeypatch):
     assert seen == []
     lan.ingest_service("_galaxy-aip3._tcp.local.", "phone._galaxy-aip3._tcp.local.", "192.0.2.7", 9000)
     assert seen == ["phone._galaxy-aip3._tcp.local."]
+
+
+# ── 同一个 Wi-Fi 里不用码:两边核对数字 ─────────────────────────────────────────
+
+
+SECRET = "s" * 24
+
+
+def nearby(api, ip="192.168.1.20", port=5000):
+    """从局域网里某台机器来的请求。"""
+    app = api._transport.app
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(ip, port)), base_url="http://pc")
+
+
+async def test_on_the_same_wifi_no_code_is_needed_but_the_numbers_must_match(api):
+    async with nearby(api) as phone:
+        first = await claim(phone, ask=SECRET)
+        assert first.status_code == 202 and "capability_token" not in first.json()
+        number = first.json()["number"]
+        card = await click(api)
+        assert len(number) == 4 and number in card["context"]["what"] and card["context"]["verb"] == "接入"
+        got = (await claim(phone, ask=SECRET)).json()
+        assert got["success"] and got["capability_token"] and "number" not in got
+
+
+async def test_the_number_comes_back_right_away(api, monkeypatch):
+    monkeypatch.setattr(pairing_consent, "HOLD_S", 30)
+    async with nearby(api) as phone:
+        first = await asyncio.wait_for(claim(phone, ask=SECRET), 2)
+        assert first.json()["number"]
+        waiting = asyncio.ensure_future(claim(phone, ask=SECRET))
+        await asyncio.sleep(0.05)
+        await click(api)
+        assert (await asyncio.wait_for(waiting, 2)).json()["success"]
+
+
+async def test_only_the_one_that_asked_gets_the_token(api):
+    async with nearby(api) as phone:
+        await claim(phone, ask=SECRET)
+        await click(api)
+        # 同一台机器上另一个程序,知道设备号但拿不出那串随机数:重新算一次请求,重新问
+        got = await claim(phone, ask="x" * 24)
+        assert got.status_code == 202 and "capability_token" not in got.json()
+
+
+@pytest.mark.parametrize("ip", ["8.8.8.8", "127.0.0.1", "100.64.0.9", "fd7a:115c:a1e0::9"])
+async def test_from_anywhere_else_a_code_is_needed(api, ip):
+    async with nearby(api, ip) as stranger:
+        assert (await claim(stranger, ask=SECRET)).status_code == 403
+    assert await cards(api) == []
+
+
+async def test_what_a_proxy_passes_on_does_not_count_as_the_same_wifi(api):
+    async with nearby(api) as proxy:
+        body = {"device_id": "phone-1", "name": "x", "ask": SECRET}
+        got = await proxy.post("/api/v1/pair/claim", json=body, headers={"X-Forwarded-For": "203.0.113.9"})
+        assert got.status_code == 403
+
+
+async def test_borrowing_a_trusted_device_id_still_asks(api):
+    peer_trust.get_peer_trust_book().upsert("phone-1", trust="trusted")
+    async with nearby(api) as phone:
+        assert (await claim(phone, ask=SECRET)).status_code == 202
+    assert len(await cards(api)) == 1
+
+
+async def test_a_blocked_device_cannot_ask_and_a_short_secret_is_refused(api):
+    peer_trust.get_peer_trust_book().upsert("phone-1", trust="blocked")
+    async with nearby(api) as phone:
+        assert (await claim(phone, ask=SECRET)).status_code == 403
+        assert (await claim(phone, device_id="phone-2", ask="123456")).status_code == 400
+
+
+async def test_pressing_connect_again_replaces_the_question(api):
+    async with nearby(api) as phone:
+        await claim(phone, ask=SECRET)
+        await claim(phone, ask="z" * 24)
+        await asyncio.sleep(0.05)
+        assert len(await cards(api)) == 1
+        assert (await claim(phone, ask=SECRET)).status_code == 403
+
+
+async def test_nobody_can_flood_the_computer_with_questions(api):
+    for i in range(pairing_consent.MAX_NEARBY):
+        async with nearby(api, f"192.168.1.{30 + i}") as d:
+            assert (await claim(d, device_id=f"d-{i}", ask=SECRET)).status_code == 202
+    async with nearby(api, "192.168.1.99") as d:
+        assert (await claim(d, device_id="d-99", ask=SECRET)).status_code == 429
+    async with nearby(api) as phone:  # 一台反复来的,过了次数就先歇着
+        codes = [(await claim(phone, ask=f"{i:024d}")).status_code for i in range(12)]
+    assert codes[-1] == 429 and len(await cards(api)) <= pairing_consent.MAX_NEARBY

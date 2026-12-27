@@ -43,9 +43,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import socket
-from typing import List, Optional, Tuple
+import threading
+from typing import Callable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -116,15 +118,98 @@ def detect_lan_ip() -> Optional[str]:
     **不会**返回环回地址。探不到就是探不到 —— 见模块文档:
     把 ``127.0.0.1`` 当兜底会让"故障"变成"格式正确的错误答案"。
     """
+    elsewhere = None
     for target in _PROBE_TARGETS:
         ip = _probe(target)
         if ip and not is_loopback(ip):
-            return ip
+            if is_lan(ip):
+                return ip
+            elsewhere = elsewhere or ip
+    if elsewhere:
+        # 选路选到的不是局域网地址:多半是代理软件(TUN 模式)或 VPN 的虚拟网卡接管了默认路由。
+        # 别的设备连不上那个地址,看看真网卡上有没有。
+        return next(iter(_own_addresses(real_only=True)), elsewhere)
     for ip in _from_hostname():
         if ip and not is_loopback(ip):
             return ip
     logger.info("局域网地址探测:本机当前只有环回地址,不对外发布任何局域网地址")
     return None
+
+
+#: 只在自家局域网里用的地址段。tailnet(100.64/10、fd7a:115c:a1e0::/48)不算:那可以是在外面。
+_LAN = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")] + [
+    ipaddress.ip_network(n) for n in ("fc00::/7", "fe80::/10")
+]
+_TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+
+
+def is_lan(address: str) -> bool:
+    """这个来源地址是不是同一个局域网里的(不含本机环回:隧道、反向代理转进来的都长那样)。"""
+    try:
+        ip = ipaddress.ip_address((address or "").split("%")[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip.version == n.version and ip in n for n in _LAN) and not (ip.version == 6 and ip in _TAILNET6)
+
+
+#: 名字里带这些的不是接着房间里那张网的网卡:容器、虚拟机、VPN
+_VIRTUAL = (
+    "docker",
+    "br-",
+    "veth",
+    "virbr",
+    "vmnet",
+    "vbox",
+    "virtual",
+    "vmware",
+    "tailscale",
+    "tun",
+    "tap",
+    "wireguard",
+)
+
+
+def _own_addresses(real_only: bool = False) -> List[str]:
+    """本机各网卡上的 IPv4;*real_only* 只要真网卡上的局域网地址。枚举不了就是空表。"""
+    try:
+        import ifaddr  # zeroconf 自带的依赖
+
+        adapters = list(ifaddr.get_adapters())
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("枚举网卡失败: %s", exc)
+        return []
+    out = []
+    for a in adapters:
+        name = f"{a.name} {a.nice_name}".lower()
+        for ip in (i.ip for i in a.ips if i.is_IPv4):
+            if not real_only or (is_lan(ip) and not any(v in name for v in _VIRTUAL)):
+                out.append(ip)
+    return sorted(set(out))
+
+
+def on_address_change(fn: Callable[[], None], every_s: float = 10.0) -> Callable[[], None]:
+    """本机地址变了(换 Wi-Fi、开机后网络才连上、插网线)就在后台线程里调 *fn*。返回停下它的函数。
+
+    mDNS 的收发都绑在启动那一刻有的网卡上:不重来,换了网络以后谁也发现不了谁。
+    """
+    stop = threading.Event()
+
+    def watch() -> None:
+        seen = _own_addresses()
+        while not stop.wait(every_s):
+            now = _own_addresses()
+            if now == seen:
+                continue
+            seen = now
+            logger.info("本机地址变了,重新发布 / 重新听局域网: %s", now)
+            try:
+                fn()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("地址变了之后没能重来: %s: %s", type(exc).__name__, exc)
+
+    threading.Thread(target=watch, name="lan-address-watch", daemon=True).start()
+    return stop.set
 
 
 def is_this_computer(address: str) -> bool:

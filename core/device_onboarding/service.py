@@ -19,7 +19,8 @@ import time
 from typing import Any, Dict, List, Optional
 
 from core.device_onboarding import drivers as _drivers  # noqa: F401,E402 — 登记「用已知驱动」这条接入路径
-from core.device_onboarding.join_paths import find_join_path, get_join_path, list_join_paths
+from core import lan_services
+from core.device_onboarding.join_paths import find_join_path, get_join_path, join_paths_for, list_join_paths
 from core.device_onboarding.models import (
     AUTOMATABLE,
     Candidate,
@@ -128,6 +129,13 @@ def _type_of(d: Any) -> str:
     return said or t or str(d.device_type)
 
 
+def _telling(c: Candidate) -> int:
+    p = c.properties
+    return lan_services.rank(
+        lan_services.describe(str(p.get("service_type") or ""), str(p.get("device_type_urn") or ""))
+    )
+
+
 class OnboardingService:
     def __init__(self) -> None:
         self.candidates: JsonRecordStore[Candidate] = JsonRecordStore(
@@ -168,6 +176,11 @@ class OnboardingService:
 
     def link(self, obs: Observation) -> Optional[str]:
         """看它是不是已有成员。强标识优先,地址最后;对不上不猜。"""
+        from core.device_onboarding import ha_client
+        from core.device_onboarding.ha_login import is_hub
+
+        if is_hub(obs.properties) and ha_client.ha_configured():
+            return "home_assistant"  # 已经登录过的那个中枢,不再当新东西列出来
         udm = _udm()
         ident = {k: str(v) for k, v in (obs.identity or {}).items() if v}
         for key in ("device_id", "worker_id"):
@@ -202,6 +215,8 @@ class OnboardingService:
             return None
 
         now = time.time()
+        if existing is None and not obs.present:
+            return None  # 没记过的东西走了,没什么可记
         if existing is None:
             info = classify_type(obs.kind_hint, hints=obs.properties)
             cand = Candidate(
@@ -235,8 +250,8 @@ class OnboardingService:
             path_obj = get_join_path(cand.join_path) if cand.join_path else None
             if path_obj is not None and not path_obj.never_auto and _auto_allows(cand.human_step):
                 self._schedule(self.join(cid))
-            else:
-                # 第一次见到、又不会自动接入的:在对话里说一声,不等人来问。
+            elif not self._same_device(cand):
+                # 第一次见到、又不会自动接入的:在对话里说一声,不等人来问。同一台设备的第二、三条广播不再说。
                 from core.device_onboarding.conversation import note_new_candidate
 
                 note_new_candidate(
@@ -273,20 +288,37 @@ class OnboardingService:
             return {"success": False, "error": f"没有这个候选:{candidate_id}"}
         if cand.status == CandidateStatus.JOINED.value:
             return {"success": True, "candidate": cand.to_dict(), "outcome": {"kind": "joined", "already": True}}
-        path = get_join_path(cand.join_path) or find_join_path(cand)
-        if path is None:
+        paths = join_paths_for(cand)
+        if not paths:
             return {
                 "success": False,
                 "candidate": cand.to_dict(),
                 "error": cand.needs.get("what") or "没有可用的接入路径",
             }
+        given = dict(inputs or {})
+        if given and cand.status == CandidateStatus.NEEDS_HUMAN.value:
+            # 人填好了上一条接法要的东西:从那一条接着走,不从头试
+            paths = paths[next((i for i, p in enumerate(paths) if p.name == cand.join_path), 0) :]
+            if cand.needs.get("flow_id"):
+                given.setdefault("flow_id", cand.needs["flow_id"])
         cand.status = CandidateStatus.JOINING.value
         self.candidates.put(candidate_id, cand)
-        try:
-            outcome = await path.join(cand, dict(inputs or {}))
-        except Exception as exc:  # noqa: BLE001 — 路径实现的意外错误也要落到候选上,不能卡在 joining
-            logger.warning("接入 %s 失败(%s): %s", candidate_id, path.name, exc)
-            outcome = JoinOutcome.fail(f"{path.name} 出错:{exc}")
+        # 一条不通自动换下一条;要人做一件具体的事就停下来说,都不通才算没接成。
+        tried = []
+        for path in paths:
+            try:
+                outcome = await path.join(cand, given)
+            except Exception as exc:  # noqa: BLE001 — 路径实现的意外错误也要落到候选上,不能卡在 joining
+                logger.warning("接入 %s 失败(%s): %s", candidate_id, path.name, exc)
+                outcome = JoinOutcome.fail(f"{path.name} 出错:{exc}")
+            if outcome.kind != "failed":
+                break
+            if outcome.error:
+                tried.append((path.name, outcome.error))
+        if outcome.kind == "failed":
+            outcome = JoinOutcome.fail(";".join(dict.fromkeys(e for _, e in tried)) or "试过的接法都接不上它")
+        if outcome.kind != "failed" or not path.just_a_try:
+            cand.join_path = path.name
 
         if outcome.kind == "joined":
             cand.status = CandidateStatus.JOINED.value
@@ -306,16 +338,58 @@ class OnboardingService:
         logger.info("接入 %s 经 %s → %s", cand.name, path.name, outcome.kind)
         if outcome.kind == "joined":
             _off_the_island(candidate_id)
+            for other in self._same_device(cand):
+                self._settle(other, CandidateStatus.JOINED, cand.linked_device_id)
         return {"success": outcome.kind != "failed", "candidate": cand.to_dict(), "outcome": outcome.to_dict()}
 
     def ignore(self, candidate_id: str) -> Dict[str, Any]:
         cand = self.candidates.get(candidate_id)
         if cand is None:
             return {"success": False, "error": f"没有这个候选:{candidate_id}"}
-        cand.status = CandidateStatus.IGNORED.value
-        self.candidates.put(candidate_id, cand)
+        for c in (cand, *self._same_device(cand)):
+            self._settle(c, CandidateStatus.IGNORED)
         _off_the_island(candidate_id)
         return {"success": True, "candidate": cand.to_dict()}
+
+    def _settle(self, cand: Candidate, status: CandidateStatus, device_id: str = "") -> None:
+        cand.status = status.value
+        cand.linked_device_id = device_id or cand.linked_device_id
+        self.candidates.put(cand.candidate_id, cand)
+
+    def _same_device(self, cand: Candidate) -> List[Candidate]:
+        """同一台设备的另外几条广播(电视:投屏 + AirPlay + DLNA)。
+
+        按地址认。同一个地址上同一种广播出现两次的,是一台主机替好几样东西在广播(HomeKit 桥),不合并。
+        """
+        here = [
+            c
+            for c in self.candidates.values()
+            if c.source in ("mdns", "ssdp")
+            and c.status not in (CandidateStatus.JOINED.value, CandidateStatus.IGNORED.value)
+            and c.present
+            and not c.properties.get("is_computer")
+            and c.join_path not in ("galaxy_peer", "home_assistant")
+        ]
+        if cand.candidate_id not in {c.candidate_id for c in here}:
+            here.append(cand)
+        near = [c for c in here if set(c.addresses) & set(cand.addresses)]
+        kinds = [c.properties.get("service_type") for c in near if c.source == "mdns"]
+        single = cand.candidate_id in {c.candidate_id for c in near} and len(set(kinds)) == len(kinds)
+        return [c for c in near if c.candidate_id != cand.candidate_id] if single else []
+
+    def home_assistant_connected(self, then: str = "") -> None:
+        """Home Assistant 登录好了:它自己不再算候选,等着它的那些重新能接,人刚才点的那台接着接。"""
+        from core.device_onboarding.ha_login import is_hub
+
+        for c in list(self.candidates.values()):
+            if is_hub(c.properties):
+                self._settle(c, CandidateStatus.JOINED)
+            elif c.status == CandidateStatus.NEEDS_HUMAN.value and "/auth/authorize?" in str(c.needs.get("url") or ""):
+                c.needs = {}
+                self._settle(c, CandidateStatus.NEW)
+        cand = self.candidates.get(then)
+        if cand is not None and cand.status != CandidateStatus.JOINED.value:
+            self._schedule(self.join(then))
 
     def admit(self, member: MemberRecord, *, persist: bool = True) -> Any:
         """成员登记的唯一口径。"""
@@ -431,8 +505,7 @@ class OnboardingService:
         for g in groups.values():
             g.sort(key=lambda v: (not v["online"], v["name"]))
 
-        cands = []
-        ignored = 0
+        rows, ignored = [], 0
         for c in self.candidates.values():
             if c.status == CandidateStatus.JOINED.value:
                 continue
@@ -440,7 +513,16 @@ class OnboardingService:
                 ignored += 1
                 if not include_ignored:
                     continue
-            cands.append(c.to_dict())
+            rows.append(c)
+        # 同一台设备发几种广播的,只列最能说明它是什么的那一条
+        rows.sort(key=lambda c: (not c.present, _telling(c), -c.last_seen))
+        cands, covered = [], set()
+        for c in rows:
+            if c.candidate_id in covered:
+                continue
+            covered |= {o.candidate_id for o in self._same_device(c)}
+            path = get_join_path(c.join_path)
+            cands.append({**c.to_dict(), "how": path.description if path else str(c.needs.get("what") or "")})
         cands.sort(key=lambda c: (not c["present"], -c["last_seen"]))
         members_all = [v for g in groups.values() for v in g]
         return {

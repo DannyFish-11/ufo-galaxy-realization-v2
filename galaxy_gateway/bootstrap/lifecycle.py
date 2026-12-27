@@ -284,7 +284,8 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
         _mdns = await asyncio.to_thread(start_lan_announcer, int(os.getenv("GALAXY_GATEWAY_PORT", "9000") or 9000))
         if _mdns is not None:
             app.state.mdns_announcer = _mdns
-            logger.info("mDNS: _galaxy._tcp 已发布(局域网零配置发现)")
+            if _mdns.started:
+                logger.info("mDNS: _galaxy._tcp 已发布(局域网零配置发现)")
     except Exception as _mdns_err:
         logger.debug("mDNS init skipped (non-fatal): %s", _mdns_err, exc_info=True)
 

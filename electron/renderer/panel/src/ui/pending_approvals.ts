@@ -91,9 +91,9 @@ export function createPendingApprovals(cb: PendingApprovalsCallbacks): PendingAp
       b.addEventListener('click', () => cb.onDecide(a.requestId, approve, scope));
       return b;
     };
-    acts.append(btn('批准', true, a.onceOnly ? 'once' : 'session', 'ap-primary'));
+    acts.append(btn(a.verb || '批准', true, a.onceOnly ? 'once' : 'session', 'ap-primary'));
     if (!a.onceOnly) acts.append(btn('只这一次', true, 'once'), btn('一直允许', true, 'always'));
-    acts.append(btn('不要', false, 'once', 'up-danger'));
+    acts.append(btn(a.verb ? `不${a.verb}` : '不要', false, 'once', 'up-danger'));
     el.append(acts);
     return el;
   }

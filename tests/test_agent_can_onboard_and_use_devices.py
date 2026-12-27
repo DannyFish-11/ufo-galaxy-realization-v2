@@ -159,6 +159,8 @@ def test_joining_is_refused_when_the_user_says_no(env):
 
 
 def test_physical_steps_come_back_as_what_to_tell_the_user(env):
+    env.monkeypatch.setenv("HOME_ASSISTANT_URL", "http://ha.local:8123")
+    env.monkeypatch.setenv("HOME_ASSISTANT_TOKEN", "t")
     from core.lan_discovery import LanDiscovery
 
     LanDiscovery().ingest_service("_matterc._udp.local.", "PLUG._matterc._udp.local.", "192.168.1.60", 5540, {})
@@ -348,7 +350,7 @@ def test_invite_a_laptop_gives_one_command_with_a_real_pairing_code(env):
     out = _agent("devices__invite", {"kind": "client"})
     assert out["success"] and out["human_step"] == "run_command"
     short, full = out["commands"]
-    assert short == f"python -m device_client --pair {out['code']} --install-autostart"
+    assert short == "python -m device_client --pair --install-autostart"  # 同一个网络里不用码
     assert full.startswith(f"python -m device_client --pair {out['code']} --gateway http")
     assert short in out["tell_user"] and full in out["tell_user"]
     assert get_pairing_code_registry().resolve(out["code"]) is not None

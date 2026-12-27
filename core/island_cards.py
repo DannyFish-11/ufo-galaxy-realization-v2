@@ -14,7 +14,7 @@
 
 * 桌面操作(Computer Use)—— 跑到第几步(带进度),跑完独立核对的结论(:mod:`core.computer_use_verdict`);
 * 「没收口的结果」—— 补跑后仍没收口、进了隔离队列(:mod:`core.truth_chain_recovery`);
-* 等你同意的设备 —— 陌生设备来登记,进了接入候选(:mod:`core.device_onboarding.join_paths`)。
+* 要接入的设备 —— 陌生设备来登记,进了接入候选(:mod:`core.device_onboarding.join_paths`)。
 
 怎么到岛上:与对话消息、推演步骤同一条 ``/ws/desktop-presence``,一帧 ``{"type": "island", "payload":
 {"cards": [...], "seq": n}}``,每次有变化推整份(卡很少,整份比增量简单,也不怕丢一帧);覆盖层刚连上时

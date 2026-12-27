@@ -444,9 +444,9 @@ def _risk_level(risk: str) -> Any:
     return RiskLevel.HIGH
 
 
-async def ask_on_desktop(what: str, *, key: str, target: str, wait_s: float) -> ApprovalOutcome:
+async def ask_on_desktop(what: str, *, key: str, target: str, wait_s: float, verb: str = "") -> ApprovalOutcome:
     """只能在这台电脑上点、每次都要重新点的那种（新设备接入）。面板这会儿没开也照样登记，打开就看得到。"""
-    return await _ask_desktop(key, target, what, "high", "", None, wait_s, choices=("once",))
+    return await _ask_desktop(key, target, what, "high", "", None, wait_s, choices=("once",), verb=verb)
 
 
 async def _ask_desktop(
@@ -458,6 +458,7 @@ async def _ask_desktop(
     params: Optional[Dict[str, Any]],
     wait_s: float,
     choices: Tuple[str, ...] = GRANT_CHOICES,
+    verb: str = "",
 ) -> ApprovalOutcome:
     """在电脑面板上问：登记 → 推摘要 + 岛卡 → 等人点。超时 / 被取消都判不批准，并把这一条收掉。"""
     from core.control_plane._globals import get_approval_registry
@@ -479,10 +480,12 @@ async def _ask_desktop(
             "wait_s": wait_s,
             "params_preview": {k: str(v)[:120] for k, v in (params or {}).items()},
             "grant_choices": list(choices),
+            # 按钮上写什么;空 = 「批准」
+            "verb": verb,
         },
     )
     event = registry._register(req)  # noqa: SLF001 — 与 SecurityInterceptor 同一入册路径
-    post_approval_card(req.request_id, what)
+    post_approval_card(req.request_id, what, verb)
     publish_pending()
     try:
         from core.human_wait import waiting_for_human  # 等人的时间不算进这一轮的执行时限
@@ -561,24 +564,24 @@ def card_id(request_id: str) -> str:
     return f"approval:{request_id}"
 
 
-def post_approval_card(request_id: str, what: str) -> None:
+def post_approval_card(request_id: str, what: str, verb: str = "") -> None:
     """岛上推一张「等你批准」(点了打开面板)。排队的请求也推 —— 没人在等,更容易被忘掉。"""
-    _post_card(card_id(request_id), what)
+    _post_card(card_id(request_id), what, verb)
 
 
 def remove_approval_card(request_id: str) -> None:
     _remove_card(card_id(request_id))
 
 
-def _post_card(cid: str, what: str) -> None:
+def _post_card(cid: str, what: str, verb: str = "") -> None:
     from core.island_cards import post_card
 
     post_card(
         cid,
         kind="approval",
-        title="等你批准",
+        title=f"等你{verb or '批准'}",
         subtitle=what,
-        body="在面板上点「批准」才会执行",
+        body=f"在面板上点「{verb or '批准'}」才会执行",
         tone="warning",
         priority="high",
         ttl_s=None,

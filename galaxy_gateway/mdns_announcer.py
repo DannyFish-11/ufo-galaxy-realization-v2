@@ -16,6 +16,7 @@ Usage:
 """
 
 import logging
+import platform
 import os
 import socket
 from typing import Any, Optional
@@ -53,6 +54,7 @@ class MdnsAnnouncer:
         - path: WebSocket endpoint path (/ws/device/{device_id})
         - proto: AIP v3
         - tls: false (Tailscale/LAN use plain WS)
+        - name: this computer's name, shown on the phone / watch
     """
 
     SERVICE_TYPE = "_galaxy._tcp.local."
@@ -64,6 +66,11 @@ class MdnsAnnouncer:
         self._zc: Optional[Any] = None
         self._info: Optional[Any] = None
         self._started = False
+        self._unwatch: Optional[Any] = None
+
+    @property
+    def started(self) -> bool:
+        return self._started
 
     # ------------------------------------------------------------------
     # IP detection — prefer LAN IP over localhost
@@ -110,6 +117,8 @@ class MdnsAnnouncer:
                 "proto": "aip-v3",
                 "tls": "false",
                 "auth": "token",
+                # 手机、手表上写「找到 某某」,让人看得出是哪台电脑
+                "name": platform.node()[:60],
             }
             self._info = _ServiceInfo(
                 type_=self.SERVICE_TYPE,
@@ -137,8 +146,25 @@ class MdnsAnnouncer:
             logger.warning("mDNS: failed to start: %s: %s", type(e).__name__, e or "(没有附带说明)")
             return False
 
+    def keep(self) -> bool:
+        """发布,并在本机换了网络以后重新发布(此刻还没有网络的,等有了再发)。返回此刻发出去了没有。"""
+        from core.lan_address import on_address_change
+
+        def again() -> None:
+            self._withdraw()
+            self.start()
+
+        self._unwatch = self._unwatch or on_address_change(again)
+        return self.start()
+
     def stop(self) -> None:
         """Stop broadcasting."""
+        if self._unwatch is not None:
+            self._unwatch()
+            self._unwatch = None
+        self._withdraw()
+
+    def _withdraw(self) -> None:
         if not self._started:
             return
         try:
@@ -167,7 +193,7 @@ def mdns_enabled() -> bool:
 
 
 def start_lan_announcer(port: int) -> Optional["MdnsAnnouncer"]:
-    """按 ``GALAXY_MDNS`` 开关发布 ``_galaxy._tcp``;关着、或没起来返回 ``None``。
+    """按 ``GALAXY_MDNS`` 开关发布 ``_galaxy._tcp``;关着返回 ``None``。此刻发没发出去看 ``started``。
 
     网关 lifespan 与桌面启动器共用:桌面版由启动器自己建应用、不跑网关的 lifespan,
     只写在 lifespan 里的广播,桌面版永远发不出去 —— 同一 Wi-Fi 下的手机/手表也就
@@ -176,4 +202,5 @@ def start_lan_announcer(port: int) -> Optional["MdnsAnnouncer"]:
     if not mdns_enabled():
         return None
     announcer = MdnsAnnouncer(port=port)
-    return announcer if announcer.start() else None
+    announcer.keep()
+    return announcer

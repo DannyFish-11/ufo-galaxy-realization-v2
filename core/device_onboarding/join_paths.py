@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from core import lan_services
 from core.device_onboarding import ha_client
 from core.device_onboarding.models import Candidate, HumanStep, JoinOutcome, MemberRecord
 from core.device_onboarding.taxonomy import ADAPTER_BRIDGED_DEVICE, classify_type
@@ -34,6 +35,8 @@ class JoinPath:
     never_auto = False
     #: 第一次见到这类候选时在对话里怎么说「要人做什么」;空 = 按 ``human_step`` 的通用说法
     announce = ""
+    #: True = 接不接得了要动手试了才知道:排队试它,但不拿它当「这台设备怎么接」的说法
+    just_a_try = False
 
     def can_handle(self, cand: Candidate) -> bool:  # pragma: no cover - 抽象
         raise NotImplementedError
@@ -72,7 +75,8 @@ class GalaxyPeerPath(JoinPath):
         who = cand.name or "那台设备"
         return JoinOutcome.ask(
             HumanStep.CONFIRM_ON_DEVICE,
-            f"在「{who}」的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效,只能用一次),然后在这台电脑上点一下「批准」",
+            f"在「{who}」上打开 Galaxy App 的接入页:同一个 Wi-Fi 里直接点「连接」,不在同一个网络就输入配对码 {code}"
+            "(10 分钟内有效,只能用一次);然后在这台电脑上点一下「接入」",
             code=code,
             link=link,
             expires_at=expires_at,
@@ -127,6 +131,19 @@ class SelfRegisteredPath(JoinPath):
 _SECRET_FIELD = re.compile(r"pin|code|password|passcode|pairing|token|key", re.I)
 
 
+#: 要填的那几格叫什么;没列的照原名(各个集成的字段数不过来)
+_LABELS = {
+    "code": "设备上的配网码",
+    "pairing_code": "设备上的配对码",
+    "pin": "PIN 码",
+    "host": "地址",
+    "ip_address": "地址",
+    "port": "端口",
+    "username": "用户名",
+    "password": "密码",
+}
+
+
 def _form_inputs(schema: Any) -> List[Dict[str, Any]]:
     out = []
     for f in schema or []:
@@ -135,50 +152,125 @@ def _form_inputs(schema: Any) -> List[Dict[str, Any]]:
         out.append(
             {
                 "name": f["name"],
+                "label": _LABELS.get(f["name"], f["name"]),
                 "required": bool(f.get("required")),
                 "type": f.get("type", "string"),
+                **({"options": [o[0] if isinstance(o, list) else o for o in f["options"]]} if f.get("options") else {}),
                 **({"default": f["default"]} if "default" in f else {}),
             }
         )
     return out
 
 
-async def advance_ha_flow(flow_id: str, inputs: Dict[str, Any], *, label: str = "") -> JoinOutcome:
-    """把 HA 的一个配置流往前推。无字段的确认步自动走,要字段就告诉人要填什么。"""
-    body: Dict[str, Any] = dict(inputs or {})
-    for _ in range(4):  # 大多数流一两步;设上限防止对端异常时死循环
-        try:
-            step = await ha_client.ha_rest("POST", f"/api/config/config_entries/flow/{flow_id}", body)
-        except ha_client.HAUnavailable as exc:
-            return JoinOutcome.fail(exc.reason)
-        kind = str(step.get("type", ""))
-        if kind == "create_entry":
-            title = step.get("title") or label or step.get("handler", "")
-            return JoinOutcome(kind="joined", needs={"what": f"已在 Home Assistant 里添加「{title}」,设备会自动出现"})
-        if kind == "abort":
-            return JoinOutcome.fail(f"Home Assistant 中止了:{step.get('reason', '未知原因')}")
-        if kind == "form":
-            fields = _form_inputs(step.get("data_schema"))
-            missing = [f for f in fields if f["required"] and f["name"] not in body and "default" not in f]
-            if not missing and not (step.get("errors") or {}):
-                body = {f["name"]: f["default"] for f in fields if "default" in f}
-                continue
-            secret = any(_SECRET_FIELD.search(f["name"]) for f in missing)
-            return JoinOutcome.ask(
-                HumanStep.PHYSICAL_CODE if secret else HumanStep.APPROVE,
-                f"添加「{label or step.get('handler', '')}」需要填写:"
-                + "、".join(f["name"] for f in missing or fields),
-                inputs=missing or fields,
-                errors=step.get("errors") or {},
-                flow_id=flow_id,
-            )
-        # external / progress / menu:这一步只能在 HA 的界面里完成
-        return JoinOutcome.ask(
-            HumanStep.APPROVE,
-            "这一步要在 Home Assistant 的界面里完成(设置 → 设备与服务)",
-            url=f"{ha_client.ha_settings()['url']}/config/integrations",
-            flow_id=flow_id,
+#: HA 常见的几种没成,说成人话;别的照它的原词
+_FLOW_TROUBLE = {
+    "cannot_connect": "Home Assistant 连不上它",
+    "connection_error": "Home Assistant 连不上它",
+    "invalid_response": "Home Assistant 连不上它",
+    "invalid_auth": "账号、密码或码不对",
+    "authentication_error": "账号、密码或码不对",
+    "no_devices": "Home Assistant 没找到能配的设备,看看它是不是已经配给别的 App 了",
+    "no_devices_found": "Home Assistant 没找到这种设备",
+}
+
+#: HA 表单里问「它在哪」的字段 —— 我们扫到它时就知道了,不问人
+_HOST_FIELDS = ("host", "ip_address")
+
+
+async def start_ha_flow(handler: str, cand: Candidate) -> JoinOutcome:
+    """HA 还没发现它:替人在 HA 里发起 *handler* 这个集成,地址填我们扫到的那个。"""
+    try:
+        step = await ha_client.ha_rest(
+            "POST", "/api/config/config_entries/flow", {"handler": handler}, timeout_s=ha_client.FLOW_TIMEOUT_S
         )
+    except ha_client.HAUnavailable as exc:
+        return JoinOutcome.fail(exc.reason)
+    host = next(iter(cand.addresses), "")
+    known = {k: host for k in _HOST_FIELDS if host}
+    return await advance_ha_flow(str(step.get("flow_id") or ""), {}, label=cand.name, step=step, known=known)
+
+
+_TYPES = {"integer": int, "float": float, "boolean": lambda v: str(v).strip().lower() in ("1", "true", "yes", "on")}
+
+
+def _typed(fields: List[Dict[str, Any]], given: Dict[str, Any]) -> Dict[str, Any]:
+    """人填的都是文字,HA 要的是它声明的类型;空着的选填项不送。"""
+    kinds = {f["name"]: _TYPES.get(str(f["type"])) for f in fields}
+    out = {}
+    for k, v in given.items():
+        if v == "" or v is None:
+            continue
+        try:
+            out[k] = kinds[k](v) if kinds.get(k) else v
+        except ValueError:
+            out[k] = v  # 填错了交给 HA 去说哪里不对
+    return out
+
+
+async def _flow_step(flow_id: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """推进一步;*body* 不给就只看它停在哪一步 —— 空着往前推,HA 按「没填必填项」拒绝。"""
+    where = f"/api/config/config_entries/flow/{flow_id}"
+    if body is None:
+        return await ha_client.ha_rest("GET", where)
+    return await ha_client.ha_rest("POST", where, body, timeout_s=ha_client.FLOW_TIMEOUT_S)
+
+
+async def advance_ha_flow(
+    flow_id: str,
+    inputs: Dict[str, Any],
+    *,
+    label: str = "",
+    step: Optional[Dict[str, Any]] = None,
+    known: Optional[Dict[str, Any]] = None,
+) -> JoinOutcome:
+    """把 HA 的一个配置流往前推。无字段的确认步自动走,要字段就告诉人要填什么。
+
+    *step*:刚发起的流,第一步已经在手里。*known*:我们替人填得上的字段。"""
+    try:
+        given = {k: v for k, v in inputs.items() if k != "flow_id"}
+        step = step or await _flow_step(flow_id)
+        if given:
+            step = await _flow_step(flow_id, _typed(_form_inputs(step.get("data_schema")), given))
+        for _ in range(4):  # 大多数流一两步;设上限防止对端异常时死循环
+            kind = str(step.get("type", ""))
+            if kind == "create_entry":
+                title = step.get("title") or label or step.get("handler", "")
+                return JoinOutcome(
+                    kind="joined", needs={"what": f"已在 Home Assistant 里添加「{title}」,设备会自动出现"}
+                )
+            if kind == "abort":
+                reason = str(step.get("reason") or "")
+                if reason in ("single_instance_allowed", "already_configured"):
+                    return JoinOutcome(kind="joined", needs={"what": "Home Assistant 里已经有它了,会自动出现"})
+                return JoinOutcome.fail(f"Home Assistant 没接成:{_FLOW_TROUBLE.get(reason, reason or '没说原因')}")
+            if kind != "form":
+                # external / progress / menu:这一步只能在 HA 的界面里完成
+                return JoinOutcome.ask(
+                    HumanStep.APPROVE,
+                    "这一步要在 Home Assistant 的界面里完成(设置 → 设备与服务)",
+                    url=f"{ha_client.ha_settings()['url']}/config/integrations",
+                    flow_id=flow_id,
+                )
+            fields, errors = _form_inputs(step.get("data_schema")), step.get("errors") or {}
+            body = {f["name"]: f["default"] for f in fields if "default" in f}
+            body.update({f["name"]: known[f["name"]] for f in fields if f["name"] in (known or {})})
+            known = None  # 只替人填一次:填了还报错,就把错误交给人看
+            missing = [f for f in fields if f["required"] and f["name"] not in body]
+            if errors or missing:
+                trouble = "、".join(_FLOW_TROUBLE.get(str(e), str(e)) for e in dict.fromkeys(errors.values()))
+                secret = any(_SECRET_FIELD.search(f["name"]) for f in missing)
+                return JoinOutcome.ask(
+                    HumanStep.PHYSICAL_CODE if secret else HumanStep.APPROVE,
+                    (f"上一步没成({trouble})。" if trouble else "")
+                    + f"添加「{label or step.get('handler', '')}」需要填写:"
+                    + "、".join(f["label"] for f in missing or fields),
+                    inputs=missing or fields,
+                    errors=errors,
+                    flow_id=flow_id,
+                )
+            step = await _flow_step(flow_id, body)
+    except ha_client.HAUnavailable as exc:
+        return JoinOutcome.fail(exc.reason)
     return JoinOutcome.fail("Home Assistant 的配置流步数异常,已停止")
 
 
@@ -206,16 +298,14 @@ class MatterViaHAPath(JoinPath):
         return cand.source == "mdns" and _service_type(cand).startswith("_matterc")
 
     async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
+        if not ha_client.ha_configured():
+            return _asks_for_ha(cand)
         code = str(inputs.get("code") or "").strip()
         if not code:
             return JoinOutcome.ask(
                 HumanStep.PHYSICAL_CODE,
                 "需要设备上的 Matter 配网码(贴纸或二维码:MT: 开头,或 11 位数字)",
-                inputs=[{"name": "code", "required": True, "type": "string"}],
-            )
-        if not ha_client.ha_configured():
-            return JoinOutcome.fail(
-                "Matter 设备经 Home Assistant 入网:先在面板填 HA 地址和令牌,并在 HA 里装 Matter 集成"
+                inputs=[{"name": "code", "label": _LABELS["code"], "required": True, "type": "string"}],
             )
         try:
             await ha_client.ha_ws_command({"type": "matter/commission", "code": code})
@@ -224,44 +314,53 @@ class MatterViaHAPath(JoinPath):
         return JoinOutcome(kind="joined", needs={"what": "已交给 Home Assistant 入网,设备会自动出现"})
 
 
-# ── 其他局域网设备(投屏、HomeKit、UPnP):经 HA 的对应集成 ───────────────────────
-
-#: mDNS 服务类型 / SSDP 设备类型 → HA 集成名(用于在 HA 已发现的流里找到它)。
-_HA_HANDLER_BY_SERVICE = {
-    "_googlecast": "cast",
-    "_hap": "homekit_controller",
-    "_matter._tcp": "matter",
-    "_ipp": "ipp",
-    "_printer": "ipp",
-    "_airplay": "apple_tv",
-    "_spotify-connect": "spotify",
-    "_sonos": "sonos",
-    "_hue": "hue",
-    "_esphomelib": "esphome",
-    "_shelly": "shelly",
-    "_miio": "xiaomi_miio",
-    "_elg": "elgato",
-    "_wled": "wled",
-    "_androidtvremote2": "androidtv_remote",
-    "mediarenderer": "dlna_dmr",
-    "mediaserver": "dlna_dms",
-    "internetgatewaydevice": "upnp",
-}
+# ── Home Assistant 自己,和其他局域网设备(投屏、HomeKit、UPnP):经 HA 的对应集成 ─────────
 
 
-def ha_handler_for(cand: Candidate) -> str:
-    key = (_service_type(cand) + " " + str(cand.properties.get("device_type_urn", ""))).lower()
-    for needle, handler in _HA_HANDLER_BY_SERVICE.items():
-        if needle in key:
-            return handler
-    return ""
+def _asks_for_ha(cand: Candidate, handlers: Tuple[str, ...] = ()) -> JoinOutcome:
+    """要经 Home Assistant、而它还没连上:找到了就给登录网址,没找到就说清楚差什么。"""
+    from core.device_onboarding.ha_login import found_hub, login_url
+
+    hub = found_hub()
+    if hub:
+        return JoinOutcome.ask(
+            HumanStep.APPROVE,
+            f"「{cand.name}」要经 Home Assistant 接入。在打开的网页里登录 Home Assistant,登录好它会接着接入",
+            url=login_url(hub, then=cand.candidate_id),
+        )
+    return JoinOutcome.ask(
+        HumanStep.APPROVE,
+        "这类设备要经 Home Assistant 接入,网络里没找到它。已经装了的,在「全部设置 → 设备」里填上它的地址和令牌;"
+        "没装的,可以让我另找一个能控制它的驱动",
+        ha_integration=(handlers or ("",))[0],
+    )
+
+
+class HomeAssistantHubPath(JoinPath):
+    """Home Assistant 自己:在它的网页上登录一次,不用手抄地址和令牌(见 ha_login.py)。"""
+
+    name = "home_assistant"
+    human_step = HumanStep.CREDENTIAL
+    announce = "点「接入」后登录一次,它管着的家电就都能用了"
+    description = "登录一次 Home Assistant"
+
+    def can_handle(self, cand: Candidate) -> bool:
+        return cand.source == "mdns" and lan_services.HOME_ASSISTANT in _service_type(cand)
+
+    async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
+        from core.device_onboarding.ha_login import hub_address, login_url
+
+        return JoinOutcome.ask(
+            HumanStep.CREDENTIAL,
+            "在打开的网页里登录 Home Assistant,登录好就接上了",
+            url=login_url(hub_address(cand), then=cand.candidate_id),
+        )
 
 
 class ViaHomeAssistantPath(JoinPath):
     """局域网里能看见、但本系统没有专门驱动的设备:交给 HA 那 3000 多种集成。
 
-    做法:在 HA 已发现、待确认的流里找到它(按名字或集成名),推进那个流。
-    HA 还没发现它时,如实告诉人去 HA 里加哪个集成。
+    HA 自己已经发现的,推进它那个待确认的流;还没发现的,替人发起对应集成的流,地址由我们填。
     """
 
     name = "via_home_assistant"
@@ -269,46 +368,62 @@ class ViaHomeAssistantPath(JoinPath):
     description = "经 Home Assistant 的对应集成接入"
 
     def can_handle(self, cand: Candidate) -> bool:
-        # 蓝牙:HA 的 bluetooth 集成会自己发现、建流;这里按名字找到那个流推进
-        return cand.source in ("mdns", "ssdp", "bluetooth")
+        # 蓝牙:HA 的 bluetooth 集成会自己发现、建流;这里按名字找到那个流推进。电脑没有集成可走
+        return cand.source in ("mdns", "ssdp", "bluetooth") and not cand.properties.get("is_computer")
 
     async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
-        handler = ha_handler_for(cand)
+        row = lan_services.describe(_service_type(cand), str(cand.properties.get("device_type_urn") or ""))
+        handlers = row.ha if row else ()
         if not ha_client.ha_configured():
-            return JoinOutcome.ask(
-                HumanStep.APPROVE,
-                "这类设备经 Home Assistant 接入:先在面板「设备」里填 HA 地址和令牌",
-                ha_integration=handler,
-            )
-        flow_id = str(inputs.get("flow_id") or "") or await self._find_flow(cand, handler)
-        if not flow_id:
-            return JoinOutcome.ask(
-                HumanStep.APPROVE,
-                f"Home Assistant 还没发现「{cand.name}」"
-                + (f";在 HA 里添加「{handler}」集成后再接一次" if handler else ";在 HA 里添加对应集成后再接一次"),
-                ha_integration=handler,
-                url=f"{ha_client.ha_settings()['url']}/config/integrations",
-            )
-        return await advance_ha_flow(flow_id, {k: v for k, v in inputs.items() if k != "flow_id"}, label=cand.name)
+            return _asks_for_ha(cand, handlers)
+        flow_id = str(inputs.get("flow_id") or "") or await self._find_flow(cand, handlers)
+        if flow_id:
+            return await advance_ha_flow(flow_id, inputs, label=cand.name)
+        if handlers:
+            return await start_ha_flow(handlers[0], cand)
+        return JoinOutcome.ask(
+            HumanStep.APPROVE,
+            f"Home Assistant 还没发现「{cand.name}」,也看不出该用它的哪个集成;在它的「设备与服务」里添加后会自动出现",
+            url=f"{ha_client.ha_settings()['url']}/config/integrations",
+        )
 
     @staticmethod
-    async def _find_flow(cand: Candidate, handler: str) -> str:
+    async def _find_flow(cand: Candidate, handlers: Tuple[str, ...]) -> str:
         try:
             flows = await ha_client.ha_rest("GET", "/api/config/config_entries/flow")
         except ha_client.HAUnavailable:
             return ""
         name = (cand.name or "").strip().lower()
         hosts = {a.lower() for a in cand.addresses}
-        same_handler = [f for f in flows or [] if not handler or f.get("handler") == handler]
-        for f in same_handler:
+        same = [f for f in flows or [] if not handlers or f.get("handler") in handlers]
+        for f in same:
             ctx = f.get("context") or {}
             placeholders = {str(v).lower() for v in (ctx.get("title_placeholders") or {}).values()}
             if (name and any(name in p or p in name for p in placeholders if p)) or (hosts & placeholders):
                 return str(f.get("flow_id", ""))
-        return str(same_handler[0].get("flow_id", "")) if len(same_handler) == 1 else ""
+        return str(same[0].get("flow_id", "")) if handlers and len(same) == 1 else ""
 
 
 # ── 局域网里开着远程登录的电脑:智能体登进去装客户端 ──────────────────────────────
+
+
+class RunItTherePath(JoinPath):
+    """没开远程登录的电脑:人在它上面跑一条命令。"""
+
+    name = "run_it_there"
+    human_step = HumanStep.RUN_COMMAND
+    description = "在那台电脑上跑一条命令(它没开远程登录,我进不去)"
+
+    def can_handle(self, cand: Candidate) -> bool:
+        p = cand.properties or {}
+        return cand.source == "mdns" and bool(p.get("is_computer")) and not p.get("remote_login")
+
+    async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
+        return JoinOutcome.ask(
+            HumanStep.RUN_COMMAND,
+            f"「{cand.name}」没开远程登录,我进不去。在它上面的本仓库目录里执行下面这条(要有 Python),再在这台电脑上点「接入」",
+            commands=["python -m device_client --pair --install-autostart"],
+        )
 
 
 class RemoteInstallPath(JoinPath):
@@ -318,8 +433,8 @@ class RemoteInstallPath(JoinPath):
     人还得把凭据给我们一次。两样都齐了才有这条路 —— 所以 ``human_step`` 是
     ``credential``,它不在 ``AUTOMATABLE`` 里,**永远不会被自动接入**。
 
-    只有真广播了 ``_ssh``/``_sftp-ssh`` 的电脑才走这条(``remote_login``),否则登不进去,
-    提议了也是白提。Windows 能登进去但执行层还不能远程装,那时如实回一条给人执行的命令。
+    没广播 ``_ssh``/``_sftp-ssh``(``remote_login``)的登不进去,走 :class:`RunItTherePath`;
+    Windows 能登进去但执行层还不能远程装,同样如实给一条在它上面执行的命令。
     """
 
     name = "remote_install"
@@ -432,24 +547,29 @@ class LocalBusPath(JoinPath):
 _REGISTRY: List[JoinPath] = []
 
 
-def register_join_path(path: JoinPath, *, first: bool = False) -> None:
-    """登记一条路径。``first=True`` 放到最前(更专门的路径应先于泛化路径被选中)。"""
+def register_join_path(path: JoinPath, *, before: str = "") -> None:
+    """登记一条路径。*before*:排在哪一条前面(更专门的先试);不给就排最后。"""
     global _REGISTRY
     _REGISTRY = [p for p in _REGISTRY if p.name != path.name]
-    if first:
-        _REGISTRY.insert(0, path)
-    else:
-        _REGISTRY.append(path)
+    at = next((i for i, p in enumerate(_REGISTRY) if p.name == before), len(_REGISTRY))
+    _REGISTRY.insert(at, path)
 
 
-def find_join_path(cand: Candidate) -> Optional[JoinPath]:
+def join_paths_for(cand: Candidate) -> List[JoinPath]:
+    """能试的全部接法,按优先级排好 —— 前一条不通就试下一条。"""
+    out = []
     for p in _REGISTRY:
         try:
             if p.can_handle(cand):
-                return p
+                out.append(p)
         except Exception as exc:  # noqa: BLE001 — 一条路径判断出错不影响其余
             logger.debug("接入路径 %s 判断失败: %s", p.name, exc)
-    return None
+    return out
+
+
+def find_join_path(cand: Candidate) -> Optional[JoinPath]:
+    """最先会走的那一条(给人看「这台怎么接」)。"""
+    return next((p for p in join_paths_for(cand) if not p.just_a_try), None)
 
 
 def get_join_path(name: str) -> Optional[JoinPath]:
@@ -460,13 +580,15 @@ def list_join_paths() -> List[Dict[str, str]]:
     return [{"name": p.name, "human_step": p.human_step.value, "description": p.description} for p in _REGISTRY]
 
 
-# 顺序即优先级:专门的在前,"经 HA"这条兜底在最后。
+# 顺序即优先级:自己会说本系统协议的在前,"经 HA"这条兜底在最后。驱动那两条由 drivers.py 插进来。
 for _p in (
     SelfRegisteredPath(),
-    MatterViaHAPath(),
     GalaxyPeerPath(),
+    HomeAssistantHubPath(),
+    MatterViaHAPath(),
     LocalBusPath(),
     RemoteInstallPath(),
+    RunItTherePath(),
     HAFlowPath(),
     ViaHomeAssistantPath(),
 ):

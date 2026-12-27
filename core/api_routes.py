@@ -454,9 +454,9 @@ def create_api_routes(service_manager=None, config=None) -> APIRouter:
     router.include_router(compat.create_router(service_manager=service_manager, config=config))
     router.include_router(twin.create_router(service_manager, config), dependencies=_auth_deps)
     router.include_router(sessions.create_router(service_manager, config), dependencies=_auth_deps)
-    # OAuth 连接器的浏览器导航端点(authorize 弹窗 / IdP 回调)——不可能携带
-    # Bearer 头,必须免鉴权,否则生产模式下授权流程结构性死锁。见 nodes.py。
+    # 浏览器自己跳转过来的授权端点(authorize 弹窗 / IdP 回调):带不了 Bearer 头,必须免鉴权。见 nodes.py。
     router.include_router(nodes.create_oauth_router())
+    router.include_router(onboarding_routes.create_ha_login_router())
     router.include_router(outside.create_router())  # 外面的智能体来的门(MCP / A2A),自己认令牌
     router.include_router(config_route.router, dependencies=_auth_deps)
     router.include_router(models_route.router, dependencies=_auth_deps)

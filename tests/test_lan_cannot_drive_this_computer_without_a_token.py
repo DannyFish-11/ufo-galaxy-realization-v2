@@ -181,6 +181,8 @@ PUBLIC_READS = {
     "/api/v1/config",
     "/api/v1/connectors/{service}/authorize",
     "/api/v1/connectors/{service}/callback",
+    # Home Assistant 登录完跳回来:只认自己发起、没用过的 state,别的只显示「没有连上」
+    "/api/v1/home-assistant/callback",
     # A2A 名片:协议规定公开,只说有这么个智能体、怎么敲门
     "/.well-known/agent-card.json",
     # 凭一次性票打开的网页,没票只显示「已失效」

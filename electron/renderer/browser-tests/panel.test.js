@@ -360,18 +360,18 @@ test('打开时：后台自发的委托没做完，提示一次并说「不会�
   }
 });
 
-test('新设备来配对：面板上只有「批准」和「不要」，点了批准后端收到「只这一次」；平常的操作还是四个按钮', async (t) => {
+test('新设备来配对：面板上只有「接入」和「不接入」，点了接入后端收到「只这一次」；平常的操作还是四个按钮', async (t) => {
   if (skipped) return;
-  const row = (id, what, choices) => ({
+  const row = (id, what, choices, verb = '') => ({
     request_id: id,
     ack_token: `tok-${id}`,
     action: what,
     risk_level: 'high',
     requested_at: '2026-01-01T00:00:00Z',
-    context: { what, target: 'phone-1', waited: true, wait_s: 300, grant_choices: choices },
+    context: { what, target: 'phone-1', waited: true, wait_s: 300, grant_choices: choices, verb },
   });
   let rows = [
-    row('pair-1', '让「小米17」接入', ['once']),
+    row('pair-1', '让「小米17」接入。它屏幕上显示的是 4827 才点', ['once'], '接入'),
     row('act-1', '打开 客厅灯', ['session', 'once', 'always']),
   ];
   const sent = [];
@@ -391,13 +391,95 @@ test('新设备来配对：面板上只有「批准」和「不要」，点了�
         cards.map((c) => [...c.querySelectorAll('button')].map((b) => b.textContent)),
       );
     assert.deepEqual(await buttons(), [
-      ['批准', '不要'],
+      ['接入', '不接入'],
       ['批准', '只这一次', '一直允许', '不要'],
     ]);
     await page.click('.approvals .up-list > :first-child button');
     await until(page, () => document.querySelectorAll('.approvals .up-list > *').length === 1);
     assert.equal(sent[0].action, 'approve');
     assert.equal(sent[0].grant, 'once');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('附近的设备：扫到的都列出来，点「接入」；要填的当场填，正在填的时候刷新不会把字抹掉', async (t) => {
+  if (skipped) return;
+  const cand = (id, name, extra = {}) => ({
+    candidate_id: id,
+    source: 'mdns',
+    key: id,
+    name,
+    addresses: ['192.168.1.9'],
+    properties: { label: '安卓电视' },
+    identity: {},
+    status: 'new',
+    present: true,
+    join_path: 'ha_flow',
+    how: '由 Home Assistant 接',
+    needs: {},
+    error: '',
+    ...extra,
+  });
+  let rows = [
+    cand('tv', '客厅电视'),
+    cand('lock', '门锁', { properties: { label: 'HomeKit 配件' } }),
+    cand('reg', '陌生平板', { join_path: 'self_registered', properties: { registration: { device_type: 'android' } } }),
+    cand('old', '早就接好的', { status: 'joined' }),
+    cand('gone', '已经走了的', { present: false }),
+  ];
+  const posted = [];
+  let scans = 0;
+  const { ctx, page } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: '' } }),
+    'GET /api/v1/onboarding/overview': () => ({ json: { success: true, enabled: true, candidates: rows } }),
+    'POST /api/v1/onboarding/scan': () => {
+      scans += 1;
+      return { json: { success: true } };
+    },
+    'POST /api/v1/onboarding/candidates/tv/join': ({ body }) => {
+      posted.push(body);
+      rows = rows.filter((r) => r.candidate_id !== 'tv');
+      return { json: { success: true, outcome: { kind: 'joined', needs: {} } } };
+    },
+    'POST /api/v1/onboarding/candidates/lock/join': ({ body }) => {
+      posted.push(body);
+      const needs = { what: '填门锁上的配对码', inputs: [{ name: 'pairing_code' }] };
+      rows = rows.map((r) => (r.candidate_id === 'lock' ? { ...r, status: 'needs_human', needs } : r));
+      return { json: { success: true, outcome: { kind: 'needs_human', needs } } };
+    },
+    'POST /api/v1/onboarding/candidates/reg/ignore': () => {
+      rows = rows.filter((r) => r.candidate_id !== 'reg');
+      return { json: { success: true } };
+    },
+  });
+  const names = () => page.$$eval('.nearby .up-top b', (ns) => ns.map((n) => n.textContent));
+  const press = (name, text) =>
+    page.locator('.nearby .up-card', { hasText: name }).getByRole('button', { name: text, exact: true }).click();
+  try {
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', { name: '全部设置' }).click();
+    await until(page, () => document.querySelectorAll('.nearby .up-card').length === 3);
+    assert.deepEqual(await names(), ['陌生平板', '客厅电视', '门锁'], '自己找上门的排最前；接好的和不在了的不列');
+    assert.equal(scans, 1, '打开时让后端扫一遍');
+
+    await press('客厅电视', '接入');
+    await until(page, () => document.querySelector('.nearby .up-notice').textContent.includes('接进来了'));
+    assert.deepEqual(posted[0], { inputs: {} });
+
+    await press('门锁', '接入');
+    await page.waitForSelector('.nearby input[name=pairing_code]');
+    await page.fill('.nearby input[name=pairing_code]', '123-45');
+    rows = [...rows, cand('new', '新冒出来的灯')];
+    await until(page, () => document.querySelectorAll('.nearby .up-card').length === 3);
+    assert.equal(await page.inputValue('.nearby input[name=pairing_code]'), '123-45', '刷新不能抹掉正在填的');
+    assert.equal(await page.evaluate(() => document.activeElement.name), 'pairing_code', '也不能抢走焦点');
+    await page.press('.nearby input[name=pairing_code]', 'Enter');
+    await until(page, () => document.querySelector('.nearby .up-notice').textContent.includes('还差一步'));
+    assert.deepEqual(posted.at(-1), { inputs: { pairing_code: '123-45' } });
+
+    await press('陌生平板', '不接入');
+    await until(page, () => ![...document.querySelectorAll('.nearby .up-top b')].some((n) => n.textContent === '陌生平板'));
   } finally {
     await ctx.close();
   }

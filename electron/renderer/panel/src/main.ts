@@ -25,8 +25,10 @@ import {
   installGitHubAddon,
   uninstallGitHubAddon,
   fetchIsolatedResults,
-  fetchPendingDevices,
-  decidePendingDevice,
+  fetchNearbyDevices,
+  ignoreNearby,
+  joinNearby,
+  scanNearby,
   fetchApprovals,
   decideApproval,
   retryIsolatedResult,
@@ -58,7 +60,7 @@ import { createIsland } from './ui/island';
 import { createThread } from './ui/thread';
 import { createRehearsal, mergeStep } from './ui/rehearsal';
 import { createIsolatedResults } from './ui/isolated_results';
-import { createPendingDevices } from './ui/pending_devices';
+import { createNearbyDevices } from './ui/nearby_devices';
 import { createPendingApprovals } from './ui/pending_approvals';
 import { createDock } from './ui/dock';
 import { asContext, readText, type Picture } from './pictures';
@@ -206,8 +208,9 @@ function mount(host: HTMLElement): void {
     onDismiss: (key) => void closeIsolated(key, 'dismiss'),
   });
 
-  const pendingDevices = createPendingDevices({
-    onDecide: (id, accept) => void decidePending(id, accept),
+  const nearbyDevices = createNearbyDevices({
+    onJoin: (id, inputs) => void joinDevice(id, inputs),
+    onIgnore: (id) => void ignoreDevice(id),
   });
 
   const pendingApprovals = createPendingApprovals({
@@ -222,7 +225,7 @@ function mount(host: HTMLElement): void {
     // GitHub 项目:后三者都是"接一个外面的东西进来",而填各家的 Key 是更多人来这一页
     // 要办的那件事 —— 所以它在自定义端点前面。
     // 等你同意的设备排最前:有设备在门口等着,同样是只在有事时才出现。
-    topSections: [pendingDevices.root, isolatedResults.root, vendors.root, userProviders.root, githubAddons.root],
+    topSections: [nearbyDevices.root, isolatedResults.root, vendors.root, userProviders.root, githubAddons.root],
   });
 
   // 姿态帧一秒来好几次,每一帧都会走到下面的 render()。这几块的输入(轮次、配置、端点…)
@@ -236,7 +239,7 @@ function mount(host: HTMLElement): void {
   const renderEndpoints = memoRender(userProviders.render);
   const renderAddons = memoRender(githubAddons.render);
   const renderIsolated = memoRender(isolatedResults.render);
-  const renderPendingDevices = memoRender(pendingDevices.render);
+  const renderNearby = memoRender(nearbyDevices.render);
   const renderApprovals = memoRender(pendingApprovals.render);
 
   main.append(island.root, thread.root, rehearsal.root, pendingApprovals.root, dock.root, settings.root);
@@ -305,7 +308,7 @@ function mount(host: HTMLElement): void {
       s.githubAddonNotice,
     );
     renderIsolated(s.isolated, s.isolatedPending, s.isolatedBusy, s.isolatedNotice);
-    renderPendingDevices(s.pendingDevices, s.pendingDevicesBusy, s.pendingDevicesNotice);
+    renderNearby(s.nearbyDevices, s.nearbyBusyId, s.nearbyNotice);
     renderApprovals(s.approvals, s.approvalsBusy, s.approvalsNotice);
   }
 
@@ -338,13 +341,15 @@ function mount(host: HTMLElement): void {
    * 另一台设备),拿缓存显示会让人对着一份过期的值做决定。
    */
   async function openAllSettings(): Promise<void> {
+    if (!store.state.settingsOpen) keepNearbyFresh();
     store.patch({ settingsOpen: true, popover: null, configBusy: true });
+    scanNearby(BASE);
     const items = await fetchAllConfig(BASE);
     store.patch({ config: items, configBusy: false });
     // 端点和插件各走各的路,和那 335 个键一起重新拉 —— 同样的理由:别拿缓存
     // 让人对着过期的状态做决定(Key 会过期、网关会挂、插件会被别处卸掉)。
     // 安装策略也在这一趟里:GITHUB_ALLOWLIST 可能刚刚就在上面那批键里被改了。
-    await Promise.all([loadEndpoints(), loadVendors(), loadAddons(), loadIsolated(), loadPendingDevices()]);
+    await Promise.all([loadEndpoints(), loadVendors(), loadAddons(), loadIsolated(), loadNearby()]);
   }
 
   // ── 模型服务商(各家 Key) ──────────────────────────────────────────────────
@@ -461,33 +466,51 @@ function mount(host: HTMLElement): void {
     store.patch({ isolatedBusy: false, isolatedNotice: notice });
   }
 
-  // ── 等你同意的设备 ─────────────────────────────────────────────────────────
+  // ── 附近的设备 ─────────────────────────────────────────────────────────────
 
-  /** 拉一次。拉不到就**留 null**,别把「后端没接上」说成「没有设备在等」。 */
-  async function loadPendingDevices(): Promise<void> {
-    const rows = await fetchPendingDevices(BASE);
-    store.patch({ pendingDevices: rows });
+  /** 拉一次。拉不到就**留 null**,别把「后端没接上」说成「附近没有设备」。 */
+  async function loadNearby(): Promise<void> {
+    store.patch({ nearbyDevices: await fetchNearbyDevices(BASE) });
   }
   // 开机就拉一次:候选落盘在后端,设置页没打开过不代表门口没人。
-  void loadPendingDevices();
+  void loadNearby();
 
-  /** 接入 / 不接入。结论照后端说的写,不先把卡片抹掉。 */
-  async function decidePending(candidateId: string, accept: boolean): Promise<void> {
-    const who = store.state.pendingDevices?.find((d) => d.candidateId === candidateId)?.name ?? '这台设备';
-    store.patch({ pendingDevicesBusy: true, pendingDevicesNotice: '' });
-    const ok = await decidePendingDevice(BASE, candidateId, accept);
+  /** 设置页开着就一直刷新:设备是一台台冒出来的,在网页上登录好 Home Assistant 之后那几行也会变。 */
+  const NEARBY_MS = 4000;
+  function keepNearbyFresh(): void {
+    setTimeout(() => {
+      if (!store.state.settingsOpen) return;
+      void loadNearby().finally(keepNearbyFresh);
+    }, NEARBY_MS);
+  }
+
+  const nearbyName = (id: string): string =>
+    store.state.nearbyDevices?.find((d) => d.candidateId === id)?.name ?? '这台设备';
+
+  /** 接入。结论照后端说的写,不先把那一行抹掉。 */
+  async function joinDevice(id: string, inputs: Record<string, string>): Promise<void> {
+    const who = nearbyName(id);
+    store.patch({ nearbyBusyId: id, nearbyNotice: '' });
+    const r = await joinNearby(BASE, id, inputs);
     const notice =
-      ok === true
-        ? accept
-          ? `「${who}」接进来了；它下次来登记时就能用`
-          : `「${who}」不接入；它以后再来登记也会被拒`
-        : ok === false
-          ? accept
-            ? `「${who}」没接成 —— 原因见卡片`
-            : '没标记上'
-          : '这次没发出去（后端没接上）';
-    await loadPendingDevices();
-    store.patch({ pendingDevicesBusy: false, pendingDevicesNotice: notice });
+      r === null
+        ? '这次没发出去（后端没接上）'
+        : r.kind === 'joined'
+          ? `「${who}」接进来了${r.text ? `：${r.text}` : ''}`
+          : r.kind === 'needs_human'
+            ? `「${who}」还差一步：${r.text}`
+            : `「${who}」没接成：${r.text}`;
+    await loadNearby();
+    store.patch({ nearbyBusyId: '', nearbyNotice: notice });
+  }
+
+  async function ignoreDevice(id: string): Promise<void> {
+    const who = nearbyName(id);
+    const ok = await ignoreNearby(BASE, id);
+    await loadNearby();
+    store.patch({
+      nearbyNotice: ok === true ? `「${who}」不接入，以后不再列出来` : ok === false ? '没标记上' : '这次没发出去（后端没接上）',
+    });
   }
 
   // ── 等你批准的操作 ─────────────────────────────────────────────────────────
@@ -1019,7 +1042,7 @@ function mount(host: HTMLElement): void {
     if (again || s.vendors === null) void loadVendors();
     if (again || s.githubAddons === null) void loadAddons();
     if (again) void loadIsolated();
-    void loadPendingDevices(); // 面板每次重新出现都拉:设备可能刚在门口登记过
+    void loadNearby(); // 面板每次重新出现都拉:设备可能刚在门口登记过
     void loadApprovals(); // 同上:可能有操作正停在那儿等人点头
     if ((again || !historySettled) && !s.chatBusy && s.drawn < 0) void restoreOnce();
   }

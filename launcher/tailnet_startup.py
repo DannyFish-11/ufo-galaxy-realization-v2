@@ -79,13 +79,13 @@ class TailnetStartup:
         except Exception as exc:  # noqa: BLE001 — 发现不了不挡启动
             logger.debug("局域网发布跳过: %s", exc)
             self._mdns = None
-        if self._mdns is not None:
+        if self._mdns is not None and self._mdns.started:
             return ("局域网发现", "已发布 _galaxy._tcp(同一 Wi-Fi 下手表、手机能自动找到智能体)", "ok")
         from galaxy_gateway.mdns_announcer import mdns_enabled
 
         if not mdns_enabled():
             return ("局域网发现", "按配置关闭(GALAXY_MDNS=0);手表、手机要手输地址", "info")
-        return ("局域网发现", "未发布(zeroconf 未装或探不到局域网地址);手表、手机要手输地址", "warn")
+        return ("局域网发现", "未发布(zeroconf 未装或还没连上局域网,连上会自动发布);手表、手机要手输地址", "warn")
 
     def stop(self) -> None:
         from core.tailnet_node import get_tailnet_node

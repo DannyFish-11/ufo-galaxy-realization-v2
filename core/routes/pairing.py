@@ -3,7 +3,8 @@
 端点
 ----
   GET    /api/v1/pair/card              本机名片(链接 + 短码,可扫码或口述)
-  POST   /api/v1/pair/claim             凭链接或短码请求接入;人在电脑上点了批准才签发能力令牌(core/pairing_consent.py)
+  POST   /api/v1/pair/claim             凭链接或短码、或在同一个局域网里直接请求接入;人在电脑上点了「接入」才签发能力令牌
+                                        (core/pairing_consent.py)
   POST   /api/v1/pair/renew             凭还有效的配对令牌换一枚新的(常驻设备用)
   POST   /api/v1/pair/leave             设备凭自己的配对令牌退出:令牌作废、移出名册与 tailnet
   GET    /api/v1/pair/peers             已登记对端列表
@@ -167,9 +168,11 @@ def _server_error(where: str, exc: Exception) -> JSONResponse:
 
 
 class ClaimRequest(BaseModel):
-    #: 二选一:配对链接(galaxy://pair?...)或 6 位短码
+    #: 三选一:配对链接(galaxy://pair?...)、6 位短码,或者(只在同一个局域网里)设备自己随机生成的一串 ``ask``:
+    #: 没有码,回包里给一个数字,两边屏幕对得上人才点。之后每次来问都带同一串 —— 令牌只交给拿得出它的那台
     link: Optional[str] = None
     code: Optional[str] = None
+    ask: str = ""
     #: **领取方**的自我描述。令牌签给它,不是签给出示名片的那一台。
     #:
     #: 方向必须写死在这里,否则整条链是断的:桌面出示名片、手机来领,
@@ -223,7 +226,7 @@ class CheckRequest(BaseModel):
 
 
 async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
-    """人点过头了:登记成可信,签令牌。以前就登记过的,保留原来的自动放行和备注。"""
+    """人点过「接入」了:登记成可信,签令牌。以前就登记过的,保留原来的自动放行和备注。"""
     from core.agent_card import build_candidates
     from core.electron_launch_guard import resolve_gateway_port
     from core.peer_trust import TrustLevel, get_peer_trust_book
@@ -355,7 +358,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         代价是这条路对公网开放,所以短码猜错要按来源节流 —— 见下。
         """
         try:
-            from core.agent_card import from_link, get_pairing_attempt_throttle, get_pairing_code_registry
+            from core.agent_card import (
+                build_local_card,
+                from_link,
+                get_pairing_attempt_throttle,
+                get_pairing_code_registry,
+            )
+            from core.lan_address import is_lan
             from core.pairing_consent import HOLD_S, get_pairing_consent
             from core.peer_trust import TrustLevel, get_peer_trust_book
 
@@ -371,10 +380,29 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             # (req.device_id)为准,名片只用来判"该不该放它进来"。
             subject = req.device_id.strip()
             link, code = (req.link or "").strip(), (req.code or "").strip().upper()
-            if not subject or not (link or code):
+            nearby = "" if link or code else req.ask.strip()
+            if not subject or not (link or code or len(nearby) >= 16):
                 return refuse("需要提供 device_id,以及 link 或 code", 400)
 
-            ask = consent.find(link or code, subject)
+            ask = consent.find(link or code or nearby, subject)
+            if ask is None and nearby:
+                if not is_lan(source) or request.headers.get("x-forwarded-for"):
+                    return refuse("不在同一个局域网,请在电脑上出一个配对码来接", 403)
+                if throttle.is_blocked(source):
+                    return refuse("请求接入太频繁,请过几分钟再试", 429)
+                if get_peer_trust_book().trust_of(subject) is TrustLevel.BLOCKED:
+                    return refuse("这台设备已被拉黑", 403)
+                throttle.record_failure(source)  # 接成了会清掉;没人点、点了不接入的,反复来就先歇着
+                ask = consent.start_nearby(
+                    nearby,
+                    subject,
+                    build_local_card(),
+                    name=req.name or subject,
+                    device_type=req.device_type,
+                    source=source,
+                )
+                if ask is None:
+                    return refuse("已经有几台设备在等着接入,先在电脑上处理完", 429)
             if ask is None:
                 if throttle.is_blocked(source):
                     logger.warning("配对被拒:猜测次数超限 —— source=%s", source)
@@ -401,19 +429,24 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                     source=source,
                 )
 
-            said = await ask.answer(HOLD_S)
+            # 刚问出去的、要核对数字的那种先立刻回:人得先看见数字才点得了
+            said = await ask.answer(0 if ask.number and not ask.shown else HOLD_S)
+            ask.shown = True
             if said is None:
                 return JSONResponse(
                     {
                         "success": False,
                         "pending": True,
-                        "error": "等你在电脑上点「批准」。点完这边会自己接上;没接上就用同一个码再试一次",
+                        "error": "等你在电脑上点「接入」。点完这边会自己接上;没接上就再试一次",
+                        **({"number": ask.number} if ask.number else {}),
                     },
                     status_code=202,
                 )
             if not said[0]:
-                logger.info("配对没被批准:device_id=%s —— %s", subject, said[1])
-                return refuse(f"电脑上没有批准:{said[1]}", 403)
+                logger.info("没让它接入:device_id=%s —— %s", subject, said[1])
+                return refuse(f"电脑上没有让它接入:{said[1]}", 403)
+            if ask.number:
+                throttle.clear(source)
             return await ask.reply(lambda: _admit(req, subject, ask.card))
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_claim", exc)

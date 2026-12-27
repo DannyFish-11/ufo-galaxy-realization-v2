@@ -3,13 +3,8 @@ core/lan_discovery.py — 局域网 mDNS 设备发现（Matter 接入·阶段1�
 =================================================================
 
 用 zeroconf(mDNS) 浏览局域网里"自报家门"的设备，镜像进统一设备模型
-（UDM）并发 DEVICE_UPDATED 事件。默认浏览的服务类型：
-
-  _galaxy._tcp.local.      自家节点（与 Node_71 发现栈同一服务名）
-  _matter._tcp.local.      已入网的 Matter 设备
-  _matterc._udp.local.     可配网（commissionable）的 Matter 设备
-  _hap._tcp.local.         HomeKit 配件
-  _googlecast._tcp.local.  Chromecast / Google Home
+（UDM）并发 DEVICE_UPDATED 事件。浏览哪些服务类型由 ``core/lan_services.py`` 那张表定
+（接入端认设备也读它），电脑的那几类在 ``core/lan_computers.py``。
 
 可用 GALAXY_LAN_DISCOVERY_TYPES（逗号分隔）覆写。
 
@@ -30,30 +25,17 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from core import lan_services
 from core.lan_address import is_this_computer
-from core.lan_computers import COMPUTER_SERVICE_TYPES, is_computer_service, machine_key, summarize
+from core.lan_computers import is_computer_service, machine_key, summarize
 
 logger = logging.getLogger("Galaxy.LanDiscovery")
-
-_DEFAULT_SERVICE_TYPES = [
-    "_galaxy._tcp.local.",
-    # 网关 tcp_adapter.register_local_service 与 Android 端广播的都是这个类型;
-    # 浏览它之后,手机等对端经既有链路(本模块→UDM→mesh 邻接刷新)自动成为可直连邻居。
-    "_galaxy-aip3._tcp.local.",
-    "_matter._tcp.local.",
-    "_matterc._udp.local.",
-    "_hap._tcp.local.",
-    "_googlecast._tcp.local.",
-    # 电脑:远程登录 / 文件共享 / 型号信息 / 屏幕共享。见 core/lan_computers.py ——
-    # 同一台机器会同时广播好几条,那边负责合成一个候选、并猜它是什么。
-    *sorted(COMPUTER_SERVICE_TYPES),
-]
 
 
 def _service_types() -> List[str]:
     raw = os.environ.get("GALAXY_LAN_DISCOVERY_TYPES", "").strip()
     if not raw:
-        return list(_DEFAULT_SERVICE_TYPES)
+        return lan_services.service_types()
     out = []
     for t in raw.split(","):
         t = t.strip()
@@ -61,7 +43,7 @@ def _service_types() -> List[str]:
             if not t.endswith("."):
                 t += "."
             out.append(t)
-    return out or list(_DEFAULT_SERVICE_TYPES)
+    return out or lan_services.service_types()
 
 
 def lan_discovery_enabled() -> bool:
@@ -83,6 +65,9 @@ class LanDiscovery:
         self._zc: Optional[Any] = None
         self._browsers: List[Any] = []
         self._running = False
+        self._unwatch: Optional[Any] = None
+        #: 此刻听着的:mDNS 名 → 服务类型
+        self._heard: Dict[str, str] = {}
         # 诊断
         self.discovered_count = 0
         self.removed_count = 0
@@ -96,22 +81,45 @@ class LanDiscovery:
     # ── 生命周期 ──────────────────────────────────────────────────────
 
     def start(self) -> Dict[str, Any]:
-        """开始浏览。zeroconf 的回调跑在它自己的线程里,handler 只做轻量镜像。"""
-        from zeroconf import ServiceBrowser, Zeroconf
+        """开始听,本机换了网络以后重新听。"""
+        from core.lan_address import on_address_change
 
-        self._zc = Zeroconf()
-        types = _service_types()
-        listener = _Listener(self)
-        for stype in types:
+        got = self._listen()
+        self._unwatch = self._unwatch or on_address_change(self._listen_again)
+        return got
+
+    def _listen_again(self) -> None:
+        self._close()
+        # 原来那张网里的都不算「在」了;还在的,重新听一遍马上又会报上来
+        for name, service_type in list(self._heard.items()):
+            self.service_removed(service_type, name)
+        self._listen()
+
+    def _listen(self) -> Dict[str, Any]:
+        """浏览。zeroconf 的回调跑在它自己的线程里,handler 只做轻量镜像。"""
+        from zeroconf import BadTypeInNameException, ServiceBrowser, Zeroconf, service_type_name
+
+        types = []
+        for stype in _service_types():
             try:
-                self._browsers.append(ServiceBrowser(self._zc, stype, listener))
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("LAN 发现:浏览 %s 失败(跳过): %s", stype, exc)
+                service_type_name(stype, strict=False)
+                types.append(stype)
+            except BadTypeInNameException as exc:
+                logger.warning("LAN 发现:%s 不是合法的服务类型,跳过: %s", stype, exc)
+        self._zc = Zeroconf()
+        # 一个浏览器听全部类型:每个 ServiceBrowser 自带一条线程,一类一个就是几十条
+        self._browsers.append(ServiceBrowser(self._zc, types, _Listener(self)))
         self._running = True
         logger.info("LAN 发现已启动(mDNS 浏览 %d 类服务: %s)", len(types), types)
         return {"service_types": types}
 
     def stop(self) -> None:
+        if self._unwatch is not None:
+            self._unwatch()
+            self._unwatch = None
+        self._close()
+
+    def _close(self) -> None:
         self._running = False
         for b in self._browsers:
             try:
@@ -198,8 +206,10 @@ class LanDiscovery:
             return False
         if (service_type.startswith("_galaxy") or is_computer_service(service_type)) and is_this_computer(address):
             return False  # 听到的是自己的广播,不是一台新设备
+        self._heard[name] = service_type
         is_matter = service_type.startswith("_matter")
         props = dict(properties or {})
+        row = lan_services.describe(service_type)
         computer = self._note_computer(service_type, name, address, props)
         # 电脑:key 用机器身份,这样一台机器的 _ssh / _smb / _device-info 合成一个候选,
         # 而不是在列表里出现三次。其余类型逐字保持原来的行为(key = mDNS 名)。
@@ -220,18 +230,22 @@ class LanDiscovery:
             obs = Observation(
                 source="mdns",
                 key=obs_key,
-                name=(computer["name"] if computer else name.split(".")[0]) or name,
+                name=(computer["name"] if computer else lan_services.spoken_name(props, name.split(".")[0])) or name,
                 kind_hint=(
                     computer["summary"]["computer_hint"]
                     if computer
-                    else props.get("device_type") or props.get("platform") or ("matter" if is_matter else "")
+                    else props.get("device_type") or props.get("platform") or (row.kind if row else "")
                 ),
                 addresses=sorted(computer["addresses"]) if computer else ([address] if address else []),
                 identity={"device_id": props.get("device_id", ""), "ip": address},
                 properties={
+                    **props,
                     "service_type": service_type,
                     "port": port,
-                    **props,
+                    "label": row.label if row else "电脑" if computer else "",
+                    # TXT 是对方随便写的:是不是电脑、能不能远程登录只看它真广播了什么
+                    "is_computer": False,
+                    "remote_login": False,
                     **(computer["summary"] if computer else {}),
                 },
             )
@@ -280,6 +294,7 @@ class LanDiscovery:
         电脑要多一步:一台机器广播好几条服务,关掉屏幕共享不等于这台电脑不在了 ——
         只有它最后一条广播也没了,才算"不在"(见 core/lan_computers.py)。
         """
+        self._heard.pop(name, None)
         computer_gone = self._forget_computer_service(service_type, name)
         if computer_gone is not None and computer_gone[0] is False:
             return  # 这台机器还有别的服务在,不动它

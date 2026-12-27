@@ -185,7 +185,7 @@ def test_non_computer_services_keep_their_old_per_name_behaviour(plane):
     disco.ingest_service("_googlecast._tcp.local.", "LivingRoomTV._googlecast._tcp.local.", "192.168.1.60", 8009, {})
     [cand] = plane.overview()["candidates"]
     assert cand["key"] == "LivingRoomTV._googlecast._tcp.local."
-    assert "is_computer" not in cand["properties"]
+    assert cand["properties"]["is_computer"] is False
 
 
 # ── 真 zeroconf:默认真的会去听电脑那几类 ────────────────────────────────────────

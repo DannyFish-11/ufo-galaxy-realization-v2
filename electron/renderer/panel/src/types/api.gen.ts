@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 438 条 · 组件 schema 115 个
+// 路径 439 条 · 组件 schema 115 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -169,6 +169,7 @@ export type ApiPath =
   | "/api/v1/guardian/audit"
   | "/api/v1/health/quick"
   | "/api/v1/health/unified"
+  | "/api/v1/home-assistant/callback"
   | "/api/v1/hybrid/execute"
   | "/api/v1/hybrid/modes"
   | "/api/v1/hybrid/registry"
@@ -611,6 +612,7 @@ export const API_METHODS = {
   "/api/v1/guardian/audit": ["get"],
   "/api/v1/health/quick": ["get"],
   "/api/v1/health/unified": ["get"],
+  "/api/v1/home-assistant/callback": ["get"],
   "/api/v1/hybrid/execute": ["post"],
   "/api/v1/hybrid/modes": ["get"],
   "/api/v1/hybrid/registry": ["get"],
@@ -1002,6 +1004,7 @@ export interface CheckRequest {
 }
 
 export interface ClaimRequest {
+  "ask"?: string;
   "capabilities"?: Array<string> | null;
   "code"?: string | null;
   "device_id": string;

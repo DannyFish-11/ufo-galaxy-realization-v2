@@ -304,9 +304,11 @@ def test_lan_discovery_is_published_and_stopped(monkeypatch):
     class Fake:
         def __init__(self, port):
             self.port = port
+            self.started = False
 
-        def start(self):
+        def keep(self):
             started.append(self.port)
+            self.started = True
             return True
 
         def stop(self):
@@ -351,7 +353,9 @@ def test_lan_discovery_says_so_when_it_could_not_start(monkeypatch):
         def __init__(self, port):
             pass
 
-        def start(self):
+        started = False
+
+        def keep(self):
             return False
 
     monkeypatch.setattr(m, "MdnsAnnouncer", NoLan)

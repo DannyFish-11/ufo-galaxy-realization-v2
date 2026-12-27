@@ -23,7 +23,7 @@ import type {
   GitHubAddonStatus,
   IsolatedResult,
   PendingApproval,
-  PendingDevice,
+  NearbyDevice,
   PanelSelf,
   UserProvider,
   VendorCheck,
@@ -160,10 +160,10 @@ export interface HudState {
   /** 上一次「再试一次 / 知道了」的结论。空 = 没有要说的。 */
   readonly isolatedNotice: string;
   /** 自己从 REST 来登记、等主人同意的设备。null = **还没拉到**(要说「后端没接上」),[] = 一台都没有(整段不画)。 */
-  readonly pendingDevices: readonly PendingDevice[] | null;
-  readonly pendingDevicesBusy: boolean;
+  readonly nearbyDevices: readonly NearbyDevice[] | null;
+  readonly nearbyBusyId: string;
   /** 上一次「接入 / 不接入」的结论。空 = 没有要说的。 */
-  readonly pendingDevicesNotice: string;
+  readonly nearbyNotice: string;
 
   /** 等人批准的操作(core/approval_gate.py)。null = **还没拉到**,[] = 一条都没有(整段不画)。 */
   readonly approvals: readonly PendingApproval[] | null;
@@ -220,9 +220,9 @@ export const initialState: HudState = {
   isolatedPending: 0,
   isolatedBusy: false,
   isolatedNotice: '',
-  pendingDevices: null,
-  pendingDevicesBusy: false,
-  pendingDevicesNotice: '',
+  nearbyDevices: null,
+  nearbyBusyId: '',
+  nearbyNotice: '',
   approvals: null,
   approvalsBusy: false,
   approvalsNotice: '',

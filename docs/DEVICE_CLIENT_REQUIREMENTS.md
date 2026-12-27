@@ -189,7 +189,7 @@ put("approvals", true) // 收得到 decision_request、会经 human_input 回(�
    - `bridge_agent`：你能装中心派来的桥接 Agent（走对外 A2A，`core/a2a_link.py`；安卓 `bridge/BridgeAgentRuntime.kt` 是参照实现）。不会就别写。
 4. **执行动作并回话**：智能体让你做事时回 `command_result`，失败必须带原因（对照手表 `WatchMember.commandResultFrame`）。
 5. **人说的话交给智能体**：`command` 帧，`payload.command = "voice_query"`，`payload.payload.text = "…"`；回答在 `command_result` 里。
-6. **没被主人批准的设备说了也不算**：主人开了设备准入闸（`GALAXY_REQUIRE_DEVICE_APPROVAL`）时，在面板「等你同意的设备」里点「接入」之前，
+6. **没被主人批准的设备说了也不算**：主人开了设备准入闸（`GALAXY_REQUIRE_DEVICE_APPROVAL`）时，在面板「附近的设备」里点「接入」之前，
    你声明 `approvals` 也不会被问。
 
 中心这边守着这套的测试：`tests/test_any_device_that_says_it_can_approve_is_asked.py`（声明、发现、谁来批、准入闸、设备卡上的叫法）、

@@ -327,7 +327,8 @@ async def _join(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
     out = await svc.join(cid, dict(args.get("inputs") or {}))
     outcome = out.get("outcome") or {}
     if outcome.get("kind") == "needs_human":
-        out["tell_user"] = (outcome.get("needs") or {}).get("what", "")
+        needs = outcome.get("needs") or {}
+        out["tell_user"] = f"{needs.get('what', '')} {needs.get('url', '')}".strip()
     return out
 
 
@@ -493,7 +494,10 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "code": code,
             "link": link,
             "expires_at": expires_at,
-            "tell_user": f"在那台设备的 Galaxy App 接入页输入配对码 {code}(10 分钟内有效),然后在这台电脑上点一下「批准」",
+            "tell_user": (
+                "在同一个 Wi-Fi 里:打开那台设备上的 Galaxy App,在接入页点「连接」,两边数字对得上就在这台电脑上点「接入」。"
+                f"不在同一个网络:在那一页输入配对码 {code}(10 分钟内有效),再在这台电脑上点「接入」"
+            ),
         }
         if args.get("network"):
             try:
@@ -507,12 +511,12 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
     if kind == "client":
         # 电脑作为「相对主体」接进来:和手机同一条配对链。Windows / macOS / Linux 同一条命令
         # (device_client:连接层共用,本机怎么动手由执行插件决定)。同一局域网里客户端自己
-        # 找主脑,所以短命令只带配对码;找不到时用带地址的那条。
+        # 找主脑、两边核对数字,短命令连配对码都不用;不在一个网络里时用带码和地址的那条。
         card = build_local_card()
         link = to_link(card)
         code, expires_at = get_pairing_code_registry().issue(link)
         gateway = gateway_http_base(card)
-        short = f"python -m device_client --pair {code} --install-autostart"
+        short = "python -m device_client --pair --install-autostart"
         full = f"python -m device_client --pair {code} --gateway {gateway} --install-autostart"
         return {
             "success": True,
@@ -522,7 +526,8 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "commands": [short, full],
             "tell_user": (
                 f"在那台电脑上(Windows、Mac、Linux 都一样,需要有本仓库和 Python)进到仓库目录,执行:{short} 。"
-                f"如果它说在局域网里找不到主脑,改用:{full} 。配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」;"
+                "它会显示一个数字,和这台电脑上的对得上就点「接入」。"
+                f"如果它说在局域网里找不到主脑,改用:{full} 。配对码 {code} 10 分钟内有效、只能用一次;"
                 "之后它开机会自己连上,连上时我会在这里告诉你。"
             ),
         }
@@ -547,12 +552,12 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "commands": [native, container],
             "tell_user": (
                 f"在那台机器上的本仓库目录里执行:{native} 。想让它跑在容器里,改用:{container} 。"
-                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」。装了 Docker 的,代码会在不联网的沙箱里跑;"
+                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「接入」。装了 Docker 的,代码会在不联网的沙箱里跑;"
                 "开机自启见 deploy/carrier/galaxy-carrier.service。连上时我会在这里告诉你。"
             ),
         }
     if kind == "worker":
-        # 执行端:没有屏幕、只跑代码的机器。同一条配对链;批准之后拿到的是总线上它自己那一份、只能领活的凭据
+        # 执行端:没有屏幕、只跑代码的机器。同一条配对链;点了接入之后拿到的是总线上它自己那一份、只能领活的凭据
         from core.master_brain import master_brain_enabled
 
         if not master_brain_enabled():
@@ -577,7 +582,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "commands": [command],
             "tell_user": (
                 f"在那台机器上(要有 Docker 和本仓库的副本)的仓库目录里执行:{command} 。"
-                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「批准」。"
+                f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「接入」。"
                 "它得能连到这台电脑:同一个局域网,或者两边都在内网里。它只领代码任务,在不联网的沙箱里跑;连上时我会在这里告诉你。"
             ),
         }
