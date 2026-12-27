@@ -1,0 +1,80 @@
+name: tmp windows start twice
+on:
+  push:
+    branches: [claude/loving-carson-m1tx43]
+    paths: [.github/workflows/tmp-windows-start.yml]
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [d7a903761321d18c15889b7e70eb8158635291a2, 9edda9402bc5a9050279c8ca88dca0545c8828b5]
+    env:
+      PYTHONUTF8: "1"
+      GALAXY_API_TOKEN: tok-ci-0123456789
+      OPENAI_API_KEY: sk-test-local-000000000000000000000000
+      OPENAI_API_BASE: http://127.0.0.1:9/v1
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", fetch-depth: 3 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -q -r requirements-core.txt -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund
+        working-directory: electron
+      - name: tests
+        if: always()
+        shell: bash
+        run: if [ -f tests/test_starting_it_twice_works.py ]; then python -m pytest -q --timeout-method=thread -p no:cacheprovider tests/test_starting_it_twice_works.py; fi
+      - name: run
+        if: always()
+        shell: python
+        run: |
+          import os, re, subprocess, sys, time, urllib.request, socket, psutil
+          def who():
+              r = {}
+              for p in psutil.process_iter(["pid", "name", "cmdline"]):
+                  c = " ".join(p.info["cmdline"] or [])
+                  if "main.py" in c and "python" in (p.info["name"] or "").lower(): r[p.pid] = c[-60:]
+              return r
+          def win(): return sum((p.info["name"] or "").lower() == "electron.exe" for p in psutil.process_iter(["name"]))
+          def health():
+              try: return urllib.request.urlopen("http://127.0.0.1:9000/health", timeout=3).status
+              except Exception as e: return repr(e)[:80]
+          def start(n):
+              f = open(f"out{n}.log", "wb")
+              return subprocess.Popen([sys.executable, "main.py"], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+          def show(n):
+              t = open(f"out{n}.log", encoding="utf-8", errors="replace").read()
+              for l in t.splitlines():
+                  if re.search("网关|就绪|桌面|后台|在跑|占|1004|Traceback|Error", l): print("   ", l.strip()[:150])
+          # 占着 0.0.0.0 时,只试绑 127.0.0.1 看得出来吗
+          a = socket.socket(); a.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) if False else None
+          a.bind(("0.0.0.0", 0)); a.listen(); port = a.getsockname()[1]
+          b = socket.socket()
+          try: b.bind(("127.0.0.1", port)); print("bind 127.0.0.1 while 0.0.0.0 is taken: OK")
+          except OSError as e: print("bind 127.0.0.1 while 0.0.0.0 is taken:", e)
+          a.close(); b.close()
+          one = start(1)
+          for i in range(9):
+              time.sleep(5); print(5 * (i + 1), "s backends", who(), "electron", win(), "health", health(), flush=True)
+          show(1)
+          print("== start again"); t = time.time(); two = start(2)
+          try: print("exit", two.wait(60), round(time.time() - t, 1), "s")
+          except subprocess.TimeoutExpired: print("second one stays running")
+          show(2); print("backends", who(), "electron", win(), "health", health(), flush=True)
+          if os.path.exists("launcher/one_copy.py"):
+              print("== after an update"); os.utime(".git/logs/HEAD"); t = time.time(); three = start(3)
+              while time.time() - t < 90 and "就绪 ·" not in open("out3.log", encoding="utf-8", errors="replace").read(): time.sleep(1)
+              print(round(time.time() - t, 1), "s"); show(3); print("backends", who(), "electron", win(), "health", health(), flush=True)
+          print("== stop.bat"); r = subprocess.run(["cmd", "/c", "stop.bat"], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+          print(r.returncode, r.stdout.decode("utf-8", "replace")[-600:]); time.sleep(4)
+          print("backends", who(), "electron", win(), "health", health())
+          for p in psutil.process_iter(["name", "cmdline"]):
+              if "main.py" in " ".join(p.info["cmdline"] or []) or (p.info["name"] or "").lower() == "electron.exe":
+                  try: p.kill()
+                  except psutil.Error: pass

@@ -148,7 +148,8 @@ jobs:
             tests/test_atomic_json_permissions.py `
             tests/test_entrypoint_import_has_no_env_side_effects.py `
             tests/test_no_test_hijacks_top_level_module.py `
-            tests/test_repo_write_isolation.py
+            tests/test_repo_write_isolation.py `
+            tests/test_starting_it_twice_works.py
 
   lint:
     runs-on: ubuntu-latest
