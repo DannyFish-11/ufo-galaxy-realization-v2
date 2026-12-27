@@ -36,12 +36,8 @@ jobs:
           t = time.time()
           while "就绪 ·" not in open("out1.log", encoding="utf-8", errors="replace").read() and time.time() - t < 90: time.sleep(.5)
           print("ready", round(time.time() - t, 1)); time.sleep(10)
-          size = os.path.getsize("out1.log")
-          top = k.running(); fam = [top, *top.children(recursive=True)]; names = {a.pid: (a.name(), " ".join(a.cmdline())[-70:]) for a in fam}
-          t = time.time(); top.terminate()
-          while fam and time.time() - t < 40:
-              gone, fam = psutil.wait_procs(fam, timeout=.3)
-              for g in gone: print(round(time.time() - t, 1), "gone", g.pid, names[g.pid], flush=True)
-          print("left", [names[a.pid] for a in fam])
-          print(open("out1.log", encoding="utf-8", errors="replace").read()[-2500:])
-          for a in fam: a.kill()
+          t = time.time(); print(k.stop(), round(time.time() - t, 1), "s")
+          print([" ".join(q.info["cmdline"] or [])[-80:] for q in psutil.process_iter(["name", "cmdline"]) if "main.py" in " ".join(q.info["cmdline"] or []) or (q.info["name"] or "").lower() == "electron.exe"])
+      - name: tests
+        shell: bash
+        run: python -m pytest -q --timeout-method=thread -p no:cacheprovider tests/test_starting_it_twice_works.py

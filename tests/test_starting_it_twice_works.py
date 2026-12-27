@@ -132,6 +132,26 @@ def test_one_that_cannot_be_stopped_is_said_out_loud(desk, monkeypatch):
     monkeypatch.undo()
 
 
+def test_a_window_that_stays_is_not_waited_for(tmp_path, monkeypatch):
+    """Windows 上窗口不会跟着后端关。它不是后端,不值得为它等满那二十几秒。"""
+    monkeypatch.setattr(keep_alive, "ROOT", tmp_path)
+    monkeypatch.setattr(keep_alive, "PID_FILE", tmp_path / ".backend.pid")
+    window = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+    (tmp_path / "main.py").write_text(
+        f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {window!r}]); time.sleep(60)"
+    )
+    proc = psutil.Process(subprocess.Popen([sys.executable, "main.py"], cwd=tmp_path).pid)
+    until = time.time() + 15
+    while not proc.children():
+        assert time.time() < until
+        time.sleep(0.05)
+    left = proc.children()
+    asked = time.time()
+    keep_alive.end(proc)
+    assert time.time() - asked < 10
+    assert not any(p.is_running() for p in left)
+
+
 def test_ending_what_is_already_gone_is_fine():
     gone = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
     proc = psutil.Process(gone.pid)

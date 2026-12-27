@@ -143,6 +143,15 @@ def _ours(proc: Any) -> bool:
     return python and any(Path(part).name == "main.py" for part in parts) and lives_in(proc, ROOT)
 
 
+def _is_backend(proc: Any) -> bool:
+    import psutil
+
+    try:
+        return _ours(proc)
+    except (OSError, psutil.Error):
+        return False
+
+
 def whole(proc: Any) -> Any:
     """这个进程属于这里的一套 Galaxy 的话,返回那一套最外面的进程;不是就是 ``None``。"""
     import psutil
@@ -205,10 +214,13 @@ def end(proc: Any, wait_s: float = 25.0) -> None:
 
     try:
         family = [proc, *proc.children(recursive=True)]
+        backend = [p for p in family if p == proc or _is_backend(p)]
         proc.terminate()  # Windows 上没有「好好说」:外面的没了,里面的自己会照正常停机收(_leave_with)
     except psutil.Error:  # 已经没了(窗口跟着后端一起关的),或者没有权限动它
         return
-    _, alive = psutil.wait_procs(family, timeout=wait_s)
+    _, alive = psutil.wait_procs(backend, timeout=wait_s)
+    # 后端收完了,剩下的是它开的窗口:Windows 上窗口不会跟着关,等满也没用(真跑:后端 3.4 秒就收完了,干等到 25 秒)
+    _, alive = psutil.wait_procs(family, timeout=0 if alive else 3)
     for left in alive:
         try:
             left.kill()
