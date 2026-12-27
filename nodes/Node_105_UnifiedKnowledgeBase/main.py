@@ -14,21 +14,18 @@ Node 105: Unified Knowledge Base
 """
 
 import os
-import json
 import logging
-import time
-import hashlib
 import asyncio
 import httpx
-from typing import List, Dict, Any, Optional
-from dataclasses import dataclass, asdict
+from typing import Dict, Any, Optional
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import subprocess
 from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
-from core.atomic_json import atomic_write_json
+from core.document_text import read_document
+from core.knowledge_store import KnowledgeEntry, KnowledgeStore  # noqa: F401 — KnowledgeEntry 由这里再导出
 from nodes.common.url_guard import guarded_async_client
 
 logger = logging.getLogger("Galaxy.Node105KB")
@@ -61,17 +58,6 @@ install_node_auth(app, "Node_105_UnifiedKnowledgeBase")
 # 数据模型
 # ============================================================================
 
-@dataclass
-class KnowledgeEntry:
-    """知识条目"""
-    id: str
-    content: str
-    source_type: str  # file, url, github, memos
-    source: str
-    metadata: Dict[str, Any]
-    embedding: Optional[List[float]] = None
-    timestamp: float = 0.0
-
 class AddKnowledgeRequest(BaseModel):
     source_type: str  # file, url, github, memos
     source: str
@@ -91,133 +77,37 @@ class AskRequest(BaseModel):
 # 统一知识库系统
 # ============================================================================
 
-class UnifiedKnowledgeBase:
-    """统一知识库系统（Node 105）
+class UnifiedKnowledgeBase(KnowledgeStore):
+    """知识库(Node 105)。存、查、去重都在 core/knowledge_store.py;这里只多几种要联网的来源和问答。"""
 
-    支持向量检索后端（ChromaDB / Qdrant / 本地关键词），通过
-    KB_VECTOR_BACKEND 环境变量配置，不可用时自动降级为关键词搜索。
-    """
+    @property
+    def use_mock(self) -> bool:
+        """没开向量库(默认就是全文检索)。"""
+        return self._vectors is None
 
-    def __init__(self, persist_dir: str = "./unified_kb"):
-        self.persist_dir = persist_dir
-        self.knowledge_entries: Dict[str, KnowledgeEntry] = {}
-
-        os.makedirs(persist_dir, exist_ok=True)
-
-        # 初始化向量后端（自动检测并降级）
-        self._backend = None
-        try:
-            from core.vector_backend import create_vector_backend
-            self._backend = create_vector_backend(
-                chroma_persist_dir=os.path.join(persist_dir, "chroma_db"),
-            )
-            _mode = getattr(self._backend, "name", "local")
-        except Exception as exc:
-            logger.debug("Fallback triggered: %s", exc)
-            _mode = "local"
-            logger.warning(f"vector_backend 加载失败: {exc}，使用关键词搜索")
-
-        # use_mock 为 False 表示向量后端可用
-        self.use_mock = not getattr(self._backend, "is_vector_mode", False)
-
-        # 加载已有知识
-        self._load_knowledge()
-
-        logger.info(f"统一知识库已初始化 (向量后端: {_mode}, 向量模式: {not self.use_mock})")
-    
-    def _load_knowledge(self):
-        """加载已有知识"""
-        kb_file = os.path.join(self.persist_dir, "knowledge.json")
-        if os.path.exists(kb_file):
-            try:
-                with open(kb_file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    for entry_dict in data:
-                        entry = KnowledgeEntry(**entry_dict)
-                        self.knowledge_entries[entry.id] = entry
-                logger.info(f"已加载 {len(self.knowledge_entries)} 条知识")
-            except Exception as e:
-                logger.warning(f"加载知识失败: {e}")
-    
-    def _save_knowledge(self):
-        """保存知识到磁盘，并同步到向量后端"""
-        kb_file = os.path.join(self.persist_dir, "knowledge.json")
-        try:
-            data = [asdict(entry) for entry in self.knowledge_entries.values()]
-            atomic_write_json(kb_file, data, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.warning(f"保存知识失败: {e}")
-    
-    def _generate_id(self, content: str, source: str) -> str:
-        """生成唯一 ID"""
-        unique_str = f"{content[:100]}{source}{time.time()}"
-        return hashlib.md5(unique_str.encode()).hexdigest()
-
-    def _index_entry(self, entry: "KnowledgeEntry"):
-        """将条目索引到向量后端（若可用）"""
-        if self._backend is not None:
-            try:
-                self._backend.add_document(entry.id, entry.content, entry.metadata)
-            except Exception as exc:
-                logger.warning(f"向量后端索引失败: {exc}")
-    
-    async def add_from_file(self, file_path: str, metadata: Dict[str, Any] = None) -> str:
+    async def add_from_file(self, file_path: str, metadata: Dict[str, Any] = None, title: str = "") -> Dict[str, Any]:
         """从文件添加知识"""
-        if not os.path.exists(file_path):
+        if not os.path.isfile(file_path):
             raise ValueError(f"文件不存在: {file_path}")
-        
-        # 读取文件内容
-        try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                content = f.read()
-        except Exception as e:
-            raise ValueError(f"读取文件失败: {e}")
-        
-        # 创建知识条目
-        entry_id = self._generate_id(content, file_path)
-        entry = KnowledgeEntry(
-            id=entry_id,
-            content=content,
-            source_type="file",
-            source=file_path,
-            metadata=metadata or {},
-            timestamp=time.time()
-        )
-        
-        self.knowledge_entries[entry_id] = entry
-        self._index_entry(entry)
-        self._save_knowledge()
+        return await asyncio.to_thread(self.add_file, file_path, metadata, title)
 
-        return entry_id
-
-    async def add_from_url(self, url: str, metadata: Dict[str, Any] = None) -> str:
-        """从 URL 添加知识"""
-        # 抓取网页内容
+    async def add_from_url(self, url: str, metadata: Dict[str, Any] = None, title: str = "") -> Dict[str, Any]:
+        """从网址添加知识(网页或网上的 PDF / Word);存的是正文,不是网页源码"""
         try:
-            async with guarded_async_client(timeout=30.0) as client:
+            async with guarded_async_client(
+                timeout=60.0, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (compatible; Galaxy)"}
+            ) as client:
                 response = await client.get(url)
                 response.raise_for_status()
-                content = response.text
         except Exception as e:
             raise ValueError(f"抓取网页失败: {e}")
 
-        # 创建知识条目
-        entry_id = self._generate_id(content, url)
-        entry = KnowledgeEntry(
-            id=entry_id,
-            content=content,
-            source_type="url",
-            source=url,
-            metadata=metadata or {},
-            timestamp=time.time()
-        )
+        def _store() -> Dict[str, Any]:
+            found, text = read_document(response.content, url, response.headers.get("content-type", ""))
+            return self.add_document(text, url, "url", title=title or found or url, metadata=metadata)
 
-        self.knowledge_entries[entry_id] = entry
-        self._index_entry(entry)
-        self._save_knowledge()
+        return await asyncio.to_thread(_store)
 
-        return entry_id
-    
     async def add_from_github(self, repo_url: str, metadata: Dict[str, Any] = None) -> str:
         """从 GitHub 仓库添加知识"""
         # 克隆仓库到临时目录
@@ -259,23 +149,14 @@ class UnifiedKnowledgeBase:
                     content = f.read()
                 
                 rel_path = os.path.relpath(file_path, clone_dir)
-                entry_id = self._generate_id(content, f"{repo_url}/{rel_path}")
-                entry = KnowledgeEntry(
-                    id=entry_id,
-                    content=content,
-                    source_type="github",
-                    source=f"{repo_url}/{rel_path}",
-                    metadata={**(metadata or {}), "repo": repo_url, "file": rel_path},
-                    timestamp=time.time()
+                source = f"{repo_url}/{rel_path}"
+                added = self.add_document(
+                    content, source, "github", title=rel_path, metadata={**(metadata or {}), "repo": repo_url}
                 )
-                
-                self.knowledge_entries[entry_id] = entry
-                entry_ids.append(entry_id)
+                entry_ids.append(added["id"])
             except Exception as e:
                 print(f"⚠️ 读取文件失败 {file_path}: {e}")
-        
-        self._save_knowledge()
-        
+
         return f"已添加 {len(entry_ids)} 个代码文件"
     
     async def add_from_memos(self, memos_url: str, tag: str = None, metadata: Dict[str, Any] = None) -> str:
@@ -300,110 +181,11 @@ class UnifiedKnowledgeBase:
             content = memo.get('content', '')
             memo_id = memo.get('id', '')
             
-            entry_id = self._generate_id(content, f"{memos_url}/memo/{memo_id}")
-            entry = KnowledgeEntry(
-                id=entry_id,
-                content=content,
-                source_type="memos",
-                source=f"{memos_url}/memo/{memo_id}",
-                metadata={**(metadata or {}), "memo_id": memo_id},
-                timestamp=time.time()
-            )
-            
-            self.knowledge_entries[entry_id] = entry
-            entry_ids.append(entry_id)
-        
-        self._save_knowledge()
-        
+            if content:
+                source = f"{memos_url}/memo/{memo_id}"
+                entry_ids.append(self.ingest_knowledge(content, source, "memos", metadata=metadata))
+
         return f"已添加 {len(entry_ids)} 条 Memos 笔记"
-    
-    def search_keyword(self, query: str, top_k: int = 5) -> List[KnowledgeEntry]:
-        """关键词搜索"""
-        query_lower = query.lower()
-        results = [e for e in self.knowledge_entries.values() if query_lower in e.content.lower()]
-        results.sort(key=lambda x: x.timestamp, reverse=True)
-        return results[:top_k]
-
-    def search_vector(self, query: str, top_k: int = 5) -> List[KnowledgeEntry]:
-        """向量搜索（优先使用统一向量后端，降级为关键词搜索）"""
-        if self._backend is not None:
-            try:
-                backend_results = self._backend.search(query, top_k)
-                entries = []
-                for r in backend_results:
-                    if r.doc_id in self.knowledge_entries:
-                        entries.append(self.knowledge_entries[r.doc_id])
-                    else:
-                        entries.append(KnowledgeEntry(
-                            id=r.doc_id,
-                            content=r.content,
-                            source_type="unknown",
-                            source="",
-                            metadata=r.metadata,
-                        ))
-                if entries:
-                    return entries
-            except Exception as exc:
-                logger.warning(f"向量搜索失败: {exc}，降级为关键词搜索")
-        return self.search_keyword(query, top_k)
-
-    def search_hybrid(self, query: str, top_k: int = 5) -> List[KnowledgeEntry]:
-        """混合搜索（关键词 + 向量，去重合并）"""
-        keyword_results = self.search_keyword(query, top_k)
-        vector_results = self.search_vector(query, top_k)
-
-        seen_ids: set = set()
-        results = []
-        for entry in keyword_results + vector_results:
-            if entry.id not in seen_ids:
-                results.append(entry)
-                seen_ids.add(entry.id)
-        return results[:top_k]
-
-    def ingest_knowledge(
-        self,
-        content: str,
-        source: str = "direct",
-        source_type: str = "text",
-        tags: List[str] = None,
-        metadata: Dict[str, Any] = None,
-    ) -> str:
-        """
-        Knowledge Core 统一写入接口 — 供 RAGMemory 等上层组件直接调用
-
-        本方法是 Node_105 对 RAGMemory/OpenClawd 侧的规范化写入入口。
-        上层组件应通过 RAGMemory.ingest_knowledge() 调用此方法，
-        而不直接操作 KnowledgeEntry 或 knowledge_entries 字典。
-
-        Args:
-            content:     知识正文
-            source:      来源标识（如 "autonomous_learning"、文件路径、URL）
-            source_type: 来源类型（"text"、"file"、"url"、"memos"、"experience"）
-            tags:        语义标签列表（写入 metadata["tags"]）
-            metadata:    扩展元数据
-
-        Returns:
-            写入成功的条目 ID
-        """
-        tags = tags or []
-        meta = dict(metadata or {})
-        if tags:
-            meta["tags"] = tags
-
-        entry_id = self._generate_id(content, source)
-        entry = KnowledgeEntry(
-            id=entry_id,
-            content=content,
-            source_type=source_type,
-            source=source,
-            metadata=meta,
-            timestamp=time.time(),
-        )
-        self.knowledge_entries[entry_id] = entry
-        self._index_entry(entry)
-        self._save_knowledge()
-        logger.info(f"Knowledge ingested: {entry_id} (source={source}, type={source_type})")
-        return entry_id
     
     def ask(self, question: str, top_k: int = 3) -> Dict[str, Any]:
         """RAG 问答"""
@@ -477,12 +259,12 @@ async def add_knowledge(request: AddKnowledgeRequest, background_tasks: Backgrou
     """添加知识"""
     try:
         if request.source_type == "file":
-            entry_id = await kb.add_from_file(request.source, request.metadata)
-            return {"success": True, "entry_id": entry_id}
+            added = await kb.add_from_file(request.source, request.metadata)
+            return {"success": True, "entry_id": added["id"], **added}
         
         elif request.source_type == "url":
-            entry_id = await kb.add_from_url(request.source, request.metadata)
-            return {"success": True, "entry_id": entry_id}
+            added = await kb.add_from_url(request.source, request.metadata)
+            return {"success": True, "entry_id": added["id"], **added}
         
         elif request.source_type == "github":
             # GitHub 仓库较大，放到后台任务
@@ -498,23 +280,18 @@ async def add_knowledge(request: AddKnowledgeRequest, background_tasks: Backgrou
             if not request.content:
                 raise HTTPException(status_code=400, detail="content 不能为空")
             
-            entry_id = kb._generate_id(request.content, "text")
-            entry = KnowledgeEntry(
-                id=entry_id,
-                content=request.content,
-                source_type="text",
-                source="direct_input",
-                metadata=request.metadata or {},
-                timestamp=time.time()
-            )
-            kb.knowledge_entries[entry_id] = entry
-            kb._save_knowledge()
-            
-            return {"success": True, "entry_id": entry_id}
-        
+            title = str((request.metadata or {}).get("title") or "") or request.content.strip()[:30]
+            source = request.source or "direct_input"
+            added = kb.add_document(request.content, source, "text", title=title, metadata=request.metadata)
+            return {"success": True, "entry_id": added["id"], **added}
+
         else:
             raise HTTPException(status_code=400, detail=f"不支持的 source_type: {request.source_type}")
-    
+
+    except HTTPException:
+        raise
+    except ValueError as e:  # 文件不存在、读不出文字、网页打不开:话是说给人听的
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -576,18 +353,7 @@ async def stats():
 @app.delete("/clear")
 async def clear():
     """清空知识库"""
-    # 同时从向量后端删除每个文档,否则 knowledge_entries 清空了但向量库仍保留全部
-    # 文档(无界增长,且 search_vector 会返回已删条目的孤儿命中)。后端只有
-    # delete_document,故先按 id 逐个删除,再清 dict。
-    backend = getattr(kb, "_backend", None)
-    if backend is not None:
-        for _doc_id in list(kb.knowledge_entries.keys()):
-            try:
-                backend.delete_document(_doc_id)
-            except Exception as exc:
-                logger.warning(f"向量后端删除失败 {_doc_id}: {exc}")
-    kb.knowledge_entries.clear()
-    kb._save_knowledge()
+    kb.clear()
     return {"success": True, "message": "知识库已清空"}
 
 # ============================================================================

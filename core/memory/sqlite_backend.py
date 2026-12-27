@@ -39,6 +39,10 @@ CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 """
 
 
+#: 问句里的虚词,搜的时候不算数:「有什么用」不该翻出每一条带「什么」的话。
+_ASKING = frozenset("什么 有什 么用 怎么 么样 怎样 为什 如何 多少 哪里 哪个 哪些 是不 不是 能不 吗的".split())
+
+
 def _words(text: str) -> str:
     return " ".join(tokenize(text))
 
@@ -49,7 +53,7 @@ class SqliteRecallBackend:
     name = "sqlite"
     is_vector_mode = False
 
-    def __init__(self, path: Optional[str] = None) -> None:
+    def __init__(self, path: Optional[str] = None, *, chroma_import: bool = True) -> None:
         self.path = path or data_path("memory", "recall.db")
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         self._lock = threading.Lock()  # 记忆读写都在工作线程里,共用一条连接
@@ -57,14 +61,15 @@ class SqliteRecallBackend:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(_SCHEMA)
-        self._bring_over_chroma()
+        if chroma_import:  # 旧 chroma 库里是聊过的话;知识库也用这个类,不该把它们收进去
+            self._bring_over_chroma()
 
     # ── 写 ──────────────────────────────────────────────────────────
 
     def add_document(self, doc_id: str, content: str, metadata: Optional[Dict[str, Any]] = None) -> None:
-        self._put([(doc_id, content, metadata or {}, time.time())])
+        self.add_documents([(doc_id, content, metadata or {}, time.time())])
 
-    def _put(self, rows: Iterable[Tuple[str, str, Dict[str, Any], float]]) -> None:
+    def add_documents(self, rows: Iterable[Tuple[str, str, Dict[str, Any], float]]) -> None:
         with self._lock, self._db:
             for doc_id, content, meta, ts in rows:
                 old = self._db.execute("SELECT n FROM docs WHERE id=?", (doc_id,)).fetchone()
@@ -78,21 +83,48 @@ class SqliteRecallBackend:
                 self._db.execute("INSERT INTO words(rowid, w) VALUES(?,?)", (cur.lastrowid, _words(content)))
 
     def delete_document(self, doc_id: str) -> None:
+        self.delete_documents([doc_id])
+
+    def delete_documents(self, doc_ids: Iterable[str]) -> None:
         with self._lock, self._db:
-            row = self._db.execute("SELECT n FROM docs WHERE id=?", (doc_id,)).fetchone()
-            if row:
-                self._db.execute("DELETE FROM words WHERE rowid=?", row)
-                self._db.execute("DELETE FROM docs WHERE n=?", row)
+            for doc_id in doc_ids:
+                row = self._db.execute("SELECT n FROM docs WHERE id=?", (doc_id,)).fetchone()
+                if row:
+                    self._db.execute("DELETE FROM words WHERE rowid=?", row)
+                    self._db.execute("DELETE FROM docs WHERE n=?", row)
+
+    # ── 按 id 取 / 列 ─────────────────────────────────────────────────
+
+    def get(self, doc_id: str) -> Optional[SearchResult]:
+        with self._lock:
+            row = self._db.execute("SELECT id, content, meta, ts FROM docs WHERE id=?", (doc_id,)).fetchone()
+        return SearchResult(row[0], row[1], 1.0, {**json.loads(row[2]), "ts": row[3]}) if row else None
+
+    def listing(self) -> List[Tuple[str, Dict[str, Any], float]]:
+        """每条的 ``(id, metadata, 时间)``,按存进来的先后;不带正文。"""
+        with self._lock:
+            rows = self._db.execute("SELECT id, meta, ts FROM docs ORDER BY n").fetchall()
+        return [(i, json.loads(m), ts) for i, m, ts in rows]
+
+    def flag(self, key: str, value: Optional[str] = None) -> str:
+        """库里的一个小标记:给了 ``value`` 就记下,返回现在的值(没有是空串)。"""
+        with self._lock, self._db:
+            if value is not None:
+                self._db.execute("INSERT OR REPLACE INTO kv VALUES(?, ?)", (key, value))
+            row = self._db.execute("SELECT v FROM kv WHERE k=?", (key,)).fetchone()
+        return str(row[0]) if row else ""
 
     # ── 查 ──────────────────────────────────────────────────────────
 
-    def search(self, query: str, top_k: int = 5) -> List[SearchResult]:
-        asked = set(tokenize(query)) - _FUNCTION_CHARS
+    def search(self, query: str, top_k: int = 5, *, by_single_char: bool = True) -> List[SearchResult]:
+        """``by_single_char=False``:问的不止一个字时,双字词都没对上就算没有 —— 长资料里几乎什么单字都有。"""
+        asked = set(tokenize(query)) - _FUNCTION_CHARS - _ASKING
         if not asked:
             return []
         # 先按双字词 / 英文词搜:单字太泛(「天」会翻出每一句带「今天」的话)。一条都没有时才退到单字
         long_words = {w for w in asked if len(w) > 1}
-        for words in filter(None, (long_words, asked - long_words)):
+        singles = asked - long_words if by_single_char or not long_words else set()
+        for words in filter(None, (long_words, singles)):
             found = self._match(words, top_k)
             if found:
                 return found
@@ -123,7 +155,7 @@ class SqliteRecallBackend:
     # ── 旧库带过来(只做一次)─────────────────────────────────────────
 
     def _bring_over_chroma(self) -> None:
-        if self._db.execute("SELECT 1 FROM kv WHERE k='chroma_imported'").fetchone():
+        if self.flag("chroma_imported"):
             return
         base = os.environ.get("CHROMA_PERSIST_DIR", "").strip() or data_path_or_legacy("chroma_db", "./chroma_db")
         src = os.path.join(base, "chroma.sqlite3")
@@ -131,13 +163,12 @@ class SqliteRecallBackend:
         if os.path.exists(src):
             try:
                 rows = _read_chroma(src)
-                self._put(rows)
+                self.add_documents(rows)
                 logger.info("从旧的 chroma 记忆库带过来 %d 条(原库没动): %s", len(rows), src)
             except (sqlite3.Error, ValueError, OSError) as exc:  # 下次开机再试,不标完成
                 logger.warning("旧的 chroma 记忆库读不出来,这次没带过来: %s", exc)
                 return
-        with self._lock, self._db:
-            self._db.execute("INSERT OR REPLACE INTO kv VALUES('chroma_imported', ?)", (str(len(rows)),))
+        self.flag("chroma_imported", str(len(rows)))
 
 
 def _read_chroma(src: str) -> List[Tuple[str, str, Dict[str, Any], float]]:

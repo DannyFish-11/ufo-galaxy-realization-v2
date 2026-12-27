@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -108,6 +109,48 @@ def with_earlier_pictures(session_id: str, multimodal_context: Any, *, room: int
 SELF_STARTED = "(没人吩咐,我自己看到后去做的)"
 
 
+#: 正在记的画面。留着引用,免得任务没做完就被回收。
+_scenes: "set[asyncio.Task]" = set()
+
+
+async def _remember_the_scene(session_id: str, content: str) -> None:
+    """他开口那一刻的屏幕 / 摄像头 / 麦克风,连同他说的话一起记下。失败即跳过。"""
+    try:
+        from core.memory import get_unified_memory
+        from core.perception.desktop_perception_store import get_desktop_perception_store
+
+        store = get_desktop_perception_store()
+        snap = store.snapshot_media()  # 先取:等记忆建好再取,就不是他开口那一刻了
+        context = store.build_multimodal_context()
+        um = await asyncio.to_thread(get_unified_memory)
+        if not um.enabled:
+            return
+        common = {"tags": ["perception"], "metadata": {"session_id": session_id, "linked_turn": content[:120]}}
+        # 屏幕上「这几秒发生了什么」:带时间的一串关键帧(没有 ffmpeg,视觉模型也不吃视频文件);没有这一串就记当时那一张
+        videos = list(getattr(context, "video", None) or [])
+        for modality, where, key in (
+            ("image", "camera", "image"),
+            ("image", "screen", "screen"),
+            ("audio", "mic", "audio"),
+        ):
+            if not snap.get(f"{key}_b64") or (where == "screen" and videos):
+                continue
+            await asyncio.to_thread(
+                um.remember_media,
+                snap[f"{key}_b64"],
+                modality=modality,
+                mime=snap.get(f"{key}_mime", ""),
+                caption=f"[{where} @ user turn] {content[:80]}",
+                **common,
+            )
+        if videos:
+            await asyncio.to_thread(
+                um.remember_video, videos[0], caption=f"[screen @ user turn] {content[:80]}", **common
+            )
+    except Exception as exc:  # noqa: BLE001 — 记画面失败不影响主流程
+        logger.warning("当时的画面 / 声音没记下来: %s", exc)
+
+
 async def record_session_turn(
     *,
     conversation_session_id: str,
@@ -206,63 +249,15 @@ async def record_session_turn(
         except Exception as exc:  # noqa: BLE001 — 记忆写入失败不影响主流程
             logger.debug("unified memory remember skipped: %s", exc)
 
-    # 跨模态记忆：用户开口的那一刻，把当前桌面摄像头/麦克风快照也写进记忆，
-    # 让"看到/听到的"与对话绑定（跨模态终身记忆的核心用法）。默认关闭
-    # （GALAXY_MEMORY_MEDIA=1 开启；媒体摄入较重，尤其 Omni-SimpleMem）。失败即跳过。
+    # 图片和声音记忆：用户开口的那一刻，把当时的屏幕/摄像头/麦克风也记下来（面板「保存记忆里的截图和录音」，默认关）。
+    # 不等它：第一次要下载模型，编码也要时间，回答不该被它拖住。
     if role == "user":
-        try:
-            from core.memory.media_store import enabled as _media_enabled
+        from core.memory.media_store import enabled as _media_enabled
 
-            if _media_enabled():
-                import asyncio as _aio_mm
-
-                from core.memory import get_unified_memory as _gum
-
-                _um2 = _gum()
-                if _um2.enabled:
-                    from core.perception.desktop_perception_store import get_desktop_perception_store
-
-                    _snap = get_desktop_perception_store().snapshot_media()
-                    _md = {"session_id": conversation_session_id, "linked_turn": content[:120]}
-                    if _snap.get("image_b64"):
-                        await _aio_mm.to_thread(
-                            _um2.remember_media,
-                            _snap["image_b64"],
-                            modality="image",
-                            mime=_snap.get("image_mime", ""),
-                            tags=["perception"],
-                            metadata=dict(_md),
-                            caption=f"[camera @ user turn] {content[:80]}",
-                        )
-                    if _snap.get("audio_b64"):
-                        await _aio_mm.to_thread(
-                            _um2.remember_media,
-                            _snap["audio_b64"],
-                            modality="audio",
-                            mime=_snap.get("audio_mime", ""),
-                            tags=["perception"],
-                            metadata=dict(_md),
-                            caption=f"[mic @ user turn] {content[:80]}",
-                        )
-                    # 视频:屏幕上"这几秒发生了什么"。一张静止图说的是屏幕上有什么,
-                    # 带时间偏移的有序帧说的是发生了什么 —— 后者才是"上次卡在哪一步"
-                    # 这类回忆需要的东西。
-                    #
-                    # 走 remember_video() 而不是 remember_media(modality="video"):
-                    # 本仓一路都用帧序列(没有 ffmpeg,视觉模型也不吃容器),那个方法
-                    # 才认帧;传容器字节进去只会被如实记成一行"没能解出画面"。
-                    _ctx = get_desktop_perception_store().build_multimodal_context()
-                    _videos = list(getattr(_ctx, "video", None) or []) if _ctx else []
-                    if _videos:
-                        await _aio_mm.to_thread(
-                            _um2.remember_video,
-                            _videos[0],
-                            tags=["perception"],
-                            metadata=dict(_md),
-                            caption=f"[screen @ user turn] {content[:80]}",
-                        )
-        except Exception as exc:  # noqa: BLE001 — 跨模态记忆写入失败不影响主流程
-            logger.debug("cross-modal memory write skipped: %s", exc)
+        if _media_enabled():
+            _task = asyncio.create_task(_remember_the_scene(conversation_session_id, content))
+            _scenes.add(_task)
+            _task.add_done_callback(_scenes.discard)
 
     # ── 预判式上下文注入(ACI):告知轮次已落库,并在助手轮次后安排预取 ──
     #

@@ -189,8 +189,6 @@ def test_off_still_turns_the_ledger_off(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     "module, key, sub",
     [
-        ("core/memory/clip_provider.py", "GALAXY_CLIP_DIR", "clip_memory"),
-        ("core/memory/clap_provider.py", "GALAXY_CLAP_DIR", "clap_memory"),
         ("core/memory/omni_simplemem_provider.py", "GALAXY_OMNIMEM_DIR", "omni_simplemem"),
     ],
 )
@@ -198,3 +196,17 @@ def test_a_blank_memory_dir_means_the_default(module, key, sub):
     """这三个目录键空着就是数据总目录下的默认位置(原先 ``os.getenv(key, 默认)`` 拿到空串,makedirs("") 失败)。"""
     text = (REPO / module).read_text(encoding="utf-8")
     assert f'os.getenv("{key}") or' in text and f'data_path("{sub}")' in text
+
+
+@pytest.mark.parametrize("name, env", [("clip", "GALAXY_CLIP_DIR"), ("clap", "GALAXY_CLAP_DIR")])
+def test_a_blank_picture_or_sound_dir_means_the_default(tmp_path, monkeypatch, name, env):
+    pytest.importorskip("chromadb")
+    import importlib
+
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("CHROMA_PERSIST_DIR", raising=False)
+    monkeypatch.setenv(env, "")
+    monkeypatch.chdir(tmp_path)
+    provider = getattr(importlib.import_module(f"core.memory.{name}_provider"), f"{name.title()}MemoryProvider")()
+    provider._get_col()
+    assert (tmp_path / "data" / f"{name}_memory").is_dir()

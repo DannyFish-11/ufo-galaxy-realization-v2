@@ -2101,7 +2101,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "false",
         "type": "boolean",
         "category": "memory",
-        "description": "把记忆里的截图/录音真的存下来（关掉=只留向量，能搜到但看不到原件 · 默认关）",
+        "description": "说话时把屏幕截图/录音也记下来，之后能按画面和声音找回（首次用会下载约 1 GB 模型 · 默认关）",
     },
     "GALAXY_MEMORY_MEDIA_MB": {
         "default": "512",
@@ -2113,7 +2113,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "",
         "type": "string",
         "category": "memory",
-        "description": "媒体库目录（留空=runtime/memory_media）",
+        "description": "媒体库目录（留空=数据总目录下的 memory_media）",
     },
     "GALAXY_MEMORY_REPLAY_MEDIA": {
         "default": "false",
@@ -2255,7 +2255,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "description": "WebRTC 信令超时(秒；留空=用内置默认)",
     },
     "GALAXY_MEMORY_BACKENDS": {
-        "default": "vector",
+        "default": "",
         "type": "string",
         "category": "memory",
         # 这句原来写的是「如 vector,graph」—— **graph 根本不是支持的后端**
@@ -2263,9 +2263,8 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         # 照着填不会报错也不会生效;而两个多模态后端一个字没提,想开图片记忆的人
         # 在面板上根本找不到那个词。
         "description": (
-            "启用的记忆后端（逗号分隔）：vector=本地向量(默认，零依赖) · "
-            "clip=图片记忆(一句话召回截图) · clap=声音记忆 · omni=Omni-SimpleMem。"
-            "clip/clap 首次启用会下载模型权重"
+            "记忆用哪几种（逗号分隔，留空=自动）：vector=文字 · clip=图片 · clap=声音 · omni=SimpleMem（文字，"
+            "要另装 simplemem 和一个 API key）。自动=文字；打开「保存记忆里的截图和录音」后再加图片和声音"
         ),
     },
     "GALAXY_EMBED_MODEL": {

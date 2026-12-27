@@ -134,7 +134,7 @@ ACADEMIC_BUILTIN_TOOLS: List[Dict] = [
             "name": "academic__arxiv_read",
             "description": (
                 "读一篇 arXiv 论文的全文(编号如 2401.01234)。先用本机缓存,没有再向 arXiv 取这一篇并缓存。"
-                "ingest=true 时把全文分段存进统一知识库,之后用 academic__recall 能回检到。"
+                "ingest=true 时把全文存进知识库,之后 memory__recall 一问就能查到。"
             ),
             "parameters": {
                 "type": "object",
@@ -178,9 +178,6 @@ ACADEMIC_BUILTIN_TOOLS: List[Dict] = [
 
 #: 读全文默认返回多少字 —— 整篇常有十几万字,一次全塞进上下文只会把对话挤爆。
 READ_CHARS = 20000
-#: 存进知识库时每段多长、最多几段。
-_CHUNK = 4000
-_MAX_CHUNKS = 40
 
 
 def _human_turn() -> bool:
@@ -233,17 +230,17 @@ def _search(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _ingest_fulltext(paper_id: str, text: str) -> int:
-    from core.academic_retrieval import get_academic_retriever
+def _ingest_fulltext(paper_id: str, text: str) -> Dict[str, Any]:
     from core.arxiv_library import get_library
+    from core.rag_memory import knowledge_store
 
-    meta = get_library().get(paper_id) or {"paper_id": paper_id, "source": "arXiv", "title": paper_id}
-    retriever = get_academic_retriever()
-    stored = 0
-    for k in range(min(_MAX_CHUNKS, (len(text) + _CHUNK - 1) // _CHUNK)):
-        part = {**meta, "paper_id": f"{paper_id}#{k + 1}", "abstract": text[k * _CHUNK : (k + 1) * _CHUNK]}
-        stored += 1 if retriever.ingest_paper(part) else 0
-    return stored
+    paper = get_library().get(paper_id) or {}
+    # 本机目录里没有这篇时,标题就是全文的第一行(HTML 版和 PDF 版都以标题开头)
+    title = paper.get("title") or next((ln.strip()[:200] for ln in text.splitlines() if ln.strip()), paper_id)
+    metadata = {"paper_id": paper_id, "url": f"https://arxiv.org/abs/{paper_id}", "authors": paper.get("authors", "")}
+    return knowledge_store().add_document(
+        text, f"academic://arXiv/{paper_id}", "academic", title=title, metadata=metadata
+    )
 
 
 def _read(args: Dict[str, Any]) -> Dict[str, Any]:
@@ -262,7 +259,7 @@ def _read(args: Dict[str, Any]) -> Dict[str, Any]:
     if offset + n < len(text):
         out["next_offset"] = offset + n
     if args.get("ingest"):
-        out["ingested_chunks"] = _ingest_fulltext(got["paper_id"], text)
+        out["saved"] = _ingest_fulltext(got["paper_id"], text)
     return out
 
 

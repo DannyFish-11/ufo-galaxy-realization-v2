@@ -26,8 +26,7 @@
 最久未被访问逐出;被逐出之后 ``load()`` 返回 ``None`` —— 调用方据此说"这条记忆的
 图已经不在了",而不是假装它还在。
 
-**不进 git,不进备份的默认路径。** 默认落在 ``runtime/memory_media/``,与
-``runtime/`` 下其它运行时产物同一处置。
+默认落在数据目录的 ``memory_media/``:程序目录会随更新换掉,放在里面的图迟早丢。
 """
 
 from __future__ import annotations
@@ -54,7 +53,9 @@ _INDEX_NAME = "index.json"
 
 
 def _root() -> Path:
-    return Path(os.getenv("GALAXY_MEMORY_MEDIA_DIR", "") or "runtime/memory_media")
+    from core.data_paths import brought_over
+
+    return Path(os.getenv("GALAXY_MEMORY_MEDIA_DIR", "") or brought_over("memory_media", "runtime/memory_media"))
 
 
 def _budget_bytes() -> int:

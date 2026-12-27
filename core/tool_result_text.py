@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Dict, List
 
 _INTERNAL = "_"
 
@@ -47,4 +47,16 @@ def tool_result_text(result: Any) -> str:
     return _text(rest) if rest else ""
 
 
-__all__ = ["tool_result_text"]
+def media_message(results: List[Any]) -> List[Dict[str, Any]]:
+    """这一批工具带回来的画面 / 声音(结果里的 ``_media``,如记忆里的截图),排在工具结果之后给模型看。
+
+    工具消息里只能放文字,所以另起一条。没有就是空列表,两条工具循环都直接 ``extend``。型号收不收、
+    这条传输装不装得下,由 ``core.modality.prepare`` 统一判。
+    """
+    parts = [p for r in results if isinstance(r, dict) for p in r.get("_media") or []]
+    if not parts:
+        return []
+    return [{"role": "user", "content": [{"type": "text", "text": "[系统] 上面查到的画面 / 声音:"}, *parts]}]
+
+
+__all__ = ["media_message", "tool_result_text"]

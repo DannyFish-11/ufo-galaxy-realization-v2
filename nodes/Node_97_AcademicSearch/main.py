@@ -81,9 +81,11 @@ class PaperNote(BaseModel):
 # (arXiv 的接口使用条款)。这里原先自己直连 http://export.arxiv.org、不限速,问多了会被封。
 async def search_arxiv(query: str, max_results: int = 10) -> List[Dict]:
     """搜索 arXiv 论文"""
-    from core.arxiv_client import search as _arxiv_search
+    from core.arxiv_client import search_or_why
 
-    papers = await asyncio.to_thread(_arxiv_search, query, max_results)
+    papers, why = await asyncio.to_thread(search_or_why, query, max_results)
+    if why:
+        raise SourceUnavailable(why)
     logger.info(f"arXiv 搜索完成: 找到 {len(papers)} 篇论文")
     return papers
 

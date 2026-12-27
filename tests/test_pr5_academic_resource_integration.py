@@ -535,8 +535,8 @@ class TestAcademicRetrieverSearch:
         mock_rag.ingest_knowledge.assert_not_called()
         assert result["ingested_count"] == 0
 
-    def test_search_falls_back_gracefully_when_node97_unavailable(self):
-        """When Node_97 is unreachable, search returns success=True (empty papers)."""
+    def test_search_says_so_when_nothing_could_be_reached(self):
+        """Node_97 和 arXiv 都没连上:不抛异常,但要说没查成 —— 回「成功、0 篇」会被当成没有相关论文。"""
         import httpx as _httpx
 
         from core.academic_retrieval import AcademicRetriever
@@ -554,11 +554,13 @@ class TestAcademicRetrieverSearch:
         with (
             patch("core.academic_retrieval.get_rag_memory", return_value=mock_rag),
             patch("httpx.AsyncClient", return_value=mock_client),
+            patch("core.arxiv_client.search_or_why", return_value=([], "没连上 arXiv,这次没查成")),
         ):
             result = _run(retriever.search("anything", ingest=False))
 
-        assert result["success"] is True  # graceful fallback
-        assert isinstance(result["papers"], list)
+        assert result["success"] is False
+        assert "没连上 arXiv" in result["error"]
+        assert result["papers"] == []
 
     def test_search_result_has_required_keys(self):
         from core.academic_retrieval import AcademicRetriever

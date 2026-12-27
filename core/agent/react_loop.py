@@ -218,6 +218,7 @@ async def run_react_tool_loop(
         messages.append(assistant_msg)
 
         # 逐个执行工具
+        results: List[Any] = []
         for tc in tool_calls:
             tc_func = tc.get("function", {})
             tc_name = tc_func.get("name", "")
@@ -237,6 +238,7 @@ async def run_react_tool_loop(
             else:
                 commit_to_manifest(tc_name)  # 想完了,开始动手(重复调用无害;不在一次请求里时什么都不做)
                 result = await dispatch_tool(tc_name, tc_args)
+            results.append(result)
             # 这一轮真实做了什么(边说边核拿它核「做好了」,core/live_check.py)—— 与主循环同一本账
             from core.live_check import note_tool_outcome
 
@@ -260,6 +262,9 @@ async def run_react_tool_loop(
                     "content": clip_tool_result(result_str, 24000 if tc_name.startswith("skill__") else 0),
                 }
             )
+        from core.tool_result_text import media_message
+
+        messages.extend(media_message(results))
 
     if iteration:
         resp = await _closing_words(messages, llm_call, "这一轮能走的步数用完了") or resp

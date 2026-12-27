@@ -1,7 +1,6 @@
 """
-[DEPRECATED — 未接入 live 路径] 语义记忆职责已由统一记忆层 ``core/memory`` 接管
-并真正接进 SessionMemoryFacade。新代码请用 ``from core.memory import get_unified_memory``；
-本模块仅为兼容/外部节点保留，勿在主请求路径新增依赖。
+聊过的话归 ``core/memory``;这里管**知识库**(你存的资料、论文、项目)和智能体的做事经验。
+两边一起查的入口是 ``memory__recall``(``core/memory/tools.py``)。
 
 RAGMemory — 检索增强记忆系统 (Knowledge Core 统一入口)
 ======================================================
@@ -56,6 +55,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+
+from core.data_paths import brought_over
 
 logger = logging.getLogger("Galaxy.RAGMemory")
 
@@ -195,7 +196,8 @@ class RAGMemory:
 
     def __init__(self, data_dir: str = None, namespace: str = ""):
         self._namespace = namespace or ""
-        self._data_dir = data_dir or os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "rag_memory")
+        in_program = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "rag_memory")
+        self._data_dir = data_dir or brought_over("rag_memory", in_program)
         # 若有命名空间，使用独立子目录
         if self._namespace:
             self._data_dir = os.path.join(self._data_dir, "ns_" + self._namespace)
@@ -336,7 +338,8 @@ class RAGMemory:
         Args:
             query:   查询文本
             top_k:   最多返回的知识片段数量
-            sources: 限定来源过滤（None 表示查全部）
+            sources: 只要这几类（``KnowledgeEntry.source_type``，如 ``["academic"]``）；只有主后端
+                     分得清类别，所以给了它就不再问回退后端。None 表示查全部
 
         Returns:
             规范化的 KnowledgeChunk 列表，按相关性降序排列。
@@ -347,7 +350,8 @@ class RAGMemory:
         try:
             from nodes.Node_105_UnifiedKnowledgeBase.main import kb as node105_kb
 
-            results = await asyncio.get_running_loop().run_in_executor(None, node105_kb.search_hybrid, query, top_k)
+            only = (list(sources),) if sources else ()
+            results = await asyncio.to_thread(node105_kb.search_hybrid, query, top_k, *only)
             for r in results or []:
                 chunks.append(
                     KnowledgeChunk(
@@ -365,7 +369,7 @@ class RAGMemory:
             logger.debug(f"Node_105 query failed: {e}")
 
         # ── 2. Node_72 (KnowledgeBase) — 兼容/回退后端 ───────────────────
-        if len(chunks) < top_k:
+        if len(chunks) < top_k and not sources:
             try:
                 from nodes.Node_72_KnowledgeBase.knowledge_base_system import KnowledgeBaseSystem
 
@@ -401,7 +405,7 @@ class RAGMemory:
                 logger.debug(f"Node_72 query failed: {e}")
 
         # ── 3. Node_80 Memos — 长期记忆来源 ──────────────────────────────
-        if len(chunks) < top_k:
+        if len(chunks) < top_k and not sources:
             try:
                 import httpx
 
@@ -497,7 +501,8 @@ class RAGMemory:
         try:
             from nodes.Node_105_UnifiedKnowledgeBase.main import kb as node105_kb
 
-            entry = getattr(node105_kb, "knowledge_entries", {}).get(chunk_id)
+            # 一小段,或一整份资料(``knowledge__list`` 给的 id)
+            entry = node105_kb.knowledge_entries.get(chunk_id) or node105_kb.whole(chunk_id)
             if entry is not None:
                 full_text = getattr(entry, "content", "") or ""
                 source = getattr(entry, "source", "") or "Node_105"
@@ -616,7 +621,7 @@ class RAGMemory:
 
         写入路径:
           1. 尝试写入 Node_105_UnifiedKnowledgeBase (主后端，in-process)
-          2. 无论 Node_105 是否成功，都同步写入本地经验日志（保底可用性）
+          2. 无论 Node_105 是否成功，都同步写入本地经验日志（保底可用性）；同一来源的同一段话只记一次
 
         Args:
             content:     知识正文
@@ -648,6 +653,9 @@ class RAGMemory:
             logger.debug(f"Node_105 ingest failed, falling back to local log: {e}")
 
         # ── 2. 同步写入本地经验日志（保底） ──────────────────────────────
+        for logged in self._experiences:
+            if logged.agent_name == source and logged.final_output == content:
+                return entry_id or logged.experience_id
         experience_entry = self.log_experience(
             agent_name=source,
             instruction=f"[ingest:{source_type}] {content[:120]}",
@@ -843,6 +851,14 @@ class RAGMemory:
 # ============================================================================
 # 单例
 # ============================================================================
+
+
+def knowledge_store() -> Any:
+    """知识库本体(``core/knowledge_store.py``)。与节点 Node_105 共用一份。"""
+    from nodes.Node_105_UnifiedKnowledgeBase.main import kb
+
+    return kb
+
 
 _rag_instance: Optional[RAGMemory] = None
 _rag_ns_instances: Dict[str, RAGMemory] = {}

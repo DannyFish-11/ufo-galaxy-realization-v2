@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 
 
 def data_path(*parts: str) -> str:
@@ -29,6 +30,24 @@ def data_path_or_legacy(name: str, *legacy: str) -> str:
         if os.path.exists(old):
             return old
     return new
+
+
+def brought_over(name: str, *legacy: str) -> str:
+    """``data_path(name)``;旧位置上有、数据目录里还没有时,**整个目录带过来一份**(原来的不动)再用新的。
+
+    给「应当跟着数据目录走」的目录用:程序目录会随更新、重装换掉,留在里面的迟早丢。带不过来(盘满、没权限)就继续用旧的。
+    """
+    new, now = data_path(name), data_path_or_legacy(name, *legacy)
+    if now == new:
+        return new
+    part = f"{new}.{os.getpid()}.part"
+    try:
+        shutil.copytree(now, part, ignore=shutil.ignore_patterns("github_repos"))
+        os.replace(part, new)
+        return new
+    except OSError:
+        shutil.rmtree(part, ignore_errors=True)
+        return new if os.path.exists(new) else now
 
 
 def state_file(name: str, legacy_dir: str, env: str = "") -> str:

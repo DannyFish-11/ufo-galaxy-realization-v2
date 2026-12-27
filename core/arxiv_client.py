@@ -17,14 +17,14 @@ arXiv 的接口使用条款(https://info.arxiv.org/help/api/tou.html)写得很�
 
 from __future__ import annotations
 
-import html
-import io
 import logging
 import re
 import threading
 import time
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from core.document_text import html_title, html_to_text, pdf_to_text
 
 logger = logging.getLogger("Galaxy.ArxivClient")
 
@@ -221,28 +221,6 @@ def list_records(since: str) -> Iterator[Tuple[str, Optional[Dict[str, Any]], st
 
 # ── 单篇全文 ─────────────────────────────────────────────────────────────────
 
-_TAG = re.compile(r"<[^>]+>")
-_DROP = re.compile(r"<(script|style|nav|header|footer)[^>]*>.*?</\1>", re.S | re.I)
-
-
-def html_to_text(page: str) -> str:
-    """arXiv HTML 版 → 纯文字(段落保留换行)。只为喂模型读,不追求排版。"""
-    body = page.split("<article", 1)[-1] if "<article" in page else page
-    body = _DROP.sub(" ", body)
-    body = re.sub(r"</(p|div|h[1-6]|li|section|tr)>", "\n", body, flags=re.I)
-    text = html.unescape(_TAG.sub(" ", body))
-    lines = (" ".join(ln.split()) for ln in text.splitlines())
-    return "\n".join(ln for ln in lines if ln)
-
-
-def pdf_to_text(data: bytes) -> str:
-    try:
-        from pypdf import PdfReader  # type: ignore
-    except ImportError:
-        from PyPDF2 import PdfReader  # type: ignore
-    reader = PdfReader(io.BytesIO(data))
-    return "\n".join((page.extract_text() or "") for page in reader.pages)
-
 
 def fetch_text(paper_id: str) -> Tuple[str, str]:
     """单篇全文 ``(文字, 来源)``;拿不到返回 ``("", 原因)``。先 HTML,再 PDF。"""
@@ -251,7 +229,8 @@ def fetch_text(paper_id: str) -> Tuple[str, str]:
         if resp.status_code == 200 and "text/html" in resp.headers.get("content-type", ""):
             text = html_to_text(resp.text)
             if len(text) > 2000:  # 太短的多半是「这篇没有 HTML 版」的说明页
-                return text, "arxiv_html"
+                title = html_title(resp.text)  # 正文第一行可能是版权声明;标题总放第一行,存进知识库时拿它当名字
+                return (text if text.startswith(title) else f"{title}\n{text}"), "arxiv_html"
     except Exception as exc:  # noqa: BLE001
         logger.info("arXiv HTML 版取不到 %s: %s", paper_id, exc)
     try:

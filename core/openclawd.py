@@ -110,6 +110,7 @@ from core.device_onboarding.agent_tools import devices_tools_for_agent, dispatch
 # 下列带 F401 的名字是 PR-7 编排拆解后的兼容再导出面:测试与下游
 # 历史上从 core.openclawd 导入这些名字,必须保留。
 from core.interaction.agent_message import ASK_HUMAN_NOTIFY_TOOL, dispatch_notify_tool  # noqa: E402
+from core.knowledge_tools import KNOWLEDGE_TOOLS  # noqa: E402
 from core.memory.tools import MEMORY_TOOLS  # noqa: E402
 from core.node_tools import dispatch_nodes_tool, nodes_tools_for_agent  # noqa: E402
 from core.orchestration.lifecycle import _LOCAL_DEVICE_PREFIXES  # noqa: F401,E402  re-export
@@ -532,42 +533,8 @@ _RESOURCE_BUILTIN_TOOLS: List[Dict] = [
 ]
 
 
-# 记忆三件(查 / 记 / 忘)在 core/memory/tools.py;这里另挂一件「按 id 取原文」
-_MEMORY_BUILTIN_TOOLS: List[Dict] = [
-    *MEMORY_TOOLS,
-    {
-        "type": "function",
-        "function": {
-            "name": "knowledge__read",
-            "description": (
-                "按 id 把某条知识的**原文**取回来。检索(memory__recall / academic__recall "
-                "以及自动注入的 RELEVANT KNOWLEDGE)给的是候选:一段按相似度排出来的文本 + "
-                "一个分数,而且超长时只渲染前一段。看到 [已截断,还有 N 字符] 时,用那段文字"
-                "里给出的 id 调用本工具把剩下的读回来 —— 不要靠换个说法再检索一次去碰运气,"
-                "那既不保证命中同一条,也读不到这一条的其余部分。"
-                "内容很长时本工具也分页:按返回的 next_offset 继续读。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "chunk_id": {
-                        "type": "string",
-                        "description": "检索结果里给出的条目 id(渲染为 'id: xxx')",
-                    },
-                    "offset": {
-                        "type": "integer",
-                        "description": "从原文第几个字符开始读,默认 0;续读时填上一次返回的 next_offset",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "本次最多读多少字符,默认 4000",
-                    },
-                },
-                "required": ["chunk_id"],
-            },
-        },
-    },
-]
+# 记忆三件(查 / 记 / 忘)在 core/memory/tools.py,知识库四件(存 / 看 / 删 / 取原文)在 core/knowledge_tools.py
+_MEMORY_BUILTIN_TOOLS: List[Dict] = [*MEMORY_TOOLS, *KNOWLEDGE_TOOLS]
 
 # 上下文自主管理工具(ACM: Agentic Context Management)。
 #
@@ -7378,7 +7345,7 @@ class OpenClawd:
                 return await self._dispatch_memory_tool(action, arguments)
 
             elif tool_name.startswith("knowledge__"):
-                # 知识回读(检索的逆向路径): knowledge__read
+                # 知识库: knowledge__add / list / forget / read
                 action = tool_name[len("knowledge__") :]
                 return await self._dispatch_knowledge_tool(action, arguments)
 
@@ -7543,49 +7510,10 @@ class OpenClawd:
     # ========================================================================
 
     async def _dispatch_knowledge_tool(self, action: str, arguments: dict) -> dict:
-        """知识回读工具执行器: ``knowledge__read``。
+        """知识库工具:存 / 看 / 删 / 取原文(core/knowledge_tools.py)。"""
+        from core.knowledge_tools import dispatch_knowledge_tool
 
-        这是检索的**逆向路径**。检索(``memory__recall`` / ``academic__recall`` /
-        自动注入的 RELEVANT KNOWLEDGE)返回的是按相似度排序的候选,而且超长的条目
-        在渲染进 prompt 时只保留前一段。此前那一段是**静默截断**的:没有标记、
-        没有把手、也没有任何办法把剩下的取回来——模型能做的只有换个说法再检索一次,
-        既不保证命中同一条,也读不到这一条的其余部分。
-
-        本工具按 ``chunk_id`` 直接把原文取回来,并分页(``next_offset`` 续读),
-        与会话侧 ``context__query_memory`` 按段号回读原文是同一个保证,只是另一条轴。
-
-        ``read_knowledge`` 是同步实现(命中的是内存字典或本地日志),走 ``to_thread``
-        不阻塞事件循环。
-        """
-        if action != "read":
-            return {
-                "success": False,
-                "error": f"Unknown knowledge action: '{action}'. Valid actions: read.",
-            }
-
-        chunk_id = str(arguments.get("chunk_id") or "").strip()
-        if not chunk_id:
-            return {"success": False, "error": "knowledge__read requires 'chunk_id' argument"}
-
-        try:
-            offset = int(arguments.get("offset") or 0)
-        except (TypeError, ValueError):
-            offset = 0
-        try:
-            limit = int(arguments.get("limit") or 0)
-        except (TypeError, ValueError):
-            limit = 0
-
-        try:
-            import asyncio
-
-            from core.rag_memory import get_rag_memory
-
-            rag = get_rag_memory()
-            return await asyncio.to_thread(rag.read_knowledge, chunk_id, offset, limit)
-        except Exception as exc:  # noqa: BLE001 — 回读失败不该打断对话
-            logger.warning("knowledge__read 回读失败: %s", exc)
-            return {"success": False, "chunk_id": chunk_id, "error": str(exc)}
+        return await dispatch_knowledge_tool(action, arguments)
 
     async def _dispatch_memory_tool(self, action: str, arguments: dict) -> dict:
         """记忆工具:查 / 记 / 忘(core/memory/tools.py)。"""
@@ -8524,6 +8452,7 @@ class OpenClawd:
                         if _sid and _sid not in _answered:
                             messages.append({"role": "tool", "tool_call_id": _sid, "content": note})
 
+                _results: List[Any] = []
                 for tc in response.tool_calls:
                     tc_func = tc.get("function", {})
                     tc_name = tc_func.get("name", "")
@@ -8631,6 +8560,7 @@ class OpenClawd:
                     status = ToolCallStatus.SUCCESS if _outcome.is_success else ToolCallStatus.ERROR
                     from core.tool_result_text import tool_result_text
 
+                    _results.append(result)
                     result_str = tool_result_text(result)  # 结果不在 result 键里的(设备 / 参数 / 节点工具)也交得过去
 
                     # 无进展检测:补上"连续同名"计数器看不见的三种卡死形态
@@ -8682,6 +8612,9 @@ class OpenClawd:
                         logger.warning("ReAct 无进展早停 [%s]: %s", _prog.kind, _prog.reason)
                         _answer_remaining_tool_calls(_prog.reason)
                         break
+                from core.tool_result_text import media_message
+
+                messages.extend(media_message(_results))
             else:
                 # for 循环跑满 max_iterations 且无任何 break(自然完成/限频/重复
                 # 都是 break)→ 触顶迭代上限。

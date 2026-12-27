@@ -507,7 +507,7 @@ python scripts/check_assessment_freshness.py
 
 **有意没动的（如实说）**
 
-- `GALAXY_MEMORY_MEDIA_DIR` 仍是 `runtime/memory_media`：媒体库模块注释写明是有意「不进 git、不进备份」，且该功能默认关；`GALAXY_LOG_DIR` 仍是 `logs/`（日志不是状态）；`GALAXY_KOKORO_DIR` / `GALAXY_INDEXTTS_DIR` 仍在 `models/`（大权重不放数据目录）；`GALAXY_FEATURE_FLAGS_PATH` 是仓库里的配置文件 `config/feature_flags.yaml`，不是运行时状态。它们都只是不再上面板。
+- `GALAXY_MEMORY_MEDIA_DIR` 仍是 `runtime/memory_media`（6.71 起改到数据目录 `memory_media/`）；`GALAXY_LOG_DIR` 仍是 `logs/`（日志不是状态）；`GALAXY_KOKORO_DIR` / `GALAXY_INDEXTTS_DIR` 仍在 `models/`（大权重不放数据目录）；`GALAXY_FEATURE_FLAGS_PATH` 是仓库里的配置文件 `config/feature_flags.yaml`，不是运行时状态。它们都只是不再上面板。
 - 听写模型大小**没有**做硬件自动挑：`WhisperASR` 虽有按显存挑的逻辑，但默认值现在是 `base`，改成自动会让大显存机器悄悄去下载更大的模型。所以交给对话里调，而不是硬塞一个「自动」。
 - 我没替人把存在旧 `.env` 里的其它内置键清掉，只清了上面已经证实有害的 `*`。
 
@@ -2229,6 +2229,28 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 实测（4 核 CPU、没有显卡，Gemma 4 E2B）：说完到出声 0.4～0.9 秒，带图的问题 1.8 秒。真后端 + 虚拟声卡也走通过一遍。
 **没试过的**：真 Windows、真麦克风和喇叭、真的语音合成（这里连不上，用替身出声）、从网上下载听写模型、MiniCPM-o 的实际速度。
 **限制**：说话和做事如果共用同一个本地小模型，做事期间回话会慢到 5 秒以上；做事用云端，或双模型档各用一个，就不会。
+
+### 6.71 2026-12-27：知识库补完整；图片和声音记忆真的能用
+
+**原来的样子（真后端实跑）**：存 PDF 报 500；网页存的是源码；同一篇存几次就有几份；聊过的话、论文、自己的资料三处分开查，
+中文问题查英文论文一条都没有；`academic__search` 一个源都没连上时回「成功、0 篇」；知识库在程序目录里，换版本就丢。
+
+**知识库**
+
+- 存放只剩一处 `core/knowledge_store.py`：一个 SQLite 全文库（复用记忆那套），在数据目录 `unified_kb/`；旧的 `knowledge.json` 自动带过来并去重，原文件不动。
+- PDF、Word（.docx）、PPT（.pptx）、网页、文本（含 GBK）统一由 `core/document_text.py` 取文字；扫描件、旧版 .doc、加密、空页照实说读不出。不做图片文字识别。
+- 智能体的工具：`knowledge__add`（文件 / 文件夹 / 网址 / 一段文字）、`list`、`forget`、`read`。同一份只存一次，同一地址内容变了换成新的。
+- 查只有一件：`memory__recall` 把聊过的话、论文、资料一起查，每条带「出自哪里」。中文查英文靠模型在 `also` 里给出译名，不用另下模型；`KB_VECTOR_BACKEND=chroma` 可另加语义检索。
+- 论文一个源都没连上就报没查成；全文按标题存进知识库，出处是 arXiv 链接。
+
+**图片和声音记忆**（面板「保存记忆里的截图和录音」，默认关）
+
+- 原来打开开关只占硬盘：图片（CLIP）、声音（CLAP）两个后端要另外手填才启用；屏幕静止画面没存，只存摄像头；找到了也看不见原图。现在一个开关全管，改了立即生效，媒体存在数据目录 `memory_media/`。
+- 声音记忆在 transformers 5 上一条都存不进去（参数改名、返回值多包一层），只在 debug 日志里说；已兼容新旧两种。
+- `memory__recall(show=true)` 把原图 / 原声交给模型（`core/tool_result_text.py::media_message`，两条工具循环共用）。
+- 实测：真的 CLIP ViT-B/32 权重经 sentence-transformers 加载，真后端里存四张截图，说明里没写「猫」，用 `a cat` 找得到，原图到了模型那边。CLIP 只听得懂英文，中文描述靠 `also` 给英文。
+- **没验证的**：CLAP 只用随机权重验证了存和找的流程，没用真权重验证准不准（本环境连不上 Hugging Face）；两个模型在国内镜像上的首次下载没试。
+- `omni` 后端是 PyPI 上的 `simplemem`，**只有文字**，不是论文里的 Omni-SimpleMem，默认不装也不启用。
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 

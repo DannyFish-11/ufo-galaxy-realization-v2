@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from itertools import chain, zip_longest
 from typing import Any, List, Optional
 
 from core.memory.base import MemoryHit, MemoryProvider
@@ -13,9 +14,10 @@ logger = logging.getLogger("Galaxy.Memory.Unified")
 
 
 class UnifiedMemory:
-    """聚合多个 MemoryProvider；写入广播到全部，召回合并去重后按分数排序。"""
+    """聚合多个 MemoryProvider；写入广播到全部，召回时各后端轮着取、去重。"""
 
     def __init__(self, providers: List[MemoryProvider]) -> None:
+        self.built_for: Optional[set] = None
         self.providers: List[MemoryProvider] = []
         for p in providers:
             try:
@@ -173,20 +175,19 @@ class UnifiedMemory:
             )
 
     def recall(self, query: str, *, top_k: int = 5) -> List[MemoryHit]:
-        hits: List[MemoryHit] = []
+        lanes: List[List[MemoryHit]] = []
         for p in self.providers:
             try:
-                hits.extend(p.recall(query, top_k=top_k) or [])
+                lanes.append(sorted(p.recall(query, top_k=top_k) or [], key=lambda h: h.score, reverse=True))
             except Exception as exc:  # noqa: BLE001
                 logger.debug("recall via %s failed: %s", p.backend_name, exc)
-        # 跨后端去重（按内容），保留高分
+        # 各后端轮着取:全文检索、图片、声音的分数不是一把尺,混在一起排,分数天生偏低的图片永远轮不上。
+        # 同一张图(media_id)、同一句话只留一条。
         seen: dict = {}
-        for h in hits:
-            key = (h.content or "").strip()[:160]
-            if key and (key not in seen or h.score > seen[key].score):
-                seen[key] = h
-        merged = sorted(seen.values(), key=lambda h: h.score, reverse=True)
-        result = merged[:top_k]
+        for h in chain.from_iterable(zip_longest(*lanes)):
+            if h is not None and (h.content or "").strip():
+                seen.setdefault((h.metadata or {}).get("media_id") or h.content.strip()[:160], h)
+        result = list(seen.values())[:top_k]
 
         # 只在写入时盖章是不够的:记忆重新进上下文的那一刻若来源掉了,它就以
         # "智能体自己的知识"的身份出现 —— 污染被洗白。这里把这批结果的**最低**
@@ -207,10 +208,14 @@ _instance: Optional[UnifiedMemory] = None
 
 
 def _wanted_backends() -> set:
-    # GALAXY_MEMORY_BACKENDS: 逗号分隔，默认 "vector"（本地后端零依赖永远可用）。
-    # 加 "omni" 启用 Omni-SimpleMem 跨模态记忆（需 pip install simplemem）。
-    raw = os.getenv("GALAXY_MEMORY_BACKENDS", "vector")
-    return {b.strip().lower() for b in raw.split(",") if b.strip()}
+    """GALAXY_MEMORY_BACKENDS 写了什么就用什么;没写 = 文字记忆,「保存记忆里的截图和录音」开着时再加图片和声音 ——
+    只存不能找,那个开关等于只占硬盘。"""
+    named = {b.strip().lower() for b in (os.getenv("GALAXY_MEMORY_BACKENDS") or "").split(",") if b.strip()}
+    if named - {"vector"}:
+        return named
+    from core.memory.media_store import enabled as media_enabled
+
+    return {"vector", "clip", "clap"} if media_enabled() else {"vector"}
 
 
 def memory_enabled() -> bool:
@@ -243,6 +248,7 @@ def _build() -> UnifiedMemory:
 
         providers.append(ClapMemoryProvider())
     um = UnifiedMemory(providers)
+    um.built_for = wanted
     logger.info("UnifiedMemory initialised | backends=%s", um.backend_names or "none")
     return um
 
@@ -250,11 +256,16 @@ def _build() -> UnifiedMemory:
 _build_lock = threading.Lock()
 
 
+def _outdated(um: Optional[UnifiedMemory]) -> bool:
+    """还没建,或者建完之后面板上改过(开关即时生效,不用重启)。"""
+    return um is None or (um.built_for is not None and um.built_for != _wanted_backends())
+
+
 def get_unified_memory() -> UnifiedMemory:
     global _instance
-    if _instance is None:
+    if _outdated(_instance):
         with _build_lock:  # 事件循环上与工作线程里会同时来要第一份:只建一次
-            if _instance is None:
+            if _outdated(_instance):
                 _instance = _build()
     return _instance
 

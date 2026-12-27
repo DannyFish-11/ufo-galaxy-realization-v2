@@ -62,7 +62,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 logger = logging.getLogger("Galaxy.AcademicRetrieval")
 
@@ -210,12 +210,24 @@ class AcademicRetriever:
         local = await self._search_local_arxiv(query, source, max_results)
 
         # ── Try Node_97 first (full-featured search) ─────────────────────
-        papers = await self._search_via_node97(query, source, max_results)
+        failed: List[str] = []  # 哪几处没查成、为什么
+        papers = await self._search_via_node97(query, source, max_results, failed)
 
         # ── Fall back to direct arXiv if Node_97 is unavailable ──────────
-        if not papers and not local:
-            logger.debug("Node_97 unavailable — falling back to direct arXiv search")
-            papers = await self._search_arxiv_direct(query, max_results)
+        if not papers and not local and source in ("all", "arxiv"):
+            papers, why = await self._search_arxiv_direct(query, max_results)
+            failed = [why] if why else []
+        if failed and not papers and not local:
+            # 没查成 ≠ 没有相关论文:照实说,别让模型据此告诉人「没有」
+            error = "；".join(failed)
+            return {
+                "success": False,
+                "query": query,
+                "source": source,
+                "error": error,
+                "papers": [],
+                "total_results": 0,
+            }
 
         seen = {p.get("paper_id") for p in local}
         papers = local + [p for p in papers if p.get("paper_id") not in seen]
@@ -236,6 +248,7 @@ class AcademicRetriever:
             "papers": papers,
             "ingested_count": len(entry_ids),
             "entry_ids": entry_ids,
+            **({"not_searched": failed} if failed else {}),
         }
 
     def ingest_paper(self, paper: Dict) -> str:
@@ -314,7 +327,7 @@ class AcademicRetriever:
             rag = get_rag_memory()
 
             # Run the async query_knowledge via a new event loop if needed
-            chunks = self._run_maybe_async(rag.query_knowledge(query, top_k=top_k * 3))
+            chunks = self._run_maybe_async(rag.query_knowledge(query, top_k=top_k, sources=[_ACADEMIC_SOURCE_TYPE]))
 
             # Filter to academic-origin chunks
             academic_chunks = [
@@ -350,8 +363,8 @@ class AcademicRetriever:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    async def _search_via_node97(self, query: str, source: str, max_results: int) -> List[Dict]:
-        """Call Node_97's /search endpoint.  Returns [] on failure."""
+    async def _search_via_node97(self, query: str, source: str, max_results: int, failed: List[str]) -> List[Dict]:
+        """Call Node_97's /search endpoint.  Returns [] on failure; what failed is appended to *failed*."""
         try:
             import httpx
 
@@ -369,11 +382,16 @@ class AcademicRetriever:
                     json=payload,
                     headers=internal_headers_for(_NODE_97_URL),
                 )
+                if resp.status_code == 502:  # 各个来源都没查成,原因在 detail 里
+                    failed.append(str(resp.json().get("detail") or "各来源都没查成"))
+                    return []
                 resp.raise_for_status()
                 data = resp.json()
+                failed.extend(str(why) for why in (data.get("failed_sources") or {}).values())
                 return data.get("papers", [])
         except Exception as exc:
             logger.debug("Node_97 /search unavailable (%s)", exc)
+            failed.append(f"多来源论文检索(Node_97)没连上:{type(exc).__name__}")
             return []
 
     async def _search_local_arxiv(self, query: str, source: str, max_results: int) -> List[Dict]:
@@ -391,11 +409,11 @@ class AcademicRetriever:
             logger.debug("本机 arXiv 文献库检索失败: %s", exc)
             return []
 
-    async def _search_arxiv_direct(self, query: str, max_results: int) -> List[Dict]:
-        """直连 arXiv 的兜底 —— 走唯一出口 ``core/arxiv_client.py``(https、每 3 秒最多一次)。"""
-        from core.arxiv_client import search as arxiv_search
+    async def _search_arxiv_direct(self, query: str, max_results: int) -> Tuple[List[Dict], str]:
+        """直连 arXiv 的兜底 —— 走唯一出口 ``core/arxiv_client.py``(https、每 3 秒最多一次)。``(论文, 没成的原因)``"""
+        from core.arxiv_client import search_or_why
 
-        return await asyncio.to_thread(arxiv_search, query, min(max_results, 10))
+        return await asyncio.to_thread(search_or_why, query, min(max_results, 10))
 
     @staticmethod
     def _run_maybe_async(coro):

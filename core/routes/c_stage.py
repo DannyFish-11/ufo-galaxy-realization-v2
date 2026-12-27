@@ -35,13 +35,14 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """统一记忆层状态：启用了哪些后端(vector/clip/clap/omni)、是否在线。"""
         try:
             from core.memory import get_unified_memory
+            from core.memory.unified import _wanted_backends
 
             um = await asyncio.to_thread(get_unified_memory)
             return {
                 "success": True,
                 "enabled": um.enabled,
                 "backends": um.backend_names,
-                "config": __import__("os").getenv("GALAXY_MEMORY_BACKENDS", "vector"),
+                "config": ",".join(sorted(_wanted_backends())),
             }
         except Exception as exc:  # noqa: BLE001
             return {"success": False, "enabled": False, "backends": [], "error": str(exc)}
