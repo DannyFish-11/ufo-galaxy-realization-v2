@@ -2175,7 +2175,10 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 停掉换新的；占端口的不是 Galaxy，说清是谁，不动它。`main.py --stop` 也停得掉没留 `.backend.pid` 的那些
 （`stop.bat` 的兜底靠 `wmic`，新版 Windows 11 已经没有它了）。
 
-在 Linux 上用真的 Electron 跑过：修之前每次启动多一套，修之后没有；同版再启动、更新后再启动、停止都对。Windows 上没有跑过。
+在 Linux 和真的 Windows（GitHub 的 windows-latest）上都带着真的 Electron 跑过。Windows 上修之前：启动时多出一套
+`--backend`；`0.0.0.0` 被占着时 `127.0.0.1` 照样绑得上（端口预检就是这么漏的）；再启动一次报 10048 仍写「就绪」。修之后：
+只有一套，再启动一次 0.5 秒说「已经在跑了」，更新后换成新的。停止从 25 秒降到 6.4 秒：后端 3.4 秒就收完了，原来是在干等
+不会自己关的窗口。`tests/test_starting_it_twice_works.py` 现在也在 CI 的 `windows-smoke` 里跑。
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 
