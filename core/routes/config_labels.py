@@ -464,11 +464,12 @@ OPTION_LABELS: Dict[str, Dict[str, str]] = {
     "GALAXY_ASR_ENGINE": {"auto": "自动", "sensevoice": "SenseVoice（离线中文）", "whisper": "Whisper（兜底）"},
     "GALAXY_VOICE_EAGERNESS": {"low": "耐心等", "auto": "自动", "high": "抢答"},
     "GALAXY_REALTIME_PROVIDER": {
-        "": "自动",
-        "openai_realtime": "OpenAI 实时",
-        "qwen_realtime": "千问实时（国内直连）",
-        "gemini_live": "Gemini Live",
-        "step_realtime": "阶跃实时",
+        "": "自动（只用免费的）",
+        "local_talk": "本机开源小模型（免费）",
+        "openai_realtime": "OpenAI 实时（计费）",
+        "qwen_realtime": "千问实时（计费，国内直连）",
+        "gemini_live": "Gemini Live（计费）",
+        "step_realtime": "阶跃实时（计费）",
     },
     "GALAXY_COMPUTER_USE_STRATEGY": {"step": "一次一步", "script": "一次一小段脚本"},
     "GALAXY_PERCEPTION_PRIVACY_DEFAULT": {"active": "正常采集", "paused": "启动即暂停"},
@@ -492,7 +493,7 @@ OPTION_LABELS: Dict[str, Dict[str, str]] = {
 #: 下拉键的说明：描述里原本枚举的是原始取值（``env=`` / ``strict=``），档位牌已是中文，这里用中文名重写一遍。
 HINTS: Dict[str, str] = {
     "GALAXY_SPECULATIVE_DRAFT": "自动＝只在实测更快的机器上才开；关＝一律不用。开不开由 scripts/probe_models.py --draft 的真机 A/B 决定。",
-    "GALAXY_VOICE_DUPLEX": "自动＝本机档位具备就自动开（云端实时语音按分钟计费）；强制开；强制关。默认自动。",
+    "GALAXY_VOICE_DUPLEX": "自动＝本机能做就自动开，只用免费的；强制开；强制关。默认自动。",
     "GALAXY_TEXT_VOICE_LOCKSTEP": "自动＝有语音时自动同刻；强制开；强制关。默认自动。",
     "GALAXY_EXECUTION_ISOLATION": (
         "自动＝有 Docker/Podman 就跑进容器，否则退回内置轻量沙箱；必须用容器＝没有容器边界就拒绝执行；"
@@ -527,7 +528,7 @@ HINTS: Dict[str, str] = {
     "GALAXY_TTS_ENGINE": "朗读用哪个引擎。Edge 联网、音质好；Melo 离线、中英混读自然；Piper 离线、最轻；自动＝优先 Edge，不行退 Melo，再退 Piper。",
     "GALAXY_ASR_ENGINE": "听写用哪个引擎。自动＝中文 CPU 首选 SenseVoice，不行退 Whisper；SenseVoice 离线、中文又快又准；Whisper 兜底。",
     "GALAXY_VOICE_EAGERNESS": "按你说话的内容判断这一轮是否说完。耐心等＝等你想完；抢答＝尽快接话。",
-    "GALAXY_REALTIME_PROVIDER": "实时语音用哪家的服务。自动：填了哪家的钥匙就用哪家，连不上换下一家。",
+    "GALAXY_REALTIME_PROVIDER": "实时语音由谁来说。自动＝本机的全模态模型开着就用它，没开就用本机的开源小模型，都不花钱；带「计费」的是云端服务，按分钟收费，选了才用。",
     "GALAXY_COMPUTER_USE_STRATEGY": "一次一步＝一次一个动作（默认）；一次一小段脚本＝一次写一小段受限脚本，适合「连点七个开关」这类中间无需重新判断的连续操作。",
     "GALAXY_PERCEPTION_PRIVACY_DEFAULT": "启动时感知处于什么状态。启动即暂停＝什么都不采，要你手动恢复。默认正常采集。",
     "GALAXY_DESKTOP_SHELL": "自动＝自动挑选；Electron＝强制用 Electron，而不是 Tauri。",

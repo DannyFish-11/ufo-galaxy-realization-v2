@@ -213,8 +213,8 @@ def can_listen_now() -> bool:
     return False
 
 
-def _decode_audio_to_pcm(audio_bytes: bytes):
-    """任意容器(webm/opus/wav…)的音频字节 → float32 单声道 16kHz numpy 数组。
+def _decode_audio_to_pcm(audio_bytes: bytes, rate: int = 16000):
+    """任意容器(webm/opus/wav…)的音频字节 → float32 单声道 numpy 数组。
 
     用 PyAV 解码+重采样；失败返回 None。
     """
@@ -225,7 +225,7 @@ def _decode_audio_to_pcm(audio_bytes: bytes):
         import numpy as np
 
         container = av.open(io.BytesIO(audio_bytes))
-        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=rate)
         samples = []
 
         def _collect(rframes) -> None:

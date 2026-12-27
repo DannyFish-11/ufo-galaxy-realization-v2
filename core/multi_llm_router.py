@@ -20,7 +20,7 @@ from core.credential_vault import PLACEHOLDER_PREFIXES
 from core.llm_unavailable_reply import note_nothing_configured
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
-from core.routing_tail import last_resort, seeing_first, unlisted_available
+from core.routing_tail import last_resort, quick_stays_here, seeing_first, unlisted_available
 
 logger = logging.getLogger("Galaxy.LLMRouter")
 
@@ -2050,8 +2050,8 @@ class MultiLLMRouter:
         preferred_order = self._bandit_reorder(list(preferred_order), task_type)
         # 云端谁先谁后按智能路由打分（质量×复杂度、成本、延迟、实测），不照偏好表写死顺序；本地仍在最前。
         preferred_order = self._order_cloud_by_fit(preferred_order, task_type, complexity_score, purpose)
+        preferred_order = quick_stays_here(self, preferred_order, task_type)
         alternatives = []
-
         for provider_name in preferred_order:
             if provider_name not in self.providers:
                 continue
@@ -3223,8 +3223,7 @@ class MultiLLMRouter:
                 mdl = self.providers[prov_name].default_model
 
             mdl = self._model_whose_tools_work(prov_name, mdl, tools)
-            # 按**实际要用的**型号(mdl)判传输。传调用方强制指定的 model 的话,平时它是 None,
-            # 「这个型号的工具只在 Responses 上工作」永远判不中 —— 工具整批丢掉,智能体两手空空。
+            # 按**实际要用的**型号(mdl)判传输:调用方指定的 model 平时是 None,判不中就会把工具整批丢掉。
             adapter = self._pick_adapter(prov_name, mdl, tools)
             tried_providers.append(prov_name)
 
@@ -3242,6 +3241,7 @@ class MultiLLMRouter:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     response_format=response_format,
+                    quick=classified is TaskType.FAST_RESPONSE and not tools,
                     **kwargs,
                 )
 

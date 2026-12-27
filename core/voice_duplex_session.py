@@ -123,7 +123,7 @@ class _Cloud:
     url: str
 
 
-#: 没指定用哪家时按这个顺序找第一家有钥匙的;连不上就换下一家。
+#: 云端实时语音(按分钟计费):面板里选了哪家才用哪家,填过它家的钥匙不算选了。
 _CLOUDS: Dict[str, _Cloud] = {
     "openai_realtime": _Cloud("openai", ("OPENAI_API_KEY",), "alloy", "wss://api.openai.com/v1/realtime?model={model}"),
     "qwen_realtime": _Cloud(
@@ -289,14 +289,13 @@ _metered_notice_said = False
 
 
 def _notice_metered_once(cap: Any) -> None:
-    """自动启用按量计费链路时，如实说一次。自动可以，悄悄开始花钱不行。"""
+    """在用按量计费的链路时，如实说一次。"""
     global _metered_notice_said
     if _metered_notice_said:
         return
     _metered_notice_said = True
     logger.warning(
-        "双工语音已【自动】启用云端 realtime(%s)——这条链路按分钟计费。"
-        "档位具备该能力即自动启用；不需要请设 GALAXY_VOICE_DUPLEX=0。",
+        "双工语音用的是面板里选的云端实时语音(%s)——按分钟计费。不想花这个钱就把「全双工语音服务商」改回自动。",
         getattr(cap, "source", "cloud_realtime"),
     )
 
@@ -308,9 +307,8 @@ def duplex_enabled() -> bool:
     :mod:`core.voice_duplex_capability`，这里不复述。显式开时**不再问能力**：
     用户明说要试就去试，连不上由 ``from_env``/``connect`` 各自记原因并回落回合制。
 
-    自动档对**本机原生与云端一视同仁**。云端 realtime 按分钟计费，所以自动启用它时
-    ``_notice_metered_once`` 会在日志里说一次 —— 自动可以，悄悄开始花钱不行。
-    不想要就设 ``GALAXY_VOICE_DUPLEX=0``。
+    自动只用不花钱的(本机的全模态服务、本机自己拼的)；云端实时语音按分钟计费，面板里选了才用，
+    用的时候 ``_notice_metered_once`` 在日志里说一次。不想要双工就设 ``GALAXY_VOICE_DUPLEX=0``。
     """
     raw = (os.environ.get("GALAXY_VOICE_DUPLEX") or "").strip().lower()
     if raw in ("1", "true", "yes", "on"):
@@ -392,7 +390,7 @@ class DuplexSessionConfig:
             self.self_hosted = is_local_endpoint(self.url)
 
     @classmethod
-    def from_env(cls, *, probe: bool = False, skip: tuple = ()) -> Optional["DuplexSessionConfig"]:
+    def from_env(cls, *, probe: bool = False, omni: bool = True) -> Optional["DuplexSessionConfig"]:
         """从配置构造;缺 key 或缺 url 时返回 None 并**说明缺什么**。
 
         返回 None 而不是抛异常:双工默认关闭,缺配置是预期情形而非错误。但原因要能
@@ -401,8 +399,9 @@ class DuplexSessionConfig:
         ``probe=True`` 把解释性日志降到 debug:能力探针拿本函数问"能不能建连",那种
         场合下"缺 key"是在问问题而不是出故障,按 WARNING 报既吵又不准确。
 
-        用哪家由 ``GALAXY_REALTIME_PROVIDER`` 定;没定就看填了哪家的钥匙(``_CLOUDS`` 的顺序)。
-        ``skip``:刚才没连上的那几家,这次换下一家(见 :func:`open_realtime`)。
+        用哪家由 ``GALAXY_REALTIME_PROVIDER`` 定;没定就只用不花钱的:本机的全模态服务在应答就用它
+        (``omni=False`` = 刚试过,没连上),否则用本机自己拼的(``core.voice_local_talk``)。
+        填过某家的通用钥匙不算选了它 —— 那多半是给智能体做事用的,实时语音按分钟计费,不能顺带就开了。
 
         密钥为什么不用 ``os.getenv``
         ----------------------------
@@ -436,14 +435,10 @@ class DuplexSessionConfig:
         chosen = (os.getenv("GALAXY_REALTIME_PROVIDER") or "").strip()
         if chosen and chosen not in _CLOUDS:
             get_adapter(chosen)  # 不认识的名字照旧明说,不悄悄换成别家
-        # 指定了就只用那一家;没指定:填了哪家的钥匙就用哪家。专用钥匙、自己填的地址说不出是哪家,按 OpenAI 算
-        if chosen or own_key or configured_url:
-            provider = chosen or "openai_realtime"
-        else:
-            usable = [n for n, c in _CLOUDS.items() if n not in skip and resolve_secret(*c.keys)]
-            if skip and not usable:
-                return None
-            provider = usable[0] if usable else "openai_realtime"
+        if chosen == "local_talk" or not (chosen or own_key or configured_url):
+            return cls._free(omni=omni and not chosen, say=_say, warn=_warn)
+        # 实时语音专用的钥匙、自己填的地址,也算选了;说不出是哪家,按 OpenAI 算
+        provider = chosen or "openai_realtime"
         cloud = _CLOUDS[provider]
         # 专用键优先于通用键:专门给双工配的那把先用,没配才退回该家的通用 key。
         key = own_key or resolve_secret(*cloud.keys)
@@ -458,31 +453,6 @@ class DuplexSessionConfig:
         if not url and (key or "{key}" not in cloud.url):
             version = _registry_realtime_api_version(cloud.registry)
             url = cloud.url.format(model=model, key=key, version=version)
-
-        # 没显式配地址、B 档原生已就绪 → 跟实际情况走(所有者 2026-10-21):
-        #
-        # * **本地全模态 server 在应答** → 用本地,哪怕也配了云端 key。``OPENAI_API_KEY`` 多半是
-        #   给智能体做事用的,不该顺带把实时语音也拉到按分钟计费的云端;本地交互档本来就是这条。
-        # * **本地没在应答、有云端 key** → 用云端。
-        # * **都没有** → 照样试本地:试不通是安全的(连接失败 → open_duplex_session() 返回 None →
-        #   voice_loop 回落回合制,回合制听/说都走原生),详见 native_realtime_url() 的说明。
-        #
-        # 显式配了 URL 的不参与:明示的意图不能被自动化覆盖。想在本地开着时仍用云端,就把
-        # GALAXY_REALTIME_URL 配成云端地址。
-        if not configured_url and not skip and _native_audio_on():
-            derived = native_realtime_url()
-            if derived and (not key or _answers(derived)):
-                configured_url = derived
-                url = derived
-                # 本地 server 说的是 OpenAI 兼容的 realtime 协议(见 native_realtime_url),不需要 key
-                key, provider = "", "openai_realtime"
-                _say(
-                    "双工语音:未配 GALAXY_REALTIME_URL,B 档原生已就绪 —— 自动尝试本地全模态 server 的 "
-                    "realtime 端点(%s)。该 server 若没有这个端点或路径不同,连接会失败并安静退回"
-                    "**原生回合制**(听/说仍是原生,不是 Whisper/TTS 桥);路径不同可用 "
-                    "GALAXY_NATIVE_REALTIME_PATH 指定。",
-                    safe_endpoint(derived),
-                )
 
         if not key and is_local_endpoint(url):
             # 本地服务不需要 key。这条路径正是给本机的全模态服务(默认 localhost:32550)用的。
@@ -521,11 +491,25 @@ class DuplexSessionConfig:
                 )
             else:
                 _warn("双工语音:缺少 API key(%s),本次退回回合制语音链路。", missing)
-            # 这里原先还有一句「补充:本地原生听/说已就绪…」的提示。加上自动推导之后它变成了
-            # 死代码:原生就绪且没有 key 时,上面已经把地址指向本地并 return,根本走不到这里。
-            # 留着一句永远不会打印、却声称在帮人排查的日志,比没有更坏 —— 删掉。
             return None
         return cls(url=url, api_key=key, model=model, voice=voice, provider=provider)
+
+    @classmethod
+    def _free(cls, *, omni: bool, say: Any, warn: Any) -> Optional["DuplexSessionConfig"]:
+        """不花钱的那两种,先挑在应答的全模态服务。它说的是 OpenAI 兼容的 realtime 协议(见 native_realtime_url)。"""
+        from core.voice_local_talk import local_config, why_not
+
+        derived = native_realtime_url() if omni and _native_audio_on() else ""
+        missing = why_not()
+        if derived and (missing or _answers(derived)):  # 自己拼的拼不起来时,没应答也去试一次:试不通是安全的
+            say("双工语音:用本机的全模态服务(%s),不需要 key。", safe_endpoint(derived))
+            voice = (os.getenv("GALAXY_REALTIME_VOICE") or "").strip() or _registry_realtime_voice("openai", "alloy")
+            model = (os.getenv("GALAXY_REALTIME_MODEL") or "").strip() or _registry_realtime_model("openai")
+            return cls(url=derived, api_key="", model=model, voice=voice)
+        if missing:
+            warn("双工语音:%s,本次用回合制语音。也可以在面板里选一家云端实时语音(按分钟计费)。", missing)
+            return None
+        return local_config()
 
 
 # ── 协议适配(已拆到 core/voice_duplex_adapters.py)──────────────────────────
@@ -972,26 +956,33 @@ async def open_duplex_session(
         config = DuplexSessionConfig.from_env()
         if config is None:
             return None
-    sess = DuplexSession(config, adapter=adapter)
+    if config.provider == "local_talk":
+        from core.voice_local_talk import LocalTalk
+
+        sess: DuplexSession = LocalTalk(config)
+    else:
+        sess = DuplexSession(config, adapter=adapter)
     if not await sess.connect():
         return None
     return sess
 
 
 async def open_realtime(prepare: Callable[[DuplexSessionConfig], Any]) -> Optional[DuplexSession]:
-    """挑一家连上。``prepare`` 给配置加上说明和工具。没指定用哪家时,这家连不上就换下一家有钥匙的。"""
-    tried: List[str] = []
-    while True:
-        cfg = DuplexSessionConfig.from_env(skip=tuple(tried))
-        if cfg is None:
-            return None
-        prepare(cfg)
-        session = await open_duplex_session(cfg)
-        pinned = any(os.getenv(k) for k in ("GALAXY_REALTIME_PROVIDER", "GALAXY_REALTIME_URL"))
-        if session is not None or pinned or cfg.provider in tried:
-            return session
-        # 本机的服务没连上:云端从头挑;云端的这家没连上:跳过它
-        tried.append("local" if not tried and is_local_endpoint(cfg.url) else cfg.provider)
+    """按配置连上。``prepare`` 给配置加上说明和工具。没指定用哪家时,本机的全模态服务连不上就换本机自己拼的。"""
+    cfg = DuplexSessionConfig.from_env()
+    if cfg is None:
+        return None
+    prepare(cfg)
+    session = await open_duplex_session(cfg)
+    if session is not None or cfg.provider == "local_talk":
+        return session
+    if any(os.getenv(k) for k in ("GALAXY_REALTIME_PROVIDER", "GALAXY_REALTIME_URL")):
+        return None  # 指定了就不悄悄换
+    cfg = DuplexSessionConfig.from_env(omni=False)
+    if cfg is None or cfg.provider != "local_talk":
+        return None
+    prepare(cfg)
+    return await open_duplex_session(cfg)
 
 
 def pcm16_from_float(samples: Any) -> bytes:

@@ -284,7 +284,7 @@ class VoiceLoop:
 
     async def _rechoose(self) -> None:
         from core.multimodal.audio_capture_service import AudioCaptureConfig, AudioCaptureService
-        from core.voice_duplex_session import DuplexSessionConfig, duplex_enabled, is_local_endpoint
+        from core.voice_duplex_session import DuplexSessionConfig, duplex_enabled
 
         self._rechoosing = self._rechoosing or asyncio.Lock()
         async with self._rechoosing:
@@ -292,8 +292,6 @@ class VoiceLoop:
             using = self._duplex.session.config.url if self._duplex is not None else ""
             if not self._running or (cfg.url if cfg else "") == using:
                 return
-            if using and cfg and not is_local_endpoint(using) and not is_local_endpoint(cfg.url):
-                return  # 都是云端:现在这家是挨个试出来的(open_realtime),别为了换回排在前面的那家断掉对话
             if not using:  # 一问一答 → 实时:先接通再放下旧的,接不通就什么都没变
                 old = self.capture
                 if await self._try_start_duplex(AudioCaptureConfig, AudioCaptureService) and old is not None:

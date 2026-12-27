@@ -46,6 +46,20 @@ def unlisted_available(router: Any, listed: List[str], task_type: Any, complexit
     return router._order_cloud_by_fit(names, task_type, complexity, purpose)
 
 
+def quick_stays_here(router: Any, order: List[str], task_type: Any) -> List[str]:
+    """快答（说话、旁听判断）先用本机的模型 —— 不只是 Ollama，自己起的 llama-server / OpenVINO 也算。
+
+    偏好表里只写了 ``ollama``；双模型档的两台服务是配出来的，不在表里，会被排到所有云端后面：明明本机有模型，
+    每说一句话却去问一次云端。两台都在时先用能看能听的感知位那台，推理位那台留给做事。
+    """
+    from core.multi_llm_router import TaskType
+
+    if task_type is not TaskType.FAST_RESPONSE:
+        return order
+    here = [n for n in ("local_openai", "ollama", "reasoning_openai") if n in router.providers]
+    return here + [n for n in order if n not in here]
+
+
 def seeing_first(router: Any, candidates: List[str], messages: List[Any]) -> List[str]:
     """这批消息带着图时，把核实过看不了图的云端型号挪到后面（``厂商:型号`` 的顺序表，其余次序不变）。
 

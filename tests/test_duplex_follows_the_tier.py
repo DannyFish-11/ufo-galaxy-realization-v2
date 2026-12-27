@@ -16,9 +16,8 @@
 realtime 端点也推得出来」的机器上，双工照样永远不启动。和第 0 层修掉的 lockstep
 手动开关是同一个病。
 
-自动档对**本机原生与云端一视同仁**：档位具备该能力就自动开。云端 realtime 按分钟
-计费这件事不再阻止自动启用（产品决定），但必须**可见**：判定里带 ``metered=True``，
-自动启用时日志说一次 —— 自动可以，悄悄开始花钱不行。
+没指定用哪家时只会得到不花钱的配置（见 tests/test_talking_live_with_open_models.py）；下面给出云端配置的
+几条，说的是「面板里选了云端」之后：判定里带 ``metered=True``，用的时候日志说一次。
 """
 
 from __future__ import annotations
@@ -133,14 +132,14 @@ def test_auto_stays_off_when_the_tier_cannot_do_it(monkeypatch) -> None:
     assert duplex_enabled() is False
 
 
-def test_auto_also_opens_the_cloud_path(monkeypatch) -> None:
-    """自动档对云端一视同仁：档位具备就开（产品决定）。"""
+def test_auto_opens_the_cloud_path_once_chosen(monkeypatch) -> None:
+    """面板里选了云端（配置就是云端的）：不用再另外打开双工。"""
     _patch_supply(monkeypatch, _cfg("wss://api.openai.com/v1/realtime?model=gpt-realtime"))
     assert duplex_enabled() is True, "档位具备云端 realtime，自动档却没开"
 
 
-def test_auto_opening_a_metered_path_is_announced(monkeypatch, caplog) -> None:
-    """自动开计费链路必须**说一次** —— 自动可以，悄悄开始花钱不行。"""
+def test_a_metered_path_is_announced(monkeypatch, caplog) -> None:
+    """用着计费链路必须**说一次**。"""
     import logging
 
     monkeypatch.setattr(vds, "_metered_notice_said", False)
@@ -213,6 +212,7 @@ def test_real_from_env_still_explains_itself_when_not_probing(caplog, monkeypatc
     monkeypatch.delenv("GALAXY_REALTIME_URL", raising=False)
     monkeypatch.setattr("core.secret_resolution.resolve_secret", lambda *a, **kw: "")
     monkeypatch.setattr(vds, "_native_audio_on", lambda: False)
+    monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
     with caplog.at_level(logging.WARNING, logger="Galaxy.VoiceDuplex"):
         assert DuplexSessionConfig.from_env() is None
     assert any("API key" in r.getMessage() for r in caplog.records), "非探针路径也不解释了 —— 排查线索被删光"

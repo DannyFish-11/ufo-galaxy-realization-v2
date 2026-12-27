@@ -795,7 +795,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "auto",
         "type": "string",
         "category": "voice",
-        "description": "全双工语音（auto=档位具备就自动开,云端 realtime 按分钟计费 / 1=强制开 / 0=强制关 · 默认 auto）",
+        "description": "全双工语音（auto=本机能做就自动开,只用不计费的 / 1=强制开 / 0=强制关 · 默认 auto）",
     },
     # 残余回声抑制(RES/NLP):线性对消之后的第二级,专治扬声器削波/外壳振动带来的
     # **非线性**回声 —— 那部分线性滤波器原理上消不掉。实测非线性路径上多消约 10 dB。
@@ -912,10 +912,10 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "",
         "type": "select",
         "category": "agent",
-        "description": "全双工语音的 provider(空=填了哪家的钥匙就用哪家,连不上换下一家)",
+        "description": "全双工语音由谁来说(空=只用本机免费的;其余几家云端的按分钟计费,选了才用)",
         # 除了空(自动),要与 core.voice_duplex_session._ADAPTERS 完全一致 —— 面板选不到的
         # provider 等于没接。漂移由 tests/test_duplex_provider_options_match_adapters.py 挡住。
-        "options": ["", "openai_realtime", "qwen_realtime", "gemini_live", "step_realtime"],
+        "options": ["", "local_talk", "openai_realtime", "qwen_realtime", "gemini_live", "step_realtime"],
     },
     "GALAXY_DUPLEX_VIDEO_FPS": {
         "default": "1.0",
@@ -1426,7 +1426,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "iic/SenseVoiceSmall",
         "type": "string",
         "category": "voice",
-        "description": "SenseVoice 识别引擎的模型 id（留空=用默认的 modelscope 版）",
+        "description": "SenseVoice 识别引擎的模型 id，或放着 model.int8.onnx 和 tokens.txt 的目录（留空=默认版，自动下载）",
     },
     # --- 语音合成:Edge / Piper ---
     "GALAXY_EDGE_TTS_TIMEOUT_S": {

@@ -97,6 +97,7 @@ def only_qwen(monkeypatch):
     for layer in ("_from_panel", "_from_vault"):  # 只看这里给的
         monkeypatch.setattr(f"core.secret_resolution.{layer}", lambda _k: "")
     monkeypatch.setenv("QWEN_API_KEY", "sk-test")
+    monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "qwen_realtime")
 
 
 def _aim(monkeypatch, provider, url):
@@ -174,20 +175,12 @@ async def test_it_talks_uses_tools_and_is_told_things(only_qwen, monkeypatch):
         await sess.close()
 
 
-async def test_when_the_first_one_cannot_be_reached_the_next_one_answers(only_qwen, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai")
-    async with Qwen() as srv:
-        _aim(monkeypatch, "openai_realtime", "ws://127.0.0.1:9/{model}")
-        _aim(monkeypatch, "qwen_realtime", srv.url + "?model={model}")
-        sess = await open_realtime(_prepare)
-        assert sess is not None and sess.config.provider == "qwen_realtime"
-        await sess.close()
-        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")  # 指定了就不换
-        assert await open_realtime(_prepare) is None
+async def test_the_one_that_was_picked_is_not_swapped_for_another(only_qwen, monkeypatch):
+    _aim(monkeypatch, "qwen_realtime", "ws://127.0.0.1:9/{model}")
+    assert await open_realtime(_prepare) is None
 
 
 def test_an_address_of_ones_own_gets_the_model(only_qwen, monkeypatch):
-    monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "qwen_realtime")
     monkeypatch.setenv("GALAXY_REALTIME_URL", "wss://w1.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime")
     assert DuplexSessionConfig.from_env().url.endswith("/realtime?model=qwen3.8-omni-flash-realtime")
 

@@ -49,6 +49,7 @@ __all__ = [
     "DuplexEvent",
     "DuplexEventType",
     "GeminiLiveAdapter",
+    "LocalTalkAdapter",
     "OpenAIRealtimeAdapter",
     "ProtocolAdapter",
     "QwenRealtimeAdapter",
@@ -717,6 +718,17 @@ class QwenRealtimeAdapter(OpenAIRealtimeAdapter):
         return super().decode(msg)
 
 
+class LocalTalkAdapter(ProtocolAdapter):
+    """本机自己拼的实时对话(``core.voice_local_talk``):不过网络,没有帧,只说明收发什么。"""
+
+    name = "local_talk"
+    input_rate = 16000
+    image_edge = 1024
+
+    def video_frame(self, jpeg: bytes, mime: str = "image/jpeg") -> Optional[Dict[str, Any]]:
+        return {"type": "picture"}  # 收画面
+
+
 #: 已实现的适配器。新增 provider 时在这里登记 —— 未登记的显式抛错,
 #: **绝不**静默退回某个默认实现(那会让用户以为在用 A、实际发的是 B 的帧)。
 _ADAPTERS = {
@@ -724,6 +736,7 @@ _ADAPTERS = {
     GeminiLiveAdapter.name: GeminiLiveAdapter,
     StepRealtimeAdapter.name: StepRealtimeAdapter,
     QwenRealtimeAdapter.name: QwenRealtimeAdapter,
+    LocalTalkAdapter.name: LocalTalkAdapter,
 }
 
 

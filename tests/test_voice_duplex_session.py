@@ -438,6 +438,7 @@ class TestConnectFailureDegradesToTurnBased:
         from core.voice_duplex_session import open_duplex_session
 
         monkeypatch.setenv("GALAXY_VOICE_DUPLEX", "1")
+        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
         monkeypatch.delenv("GALAXY_REALTIME_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         with caplog.at_level("WARNING"):
@@ -446,10 +447,10 @@ class TestConnectFailureDegradesToTurnBased:
 
 
 class TestDefaultsAndConfig:
-    def test_duplex_is_off_by_default(self, monkeypatch):
-        """默认关闭是刻意的:它需要 realtime provider 与 key,默认打开会让所有没配 key
-        的部署直接失去语音功能。"""
+    def test_duplex_is_off_when_nothing_can_do_it(self, monkeypatch):
+        """没设开关时跟着能力走:本机拼不起来、也没选云端,就还是一问一答。"""
         monkeypatch.delenv("GALAXY_VOICE_DUPLEX", raising=False)
+        monkeypatch.setattr("core.voice_local_talk.why_not", lambda: "缺件")
         assert duplex_enabled() is False
 
     def test_can_be_switched_on(self, monkeypatch):

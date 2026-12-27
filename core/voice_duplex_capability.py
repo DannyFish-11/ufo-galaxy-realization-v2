@@ -12,8 +12,7 @@
 * ``core.modality_capability.negotiate()`` —— 当前档位的原生听/说结论。
 
 账单事实明写在这里而不是藏着：云端 realtime 按分钟计费，判定里带 ``metered=True``。
-它**不**阻止自动启用（产品决定是「档位具备就自动开」，本机原生与云端一视同仁），
-但计费这件事必须可见 —— 面板显示得出，自动开启时日志也说一次，不能悄悄开始花钱。
+它只在面板里选了才用（所有者 2026-12-27：尽量用开源的、不花钱的），用的时候照样看得见。
 """
 
 from __future__ import annotations
@@ -36,12 +35,10 @@ class DuplexCapability:
     available
         供给存在（端点 + 凭据 / 本地原生服务都齐了）。
     source
-        ``"native_local"``（本机全模态 server）/ ``"cloud_realtime"``（云端 realtime）/ ``""``。
+        ``"native_local"``（本机全模态 server）/ ``"local_talk"``（本机几个开源小件拼的）/
+        ``"cloud_realtime"``（云端 realtime）/ ``""``。
     metered
-        这条供给是**按量计费**的（云端 realtime 按分钟计）。它不再阻止自动启用
-        —— 那是产品决定，已改为「档位具备就自动开」—— 但账单事实必须如实带出来：
-        面板要显示得出「正在用计费链路」，自动开启时也要在日志里说一次，
-        不能悄悄开始花钱。
+        这条供给是**按量计费**的（云端 realtime 按分钟计）。面板要显示得出「正在用计费链路」。
     reason
         为什么可用 / 为什么不可用。缺了它，"开了开关却没生效"完全无从排查。
     """
@@ -92,6 +89,8 @@ def duplex_capability() -> DuplexCapability:
             False,
             reason="没有可用的 realtime 端点或密钥（详见 DuplexSessionConfig.from_env 的日志）",
         )
+    if cfg.provider == "local_talk":
+        return DuplexCapability(True, source="local_talk", reason="本机听写 + 快档模型 + 语音合成拼成的实时对话,不计费")
 
     if is_local_endpoint(cfg.url):
         try:

@@ -212,17 +212,16 @@ class TestVoiceSwitchesStillBehaveTheSame:
         assert echo_enabled() is True
         assert backchannel_tolerance_enabled() is True
         assert capture_enabled() is True
-        assert duplex_enabled() is False  # 唯一默认关闭的那个
+        monkeypatch.setattr("core.voice_local_talk.why_not", lambda: "缺件")
+        assert duplex_enabled() is False  # 跟着能力走:本机拼不起来就不开,不会去连云端
         assert ducking_enabled() is True
 
     def test_empty_env_no_longer_flips_duplex_on(self, monkeypatch):
-        """把这个 bug 落到最要紧的那个开关上:双工默认关,空值不得把它打开。
-
-        双工被误开的后果不是小事 —— 它会尝试连云端 realtime 端点。
-        """
+        """把这个 bug 落到最要紧的那个开关上:空值 = 没设(跟着能力走),不得当成强制开。"""
         from core.voice_duplex_session import duplex_enabled
 
         monkeypatch.setenv("GALAXY_VOICE_DUPLEX", "")
+        monkeypatch.setattr("core.voice_local_talk.why_not", lambda: "缺件")
         assert duplex_enabled() is False
 
     def test_numeric_defaults_unchanged(self, monkeypatch):

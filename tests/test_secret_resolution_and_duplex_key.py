@@ -197,6 +197,7 @@ class TestDuplexUsesTheAuthoritativeChain:
         环境。旧代码会拿模板文字去建连拿 401;现在必须判为"没配"并返回 None。"""
         from core.voice_duplex_session import DuplexSessionConfig
 
+        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
         monkeypatch.setenv("OPENAI_API_KEY", PLACEHOLDER)
         assert DuplexSessionConfig.from_env() is None
 
@@ -204,6 +205,7 @@ class TestDuplexUsesTheAuthoritativeChain:
         """对照组:真 key 必须照样能建出配置,否则上一条毫无判别力。"""
         from core.voice_duplex_session import DuplexSessionConfig
 
+        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
         monkeypatch.setenv("OPENAI_API_KEY", REAL_LOOKING)
         cfg = DuplexSessionConfig.from_env()
         assert cfg is not None
@@ -290,6 +292,7 @@ class TestPlaceholderDiagnosticIsActionable:
 
         from core.voice_duplex_session import DuplexSessionConfig
 
+        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
         monkeypatch.setenv("OPENAI_API_KEY", PLACEHOLDER)
         with caplog.at_level(logging.WARNING, logger="Galaxy.VoiceDuplex"):
             assert DuplexSessionConfig.from_env() is None
@@ -302,6 +305,7 @@ class TestPlaceholderDiagnosticIsActionable:
 
         from core.voice_duplex_session import DuplexSessionConfig
 
+        monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "openai_realtime")
         monkeypatch.setenv("OPENAI_API_KEY", PLACEHOLDER)
         with caplog.at_level(logging.WARNING, logger="Galaxy.VoiceDuplex"):
             DuplexSessionConfig.from_env()

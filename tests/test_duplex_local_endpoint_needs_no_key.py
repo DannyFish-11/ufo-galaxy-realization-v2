@@ -54,6 +54,8 @@ def _isolate_all_three_layers(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(mod, "_from_panel", lambda _k: "")
     monkeypatch.setattr(mod, "_from_vault", lambda _k: "")
+    # 本机自己拼的那种在 tests/test_talking_live_with_open_models.py 里测;这里只看另外两条路
+    monkeypatch.setattr("core.voice_local_talk.why_not", lambda: "缺件")
     yield
 
 
@@ -162,27 +164,22 @@ class TestAutoPointsAtTheLocalNativeServer:
         assert cfg is not None and cfg.url == f"ws://127.0.0.1:{listening}/v1/realtime"
         assert cfg.api_key == "" and cfg.provider == "openai_realtime"
 
-    def test_a_silent_local_server_falls_back_to_the_cloud(self, monkeypatch):
-        """原生开关开着、本地 server 却没在应答,而有云端 key → 用云端,不去连一个不在的服务。"""
+    def test_a_silent_local_server_does_not_fall_back_to_a_paid_cloud(self, monkeypatch):
+        """本地 server 没在应答、填过云端的通用 key → 也不去用按分钟计费的云端;照样只试本地。"""
         monkeypatch.setenv("GALAXY_NATIVE_AUDIO", "1")
         monkeypatch.setenv("GALAXY_MINICPM_SERVER_URL", f"http://127.0.0.1:{_free_port()}")
         monkeypatch.setenv("OPENAI_API_KEY", REAL_LOOKING)
         cfg = DuplexSessionConfig.from_env()
-        from urllib.parse import urlsplit
+        assert cfg is not None and is_local_endpoint(cfg.url) and cfg.api_key == ""
 
-        assert cfg is not None and urlsplit(cfg.url).hostname == "api.openai.com"
-        assert cfg.api_key == REAL_LOOKING
-
-    def test_the_local_server_speaks_the_openai_protocol_whatever_cloud_was_picked(self, monkeypatch, listening):
-        """配的是 Gemini、本地在跑 → 连本地时用本地 server 的协议(OpenAI 兼容),不拿 Gemini 的帧去连它。"""
+    def test_a_cloud_that_was_picked_is_the_one_used(self, monkeypatch, listening):
+        """面板里选了 Gemini → 就用它,本地的服务在跑也不抢。"""
         monkeypatch.setenv("GALAXY_NATIVE_AUDIO", "1")
         monkeypatch.setenv("GALAXY_MINICPM_SERVER_URL", f"http://127.0.0.1:{listening}")
         monkeypatch.setenv("GALAXY_REALTIME_PROVIDER", "gemini_live")
         monkeypatch.setenv("GOOGLE_API_KEY", REAL_LOOKING)
         cfg = DuplexSessionConfig.from_env()
-        assert cfg is not None and cfg.url == f"ws://127.0.0.1:{listening}/v1/realtime"
-        assert cfg.provider == "openai_realtime" and cfg.api_key == ""
-        assert REAL_LOOKING not in cfg.url
+        assert cfg is not None and cfg.provider == "gemini_live" and not is_local_endpoint(cfg.url)
 
     def test_failure_to_derive_is_not_fatal(self, monkeypatch):
         import core.voice_duplex_session as mod
@@ -476,8 +473,7 @@ class TestDiagnosticNoLongerMisleads:
         assert cfg is not None, "原生就绪时应自动指向本地,而不是退回并只给一句提示"
         assert is_local_endpoint(cfg.url)
         joined = " ".join(r.getMessage() for r in caplog.records)
-        assert "自动尝试本地全模态 server" in joined
-        assert "原生回合制" in joined, "没说清试不通时会退回到哪里"
+        assert "用本机的全模态服务" in joined
 
     def test_no_auto_local_when_native_is_off(self, monkeypatch, caplog):
         """对照组:原生没开就不该自动指本地(那台 server 根本没在跑)。"""
@@ -486,7 +482,7 @@ class TestDiagnosticNoLongerMisleads:
         with caplog.at_level(logging.INFO, logger="Galaxy.VoiceDuplex"):
             assert DuplexSessionConfig.from_env() is None
         joined = " ".join(r.getMessage() for r in caplog.records)
-        assert "自动尝试本地全模态 server" not in joined
+        assert "用本机的全模态服务" not in joined
 
     def test_the_dead_hint_is_really_gone(self):
         """那句死掉的提示必须真的删掉 —— 留着一句永远不会打印、却声称在帮人排查的日志,

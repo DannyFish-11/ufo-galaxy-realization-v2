@@ -231,6 +231,8 @@ class OpenAIAdapter(BaseProviderAdapter):
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if self.local and kwargs.get("quick"):  # 快答不先想一遍:小模型会把想的过程也当成回答说出来
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         if tools:
             body["tools"] = tools
         if response_format:
@@ -242,13 +244,8 @@ class OpenAIAdapter(BaseProviderAdapter):
 
         # 工具在这条传输上不工作的型号:**换条路,不是丢工具**。
         #
-        # 上一版这里是"丢掉并留痕" —— 那时本仓只有 chat/completions 一条路,
-        # 留痕已经是当时能做到的最诚实的处理(至少不是静默地少做一件事)。
-        # 补了 ResponsesAdapter 之后,正确的做法是走过去。
-        #
-        # 兜底仍然留着:选传输那一步在 _pick_adapter(),它已经把这种轮次拦去
-        # Responses 了。真走到这里还带着工具,说明有人绕过了 _pick_adapter ——
-        # 那时**说出来再丢**,而不是让上游收到一个它不认的字段。
+        # 选传输那一步在 _pick_adapter(),它已经把这种轮次拦去 Responses 了。真走到这里还带着工具,
+        # 说明有人绕过了它 —— 那时**说出来再丢**,而不是让上游收到一个它不认的字段。
         if tools and _quirks.get("needs_responses_for_tools"):
             body.pop("tools", None)
             logger.warning(
@@ -887,6 +884,8 @@ class OllamaAdapter(BaseProviderAdapter):
             "options": _options,
             "keep_alive": _keep_alive,
         }
+        if kwargs.get("quick"):  # 快答不先想一遍
+            body["think"] = False
         # 原生 function calling:Ollama /api/chat 支持 OpenAI 形状的 tools
         # (qwen/minicpm/llama3.1 等带工具模板的模型)。此前适配器收了 tools
         # 却不发——本地主脑从来"看不到"工具,整个 ReAct 工具层对 Ollama 是哑的。

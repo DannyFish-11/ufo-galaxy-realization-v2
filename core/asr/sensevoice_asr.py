@@ -9,10 +9,12 @@ CPU 上比 Whisper 快十几倍;中文 CER<5%,onnx 量化版仅 ~242MB,还支持
 sample_rate, language) -> str`` + ``is_loaded``),因此能被 ``modality_bridge._get_asr``
 直接当作 Whisper 的替代/首选。
 
-真机需要::
+两种跑法,先用轻的::
 
-    pip install funasr        # 阿里达摩院语音工具包
-    # 首次使用自动下载 SenseVoiceSmall(可用 GALAXY_HF_ENDPOINT / 国内镜像加速)
+    pip install sherpa-onnx   # 默认:不带 torch,几十 MB;首次使用自动下载约 230 MB 的模型
+    pip install funasr        # 阿里达摩院语音工具包,要 torch;装了、上面那个不行时用它
+
+下载走 ``core.hf_endpoint`` 挑出来的源(可用 GALAXY_HF_ENDPOINT / 国内镜像加速)。
 
 缺包/加载失败时**优雅降级**(available()=False,transcribe 返回 ""),绝不抛出——
 选择器据此自动回退到 Whisper。
@@ -26,6 +28,11 @@ import re
 from typing import Optional
 
 logger = logging.getLogger("Galaxy.ASR.SenseVoice")
+
+_DEFAULT_MODEL = "iic/SenseVoiceSmall"
+#: 同一个模型,导出成 sherpa-onnx 用的样子(int8)。
+_SHERPA_REPO = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+_SHERPA_FILES = ("model.int8.onnx", "tokens.txt")
 
 # SenseVoice 识别输出里夹带的富文本标记(<|zh|><|NEUTRAL|><|Speech|>…),清洗掉只留正文。
 _RICH_TAG = re.compile(r"<\|[^|]*\|>")
@@ -42,12 +49,51 @@ class SenseVoiceASR:
         # 模型 id:默认 modelscope 的 iic/SenseVoiceSmall;可用 GALAXY_SENSEVOICE_MODEL 覆盖
         # (如 HF 的 FunAudioLLM/SenseVoiceSmall)。
         # 空串回落到默认:该键已登记进面板,清空输入框写回的是空串而非未设。
-        self.model_name = model or os.getenv("GALAXY_SENSEVOICE_MODEL", "").strip() or "iic/SenseVoiceSmall"
+        self.model_name = model or os.getenv("GALAXY_SENSEVOICE_MODEL", "").strip() or _DEFAULT_MODEL
         self._device_override = device
         self.model = None
+        self._sherpa = False  # self.model 是 sherpa-onnx 的识别器,不是 funasr 的
         self._load_failed = False
         self._device = "cpu"
-        self._load_model()
+        if not self._load_sherpa():
+            self._load_model()
+
+    def _load_sherpa(self) -> bool:
+        """不带 torch 的那种跑法。模型填的是别的 id 时不接手,照旧交给 funasr;填的是放着那两个文件的目录就直接用。"""
+        here = os.path.isdir(self.model_name)
+        if not here and self.model_name != _DEFAULT_MODEL:
+            return False
+        try:
+            import sherpa_onnx
+
+            if here:
+                model, tokens = (os.path.join(self.model_name, f) for f in _SHERPA_FILES)
+            else:
+                model, tokens = self._fetch_sherpa()
+            self.model = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=model, tokens=tokens, num_threads=min(4, os.cpu_count() or 1), language="auto", use_itn=True
+            )
+        except Exception as exc:  # noqa: BLE001 — 没装、下不来、载不进:换 funasr
+            logger.info("SenseVoice(sherpa-onnx)不可用: %s", exc)
+            return False
+        self._sherpa = True
+        logger.info("SenseVoice ASR loaded: sherpa-onnx, CPU")
+        return True
+
+    @staticmethod
+    def _fetch_sherpa() -> list:
+        """模型文件在本机哪儿:下载过就用下载过的(断网也行),没有才去下。"""
+        from huggingface_hub import hf_hub_download
+
+        try:
+            return [hf_hub_download(repo_id=_SHERPA_REPO, filename=f, local_files_only=True) for f in _SHERPA_FILES]
+        except Exception:  # noqa: BLE001 — 本机还没有
+            from core.hf_endpoint import announce_first_download, pick_endpoint
+
+            if not pick_endpoint():
+                raise RuntimeError("模型还没下载,下载源现在连不上") from None
+            announce_first_download("听写模型 SenseVoice(约 230 MB)")
+            return [hf_hub_download(repo_id=_SHERPA_REPO, filename=f) for f in _SHERPA_FILES]
 
     def _load_model(self) -> None:
         try:
@@ -107,6 +153,15 @@ class SenseVoiceASR:
         """音频 numpy(float32, 16kHz 单声道) → 文字;不可用/失败返回 ""(优雅降级)。"""
         if self.model is None:
             return ""
+        if self._sherpa:
+            try:
+                stream = self.model.create_stream()
+                stream.accept_waveform(sample_rate, audio_np)
+                self.model.decode_stream(stream)
+                return stream.result.text.strip()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("SenseVoice 转写失败: %s", exc)
+                return ""
         # SenseVoice 语种:auto/zh/en/yue/ja/ko;非法值一律 auto(它自己判语种)。
         lang = language if language in ("auto", "zh", "en", "yue", "ja", "ko") else "auto"
         try:
