@@ -52,7 +52,7 @@ def test_start_stops_right_there_instead_of_starting_a_second_copy():
     src = inspect.getsource(GalaxyUnified.start)
     handler = src[src.index("except GatewayPortTaken") :]
     handler = handler[: handler.index("except Exception")]
-    assert "raise SystemExit(1)" in handler, "端口被占时要在这里停下"
+    assert "raise SystemExit(EXIT_PORT_IN_USE)" in handler, "端口被占时要在这里停下,而且不能算崩溃(会被反复重拉)"
     assert src.index("except GatewayPortTaken") < src.index("cs = CoreServiceLauncher("), "要在起核心服务之前停"
 
 

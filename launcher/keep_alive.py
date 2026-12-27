@@ -51,6 +51,7 @@ def is_the_backend() -> bool:
     parent = os.environ.pop(_PARENT, "")  # 拿走:它启动的别的进程(桌面外壳再拉的后端)不该当自己也有人看着
     if not parent:
         return False
+    os.environ["GALAXY_BACKEND_PID"] = parent  # 桌面窗口比网关先起来:看这个号还在,就等着,不自己再拉一套后端
     threading.Thread(target=_leave_with, args=(int(parent),), name="keep-alive-parent", daemon=True).start()
     return True
 
@@ -129,14 +130,39 @@ def _wait(proc: subprocess.Popen) -> int:
             continue
 
 
-def _running() -> Any:
+def lives_in(proc: Any, folder: Path) -> bool:
+    return os.path.normcase(proc.cwd()) == os.path.normcase(str(folder))
+
+
+def _ours(proc: Any) -> bool:
+    """只认 Python 自己,不认替它套了一层的(``nohup python main.py`` 之类):停那一层,里面的听不见。"""
+    if getattr(sys, "frozen", False):
+        return lives_in(proc, ROOT)
+    parts = proc.cmdline()
+    python = bool(parts) and "python" in Path(parts[0]).name.lower()
+    return python and any(Path(part).name == "main.py" for part in parts) and lives_in(proc, ROOT)
+
+
+def whole(proc: Any) -> Any:
+    """这个进程属于这里的一套 Galaxy 的话,返回那一套最外面的进程;不是就是 ``None``。"""
+    import psutil
+
+    found = None
+    try:
+        while proc is not None and proc.pid != os.getpid() and _ours(proc):
+            found, proc = proc, proc.parent()
+    except (OSError, psutil.Error):
+        pass
+    return found
+
+
+def running() -> Any:
     """``.backend.pid`` 指的那个进程;没有、或那个号已经是别的程序了,就是 ``None``。"""
     import psutil
 
     try:
         proc = psutil.Process(int(PID_FILE.read_text(encoding="ascii")))
-        ours = any(Path(part).name == "main.py" for part in proc.cmdline()) or getattr(sys, "frozen", False)
-        if ours and proc.cwd() == str(ROOT) and proc.create_time() <= PID_FILE.stat().st_mtime + 1:
+        if _ours(proc) and proc.create_time() <= PID_FILE.stat().st_mtime + 1:
             return proc
     except (OSError, ValueError, psutil.Error):
         pass
@@ -145,7 +171,7 @@ def _running() -> Any:
 
 def _write_pid() -> None:
     try:
-        if _running() is not None:  # 已经有一套在跑:这一个会因为端口被占自己退出,别把那一套的记录盖了
+        if running() is not None:  # 已经有一套在跑:这一个会因为端口被占自己退出,别把那一套的记录盖了
             return
     except ImportError:
         pass
@@ -164,23 +190,36 @@ def _clear_pid() -> None:
 
 
 def stop(wait_s: float = 25.0) -> str:
-    """停掉正在跑的那一套(``main.py --stop``)。先好好说,到时间还在的才强制。返回一句人话。"""
-    import psutil
-
-    proc = _running()
+    """停掉正在跑的那一套(``main.py --stop``)。返回一句人话。"""
+    proc = running()
     if proc is None:
         PID_FILE.unlink(missing_ok=True)
         return ""
-    family = [proc, *proc.children(recursive=True)]
-    proc.terminate()  # Windows 上没有「好好说」:外面的没了,里面的自己会照正常停机收(_leave_with)
+    end(proc, wait_s)
+    return f"已停止(pid {proc.pid})"
+
+
+def end(proc: Any, wait_s: float = 25.0) -> None:
+    """停掉这个进程和它底下的。先好好说,到时间还在的才强制。"""
+    import psutil
+
+    try:
+        family = [proc, *proc.children(recursive=True)]
+        proc.terminate()  # Windows 上没有「好好说」:外面的没了,里面的自己会照正常停机收(_leave_with)
+    except psutil.Error:  # 已经没了(窗口跟着后端一起关的),或者没有权限动它
+        return
     _, alive = psutil.wait_procs(family, timeout=wait_s)
     for left in alive:
         try:
             left.kill()
         except psutil.Error:
             pass
-    PID_FILE.unlink(missing_ok=True)
-    return f"已停止(pid {proc.pid})"
+    psutil.wait_procs(alive, timeout=5)  # 真没了才算完:后面的人等着用那个端口
+    try:
+        if PID_FILE.read_text(encoding="ascii").strip() == str(proc.pid):
+            PID_FILE.unlink()
+    except OSError:
+        pass
 
 
-__all__ = ["crashed", "is_the_backend", "stop", "watch"]
+__all__ = ["crashed", "end", "is_the_backend", "lives_in", "running", "stop", "watch", "whole"]

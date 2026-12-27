@@ -18,8 +18,8 @@ import platform
 import time
 from typing import Any, Dict, List, Optional
 
-from core.device_onboarding import drivers as _drivers  # noqa: F401,E402 — 登记「用已知驱动」这条接入路径
 from core import lan_services
+from core.device_onboarding import drivers as _drivers  # noqa: F401,E402 — 登记「用已知驱动」这条接入路径
 from core.device_onboarding.join_paths import find_join_path, get_join_path, join_paths_for, list_join_paths
 from core.device_onboarding.models import (
     AUTOMATABLE,

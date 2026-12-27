@@ -16,8 +16,8 @@ Usage:
 """
 
 import logging
-import platform
 import os
+import platform
 import socket
 from typing import Any, Optional
 

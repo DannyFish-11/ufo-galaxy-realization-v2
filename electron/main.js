@@ -353,6 +353,19 @@ async function _waitForGateway(budgetMs) {
     return false;
 }
 
+// 拉起本窗口的那一套后端还在不在(launcher/keep_alive.py 把它的 pid 放在环境里)。
+// 窗口比网关先起来:这时端口还空着,自己再拉一套就成了两套抢同一个端口。
+function _backendIsComing() {
+    const pid = parseInt(process.env.GALAXY_BACKEND_PID || '', 10);
+    if (!(pid > 0)) return false;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (e) {
+        return e.code === 'EPERM';
+    }
+}
+
 async function ensureGatewayOnline(autoStart = true) {
     const alreadyHealthy = await _gatewayHealthy();
     if (alreadyHealthy) {
@@ -367,6 +380,16 @@ async function ensureGatewayOnline(autoStart = true) {
     backendStartPromise = (async () => {
         const nowHealthy = await _gatewayHealthy();
         if (nowHealthy) return { ok: true, reused: true };
+
+        const waitUntil = Date.now() + BACKEND_START_TIMEOUT_MS;
+        while (_backendIsComing()) {
+            if (await _gatewayHealthy()) return { ok: true, reused: true };
+            if (Date.now() > waitUntil) {
+                backendLastError = `后端还在启动,${GATEWAY_BASE} 暂时没有应答;看启动窗口里停在哪一步。`;
+                return { ok: false, error: backendLastError };
+            }
+            await new Promise((r) => setTimeout(r, BACKEND_POLL_INTERVAL_MS));
+        }
 
         // ── 端口已被占用 → 绝不再拉第二套后端 ──
         // 真机实证(所有者 Windows 日志):这里原本不做任何检查,单次 /health 探测
@@ -421,10 +444,8 @@ async function ensureGatewayOnline(autoStart = true) {
         } catch (e) {
             backendLastError = `拉起后端失败: ${e && e.message ? e.message : String(e)}`;
             return { ok: false, error: backendLastError };
-        } finally {
-            backendStartPromise = null;
         }
-    })();
+    })().finally(() => { backendStartPromise = null; }); // 每条路都要清:不清的话「重试」永远拿到上一次的失败
     return backendStartPromise;
 }
 
