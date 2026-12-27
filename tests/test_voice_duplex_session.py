@@ -430,7 +430,7 @@ class TestConnectFailureDegradesToTurnBased:
     async def test_open_duplex_session_returns_none_when_disabled(self, monkeypatch):
         from core.voice_duplex_session import open_duplex_session
 
-        monkeypatch.delenv("GALAXY_VOICE_DUPLEX", raising=False)
+        monkeypatch.setenv("GALAXY_VOICE_DUPLEX", "0")
         assert await open_duplex_session() is None
 
     @pytest.mark.asyncio
@@ -493,25 +493,26 @@ class TestEventQueueIsBounded:
 
 
 class TestVoiceLoopWiring:
-    """双工默认关闭。一个"默认关闭 + 没接线"的模块与"默认关闭 + 接好了线"的模块从外面
-    看一模一样 —— 都不生效。所以必须断言开关的两个方向都真的路由到了对应实现。
+    """关着的时候,"没接线"与"接好了线"从外面看一模一样 —— 都不生效。所以必须断言开关的
+    两个方向都真的路由到了对应实现。
     """
 
     @pytest.mark.asyncio
     async def test_switch_off_uses_the_turn_based_path(self, monkeypatch):
         from core.voice_loop import VoiceLoop
 
-        monkeypatch.delenv("GALAXY_VOICE_DUPLEX", raising=False)
+        monkeypatch.setenv("GALAXY_VOICE_DUPLEX", "0")
         loop = VoiceLoop(object(), speak_responses=False)
         assert await loop._try_start_duplex(object, object) is False
         assert loop._duplex is None
 
     @pytest.mark.asyncio
-    async def test_switch_on_but_no_key_falls_back(self, monkeypatch):
-        """开了开关却没配 key 时必须退回回合制,而不是把语音功能整体弄坏。"""
+    async def test_switch_on_but_nothing_to_use_falls_back(self, monkeypatch):
+        """开了开关,本机拼不起来、云端也没配时,必须退回回合制,而不是把语音功能整体弄坏。"""
         from core.voice_loop import VoiceLoop
 
         monkeypatch.setenv("GALAXY_VOICE_DUPLEX", "1")
+        monkeypatch.setattr("core.voice_local_talk.why_not", lambda: "缺件")
         monkeypatch.delenv("GALAXY_REALTIME_API_KEY", raising=False)
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         loop = VoiceLoop(object(), speak_responses=False)
