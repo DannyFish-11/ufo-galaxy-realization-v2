@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import os
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -73,7 +72,9 @@ def _answers(port: int) -> bool:
 
 
 def _wake_the_window() -> bool:
-    port = os.environ.get("GALAXY_IPC_PORT", "").strip() or "9231"
+    from core.lumiv_websocket_bridge import resolve_electron_ipc_port
+
+    port = resolve_electron_ipc_port()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(urllib.request.Request(f"http://127.0.0.1:{port}/ipc/wake", method="POST"), timeout=3) as resp:
