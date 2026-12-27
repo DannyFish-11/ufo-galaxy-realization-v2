@@ -763,16 +763,16 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                 except Exception as _vq_err:
                     logger.error("voice_query routing failed: %s", _vq_err)
                     result = {"success": False, "error": "voice query routing failed"}
-            response = _command_result(aip_msg, result)
-            await _send(response)
+            await _send(_command_result(aip_msg, result))
+            return
+        elif command_text == "conversation_recent":
+            from core.conversation_mainline import recent_lines  # 设备屏幕上的对话就是那一份上下文
+
+            await _send(_command_result(aip_msg, {"success": True, "lines": recent_lines()}))
             return
         elif command_text == "phase_report":
-            # 已退役：三态是电脑这具身体的表达，不是手表要上报、也不是网关要登记的东西
-            # （见 core/presence_line.py）。老版本手表可能还在发，如实回一个"已忽略"，
-            # 不记账、不当设备命令路由（那样会进 send_gateway_command 当成设备动作失败）。
-            result = {"success": True, "ignored": "phase_report is retired"}
-            response = _command_result(aip_msg, result)
-            await _send(response)
+            # 已退役(三态是电脑自己的表达,见 core/presence_line.py)。老手表可能还在发:回「已忽略」,不当设备命令路由。
+            await _send(_command_result(aip_msg, {"success": True, "ignored": "phase_report is retired"}))
             return
         elif command_text == "interruptibility":
             # 旧版手表单独发的可打扰性帧 {score, band, reasons, confidence, device, timestamp};

@@ -43,6 +43,10 @@ from typing import Any
 
 logger = logging.getLogger("Galaxy.ConversationMainline")
 
+#: 一扇窗口一次最多取主线上最近几句、每句最多多长。小屏幕翻不了更多,整段代码也没法在表上看。
+RECENT_LINES = 30
+RECENT_LINE_CHARS = 2000
+
 #: 对话的属主。这是一个人的智能体：没有明说是哪个用户的，都是他，不论话是从哪台设备说的。
 #:
 #: 属主决定落在哪套记忆里（``core/memory_thread.py`` 的「按人划根」）。原来按设备另记
@@ -134,3 +138,28 @@ def mainline_session_id(*, create: bool = False) -> str:
     except Exception as exc:  # noqa: BLE001 — 找不到主线不该拖垮说话
         logger.debug("对话主线解析失败(调用方退回原行为): %s", exc)
         return ""
+
+
+def recent_lines(limit: int = RECENT_LINES) -> list:
+    """主线上最近几句人和智能体说的话,给屏幕上画对话的窗口用(手表的会话页)。旧的在前。
+
+    ``id`` 对同一句话永远不变(第几条是从会话开头数的,历史截短过也不变),窗口靠它去重;边说边核改过的
+    句子还是同一个 ``id``,换成改过的文字。``device_id`` 是在哪台设备上说的,空 = 电脑。
+    """
+    from core.session_manager import get_session_manager
+
+    session = get_session_manager().get_session(mainline_session_id())
+    if session is None:
+        return []
+    spoken = [
+        {
+            "id": f"{session.id}:{number}",
+            "role": m.role,
+            "text": m.content if len(m.content) <= RECENT_LINE_CHARS else m.content[: RECENT_LINE_CHARS - 1] + "…",
+            "ts_ms": int(m.timestamp * 1000),
+            "device_id": m.device_id or "",
+        }
+        for number, m in enumerate(session.history, start=session.trimmed)
+        if m.role in ("user", "assistant") and isinstance(m.content, str) and m.content.strip()
+    ]
+    return spoken[-max(1, min(int(limit), RECENT_LINES)) :]

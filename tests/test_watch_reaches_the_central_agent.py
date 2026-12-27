@@ -452,6 +452,41 @@ def test_a_command_that_fails_inside_is_answered_not_swallowed(gateway, watch_id
     assert r.get("correlation_id") == "cmd_5"
 
 
+def test_the_watch_can_read_the_same_conversation_as_the_computer(gateway, watch_id):
+    """电脑上说过的话,手表的会话页也翻得到;每句的 id 不变,手表靠它去重。工具、系统消息不给人看。"""
+    from core.conversation_mainline import mainline_session_id
+    from core.session_manager import get_session_manager
+
+    async def talk():
+        sid, sm = mainline_session_id(create=True), get_session_manager()
+        await sm.add_message(sid, "system", "内部提示")
+        await sm.add_message(sid, "user", "把周报改成表格")
+        await sm.add_message(sid, "assistant", "好" * 3000)
+
+    gateway.portal.call(talk)
+    with _connect(gateway, watch_id) as ws:
+        _register(ws, watch_id)
+        rounds = []
+        for n in (7, 8):
+            ws.send_json(_watch_command_frame(watch_id, "conversation_recent", {}, f"recent_{n}", n))
+            r = _recv(ws)
+            assert r.get("correlation_id") == f"recent_{n}", r
+            rounds.append(r["data"]["lines"][-2:])
+    asked, answered = rounds[0]
+    assert (asked["role"], asked["text"]) == ("user", "把周报改成表格")
+    assert answered["role"] == "assistant" and len(answered["text"]) == 2000 and answered["text"].endswith("…")
+    assert asked["ts_ms"] > 1_600_000_000_000
+    assert rounds[0] == rounds[1]
+
+
+def test_a_stranger_cannot_read_the_conversation(gateway, watch_id):
+    with _connect(gateway, watch_id) as ws:
+        ws.send_json(_watch_command_frame(watch_id, "conversation_recent", {}, "recent_9", 9))
+        r = _recv(ws)
+    assert r["data"].get("error") == "unauthenticated"
+    assert "lines" not in r["data"]
+
+
 # ---------------------------------------------------------------------------
 # 五、通话:信令到达通话路由,不是通用 ack
 # ---------------------------------------------------------------------------
