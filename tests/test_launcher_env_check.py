@@ -242,6 +242,7 @@ def test_npm_probe_invokes_absolute_path_not_bare_name(monkeypatch):
 
 def test_ollama_probe_separates_installed_from_running(monkeypatch):
     """ ""「装了但没起来」和「没装」是完全不同的处境，不能都报成「未安装」。"""
+    monkeypatch.setattr(env_check, "_probe_ollama_over_http", lambda: None)  # 考的是命令行那条路,本机真开着也不算
     monkeypatch.setattr(env_check.shutil, "which", lambda n: "/usr/bin/ollama")
 
     class _R:
@@ -254,6 +255,7 @@ def test_ollama_probe_separates_installed_from_running(monkeypatch):
 
 
 def test_ollama_probe_parses_model_list_and_skips_header(monkeypatch):
+    monkeypatch.setattr(env_check, "_probe_ollama_over_http", lambda: None)
     monkeypatch.setattr(env_check.shutil, "which", lambda n: "/usr/bin/ollama")
 
     class _R:

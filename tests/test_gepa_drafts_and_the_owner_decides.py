@@ -339,5 +339,6 @@ def test_the_exam_really_sits_in_its_own_process(live, tmp_path, monkeypatch, mo
     assert list(home.iterdir()) == [] and list(data.iterdir()) == []
 
     model.down = True
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # 跑测试的机器上开着的本机模型别来替考
     with pytest.raises(prompt_exam.ExamUnavailable, match="没调通"):  # 模型断了是没考成,不是答错
         prompt_exam.sit(REPO, genomes, [HARD[0]], providers=tmp_path / "none.json")

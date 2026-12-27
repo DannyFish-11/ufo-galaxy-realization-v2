@@ -64,6 +64,9 @@ def test_secret_saved_only_in_secrets_env_is_counted(monkeypatch, tmp_path, caps
 
 
 def test_placeholder_only_reports_zero_configured(monkeypatch, tmp_path, capsys):
+    import launcher.env_check as env_check
+
+    monkeypatch.setattr(env_check, "_probe_ollama", lambda: (False, False, []))  # 有本机模型时那一行是正常态
     status = _run(
         monkeypatch,
         tmp_path,
