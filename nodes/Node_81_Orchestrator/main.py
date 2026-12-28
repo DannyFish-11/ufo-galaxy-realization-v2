@@ -18,7 +18,7 @@ ConstellationRuntime 不可用时才回退到本地工作流引擎。
 
 集成：
 - 与 Node 79 (Local LLM) 配合实现智能任务分解
-- 与 Node 80 (Memory System) 配合实现工作流记忆
+- 做完的工作流记进知识库(core.rag_memory)
 - 与所有节点协调执行任务
 """
 
@@ -89,9 +89,7 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 NODE_SERVICES = {
     "00": f"http://localhost:{get_node_port('Node_00_StateMachine')}",  # StateMachine
     "01": f"http://localhost:{get_node_port('Node_01_OneAPI')}",  # OneAPI
-    "02": f"http://localhost:{get_node_port('Node_02_Tasker')}",  # Tasker
     "79": f"http://localhost:{get_node_port('Node_79_LocalLLM')}",  # LocalLLM
-    "80": f"http://localhost:{get_node_port('Node_80_MemorySystem')}",  # MemorySystem
     "22": f"http://localhost:{get_node_port('Node_22_BraveSearch')}",  # BraveSearch
     "24": f"http://localhost:{get_node_port('Node_24_Weather')}",  # Weather
     "06": f"http://localhost:{get_node_port('Node_06_Filesystem')}",  # Filesystem
@@ -435,19 +433,14 @@ class OrchestratorService:
             # 保存到记忆系统
             if request.save_to_memory:
                 try:
-                    await self.http_client.post(
-                        f"{NODE_SERVICES['80']}/memory",
-                        json={
-                            "content": f"Workflow: {request.description}",
-                            "memory_type": "long_term",
-                            "tags": ["workflow", workflow_id],
-                            "metadata": {
-                                "workflow_id": workflow_id,
-                                "duration": duration,
-                                "task_count": len(request.tasks)
-                            },
-                            "user_id": request.user_id
-                        }
+                    from core.rag_memory import get_rag_memory
+
+                    await asyncio.to_thread(
+                        get_rag_memory().ingest_knowledge,
+                        f"Workflow: {request.description}({len(request.tasks)} 步,{duration:.1f} 秒)",
+                        source=workflow_id,
+                        source_type="experience",
+                        tags=["workflow", workflow_id],
                     )
                 except Exception as e:
                     logger.warning(f"Failed to save workflow to memory: {e}")

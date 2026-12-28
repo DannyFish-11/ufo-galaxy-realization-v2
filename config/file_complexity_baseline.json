@@ -2,7 +2,7 @@
   "_comment": "File-size baseline for scripts/check_file_complexity.py. 每个条目 = 该文件被允许的最大行数(即记录时的实际行数)。超过就在 --strict 下失败。用 --update-baseline 重新生成;重新生成的 diff 会明确显示哪些文件涨了,请在评审时确认那是有意的。",
   "files": {
     "core/agent/execution_planner.py": 1188,
-    "core/agent_factory.py": 1634,
+    "core/agent_factory.py": 1621,
     "core/agent_team.py": 1441,
     "core/android_delegated_runtime_lifecycle_coordinator.py": 1158,
     "core/android_device_state_store.py": 1653,
@@ -55,16 +55,16 @@
     "core/node_cognition_activation.py": 1192,
     "core/nodes/node_fabric_registry.py": 1093,
     "core/offline_replay_ordering_contract.py": 1037,
-    "core/openclawd.py": 9741,
+    "core/openclawd.py": 9738,
     "core/operational_slo_metrics.py": 1127,
     "core/operator_surface.py": 2166,
-    "core/orchestration_authority/legacy_paths.py": 1558,
+    "core/orchestration_authority/legacy_paths.py": 1543,
     "core/phase_contract.py": 1274,
     "core/policy/alignment_surface.py": 1302,
     "core/pr4_operator_action_governance.py": 1690,
     "core/replay_foundation.py": 1094,
     "core/routes/chat.py": 1128,
-    "core/routes/config_schema_registry.py": 2629,
+    "core/routes/config_schema_registry.py": 2617,
     "core/routes/operator.py": 1825,
     "core/runtime/__init__.py": 1660,
     "core/runtime/source_dispatch_orchestrator.py": 4384,
@@ -98,7 +98,6 @@
     "launcher/services.py": 2519,
     "main.py": 1991,
     "nodes/Node_112_SelfHealing/main.py": 1207,
-    "nodes/Node_58_ModelRouter/main.py": 1117,
-    "nodes/Node_80_MemorySystem/main.py": 1049
+    "nodes/Node_58_ModelRouter/main.py": 1116
   }
 }

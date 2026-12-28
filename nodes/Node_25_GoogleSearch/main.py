@@ -14,12 +14,7 @@ import uvicorn
 import httpx
 from fastapi import FastAPI, HTTPException
 
-try:
-    from googlesearch import search as google_search
-    _GOOGLESEARCH_AVAILABLE = True
-except ImportError:
-    google_search = None  # type: ignore
-    _GOOGLESEARCH_AVAILABLE = False
+from core.web_search import SearchFailed, search as web_search
 
 
 def _node_log_file(name: str) -> str:
@@ -68,7 +63,7 @@ class NodeStatus(Enum):
 class SearchType(Enum):
     """定义支持的搜索类型"""
     WEB = "web"
-    IMAGE = "image" # 注意：googlesearch库本身不直接支持图片搜索，这里为API结构完整性
+    IMAGE = "image"
 
 # --- 数据类定义 ---
 
@@ -76,10 +71,6 @@ class SearchType(Enum):
 class SearchConfig:
     """存储搜索相关的配置"""
     num_results: int = 10
-    lang: str = "en"
-    stop: int = 10
-    pause: float = 2.0
-    user_agent: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
 
 @dataclass
 class APIConfig:
@@ -150,12 +141,14 @@ class GoogleSearchNode:
         }
 
     async def perform_search(self, query: str, num_results: Optional[int] = None) -> Dict[str, Any]:
-        """执行 Google 网页搜索。优先使用 Custom Search API，否则回退至 googlesearch-python 库。"""
+        """执行 Google 网页搜索。配了 Google 密钥走 Custom Search API，没配走共用的免密钥搜索。"""
         self.logger.info(f"收到网页搜索请求: 查询='{query}'")
         try:
             results = await self._perform_search_impl(query, num_results, search_type="web")
             self.logger.info(f"为查询 '{query}' 成功获取 {len(results)} 条结果")
             return {"query": query, "search_type": "web", "results": results}
+        except SearchFailed as e:  # 搜不到不等于节点坏了
+            raise HTTPException(status_code=502, detail=str(e))
         except Exception as e:
             logger.debug("Fallback triggered: %s", e)
             self.logger.error(f"执行搜索时发生严重错误: {e}", exc_info=True)
@@ -163,18 +156,13 @@ class GoogleSearchNode:
             raise HTTPException(status_code=500, detail=f"搜索服务内部错误: {e}")
 
     async def perform_image_search(self, query: str, num_results: Optional[int] = None) -> Dict[str, Any]:
-        """执行 Google 图片搜索（需要 GOOGLE_API_KEY 和 GOOGLE_CSE_ID）。"""
+        """执行图片搜索。"""
         self.logger.info(f"收到图片搜索请求: 查询='{query}'")
-        api_key = os.getenv("GOOGLE_API_KEY", "")
-        cse_id = os.getenv("GOOGLE_CSE_ID", "")
-        if not api_key or not cse_id:
-            raise HTTPException(
-                status_code=503,
-                detail="图片搜索需要 GOOGLE_API_KEY 和 GOOGLE_CSE_ID 环境变量",
-            )
         try:
             results = await self._perform_search_impl(query, num_results, search_type="image")
             return {"query": query, "search_type": "image", "results": results}
+        except SearchFailed as e:
+            raise HTTPException(status_code=502, detail=str(e))
         except HTTPException:
             raise
         except Exception as e:
@@ -183,8 +171,8 @@ class GoogleSearchNode:
             self.status = NodeStatus.ERROR
             raise HTTPException(status_code=500, detail=f"图片搜索服务内部错误: {e}")
 
-    async def _perform_search_impl(self, query: str, num_results: Optional[int], search_type: str = "web") -> List[str]:
-        """统一搜索实现：优先 Custom Search API，回退 googlesearch-python（仅限网页）。"""
+    async def _perform_search_impl(self, query: str, num_results: Optional[int], search_type: str = "web") -> List[Dict[str, str]]:
+        """配了 Google 密钥走 Custom Search API；没配走 core/web_search.py（不用密钥）。"""
         cfg = self.config.search_config
         effective_num = num_results if num_results is not None else cfg.num_results
         api_key = os.getenv("GOOGLE_API_KEY", "")
@@ -193,16 +181,12 @@ class GoogleSearchNode:
         if api_key and cse_id:
             return await self._perform_custom_search(query, effective_num, api_key, cse_id, search_type)
 
-        if search_type == "image":
-            raise HTTPException(
-                status_code=503,
-                detail="图片搜索需要 GOOGLE_API_KEY 和 GOOGLE_CSE_ID 环境变量",
-            )
-        return await self._perform_web_search(query, effective_num)
+        kind = "images" if search_type == "image" else "web"
+        return await asyncio.to_thread(web_search, query, effective_num, kind)
 
     async def _perform_custom_search(
         self, query: str, num_results: int, api_key: str, cse_id: str, search_type: str
-    ) -> List[str]:
+    ) -> List[Dict[str, str]]:
         """使用 Google Custom Search JSON API 执行搜索。"""
         self.logger.info(f"使用 Custom Search API 执行 {search_type} 搜索，结果数: {num_results}")
         params: Dict[str, Any] = {
@@ -222,43 +206,10 @@ class GoogleSearchNode:
             resp.raise_for_status()
             data = resp.json()
 
-        items = data.get("items", [])
-        if search_type == "image":
-            return [item.get("link", "") for item in items]
-        return [item.get("link", "") for item in items]
-
-    async def _perform_web_search(self, query: str, num_results: int) -> List[str]:
-        """使用 googlesearch-python 库执行网页搜索（同步库，通过 run_in_executor 包装）。"""
-        if not _GOOGLESEARCH_AVAILABLE:
-            raise HTTPException(
-                status_code=503,
-                detail="googlesearch-python 库不可用，且未配置 GOOGLE_API_KEY/GOOGLE_CSE_ID",
-            )
-        loop = asyncio.get_running_loop()
-        cfg = self.config.search_config
-        self.logger.info(f"使用 googlesearch-python 搜索，目标结果数: {num_results}")
-        try:
-            search_results = await loop.run_in_executor(
-                None,
-                lambda: list(google_search(
-                    query=query,
-                    num=num_results,
-                    stop=num_results,
-                    pause=cfg.pause,
-                    lang=cfg.lang,
-                    user_agent=cfg.user_agent,
-                )),
-            )
-            return search_results
-        except Exception as e:
-            logger.debug("Fallback triggered: %s", e)
-            self.logger.error(f"googlesearch库调用失败: {e}", exc_info=True)
-            if "HTTP Error 429" in str(e):
-                self.logger.warning("收到HTTP 429，可能需要增加 pause 时间或更换 IP")
-                self.status = NodeStatus.DEGRADED
-            else:
-                self.status = NodeStatus.ERROR
-            raise
+        return [
+            {"title": it.get("title", ""), "url": it.get("link", ""), "description": it.get("snippet", "")}
+            for it in data.get("items", [])
+        ]
 
     def run(self):
         """启动节点服务，运行FastAPI应用"""
@@ -284,8 +235,6 @@ def load_config_from_env() -> NodeConfig:
     logging.info("从环境变量加载配置...")
     search_cfg = SearchConfig(
         num_results=int(os.getenv("SEARCH_NUM_RESULTS", 10)),
-        lang=os.getenv("SEARCH_LANG", "en"),
-        pause=float(os.getenv("SEARCH_PAUSE", 2.0))
     )
     api_cfg = APIConfig(
         host=os.getenv("API_HOST", "0.0.0.0"),
@@ -305,8 +254,8 @@ def actions() -> Dict[str, Any]:
 
     query = [param("query", required=True), param("num_results", "int", note="条数")]
     return {
-        "search": {"summary": "Google 网页搜索(要 GOOGLE_API_KEY + GOOGLE_CSE_ID)", "params": query},
-        "image_search": {"summary": "Google 图片搜索", "params": query},
+        "search": {"summary": "网页搜索(配了 GOOGLE_API_KEY + GOOGLE_CSE_ID 用 Google,没配也能搜)", "params": query},
+        "image_search": {"summary": "图片搜索", "params": query},
     }
 
 
@@ -365,21 +314,6 @@ if __name__ == "__main__":
     except ImportError as e:
         logging.critical(f"缺少必要的依赖: {e}。请运行 'pip install fastapi uvicorn' 安装。")
         exit(1)
-
-    # googlesearch-python **不是**硬依赖，之前把它也算进上面那个 try 是错的：
-    #
-    # 1. 与本模块自己的设计矛盾。文件顶部早就有 _GOOGLESEARCH_AVAILABLE 守卫，
-    #    搜索实现也明写「优先 Custom Search API，回退 googlesearch-python」——
-    #    也就是说配了 GOOGLE_API_KEY / GOOGLE_CSE_ID 的用户压根不需要这个库。
-    #    却在入口处一句 exit(1) 把这条完全可用的路径也堵死了。
-    # 2. 实测里它是 125 个节点中唯一因为缺一个 **可选** pip 包而起不来的。
-    #    起不来就什么都问不出来；起得来至少 /health 能说清楚缺的是什么。
-    if not _GOOGLESEARCH_AVAILABLE:
-        logging.warning(
-            "googlesearch-python 未安装：免 API Key 的网页搜索回退路径不可用"
-            "（配置 GOOGLE_API_KEY + GOOGLE_CSE_ID 走 Custom Search API 不受影响；"
-            "要启用回退请 pip install googlesearch-python）。"
-        )
 
     logging.info("==================================================")
     logging.info("            Galaxy - Google Search Node      ")

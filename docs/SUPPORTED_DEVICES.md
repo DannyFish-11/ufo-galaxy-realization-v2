@@ -15,7 +15,6 @@
 | **Git** | Node_07_Git | 代码版本控制 | 直接调用 |
 | **SQLite** | Node_13_SQLite | 本地数据库 | 直接调用 |
 | **沙箱执行** | Node_09_Sandbox | 安全代码执行（256MB/30s限制） | 直接调用 |
-| **记忆系统** | Node_100_MemorySystem | 持久记忆存储 | 直接调用 |
 | **知识库** | Node_72_KnowledgeBase | 知识检索 | 直接调用 |
 | **代码引擎** | Node_101_CodeEngine | 代码生成与执行 | 直接调用 |
 
@@ -84,8 +83,6 @@
 | Node_12_Postgres | PostgreSQL 远程数据库 | ⭐⭐ |
 | Node_20_Qdrant | 向量数据库 | ⭐⭐ |
 | Node_72_KnowledgeBase | 知识库 | ⭐ |
-| Node_80_KnowledgeBase | 混合知识库（向量+图） | ⭐ |
-| Node_100_MemorySystem | 持久记忆系统 | ⭐ |
 
 ### 搜索引擎
 
@@ -116,7 +113,6 @@
 | Node_47_Audio | 音频处理 | ⭐ |
 | Node_86_VideoProcessor | 视频处理 | ⭐ |
 | Node_87_ImageAnalysis | 图像分析 | ⭐ |
-| Node_90_MultimodalVision | 多模态视觉 | ⭐ |
 | Node_125_MediaGen | 媒体生成 | ⭐ |
 
 ### 物理设备

@@ -74,6 +74,7 @@ _AGENT_READS = (
     "knowledge__read",
     "knowledge__list",
     "context__*",
+    "web__*",
     "resource__*",
     "academic__search",
     "academic__recall",

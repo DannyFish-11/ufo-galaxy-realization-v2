@@ -38,7 +38,7 @@
 │ 元层 (RSI)  core/meta/  采集 → 提案 → 验证 → 裁决 → 生效/回滚；GALAXY_META_RSI 默认 off             │
 └───────────────────────────────────────────────────────────────────────────────────────────────────┘
         │                              │                                 │
-   节点 nodes/（124 个，按需启动）   本地模型 Ollama（A/B/C/D 档）      云端模型（DeepSeek / OpenAI / Anthropic / … 按 Key 启用）
+   节点 nodes/（110 个，按需启动）   本地模型 Ollama（A/B/C/D 档）      云端模型（DeepSeek / OpenAI / Anthropic / … 按 Key 启用）
 ```
 
 统一主体：桌面在场运行时（DesktopPresenceRuntime）是唯一主体核心，Electron / Tauri 覆盖层和面板只是它的
@@ -54,7 +54,7 @@
 | 部分 | Python 文件 | 行数 | 说明 |
 |---|---:|---:|---|
 | `core/` | 978 | ~46 万 | 主体 |
-| `nodes/` | 410 | ~7.4 万 | 124 个节点（118 个能调，另 6 个是占位或旧编排节点） |
+| `nodes/` | 361 | ~6.3 万 | 110 个节点（105 个能调，另 5 个是占位或旧编排节点） |
 | `galaxy_gateway/` | 95 | ~3.5 万 | 设备网关 |
 | `contracts/` · `launcher/` | 55 | ~3.8 万 | 跨运行时契约 · 启动编排 |
 | `tests/` | 1,350+ | ~58 万 | 全量约 4 万个测试 |
@@ -174,12 +174,12 @@ OpenClawd 的 PolicyGate 另有应用启动白名单与命令注入检测。
 循环自己另考一场新旧对比，过了也要主人批准才生效。打开开关后对智能体说「去练一练」就在后台跑一轮，练完弹卡请你批准（`core/self_practice.py`）；你不说它不跑。提案者自报的成败只记为 claimed，不算数；算子不得改验证器。总闸 `GALAXY_META_RSI=off|shadow|on`，**默认 off**，
 面板「全部设置 → 自我改进」里就这一个开关。CLI：`python scripts/meta_rsi.py`。
 
-### 10. 节点（124 个，按需启动）
+### 10. 节点（110 个，按需启动）
 
 节点定义在 `node_dependencies.json`，启动档位由 `core/node_activation_policy.py` 判定：
-13 个常开（核心组：StateMachine、OneAPI、Tasker、SecretVault、Router、Auth、Filesystem、Git、Fetch、
-Sandbox、SmartOrchestrator、ContextManager、SelfHealing），102 个首次用到时才起（lazy），
-2 个设备接入时起（on_demand），2 个共享，6 个不启动。分组：extended 55 · development 31 · academic 23 · core 13 · tools 2 · enhancement 1。
+10 个常开（核心组：StateMachine、OneAPI、SecretVault、Auth、Filesystem、Git、Fetch、
+Sandbox、SmartOrchestrator、SelfHealing），90 个首次用到时才起（lazy），
+2 个设备接入时起（on_demand），2 个共享，6 个不启动。分组：extended 51 · development 28 · academic 18 · core 10 · tools 2 · enhancement 1。
 完整清单见 `nodes/`，`python main.py nodes status` 查看运行情况。
 
 ### 9. 自己运行

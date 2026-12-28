@@ -805,20 +805,6 @@ if __name__ == '__main__':
         if _repo_root not in _sys.path:
             _sys.path.insert(0, _repo_root)
 
-        # Register in NodeFactory so the new node is indexed
-        try:
-            from nodes.Node_118_NodeFactory.main import get_node_factory
-            factory = get_node_factory()
-            factory.register_node(node_name, {
-                "template": "auto_generated",
-                "config": config,
-                "code": code,
-                "created_at": config["created_at"]
-            })
-            logger.info(f"节点已注册到 NodeFactory: {node_name}")
-        except Exception as e:
-            logger.warning(f"NodeFactory 注册失败 (非致命): {e}")
-
         # Register capability so the new node is discoverable.
         # CANONICAL PATH: write directly to CapabilityRegistry (visible via
         # CapabilityResolver, consumed by OpenClawd).

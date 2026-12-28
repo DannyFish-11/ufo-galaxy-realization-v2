@@ -57,10 +57,8 @@ BUILTIN_GROUPS: Dict[str, Tuple[str, Tuple[str, ...]]] = {
     "internal_endpoints": (
         "内部服务的地址与端口：启动器自己分配、本机回环；只有拆机部署才改，那是运维",
         (
-            "NODE_92_URL",
             "NODE_45_URL",
             "NODE_33_URL",
-            "NODE_71_URL",
             "NODE_71_HOST",
             "NODE_95_URL",
             "NODE_97_URL",

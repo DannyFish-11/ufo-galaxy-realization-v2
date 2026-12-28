@@ -45,7 +45,6 @@ tests/
 │   ├── test_gateway_v3.py          [manual] Gateway v3 end-to-end script
 │   ├── test_nlu_v2.py              [manual] NLU v2 evaluation script
 │   ├── test_node95_webrtc.py       [manual] Node_95 WebRTC live test
-│   ├── test_node108_metacognition.py  [skip]  Node_108 unit tests
 │   ├── test_bridge.py              [manual] Bridge compatibility test
 │   └── runtime/            ← runtime integration scenarios
 │

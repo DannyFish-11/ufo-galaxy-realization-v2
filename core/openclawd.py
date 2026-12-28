@@ -110,7 +110,7 @@ from core.device_onboarding.agent_tools import devices_tools_for_agent, dispatch
 # 下列带 F401 的名字是 PR-7 编排拆解后的兼容再导出面:测试与下游
 # 历史上从 core.openclawd 导入这些名字,必须保留。
 from core.interaction.agent_message import ASK_HUMAN_NOTIFY_TOOL, dispatch_notify_tool  # noqa: E402
-from core.knowledge_tools import KNOWLEDGE_TOOLS  # noqa: E402
+from core.knowledge_tools import KNOWLEDGE_TOOLS, dispatch_knowledge_tool  # noqa: E402
 from core.memory.tools import MEMORY_TOOLS  # noqa: E402
 from core.node_tools import dispatch_nodes_tool, nodes_tools_for_agent  # noqa: E402
 from core.orchestration.lifecycle import _LOCAL_DEVICE_PREFIXES  # noqa: F401,E402  re-export
@@ -129,6 +129,7 @@ from core.self_practice import PRACTICE_TOOLS, dispatch_practice_tool  # noqa: E
 from core.smart_home_tools import HOME_BUILTIN_TOOLS, dispatch_home_tool, home_tools_enabled  # noqa: E402
 from core.team_tool import TEAM_TOOLS, dispatch_team_tool  # noqa: E402
 from core.tuning import dispatch_tuning_tool, tuning_tools_for_agent  # noqa: E402
+from core.web_search import WEB_TOOLS, dispatch_web_tool  # noqa: E402
 
 # 当能力总线和直接加载路径均无法提供 Skill 参数 schema 时使用的默认值
 _DEFAULT_SKILL_SCHEMA: Dict = {
@@ -533,8 +534,8 @@ _RESOURCE_BUILTIN_TOOLS: List[Dict] = [
 ]
 
 
-# 记忆三件(查 / 记 / 忘)在 core/memory/tools.py,知识库四件(存 / 看 / 删 / 取原文)在 core/knowledge_tools.py
-_MEMORY_BUILTIN_TOOLS: List[Dict] = [*MEMORY_TOOLS, *KNOWLEDGE_TOOLS]
+# 记忆三件(查 / 记 / 忘)、知识库四件(存 / 看 / 删 / 取原文)、上网两件(搜 / 读)
+_MEMORY_BUILTIN_TOOLS: List[Dict] = [*MEMORY_TOOLS, *KNOWLEDGE_TOOLS, *WEB_TOOLS]
 
 # 上下文自主管理工具(ACM: Agentic Context Management)。
 #
@@ -7119,6 +7120,7 @@ class OpenClawd:
         _INLINE_ONLY_PREFIXES = (
             "memory__",
             "knowledge__",
+            "web__",
             "academic__",
             "engineer__",
             "resource__",
@@ -7344,10 +7346,11 @@ class OpenClawd:
                 action = tool_name[len("memory__") :]
                 return await self._dispatch_memory_tool(action, arguments)
 
-            elif tool_name.startswith("knowledge__"):
-                # 知识库: knowledge__add / list / forget / read
-                action = tool_name[len("knowledge__") :]
-                return await self._dispatch_knowledge_tool(action, arguments)
+            elif tool_name.startswith("knowledge__"):  # add / list / forget / read
+                return await dispatch_knowledge_tool(tool_name[len("knowledge__") :], arguments)
+
+            elif tool_name.startswith("web__"):  # search / read
+                return await dispatch_web_tool(tool_name[len("web__") :], arguments)
 
             elif tool_name.startswith("academic__"):
                 # Academic system resource tools: academic__search, academic__ingest, academic__recall
@@ -7422,12 +7425,6 @@ class OpenClawd:
     # ========================================================================
     # Academic System Resource Tools — academic__search / __ingest / __recall
     # ========================================================================
-
-    async def _dispatch_knowledge_tool(self, action: str, arguments: dict) -> dict:
-        """知识库工具:存 / 看 / 删 / 取原文(core/knowledge_tools.py)。"""
-        from core.knowledge_tools import dispatch_knowledge_tool
-
-        return await dispatch_knowledge_tool(action, arguments)
 
     async def _dispatch_memory_tool(self, action: str, arguments: dict) -> dict:
         """记忆工具:查 / 记 / 忘(core/memory/tools.py)。"""

@@ -1210,19 +1210,6 @@ class AgentFactory:
                 "sufficient": bool(verdict.get("sufficient", True)),
                 "critique": str(verdict.get("critique", "")).strip(),
             }
-
-            # 最佳努力记录到元认知引擎（让反思轨迹真正在线、可观测）
-            try:
-                from core.metacognition_engine import ThoughtType, get_metacognition_engine
-
-                get_metacognition_engine().track_thought(
-                    ThoughtType.REFLECTION,
-                    result["critique"] or "result judged sufficient",
-                    context={"sufficient": result["sufficient"], "tools": len(tool_records)},
-                )
-            except Exception as _mc_err:
-                logger.debug("metacognition record skipped: %s", _mc_err)
-
             return result
         except Exception as exc:
             logger.debug("reflection skipped (non-fatal): %s", exc)

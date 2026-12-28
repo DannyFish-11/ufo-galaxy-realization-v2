@@ -12,7 +12,7 @@
     "infra-adapter": "基础设施适配",
     "data": "数据"
   },
-  "count": 124,
+  "count": 110,
   "nodes": [
     {
       "num": 0,
@@ -35,28 +35,12 @@
       }
     },
     {
-      "num": 2,
-      "name": "Tasker",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "任务调度/分发引擎"
-    },
-    {
       "num": 3,
       "name": "SecretVault",
       "type": "core-runtime",
       "type_label": "核心运行时",
       "runnable": true,
       "purpose": "密钥/凭据保险库"
-    },
-    {
-      "num": 4,
-      "name": "Router",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "全局请求路由"
     },
     {
       "num": 5,
@@ -539,18 +523,6 @@
       "purpose": "OctoPrint 3D 打印机控制"
     },
     {
-      "num": 50,
-      "name": "Transformer",
-      "type": "ai-cognition",
-      "type_label": "AI 认知",
-      "runnable": true,
-      "purpose": "Transformer 推理引擎",
-      "connector": {
-        "kind": "llm",
-        "service": null
-      }
-    },
-    {
       "num": 51,
       "name": "QuantumDispatcher",
       "type": "ai-cognition",
@@ -687,14 +659,6 @@
       "purpose": "配置管理器"
     },
     {
-      "num": 67,
-      "name": "HealthMonitor",
-      "type": "observability-ops",
-      "type_label": "可观测/运维",
-      "runnable": true,
-      "purpose": "健康监控"
-    },
-    {
       "num": 68,
       "name": "Security",
       "type": "observability-ops",
@@ -808,14 +772,6 @@
       "purpose": "本地 LLM 服务"
     },
     {
-      "num": 80,
-      "name": "MemorySystem",
-      "type": "memory-knowledge",
-      "type_label": "记忆知识",
-      "runnable": true,
-      "purpose": "记忆系统"
-    },
-    {
       "num": 81,
       "name": "Orchestrator",
       "type": "core-runtime",
@@ -904,42 +860,6 @@
       "purpose": "API 网关"
     },
     {
-      "num": 90,
-      "name": "MultimodalVision",
-      "type": "media",
-      "type_label": "媒体",
-      "runnable": true,
-      "purpose": "多模态视觉"
-    },
-    {
-      "num": 91,
-      "name": "MultimodalAgent",
-      "type": "ai-cognition",
-      "type_label": "AI 认知",
-      "runnable": true,
-      "purpose": "多模态 agent"
-    },
-    {
-      "num": 92,
-      "name": "AutoControl",
-      "type": "device-automation",
-      "type_label": "设备自动化",
-      "runnable": true,
-      "purpose": "Windows+Android 统一控制接口",
-      "permissions": {
-        "actions": [
-          "click",
-          "health",
-          "help",
-          "hotkey",
-          "input",
-          "press_key",
-          "scroll",
-          "status"
-        ]
-      }
-    },
-    {
       "num": 93,
       "name": "VideoProcessor",
       "type": "media",
@@ -1010,18 +930,6 @@
       "type_label": "记忆知识",
       "runnable": true,
       "purpose": "嵌入向量服务",
-      "connector": {
-        "kind": "llm",
-        "service": null
-      }
-    },
-    {
-      "num": 100,
-      "name": "MemorySystemV2",
-      "type": "memory-knowledge",
-      "type_label": "记忆知识",
-      "runnable": true,
-      "purpose": "记忆系统 v2",
       "connector": {
         "kind": "llm",
         "service": null
@@ -1108,18 +1016,6 @@
       }
     },
     {
-      "num": 108,
-      "name": "MetaCognition",
-      "type": "ai-cognition",
-      "type_label": "AI 认知",
-      "runnable": true,
-      "purpose": "元认知系统",
-      "connector": {
-        "kind": "llm",
-        "service": null
-      }
-    },
-    {
       "num": 109,
       "name": "ProactiveSensing",
       "type": "ai-cognition",
@@ -1138,14 +1034,6 @@
       "type_label": "核心运行时",
       "runnable": true,
       "purpose": "智能编排器"
-    },
-    {
-      "num": 111,
-      "name": "ContextManager",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "上下文管理器"
     },
     {
       "num": 112,
@@ -1180,44 +1068,12 @@
       }
     },
     {
-      "num": 115,
-      "name": "PluginManager",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "插件管理器"
-    },
-    {
-      "num": 116,
-      "name": "ExternalToolWrap",
-      "type": "tool-integration",
-      "type_label": "工具集成",
-      "runnable": true,
-      "purpose": "外部工具封装",
-      "connector": {
-        "kind": "llm",
-        "service": null
-      }
-    },
-    {
       "num": 117,
       "name": "OpenCode",
       "type": "dev-code",
       "type_label": "开发/代码",
       "runnable": true,
       "purpose": "多语言代码执行/沙箱",
-      "connector": {
-        "kind": "llm",
-        "service": null
-      }
-    },
-    {
-      "num": 118,
-      "name": "NodeFactory",
-      "type": "core-runtime",
-      "type_label": "核心运行时",
-      "runnable": true,
-      "purpose": "节点工厂(脚手架新节点)",
       "connector": {
         "kind": "llm",
         "service": null

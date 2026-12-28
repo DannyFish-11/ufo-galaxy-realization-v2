@@ -111,7 +111,7 @@ defined in this file.  The Python accessor is `core.port_config`:
 ```python
 from core.port_config import get_node_port, get_service_port
 
-port = get_node_port("Node_50_Transformer")     # → 8050
+port = get_node_port("Node_81_Orchestrator")    # → 8081
 redis = get_service_port("redis")               # → 6379
 launcher = get_service_port("unified_launcher") # → 8299
 ```

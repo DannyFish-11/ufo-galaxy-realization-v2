@@ -16,6 +16,7 @@ import asyncio
 import pytest
 
 import core.openclawd as oc
+from core.knowledge_tools import dispatch_knowledge_tool
 from core.rag_memory import RAGMemory
 
 
@@ -58,14 +59,7 @@ def test_prefix_is_registered_or_delegation_kills_it():
 def test_dispatch_branch_exists():
     src = open("core/openclawd.py", encoding="utf-8").read()
     assert 'tool_name.startswith("knowledge__")' in src
-    assert "_dispatch_knowledge_tool" in src
-
-
-class _Bare(oc.OpenClawd):
-    """只借方法，不跑 OpenClawd 的完整初始化（执行器不依赖实例状态）。"""
-
-    def __init__(self):  # noqa: D107
-        pass
+    assert "await dispatch_knowledge_tool(" in src
 
 
 @pytest.fixture()
@@ -80,7 +74,7 @@ def kid(tmp_path, monkeypatch):
 
 def test_executor_reads_back_through_the_tool_path(kid):
     chunk_id, body = kid
-    got = asyncio.run(_Bare()._dispatch_knowledge_tool("read", {"chunk_id": chunk_id, "limit": 500}))
+    got = asyncio.run(dispatch_knowledge_tool("read", {"chunk_id": chunk_id, "limit": 500}))
     assert got["success"] is True
     assert body.startswith(got["content"])
     assert got["has_more"] is True
@@ -88,20 +82,20 @@ def test_executor_reads_back_through_the_tool_path(kid):
 
 
 def test_executor_rejects_missing_chunk_id():
-    got = asyncio.run(_Bare()._dispatch_knowledge_tool("read", {}))
+    got = asyncio.run(dispatch_knowledge_tool("read", {}))
     assert got["success"] is False
     assert "chunk_id" in got["error"]
 
 
 def test_executor_rejects_unknown_action():
-    got = asyncio.run(_Bare()._dispatch_knowledge_tool("write", {"chunk_id": "x"}))
+    got = asyncio.run(dispatch_knowledge_tool("write", {"chunk_id": "x"}))
     assert got["success"] is False
     assert "Unknown knowledge action" in got["error"]
 
 
 def test_executor_survives_garbage_pagination_args(kid):
     chunk_id, _ = kid
-    got = asyncio.run(_Bare()._dispatch_knowledge_tool("read", {"chunk_id": chunk_id, "offset": "abc", "limit": None}))
+    got = asyncio.run(dispatch_knowledge_tool("read", {"chunk_id": chunk_id, "offset": "abc", "limit": None}))
     assert got["success"] is True, "非法分页参数应按默认处理，而不是把这一轮打断"
 
 

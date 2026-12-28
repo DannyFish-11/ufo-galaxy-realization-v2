@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException
+from core.data_paths import data_path, data_path_or_legacy
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from nodes.common.cors_config import get_cors_origins
@@ -24,7 +25,7 @@ app.add_middleware(CORSMiddleware, allow_origins=get_cors_origins(), allow_crede
 install_node_auth(app, "Node_13_SQLite")
 
 # SQLite配置
-SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH", "/tmp/sqlite.db")
+SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH") or data_path_or_legacy("sqlite.db", "/tmp/sqlite.db")
 
 class QueryRequest(BaseModel):
     query: str
@@ -214,7 +215,7 @@ async def get_table_stats(table_name: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/backup")
-async def backup_database(backup_path: str = "/tmp/sqlite_backup.db"):
+async def backup_database(backup_path: str = ""):
     """备份数据库"""
     try:
         success = sqlite_manager.backup(backup_path)

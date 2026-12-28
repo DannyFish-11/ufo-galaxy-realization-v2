@@ -9,7 +9,7 @@
 进程内调它们一律走不通。这里先把两件事钉住:
 
 1. 结果信封照实:任何一层回 ``success: False``,``NodeInvocationResult.success`` 就是 False(REST 回 502,不是 200);
-2. 联网搜索的两个节点(核对线联网那一级要用)接上了真入口;缺 Key 照实说缺 Key。
+2. 联网搜索的两个节点(核对线联网那一级要用)接上了真入口;搜不成照实说为什么。
 
 其余节点的进程内入口(按节点自己的 HTTP 路由桥过去)记在 docs/SYSTEM_STATUS.md 6.20 第 8 轮的待办里。
 """
@@ -21,6 +21,7 @@ import asyncio
 import pytest
 
 from core.node_invocation import NodeInvocationResult
+from core.web_search import SearchFailed
 
 
 def _r(**kw):
@@ -65,60 +66,58 @@ def _execute(node: str, command: str, **params):
     return asyncio.run(mod.execute(command, **params))
 
 
-def test_brave_search_has_a_real_entry_and_says_when_the_key_is_missing(monkeypatch):
-    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+def test_brave_and_google_nodes_use_the_one_shared_search(monkeypatch):
+    """两个搜索节点不再各写一套:没配密钥也能搜,搜不成照实说。"""
     import nodes.Node_22_BraveSearch.main as brave
-
-    monkeypatch.setattr(brave.brave_manager, "api_key", "")
-    out = _execute("Node_22_BraveSearch", "search", query="python")
-    assert out == {"success": False, "error": "没配 BRAVE_API_KEY,联网搜索用不了"}
-    assert "Unknown action" in _execute("Node_22_BraveSearch", "nope", query="x")["error"]
-    assert _execute("Node_22_BraveSearch", "search")["error"] == "缺 query"
-
-
-def test_brave_search_returns_the_results_with_their_snippets(monkeypatch):
-    import nodes.Node_22_BraveSearch.main as brave
-
-    monkeypatch.setenv("BRAVE_API_KEY", "k")
-
-    class _Resp:
-        status_code = 200
-
-        def json(self):
-            return {"web": {"results": [{"title": "T", "url": "https://u", "description": "D"}]}}
-
-    seen = {}
-
-    def fake_get(url, headers=None, params=None, timeout=None):
-        seen.update(url=url, token=headers.get("X-Subscription-Token"), q=params.get("q"))
-        return _Resp()
-
-    monkeypatch.setattr(brave.requests, "get", fake_get)
-    out = _execute("Node_22_BraveSearch", "search", query="python 3.14", count=3)
-    assert out["success"] is True and out["results"][0]["description"] == "D"
-    assert seen == {"url": f"{brave.BRAVE_API_URL}/web/search", "token": "k", "q": "python 3.14"}
-
-
-def test_google_search_has_a_real_entry_and_fails_honestly(monkeypatch):
-    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    monkeypatch.delenv("GOOGLE_CSE_ID", raising=False)
     import nodes.Node_25_GoogleSearch.main as google
 
-    monkeypatch.setattr(google, "_GOOGLESEARCH_AVAILABLE", False)
-    out = _execute("Node_25_GoogleSearch", "search", query="python")
-    assert out["success"] is False and "GOOGLE_API_KEY" in out["error"]
+    for name in ("BRAVE_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CSE_ID"):
+        monkeypatch.delenv(name, raising=False)
+    asked = []
+
+    def fake(query, count=8, kind="web", offset=0):
+        asked.append((query, count, kind))
+        if query == "坏":
+            raise SearchFailed("几家搜索引擎都没连上")
+        return [{"title": "T", "url": "https://u", "description": "D"}]
+
+    monkeypatch.setattr(brave, "web_search", fake)
+    monkeypatch.setattr(google, "web_search", fake)
+    out = _execute("Node_22_BraveSearch", "search", query="python 3.14", count=3)
+    assert out["success"] is True and out["results"][0]["description"] == "D"
+    assert _execute("Node_25_GoogleSearch", "image_search", query="猫", num_results=2)["results"]
+    assert asked == [("python 3.14", 3, "web"), ("猫", 2, "images")]
+    for node in ("Node_22_BraveSearch", "Node_25_GoogleSearch"):
+        assert _execute(node, "search", query="坏") == {"success": False, "error": "几家搜索引擎都没连上"}
+        assert "Unknown action" in _execute(node, "nope", query="x")["error"]
+        assert _execute(node, "search")["error"] == "缺 query"
+
+
+def test_search_suggestions_still_need_the_brave_key(monkeypatch):
+    import nodes.Node_22_BraveSearch.main as brave
+
+    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+    monkeypatch.setattr(brave.brave_manager, "api_key", "")
+    assert "BRAVE_API_KEY" in _execute("Node_22_BraveSearch", "suggest", query="x")["error"]
 
 
 @pytest.mark.parametrize("node", ["Node_22_BraveSearch", "Node_25_GoogleSearch"])
 def test_the_unified_executor_reaches_the_search_nodes(node, monkeypatch):
     """经 ``invoke_node`` 真走一遍:不再是「No executable method found」,而是节点自己的原因。"""
+    from core import web_search
+    from core.node_invocation import InvocationSource, invoke_node
+
     monkeypatch.delenv("BRAVE_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    from core.node_invocation import InvocationSource, invoke_node
+
+    def nothing(*_a):
+        raise SearchFailed("没有搜到东西")
+
+    monkeypatch.setattr(web_search, "_free", nothing)
 
     res = asyncio.run(invoke_node(node, "search", {"query": "python"}, invocation_source=InvocationSource.SYSTEM))
     assert res.success is False and res.node_reported_failure is True
-    assert "No executable method found" not in str(res.error)
+    assert "没有搜到东西" in str(res.error)
 
 
 # ── 信封照实之后露出来的:Node_120 声明的动作此前多半走不到实现 ─────────────────────────

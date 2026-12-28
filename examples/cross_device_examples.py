@@ -12,7 +12,7 @@ from typing import Dict, Any
 # Configuration
 # ============================================================================
 
-PC_AGENT_URL = "http://localhost:8004"  # Node 04 Enhanced Router
+PC_AGENT_URL = "http://localhost:8004"
 ANDROID_AGENT_URL = "http://192.168.1.100:8004"  # Android Sub-Agent (需要替换为实际 IP)
 MQTT_BROKER = "mqtt://localhost:1883"
 

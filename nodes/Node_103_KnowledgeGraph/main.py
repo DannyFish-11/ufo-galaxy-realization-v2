@@ -31,6 +31,7 @@ from collections import deque
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.data_paths import data_path_or_legacy
 from nodes.common.cors_config import get_cors_origins
 
 from nodes.common.main_model import ask, configured
@@ -53,7 +54,7 @@ install_node_auth(app, "Node_103_KnowledgeGraph")
 # 配置
 # ============================================================================
 
-DB_PATH = os.getenv("KNOWLEDGE_DB_PATH", "/tmp/galaxy_knowledge.db")
+DB_PATH = os.getenv("KNOWLEDGE_DB_PATH") or data_path_or_legacy("knowledge_graph.db", "/tmp/galaxy_knowledge.db")
 
 # ============================================================================
 # 数据模型
@@ -128,6 +129,7 @@ class KnowledgeGraphDB:
     
     def init_database(self):
         """初始化数据库"""
+        os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         

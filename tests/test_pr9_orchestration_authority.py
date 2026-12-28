@@ -159,7 +159,7 @@ class TestLegacyPathRegistry:
         assert LegacyPathStatus.DEPRECATED.value == "deprecated"
         assert LegacyPathStatus.ACTIVE.value == "active"
 
-    def test_node50_is_deprecated(self):
+    def test_node50_is_recorded_as_deleted(self):
         from core.orchestration_authority import (
             LEGACY_PATH_REGISTRY,
             LegacyPathStatus,
@@ -167,7 +167,7 @@ class TestLegacyPathRegistry:
 
         entry = LEGACY_PATH_REGISTRY.get("nodes.Node_50_Transformer")
         assert entry is not None
-        assert entry.status == LegacyPathStatus.DEPRECATED
+        assert entry.status == LegacyPathStatus.DELETED  # 2026-12-28 整个节点删了
 
     def test_removed_task_orchestrator_is_recorded_as_deleted(self):
         from core.orchestration_authority import LEGACY_PATH_REGISTRY, LegacyPathStatus
@@ -212,11 +212,11 @@ class TestLegacyGuardrail:
         status = classify_path_status("nodes.Node_110_SmartOrchestrator.server")
         assert status == LegacyPathStatus.LEGACY_COMPATIBILITY
 
-    def test_classify_path_status_deprecated(self):
+    def test_classify_path_status_deleted(self):
         from core.orchestration_authority import LegacyPathStatus, classify_path_status
 
         status = classify_path_status("nodes.Node_50_Transformer")
-        assert status == LegacyPathStatus.DEPRECATED
+        assert status == LegacyPathStatus.DELETED
 
     def test_classify_path_status_active_for_unknown(self):
         from core.orchestration_authority import LegacyPathStatus, classify_path_status

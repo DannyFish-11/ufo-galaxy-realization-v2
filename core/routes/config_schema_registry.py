@@ -161,12 +161,6 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "network",
         "description": "网关端口（对外的统一入口 · 默认 9000）",
     },
-    "NODE_92_URL": {
-        "default": "http://localhost:8092",
-        "type": "url",
-        "category": "devices",
-        "description": "设备控制服务的地址（Node 92：鼠标键盘/屏幕操作）",
-    },
     "NODE_45_URL": {
         "default": "http://localhost:8045",
         "type": "url",
@@ -178,12 +172,6 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "type": "url",
         "category": "devices",
         "description": "安卓 ADB 控制的地址（Node 33：连手机做自动化）",
-    },
-    "NODE_71_URL": {
-        "default": "http://localhost:8071",
-        "type": "url",
-        "category": "devices",
-        "description": "多设备编排的地址（Node 71：跨设备协同调度）",
     },
     "NODE_71_HOST": {
         "default": "localhost",

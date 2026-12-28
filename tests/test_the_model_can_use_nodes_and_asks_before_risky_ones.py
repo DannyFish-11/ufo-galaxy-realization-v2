@@ -136,7 +136,7 @@ def every_node(tmp_path_factory):
 
 
 def test_every_runnable_node_lists_its_actions_or_says_why_not(every_node):
-    assert len(every_node) >= 120
+    assert len(every_node) >= 110
     silent = {n: v["source"] for n, v in every_node.items() if v["runnable"] and not v["actions"]}
     for node, source in silent.items():
         assert "载不进来" in source, f"{node} 一个动作都列不出来,也没说为什么:{source}"
@@ -239,7 +239,7 @@ def test_the_tools_are_offered_to_the_model_and_graded_as_tools():
 
 def test_the_directory_and_the_search_tell_the_model_what_is_there():
     listed = _tool("list")
-    assert listed["success"] and listed["count"] >= 115  # 占位节点、旧编排节点不列
+    assert listed["success"] and listed["count"] >= 105  # 占位节点、旧编排节点不列
     assert any("Node_23_Time" in line for lines in listed["groups"].values() for line in lines)
     found = _tool("list", query="搜索")
     assert any(line.startswith("Node_22_BraveSearch") for line in found["nodes"])
@@ -403,7 +403,6 @@ def test_the_template_nodes_help_tells_what_the_service_really_has():
 @pytest.mark.parametrize(
     "node, why",
     [
-        ("Node_118_NodeFactory", "通用入口把路由 get_instance(instance_id) 当成了工厂"),
         ("Node_35_AppleScript", "「入口」execute 其实是一条收请求对象的路由"),
     ],
 )
@@ -419,16 +418,6 @@ def test_a_node_whose_factory_returns_a_service_object_still_has_its_routes_foun
 
     for node in ("Node_86_SpeechProcessor", "Node_87_ImageAnalysis", "Node_88_WorkflowEngine", "Node_89_APIGateway"):
         assert node_app(_load(node)) is not None, node
-
-
-def test_the_node_factory_is_reachable_in_process(executed):
-    from core.node_invocation import InvocationSource, invoke_node
-
-    res = asyncio.run(
-        invoke_node("Node_118_NodeFactory", "list_templates", {}, invocation_source=InvocationSource.SYSTEM)
-    )
-    assert res.success and "generic_service" in json.dumps(res.result, ensure_ascii=False), res.error
-    assert executed == [], "这个节点走的是路由,不是通用入口"
 
 
 def test_when_the_node_process_comes_up_the_in_process_copy_is_retired(monkeypatch):

@@ -290,21 +290,6 @@ _register(
             "Demoted in PR-003 node classification.  Not a capability-bus source."
         ),
     ),
-    LegacyPathEntry(
-        module_path="nodes.Node_50_Transformer",
-        status=LegacyPathStatus.DEPRECATED,
-        recommendation=(
-            "Node_50_Transformer is classified as a LEGACY_ORCHESTRATOR_NODE. "
-            "Register it with architectural_class=NodeArchitecturalClass.LEGACY_ORCHESTRATOR_NODE "
-            "in NodeFabricRegistry.  Superseded by TaskEnvelope routing. "
-            "Use core.schemas.task_envelope.TaskEnvelope for internal routing."
-        ),
-        pr_guardrail_added="PR-003",
-        notes=(
-            "Node_50 Transformer — LEGACY_ORCHESTRATOR_NODE (deprecated). "
-            "Demoted in PR-003 node classification.  Not a capability-bus source."
-        ),
-    ),
 )
 
 # PR-7: Formally demote gateway orchestrator paths that bypass the canonical
@@ -809,7 +794,6 @@ LEGACY_ORCHESTRATOR_NODE_PREFIXES: frozenset = frozenset(
     {
         "nodes.Node_110_SmartOrchestrator",
         "nodes.Node_81_Orchestrator",
-        "nodes.Node_50_Transformer",
     }
 )
 
@@ -1282,6 +1266,7 @@ _register(
     *(
         LegacyPathEntry(module_path=path, status=LegacyPathStatus.DELETED, recommendation=f"Deleted. Use {use}.")
         for path, use in (
+            ("nodes.Node_50_Transformer", "core.schemas.task_envelope.TaskEnvelope"),
             ("nodes.Node_50_Transformer.task_orchestrator", "core.schemas.task_envelope.TaskEnvelope"),
             ("enhancements.clients.windows_client", "python main.py (electron/renderer/panel/ is the desktop surface)"),
             ("enhancements.clients.windows_client.run_ui", "python main.py"),

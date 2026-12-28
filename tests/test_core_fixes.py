@@ -170,63 +170,6 @@ class TestKnowledgeBaseSystem:
 
 
 # =============================================================================
-# 5. Memory System 测试
-# =============================================================================
-
-
-class TestMemoryDatabase:
-    """测试记忆数据库"""
-
-    def _make_db(self, tmp_dir):
-        from nodes.Node_100_MemorySystem.main import MemoryDatabase
-
-        db_path = os.path.join(tmp_dir, "test_memory.db")
-        return MemoryDatabase(db_path)
-
-    def test_store_and_retrieve_experience(self):
-        from nodes.Node_100_MemorySystem.main import Experience
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db = self._make_db(tmp)
-            exp = Experience(
-                id="exp_001",
-                timestamp="2026-01-01T00:00:00",
-                command="test command",
-                context={"key": "value"},
-                actions=[{"type": "click"}],
-                result={"status": "success"},
-                success=True,
-                duration=1.5,
-                session_id="session_001",
-            )
-            assert db.store_experience(exp) is True
-
-            results = db.retrieve_experiences("test", limit=10)
-            assert len(results) == 1
-            assert results[0].command == "test command"
-
-    def test_store_and_get_knowledge(self):
-        from nodes.Node_100_MemorySystem.main import Knowledge
-
-        with tempfile.TemporaryDirectory() as tmp:
-            db = self._make_db(tmp)
-            k = Knowledge(
-                id="k_001",
-                topic="test_topic",
-                content="知识内容",
-                source="test",
-                confidence=0.9,
-                created_at="2026-01-01",
-                updated_at="2026-01-01",
-            )
-            assert db.store_knowledge(k) is True
-
-            results = db.get_knowledge("test_topic")
-            assert len(results) == 1
-            assert results[0].confidence == 0.9
-
-
-# =============================================================================
 # 6. 自主编程引擎安全性测试
 # =============================================================================
 

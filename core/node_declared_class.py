@@ -6,7 +6,7 @@
 （``LEGACY_ORCHESTRATOR_NODE``）、归档节点不走规范调用路径。可是：
 
 * 启动器登记节点时一律写 ``CAPABILITY_NODE`` —— ``core/orchestration_authority/legacy_paths.py`` 声明的三个旧编排节点
-  （Node_110 / Node_81 / Node_50）登记进去也是「能力节点」，声明从没生效过；
+  （Node_110 / Node_81）登记进去也是「能力节点」，声明从没生效过；
 * 第 9、10 轮之后，没在跑的节点在进程内起（不登记），治理门对它们一律「不登记 = 不管」放行 ——
   模型经 ``nodes__invoke`` 就能驱动这三个本该退下的编排节点。
 

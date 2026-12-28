@@ -52,7 +52,7 @@ def client(monkeypatch):
     monkeypatch.delenv("GALAXY_NODE_AUTH", raising=False)
     testclient = pytest.importorskip("fastapi.testclient")
     with _uvicorn_stubbed():
-        m = importlib.import_module("nodes.Node_92_AutoControl.main")
+        m = importlib.import_module("nodes.Node_45_DesktopAuto.main")
     return testclient.TestClient(m.app, raise_server_exceptions=False)
 
 
@@ -166,7 +166,7 @@ def test_the_device_control_service_attaches_it_at_the_single_chokepoint():
 def test_a_non_2xx_from_a_node_becomes_a_structured_error():
     """节点返回 401 时,调用方必须拿到带 ``success`` 的结构化失败,而不是对方的错误体。
 
-    这条是**真跑出来的**:用 uvicorn 把 Node_92 起在真实端口上,让
+    这条是**真跑出来的**:用 uvicorn 把当时的 Node_92 起在真实端口上,让
     ``DeviceControlService`` 走真实 HTTP 打它,不带令牌时拿回来的是
     ``{"detail": "Missing Authorization header"}`` —— 一个没有 ``success`` 键的字典,
     被原样当成结果往上传。调用方查 ``result["success"]`` 会 KeyError,

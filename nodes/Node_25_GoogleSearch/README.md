@@ -1,6 +1,6 @@
 # Node_25_GoogleSearch
 
-Google 搜索集成节点，支持 Google Custom Search API 和 googlesearch-python 库。
+Google 搜索集成节点，配了 Google 密钥走 Custom Search API,没配走不用密钥的共用搜索(core/web_search.py)。
 
 ## 端口
 8026

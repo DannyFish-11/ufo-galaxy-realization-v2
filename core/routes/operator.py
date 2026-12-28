@@ -798,7 +798,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:  # noqa: ARG0
         Returns::
 
             {
-              "node_ports": { "Node_50_Transformer": 8050, ... },
+              "node_ports": { "Node_15_OCR": 8015, ... },
               "service_ports": { "redis": 6379, "gateway": 8765, ... }
             }
         """

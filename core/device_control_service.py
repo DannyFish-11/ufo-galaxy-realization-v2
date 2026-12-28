@@ -2,17 +2,16 @@
 设备控制服务
 ============
 
-封装 Node_92_AutoControl 的调用，提供统一的设备控制接口。
-
-真正能操控设备：
-- Windows: 通过 Node_45_Desktop → pyautogui
-- Android: 通过 Node_33_ADB 或 WebSocket → 无障碍服务
+同一个动作名，按设备的平台交给真正动手的节点：
+- Windows: Node_45_DesktopAuto（pyautogui）
+- Android: Node_33_ADB（adb，``device_id`` 就是设备序列号）
 
 版本: v2.3.22
 """
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -30,6 +29,24 @@ logger = logging.getLogger(__name__)
 #: 注：``x``/``y``（在哪儿滚）本层仍然丢弃 —— ``scroll()`` 与下游节点的
 #: ``/scroll`` 端点都不接坐标。需要定点滚动的场景走 Node_36 那条路径。
 _SCROLL_PIXELS_PER_CLICK = 100
+
+#: 往哪边滚 → 手指从哪滑到哪(落在常见手机屏幕中间,横竖都在屏内)
+_SWIPES = {
+    "down": (500, 1400, 500, 600),
+    "up": (500, 600, 500, 1400),
+    "right": (900, 1000, 200, 1000),
+    "left": (200, 1000, 900, 1000),
+}
+
+_ANDROID_APPS = {
+    "微信": "com.tencent.mm",
+    "淘宝": "com.taobao.taobao",
+    "抖音": "com.ss.android.ugc.aweme",
+    "QQ": "com.tencent.mobileqq",
+    "支付宝": "com.eg.android.AlipayGphone",
+    "浏览器": "com.android.browser",
+    "设置": "com.android.settings",
+}
 
 
 class DevicePlatform(Enum):
@@ -62,10 +79,8 @@ class DeviceControlService:
     def __init__(self):
         # 节点服务地址
         self.node_urls = {
-            "auto_control": os.getenv("NODE_92_URL", "http://localhost:8092"),
             "desktop": os.getenv("NODE_45_URL", "http://localhost:8045"),
             "adb": os.getenv("NODE_33_URL", "http://localhost:8033"),
-            "multi_device": os.getenv("NODE_71_URL", "http://localhost:8071"),
         }
 
         # 已注册的设备
@@ -105,12 +120,12 @@ class DeviceControlService:
     async def _get_client(self) -> httpx.AsyncClient:
         """获取 HTTP 客户端（带内部身份）。
 
-        这个服务直接打节点的 HTTP 端点（Node_92 的 ``/click`` 等）。节点面接上鉴权
+        这个服务直接打节点的 HTTP 端点（Node_45 的 ``/click`` 等）。节点面接上鉴权
         之后，不带令牌的调用会在自己的系统里被 401 —— 安全没加上多少，先把功能
         打断了。令牌取自 ``core.internal_auth``（零配置自签，compose 里各容器共享
         同一份），显式配置优先。
 
-        **装在这一个工厂上**，而不是 8 个调用点各加一次：漏一处就是一条会 401 的
+        **装在这一个工厂上**，而不是每个调用点各加一次：漏一处就是一条会 401 的
         路径，而且只在真被调用时才暴露。
         """
         if self._client is None:
@@ -146,156 +161,68 @@ class DeviceControlService:
     # 统一控制接口 - 真正执行操作
     # =========================================================================
 
-    async def click(self, device_id: str, x: int, y: int, clicks: int = 1) -> Dict[str, Any]:
-        """
-        点击屏幕
+    async def _send(self, device_id: str, windows: Optional[tuple], android: Optional[tuple]) -> Dict[str, Any]:
+        """把动作交给管这台设备的节点。``windows`` / ``android`` 各是 ``(方法, 路径, 参数)``;没有的平台给 None。
 
-        真正执行：
-        - Windows: pyautogui.click(x, y)
-        - Android: AccessibilityService.performClick(x, y)
+        GET 和带查询串的接口(Node_45 的 ``/scroll``、``/press``)参数走地址,其余走 JSON。
         """
         device = self.get_device(device_id)
         if not device:
             return {"success": False, "error": "Device not found"}
-
+        node, call = {
+            DevicePlatform.WINDOWS: ("desktop", windows),
+            DevicePlatform.ANDROID: ("adb", android),
+        }.get(device.platform, ("", None))
+        if call is None:
+            return {"success": False, "error": f"Unsupported platform: {device.platform}"}
+        method, path, args = call
+        if node == "adb":
+            args = {**args, "device": device_id}  # 不带序列号,它就在「当前那台」上动手
         try:
             client = await self._get_client()
-
-            if device.platform == DevicePlatform.WINDOWS:
-                # 调用 Node_92 AutoControl
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/click",
-                    json={"device_id": device_id, "platform": "windows", "x": x, "y": y, "clicks": clicks},
-                )
-                result = self._parse(response)
-                logger.info(f"Windows click: ({x}, {y}) -> {result}")
-                return result
-
-            elif device.platform == DevicePlatform.ANDROID:
-                # 调用 Node_92 AutoControl (Android)
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/click",
-                    json={"device_id": device_id, "platform": "android", "x": x, "y": y},
-                )
-                result = self._parse(response)
-                logger.info(f"Android click: ({x}, {y}) -> {result}")
-                return result
-
-            else:
-                return {"success": False, "error": f"Unsupported platform: {device.platform}"}
-
-        except Exception as e:
-            logger.error(f"Click failed: {e}")
-            return {"success": False, "error": str(e)}
-
-    async def input_text(self, device_id: str, text: str) -> Dict[str, Any]:
-        """
-        输入文本
-
-        真正执行：
-        - Windows: pyautogui.typewrite(text)
-        - Android: AccessibilityService.inputText(text)
-        """
-        device = self.get_device(device_id)
-        if not device:
-            return {"success": False, "error": "Device not found"}
-
-        try:
-            client = await self._get_client()
-
-            if device.platform == DevicePlatform.WINDOWS:
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/input",
-                    json={"device_id": device_id, "platform": "windows", "text": text},
-                )
-                result = self._parse(response)
-                logger.info(f"Windows input: {text[:20]}... -> {result}")
-                return result
-
-            elif device.platform == DevicePlatform.ANDROID:
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/input",
-                    json={"device_id": device_id, "platform": "android", "text": text},
-                )
-                result = self._parse(response)
-                logger.info(f"Android input: {text[:20]}... -> {result}")
-                return result
-
-            else:
-                return {"success": False, "error": f"Unsupported platform: {device.platform}"}
-
-        except Exception as e:
-            logger.error(f"Input failed: {e}")
-            return {"success": False, "error": str(e)}
-
-    async def scroll(self, device_id: str, direction: str = "down", amount: int = 500) -> Dict[str, Any]:
-        """
-        滚动屏幕
-
-        真正执行：
-        - Windows: pyautogui.scroll(amount)
-        - Android: AccessibilityService.swipe()
-        """
-        device = self.get_device(device_id)
-        if not device:
-            return {"success": False, "error": "Device not found"}
-
-        try:
-            client = await self._get_client()
-
-            if device.platform == DevicePlatform.WINDOWS:
-                scroll_amount = amount if direction == "down" else -amount
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/scroll",
-                    json={"device_id": device_id, "platform": "windows", "amount": scroll_amount},
-                )
-                result = self._parse(response)
-                logger.info(f"Windows scroll: {direction} -> {result}")
-                return result
-
-            elif device.platform == DevicePlatform.ANDROID:
-                response = await client.post(
-                    f"{self.node_urls['auto_control']}/scroll",
-                    json={"device_id": device_id, "platform": "android", "direction": direction},
-                )
-                result = self._parse(response)
-                logger.info(f"Android scroll: {direction} -> {result}")
-                return result
-
-            else:
-                return {"success": False, "error": f"Unsupported platform: {device.platform}"}
-
-        except Exception as e:
-            logger.error(f"Scroll failed: {e}")
-            return {"success": False, "error": str(e)}
-
-    async def screenshot(self, device_id: str) -> Dict[str, Any]:
-        """
-        截图
-
-        真正执行：
-        - Windows: pyautogui.screenshot()
-        - Android: AccessibilityService.takeScreenshot()
-        """
-        device = self.get_device(device_id)
-        if not device:
-            return {"success": False, "error": "Device not found"}
-
-        try:
-            client = await self._get_client()
-
-            # 尝试调用截图接口
-            response = await client.post(
-                f"{self.node_urls['auto_control']}/screenshot",
-                json={"device_id": device_id, "platform": device.platform.value},
+            where = "json" if method == "POST" else "params"
+            response = await client.request(
+                "GET" if method == "GET" else "POST", f"{self.node_urls[node]}{path}", **{where: args}
             )
             result = self._parse(response)
-            logger.info(f"Screenshot: {device_id} -> {result.get('success', False)}")
-            return result
-
-        except Exception as e:
-            logger.error(f"Screenshot failed: {e}")
+        except Exception as e:  # noqa: BLE001
+            logger.error("%s %s 没做成: %s", device_id, path, e)
             return {"success": False, "error": str(e)}
+        logger.info("%s %s -> success=%s", device_id, path, result.get("success"))
+        return result
+
+    async def click(self, device_id: str, x: int, y: int, clicks: int = 1) -> Dict[str, Any]:
+        """点一下(``clicks`` 次);安卓一次点一下,连点就是点几次。"""
+        out: Dict[str, Any] = {"success": False, "error": "clicks 至少是 1"}
+        device = self.get_device(device_id)
+        times = clicks if device and device.platform == DevicePlatform.ANDROID else min(clicks, 1)
+        for _ in range(times):
+            out = await self._send(
+                device_id, ("POST", "/click", {"x": x, "y": y, "clicks": clicks}), ("POST", "/tap", {"x": x, "y": y})
+            )
+            if not out.get("success", True):
+                break
+        return out
+
+    async def input_text(self, device_id: str, text: str) -> Dict[str, Any]:
+        """往当前输入框里打字"""
+        return await self._send(device_id, ("POST", "/type", {"text": text}), ("POST", "/input", {"text": text}))
+
+    async def scroll(self, device_id: str, direction: str = "down", amount: int = 500) -> Dict[str, Any]:
+        """往 ``direction`` 滚。安卓是滑一下手指,滑多远看 ``_SWIPES``;Windows 只能上下滚。"""
+        if direction not in _SWIPES:
+            return {"success": False, "error": f"不认识的方向 {direction},可以是 {'、'.join(_SWIPES)}"}
+        x1, y1, x2, y2 = _SWIPES[direction]
+        upward = {"up": abs(amount), "down": -abs(amount)}.get(direction)  # pyautogui 正数往上
+        return await self._send(
+            device_id,
+            None if upward is None else ("QUERY", "/scroll", {"amount": upward}),
+            ("POST", "/swipe", {"x1": x1, "y1": y1, "x2": x2, "y2": y2}),
+        )
+
+    async def screenshot(self, device_id: str) -> Dict[str, Any]:
+        """截图"""
+        return await self._send(device_id, ("GET", "/screenshot", {}), ("POST", "/screenshot", {}))
 
     async def open_app(self, device_id: str, app_name: str) -> Dict[str, Any]:
         """
@@ -303,7 +230,7 @@ class DeviceControlService:
 
         Windows path: prefer System API facade (launch_app) before
         falling back to the Node_45_Desktop HTTP API.
-        Android path: adb shell am start / Intent (unchanged).
+        Android path: 用 adb 让系统启动器打开这个包。
         """
         device = self.get_device(device_id)
         if not device:
@@ -370,60 +297,22 @@ class DeviceControlService:
                 logger.info("Windows open_app (node fallback): %s -> %s", app_name, result)
                 return result
 
-            # ----------------------------------------------------------------
-            # Android path (unchanged)
-            # ----------------------------------------------------------------
-            client = await self._get_client()
-            app_packages = {
-                "微信": "com.tencent.mm",
-                "淘宝": "com.taobao.taobao",
-                "抖音": "com.ss.android.ugc.aweme",
-                "QQ": "com.tencent.mobileqq",
-                "支付宝": "com.eg.android.AlipayGphone",
-                "浏览器": "com.android.browser",
-                "设置": "com.android.settings",
-            }
-            if device.platform == DevicePlatform.ANDROID:
-                package = app_packages.get(app_name, app_name)
-                response = await client.post(
-                    f"{self.node_urls['adb']}/start_app", json={"device_id": device_id, "package": package}
-                )
-                result = self._parse(response)
-                logger.info("Android open_app: %s (%s) -> %s", app_name, package, result)
-                return result
-
-            return {"success": False, "error": f"Unsupported platform: {device.platform}"}
+            package = _ANDROID_APPS.get(app_name, app_name)
+            if not re.fullmatch(r"[A-Za-z]\w*(\.\w+)+", package, re.ASCII):
+                return {"success": False, "error": f"不知道 {app_name} 的安卓包名,给包名(如 com.tencent.mm)就能打开"}
+            return await self._send(
+                device_id,
+                None,
+                ("POST", "/shell", {"command": f"monkey -p {package} -c android.intent.category.LAUNCHER 1"}),
+            )
 
         except Exception as e:
             logger.error(f"Open app failed: {e}")
             return {"success": False, "error": str(e)}
 
     async def press_key(self, device_id: str, key: str) -> Dict[str, Any]:
-        """
-        按键
-
-        真正执行：
-        - Windows: pyautogui.press(key)
-        - Android: adb shell input keyevent
-        """
-        device = self.get_device(device_id)
-        if not device:
-            return {"success": False, "error": "Device not found"}
-
-        try:
-            client = await self._get_client()
-
-            response = await client.post(
-                f"{self.node_urls['auto_control']}/press_key",
-                json={"device_id": device_id, "platform": device.platform.value, "key": key},
-            )
-            result = self._parse(response)
-            logger.info(f"Press key: {key} -> {result}")
-            return result
-
-        except Exception as e:
-            logger.error(f"Press key failed: {e}")
-            return {"success": False, "error": str(e)}
+        """按一个键;安卓的键名是 ``KEYCODE_BACK`` 这种或数字"""
+        return await self._send(device_id, ("QUERY", "/press", {"key": key}), ("POST", "/keyevent", {"keycode": key}))
 
     # =========================================================================
     # 跨设备控制

@@ -5,7 +5,7 @@ Node_95: WebRTC 接收器 - 完整实现版本 (C方案: 混合模式)
 1. 接收来自 Android 端的 WebRTC 视频流
 2. 完整的 WebRTC 信令处理（Offer/Answer/ICE）
 3. H.264 视频解码
-4. 提供 HTTP API 供 Node_90 (VLM) 调用
+4. 提供 HTTP API 供 Node_113 等看画面的节点调用
 5. 支持实时截图和 MJPEG 流
 6. 【C方案新增】数据通道桥接 — 将解码帧推送到 cognition pipeline
 
@@ -448,7 +448,7 @@ async def health_check():
 async def get_latest_frame(request: FrameRequest):
     """
     获取最新的视频帧
-    供 Node_90 (VLM) 调用
+    供 Node_113 等看画面的节点调用
     """
     device_id = request.device_id
     

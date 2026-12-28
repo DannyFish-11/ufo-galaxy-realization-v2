@@ -39,7 +39,7 @@ from core.context_trim import terms_of
 #   * 经启动器起（会传 PORT）→ 碰巧对；
 #   * 裸跑 `python main.py`（没有 PORT）→ 落到字面量 8072。
 # Node_66 就是这么撞车的：它的权威端口是 8065，字面量却是 8066，而 8066 是
-# Node_67_HealthMonitor 的权威端口 —— 裸跑时两个节点抢同一个口，后起的那个
+# 原 67 号节点(已删)的端口 —— 裸跑时两个节点抢同一个口，后起的那个
 # "address already in use" 直接退出。另外三个（72/73/74）字面量碰巧等于权威值，
 # 属于侥幸没事，一并改掉，不留"靠运气对"的。
 from nodes.common.node_port import resolve_node_port

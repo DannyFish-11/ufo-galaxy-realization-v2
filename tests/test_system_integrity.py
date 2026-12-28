@@ -119,7 +119,7 @@ class TestPhase4CrossDevice:
             content = f.read()
         assert "_dispatch_single_device_task" not in content
 
-    def test_node71_uses_registry_lookup(self):
+    def test_node71_goes_through_the_one_device_control_service(self):
         source_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "nodes",
@@ -128,7 +128,7 @@ class TestPhase4CrossDevice:
         )
         with open(source_path) as f:
             content = f.read()
-        assert "_resolve_node_url" in content
+        assert "device_control.execute_action(" in content
 
 
 # ── Phase 5: Reasoning + learning fakes ────────────────────

@@ -491,7 +491,7 @@ python scripts/check_assessment_freshness.py
 | 去向 | 数量 | 在哪 |
 |---|---|---|
 | **删**（没有任何代码在读，面板上有一行、改了没有任何效果） | 7 | `UFO_NODE_HOST`、`MAIN_REPO_URL`、`GALAXY_MARKET_STORE_DIR`（技能市场 `core/api_market.py` 早已删除；技能走 `skills/` + `/api/v1/protocols/skills`，与它无关）、`GALAXY_MAX_CONTEXT_TOKENS`，以及每设备令牌注册表被删之后留下的 `GALAXY_DEVICE_TOKEN_STORE` / `_RETENTION_DAYS` / `_MAX_RECORDS` |
-| **内置**（有一个对的默认，人填错只会弄坏） | 88 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
+| **内置**（有一个对的默认，人填错只会弄坏） | 86 | `core/routes/panel_builtin.py`：路径、内部服务地址与端口、型号与规格、固定的严格默认、运维逃生口；连带 `GALAXY_HF_MIRROR` 在开关清单里登记为内置（下载源由 `core/hf_endpoint.py` 探测择优） |
 | **对话里调**（人会说的是效果，不是去找一行设置） | +7 | 并进 `core/tuning.py`：开源优先、多模型合议、模型驻留时长、两个听写模型大小、两个音色名（共 102 个：86 数字 / 14 档位 / 2 名字）。音色名只收字母数字 `._-`，开关与档位只收登记的几档 |
 | **只在跨设备模式下才列** | 15 | 总线 / 联邦 / 打洞与中继 / 设备名 / 网格口令……判模式只认 `core.system_mode.cross_device_requested()` |
 | **留着**（账号与令牌、你自己的地址与位置、权限与安全、隐私取舍、会删数据的保留类） | 其余 | 面板 |
@@ -2280,6 +2280,31 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 不用 key 的网页搜索没有；视频接收节点（95）没有人启动，新手机端也不往它那里送画面；日历提醒（123）不通知人（定时任务会）。
 
 **没验证的**：真 Windows、真手机、真手表；要 key 或联网的节点只验证了「没有时说清原因」。
+
+### 6.73 2026-12-28：删掉 14 个重复或空心的节点；不用密钥就能上网查
+
+**删掉的节点**（124 → 110 个）：02 Tasker、04 Router、50 Transformer、67 HealthMonitor、80 / 100 MemorySystem、90 MultimodalVision、
+91 MultimodalAgent、92 AutoControl、108 MetaCognition、111 ContextManager、115 PluginManager、116 ExternalToolWrapper、118 NodeFactory。
+主程序里各有一份在用的（任务派发、路由、健康巡检、记忆、看图、操作电脑、上下文、插件与技能）。**73 Learning 留着**：它真能训练分类 / 回归 / 聚类模型，
+主程序没有等价的。只有它们在用的五个文件跟着删：`core/{tool_wrapper,node_factory,context,metacognition}_engine.py`、`nodes/common/redis_list_fallback.py`。
+
+原来调它们的地方改接：
+- `core/device_control_service.py` 不再绕 92 号，直接打 45 号（Windows）/ 33 号（安卓）。**顺带修好点错手机**：以前经 92 号转一道，
+  手机编号写在 33 号不认的字段里，连着两台手机时可能点到另一台；安卓「打开应用」以前打的接口 33 号上根本没有。
+- 71 号多设备协调走 `device_control`；81 号的流程记录存进智能体自己的知识库；113 号看手机画面直接问主模型；
+  网关 `/api/v5/learn_from_experience` 与 `/stats` 用智能体自己的经验库（原先指向 100 号，它不在时一律「存储经验失败」）。
+- 给模型看的节点目录（`config/node_catalog.json`，由 `scripts/gen_node_catalog.py` 生成）也是一处登记，删节点时别漏。
+
+**上网查**：全系统一份 `core/web_search.py`，模型手里多两件一直在的工具 `web__search`（网页 / 新闻 / 图片 / 视频）与 `web__read`（打开网址读正文，可分页）。
+默认走开源库 `ddgs`（MIT），不要密钥；配了 `BRAVE_API_KEY` 先用 Brave，没成再退回来；电脑开着代理时跟着走代理；别家都连不上就直接问必应并记住。
+22 / 25 / 01 号节点的搜索、105 号知识库存网页都改用这一份。
+
+**真跑顺带查出并修好的**：
+- 网关 `/api/v5/*` 的写代码、调试、优化、推理、自主编程一直「连不上」：它们去连 8101–8103，节点却不单独起进程。现在经 `core/node_peer.py` 在本进程里答。
+- 03 保险库、05 账号、13 数据库、103 知识图谱默认写在 `/tmp`（重启就清空，Windows 上没有这个文件夹）→ 跟着数据目录走；旧位置上已有的继续用。
+
+- 事后自动核对回答（`core/live_check_late.py`）**仍只在配了 Brave 密钥时才联网**：那是后台自己把回答里的句子发出去查，不因为有了免密钥搜索就默默打开。
+- 没验证的：**真的搜出结果**（开发环境只放行 DuckDuckGo，它把云端机器当机器人弹了真人验证，不绕过；解析、换路、派发都用假回答测过）、国内网络下必应那条、Windows 真机。
 
 ## 7. 还没解决的（多数需要决定，或需要真机）
 

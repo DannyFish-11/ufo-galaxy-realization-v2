@@ -156,7 +156,7 @@ def backend_can(name: str, action: str, params: Dict[str, Any]) -> Optional[str]
         return None
     if name == "pyautogui":
         if act not in _GUI_ACTIONS:
-            return "自动控制节点不管这个动作"
+            return "桌面自动化节点不管这个动作"
         if act in _POINT_ACTIONS and not _has_point(params):
             return "没给坐标"
         return None
@@ -397,13 +397,13 @@ def _make_pyautogui() -> Tuple[Optional[Runner], str]:
         return None, f"设备控制服务载不进来: {type(exc).__name__}"
 
     async def run(action: str, params: Dict[str, Any], device_id: str) -> Dict[str, Any]:
-        # 这条路是 HTTP 打自动控制节点(Node_92,它那边跑 pyautogui),只认在设备控制服务里登记过的设备。
+        # 这条路是 HTTP 打桌面自动化节点(Node_45,它那边跑 pyautogui),只认在设备控制服务里登记过的设备。
         # 没登记 = 这条路在这儿用不上:照实说「不接」,不记成它的失败(仲裁器建好之后设备才登记也照样能用)。
         if device_control.get_device(device_id) is None:
             return {
                 "success": False,
                 "unsupported": True,
-                "error": f"设备控制服务里没有登记 {device_id},自动控制节点那条路用不上",
+                "error": f"设备控制服务里没有登记 {device_id},桌面自动化节点那条路用不上",
             }
         try:
             result = await device_control.execute_action(device_id=device_id, action=action, params=params)
@@ -434,7 +434,7 @@ def _make_desktop_node() -> Tuple[Optional[Runner], str]:
 BACKENDS: Tuple[Backend, ...] = (
     Backend("win32", LEVEL_SYSTEM_API, "Win32 系统接口", _make_win32),
     Backend("windows_uia", LEVEL_UIA, "Windows UIA(本仓)", _make_windows_uia),
-    Backend("pyautogui", LEVEL_GUI, "自动控制节点 Node_92(pyautogui)", _make_pyautogui),
+    Backend("pyautogui", LEVEL_GUI, "桌面自动化节点 Node_45(pyautogui)", _make_pyautogui),
     Backend("desktop_node", LEVEL_GUI, f"桌面操作节点 {DESKTOP_NODE}", _make_desktop_node),
 )
 
@@ -592,7 +592,7 @@ def describe(*, backends: Tuple[Backend, ...] = BACKENDS, app: Optional[str] = N
             runner, why = b.make()
             if runner is not None and b.name in _REMOTE_ONLY:
                 # 「能用」只是这条路接得上：动不动得了手看那台设备 —— 别让它读成「这台本机装了 pyautogui」
-                why = "按设备：只对在设备控制服务里登记过的设备走得通（键鼠在那台的自动控制节点 Node_92 上）"
+                why = "按设备：只对在设备控制服务里登记过的设备走得通（键鼠在那台的桌面自动化节点 Node_45 上）"
             ok, fail, ms = record.stats(app, b.name)
             rows.append(
                 {
@@ -635,7 +635,7 @@ def describe(*, backends: Tuple[Backend, ...] = BACKENDS, app: Optional[str] = N
     return {"entry": "core.windows_execution_arbiter", "foreground_app": app, "levels": levels}
 
 
-#: 只经自动控制节点给「在设备控制服务里登记过的设备」动手的后端 —— 它能不能碰到**这台电脑**,要看这台登记了没有,
+#: 只经桌面自动化节点给「在设备控制服务里登记过的设备」动手的后端 —— 它能不能碰到**这台电脑**,要看这台登记了没有,
 #: 启动时说不准,所以不拿它算「这台电脑的桌面能不能动手」
 _REMOTE_ONLY = ("pyautogui",)
 

@@ -80,7 +80,7 @@ def test_the_groups_do_not_overlap_each_other_or_the_other_ways_of_leaving_the_p
 
 def test_the_counts_the_docs_state_are_the_counts_the_lists_have():
     """AGENTS.md 与 docs/SYSTEM_STATUS.md 写的数目；清单变了数目要跟着改。"""
-    assert len(PANEL_BUILTIN_KEYS) == 88
+    assert len(PANEL_BUILTIN_KEYS) == 86
     assert len(CROSS_DEVICE_ONLY_KEYS) == 6  # 自建内网 / TURN / STUN 移出:手表手机连智能体要用,不分模式
 
 
@@ -134,12 +134,12 @@ def _lines(path: Path):
 
 def test_hidden_keys_are_still_saveable_through_the_api_and_land_in_env(envfile, monkeypatch):
     """藏起来不等于没接上：POST /api/config 照收、.env 照写、环境变量照读。"""
-    monkeypatch.setenv("NODE_92_URL", "http://localhost:8092")  # 让 monkeypatch 在测试后还原
-    out = asyncio.run(cfg.update_config(cfg.ConfigUpdateRequest(config={"NODE_92_URL": "http://10.1.1.1:8092"})))
+    monkeypatch.setenv("NODE_45_URL", "http://localhost:8045")  # 让 monkeypatch 在测试后还原
+    out = asyncio.run(cfg.update_config(cfg.ConfigUpdateRequest(config={"NODE_45_URL": "http://10.1.1.1:8045"})))
     body = getattr(out, "body", None)
     assert body is None or b"unknown" not in body.lower(), body
-    assert os.environ["NODE_92_URL"] == "http://10.1.1.1:8092"
-    assert "NODE_92_URL=http://10.1.1.1:8092" in _lines(envfile)
+    assert os.environ["NODE_45_URL"] == "http://10.1.1.1:8045"
+    assert "NODE_45_URL=http://10.1.1.1:8045" in _lines(envfile)
 
 
 def test_saving_does_not_pin_the_defaults_of_unlisted_keys(envfile):
@@ -150,11 +150,11 @@ def test_saving_does_not_pin_the_defaults_of_unlisted_keys(envfile):
 
 
 def test_a_value_somebody_really_set_is_kept_even_for_an_unlisted_key(envfile, monkeypatch):
-    monkeypatch.setenv("NODE_92_URL", "http://10.0.0.5:8092")
+    monkeypatch.setenv("NODE_45_URL", "http://10.0.0.5:8045")
     monkeypatch.setenv("GALAXY_API_HOST", "0.0.0.0")
     cfg._write_env_file_with({"GALAXY_NATS_URL": "nats://bus:4222"})
     lines = _lines(envfile)
-    assert "NODE_92_URL=http://10.0.0.5:8092" in lines
+    assert "NODE_45_URL=http://10.0.0.5:8045" in lines
     assert "GALAXY_API_HOST=0.0.0.0" in lines
     assert "GALAXY_NATS_URL=nats://bus:4222" in lines, "明确写进来的哪怕面板上没列也要落盘"
 
@@ -192,9 +192,9 @@ def test_the_cors_defaults_the_code_uses_are_not_wildcards(monkeypatch):
 
 
 def test_unlisted_at_default_semantics():
-    assert unlisted_at_default("NODE_92_URL", "http://localhost:8092", "http://localhost:8092", explicit=False)
-    assert not unlisted_at_default("NODE_92_URL", "http://localhost:8092", "http://localhost:8092", explicit=True)
-    assert not unlisted_at_default("NODE_92_URL", "http://other:1", "http://localhost:8092", explicit=False)
+    assert unlisted_at_default("NODE_45_URL", "http://localhost:8045", "http://localhost:8045", explicit=False)
+    assert not unlisted_at_default("NODE_45_URL", "http://localhost:8045", "http://localhost:8045", explicit=True)
+    assert not unlisted_at_default("NODE_45_URL", "http://other:1", "http://localhost:8045", explicit=False)
     assert not unlisted_at_default("GALAXY_AUTONOMY", "safe", "safe", explicit=False), "面板上列着的键不适用"
 
 

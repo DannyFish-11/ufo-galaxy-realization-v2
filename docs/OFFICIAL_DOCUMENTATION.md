@@ -35,7 +35,7 @@ Galaxy 是一个**桌面原生 AI 助手操作系统**，通过 Electron 三态�
 | **三态交互** | SILENT (静默) → LIMINAL (处理中) → MANIFEST (结果展示) |
 | **远程服务器** | SSH 远程操作，支持华为云/阿里云等任意 Linux 服务器 |
 | **沙箱安全** | 危险命令黑名单 + PolicyGate 应用白名单 |
-| **124 个节点** | 覆盖数据库、搜索、媒体、智能家居、物理设备等 |
+| **110 个节点** | 覆盖数据库、搜索、媒体、智能家居、物理设备等 |
 | **Skill 系统** | 动态加载自定义技能包 |
 | **DAG 编排** | StarSplit + 预测性调度 + 不变量验证 |
 
@@ -45,7 +45,7 @@ Galaxy 是一个**桌面原生 AI 助手操作系统**，通过 Electron 三态�
 |------|------|
 | 核心代码 (core+gateway+nodes+enhancements+skills+launcher) | ~663,105 行 (1,530 文件) |
 | **Android 客户端** | **~283,378 行 Kotlin (200+ 文件)** |
-| 节点数量 | 124 个 |
+| 节点数量 | 110 个 |
 | 路由端点总数 | ~300+ 个 |
 | 文档数量 | 206 个 Markdown |
 | Docker 服务 | 17 个 |
@@ -110,7 +110,7 @@ Galaxy 是一个**桌面原生 AI 助手操作系统**，通过 Electron 三态�
                     │                             │
                     │  ┌─────────────────────┐    │
                     │  │   能力注册中心        │    │
-                    │  │   (124 个节点)       │    │
+                    │  │   (110 个节点)       │    │
                     │  └─────────────────────┘    │
                     └──────────┬──────────────────┘
                                │
@@ -226,12 +226,10 @@ ufo-galaxy/
 │           ├── glass_panel_bg.png  # 雨滴背景
 │           └── assets/              # 编译产物
 │
-├── nodes/                           # 124 个节点
+├── nodes/                           # 110 个节点
 │   ├── Node_Linux_Agent/           # [新增]远程Linux
 │   ├── Node_Tavily_Search/         # [新增]AI搜索
-│   ├── Node_80_KnowledgeBase/      # [新增]混合知识库
 │   ├── Node_01_OneAPI/             # API网关
-│   ├── Node_02_Tasker/             # 任务调度
 │   ├── Node_03_SecretVault/        # 密钥管理
 │   ├── Node_05_Auth/               # 认证
 │   ├── Node_06_Filesystem/         # 文件系统
@@ -244,10 +242,8 @@ ufo-galaxy/
 │   ├── Node_24_Weather/            # 天气
 │   ├── Node_33_ADB/                # Android ADB
 │   ├── Node_34_Scrcpy/             # Scrcpy投屏
-│   ├── Node_100_MemorySystem/      # 记忆系统
 │   ├── Node_112_SelfHealing/       # 自愈
 │   ├── Node_113_AndroidVLM/        # AndroidVLM
-│   ├── Node_118_NodeFactory/       # 节点工厂
 │   └── ... (125个)
 │
 ├── skills/                          # Skill系统
@@ -296,7 +292,7 @@ OpenClawd 是系统的认知和执行核心，采用 Continuum 编排模式：
 
 ### 3.3 能力注册中心
 
-124 个节点通过统一能力注册中心自动发现和调用：
+110 个节点通过统一能力注册中心自动发现和调用：
 
 ```
 能力注册 → 能力发现 → 状态跟踪 → 持久化存储
@@ -353,7 +349,7 @@ config/    名称/分类    在线/离线   capabilities.json
 
 ### 4.1 节点分类
 
-系统包含 **124 个节点**，按功能分类：
+系统包含 **110 个节点**，按功能分类：
 
 #### 基础服务 (0-9)
 
@@ -361,9 +357,7 @@ config/    名称/分类    在线/离线   capabilities.json
 |------|------|------|------|
 | Node_00 | StateMachine | — | 状态机引擎 |
 | Node_01 | OneAPI | 3000 | API 网关聚合 |
-| Node_02 | Tasker | 8002 | 任务队列、定时任务 |
 | Node_03 | SecretVault | 8003 | 密钥管理、加密解密 |
-| Node_04 | Router | — | 智能路由 |
 | Node_05 | Auth | 8005 | 用户认证、JWT |
 | Node_06 | Filesystem | 8006 | 文件读写、目录管理 |
 | Node_07 | Git | — | Git 操作 |
@@ -424,7 +418,6 @@ config/    名称/分类    在线/离线   capabilities.json
 
 | 编号 | 名称 | 功能 |
 |------|------|------|
-| Node_50 | Transformer | Transformer 模型 |
 | Node_51 | QuantumDispatcher | 量子调度器 |
 | Node_52 | QiskitSimulator | IBM Qiskit 模拟 |
 | Node_53 | GraphLogic | 图逻辑推理 |
@@ -446,7 +439,6 @@ config/    名称/分类    在线/离线   capabilities.json
 | Node_64 | Telemetry | 遥测数据 |
 | Node_65 | LoggerCentral | 日志中心 |
 | Node_66 | ConfigManager | 配置管理 |
-| Node_67 | HealthMonitor | 健康监控 |
 | Node_68 | Security | 安全审计 |
 | Node_69 | BackupRestore | 备份恢复 |
 | Node_70 | AutonomousLearning | 自主学习 |
@@ -463,7 +455,6 @@ config/    名称/分类    在线/离线   capabilities.json
 | 编号 | 名称 | 端口 | 功能 |
 |------|------|------|------|
 | Node_79 | LocalLLM | — | 本地 LLM |
-| Node_80 | KnowledgeBase | 8080 | 混合知识库 (向量+图) |
 | Node_81 | Orchestrator | — | 编排器 |
 | Node_82 | NetworkGuard | — | 网络守卫 |
 | Node_83 | NewsAggregator | — | 新闻聚合 |
@@ -473,9 +464,6 @@ config/    名称/分类    在线/离线   capabilities.json
 | Node_87 | ImageAnalysis | — | 图像分析 |
 | Node_88 | WorkflowEngine | — | 工作流引擎 |
 | Node_89 | APIGateway | — | API 网关 |
-| Node_90 | MultimodalVision | — | 多模态视觉 |
-| Node_91 | MultimodalAgent | — | 多模态智能体 |
-| Node_92 | AutoControl | — | 自动控制 |
 | Node_93 | VideoProcessor | — | 视频处理 |
 | Node_94 | AudioAnalysis | — | 音频分析 |
 | Node_95 | WebRTC_Receiver | — | WebRTC 接收 |
@@ -488,7 +476,6 @@ config/    名称/分类    在线/离线   capabilities.json
 
 | 编号 | 名称 | 功能 |
 |------|------|------|
-| Node_100 | MemorySystem | 记忆系统 (SQLite) |
 | Node_101 | CodeEngine | 代码引擎 |
 | Node_102 | DebugOptimize | 调试优化 |
 | Node_103 | KnowledgeGraph | 知识图谱 |
@@ -496,17 +483,12 @@ config/    名称/分类    在线/离线   capabilities.json
 | Node_105 | UnifiedKnowledgeBase | 统一知识库 |
 | Node_106 | GitHubFlow | GitHub 工作流 |
 | Node_107 | FunctionCalling | 函数调用 |
-| Node_108 | MetaCognition | 元认知 |
 | Node_109 | ProactiveSensing | 主动感知 |
 | Node_110 | SmartOrchestrator | 智能编排器 |
-| Node_111 | ContextManager | 上下文管理 |
 | Node_112 | SelfHealing | 自愈系统 |
 | Node_113 | AndroidVLM | Android VLM |
 | Node_114 | DocumentIntelligence | 文档智能 |
-| Node_115 | PluginManager | 插件管理 |
-| Node_116 | ExternalToolWrapper | 外部工具包装 |
 | Node_117 | OpenCode | 开放代码 |
-| Node_118 | NodeFactory | 节点工厂 |
 | Node_119 | BenchmarkEval | 基准评估 |
 | Node_120 | File | 文件操作 |
 | Node_121 | Web | Web 操作 |
@@ -525,7 +507,6 @@ config/    名称/分类    在线/离线   capabilities.json
 |------|------|------|------|------|
 | Node_Linux_Agent | Linux Agent | — | LinuxAgent | SSH远程操作Linux服务器 |
 | Node_Tavily_Search | Tavily Search | — | TavilySearchManager | AI原生搜索 |
-| Node_80_KnowledgeBase | KnowledgeBase | 8080 | HybridKnowledgeStore | 混合知识库(向量+图) |
 
 ### 4.2 节点目录结构
 
@@ -875,7 +856,6 @@ asyncio.run(test())
 | 新增上下文压缩（已由 `core/memory/` 取代，模块已删除） | ~~`core/context_compressor.py`~~ |
 | Gemma 4 E4B 默认模型 | `galaxy_gateway/enhanced_nlu_v2.py` |
 | 四级级联回退 | `galaxy_gateway/enhanced_nlu_v2.py` |
-| 持久化路径修复 | `nodes/Node_100_MemorySystem/main.py` |
 | PolicyGate 安全扩展 | `core/execution/decision_executor.py` |
 | 修复 dataclass 导入 | `core/ai_intent.py` |
 | 修复 subscribe 函数 | `core/state_event_bus.py` |

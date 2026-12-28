@@ -231,10 +231,6 @@ class TestShellSafetyFixes:
         src = self._read_source("nodes/Node_124_LinuxDesktopAuto/main.py")
         assert "create_subprocess_shell" not in src, "Node_124 仍使用 create_subprocess_shell"
 
-    def test_node116_main_no_create_subprocess_shell(self):
-        src = self._read_source("nodes/Node_116_ExternalToolWrapper/main.py")
-        assert "create_subprocess_shell" not in src, "Node_116/main.py 仍使用 create_subprocess_shell"
-
     def test_node117_main_no_create_subprocess_shell(self):
         src = self._read_source("nodes/Node_117_OpenCode/main.py")
         assert "create_subprocess_shell" not in src, "Node_117/main.py 仍使用 create_subprocess_shell"

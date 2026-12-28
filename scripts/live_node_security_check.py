@@ -43,7 +43,6 @@ TOKEN = "live-check-token"
 #: (节点模块, 一条会动手的路由, 方法, 请求体)
 DEFAULT_TARGETS: List[Tuple[str, str, str, dict]] = [
     ("nodes.Node_03_SecretVault.main", "/status", "GET", {}),
-    ("nodes.Node_92_AutoControl.main", "/click", "POST", {"x": 1, "y": 1}),
     ("nodes.Node_45_DesktopAuto.main", "/click", "POST", {"x": 1, "y": 1}),
     ("nodes.Node_122_Shell.main", "/execute", "POST", {"command": "echo hi"}),
     ("nodes.Node_00_StateMachine.main", "/status", "GET", {}),

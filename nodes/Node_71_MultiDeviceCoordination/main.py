@@ -27,7 +27,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uuid
-import httpx
 
 # 必须在任何 core.* 导入之前:本节点自己带着一个 core/ 子包,而启动器起节点时
 # cwd 就是节点目录 → sys.path[0] 是节点目录 → 下面第 43 行的 core.device_types
@@ -60,7 +59,6 @@ from core.device_types import DeviceStatus  # noqa: F811,E402
 from core.device_types import DeviceType  # noqa: F811,E402
 
 # 统一设备类型 — 从 core.device_types 导入（单一事实来源）
-from core.node_peer import peer_client  # noqa: E402
 from core.schemas.device import DeviceModel  # noqa: E402
 from nodes.Node_71_MultiDeviceCoordination.core.canonical_device_view_adapter import (  # noqa: E402
     CoordinationDeviceView,
@@ -223,36 +221,6 @@ class MultiDeviceCoordinator:
         self.groups: Dict[str, DeviceGroup] = {}
         self._task_queue: asyncio.Queue = asyncio.Queue()
         self._is_running = False
-
-        # 设备控制服务地址 — 优先从 node registry 查找，env-var 为 fallback
-        self.device_control_url = self._resolve_node_url(
-            "Node_92_AutoControl", "DEVICE_CONTROL_URL", "http://localhost:8092"
-        )
-        self.auto_control_url = self._resolve_node_url("Node_92_AutoControl", "NODE_92_URL", "http://localhost:8092")
-
-        # HTTP 客户端
-        self._client: Optional[httpx.AsyncClient] = None
-
-    @staticmethod
-    def _resolve_node_url(node_id: str, env_var: str, default: str) -> str:
-        """Resolve a node URL: registry → env var → default"""
-        try:
-            from core.node_registry import NodeRegistry
-
-            registry = NodeRegistry.get_instance() if hasattr(NodeRegistry, "get_instance") else None
-            if registry:
-                node = registry.get_node(node_id)
-                if node and node.config.get("url"):
-                    return node.config["url"]
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
-        return os.getenv(env_var, default)
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        """获取 HTTP 客户端"""
-        if self._client is None:
-            self._client = peer_client(timeout=30.0)
-        return self._client
 
     # ==================== 规范设备摄取（Canonical Device Intake — PR-7）====================
 
@@ -533,77 +501,19 @@ class MultiDeviceCoordinator:
         if device_id not in self.devices:
             return {"success": False, "error": "Device not found"}
 
-        device = self.devices[device_id]
+        # 动手的只有一处:core.device_control_service(Windows 交给 Node_45,安卓交给 Node_33)
+        from core.device_control_service import device_control
 
         try:
-            client = await self._get_client()
-
-            # 根据操作类型调用不同的 API
-            if action == "click":
-                response = await client.post(
-                    f"{self.auto_control_url}/click",
-                    json={
-                        "device_id": device_id,
-                        "platform": device.device_type.value,
-                        "x": params.get("x", 0),
-                        "y": params.get("y", 0),
-                        "clicks": params.get("clicks", 1),
-                    },
-                )
-
-            elif action == "input":
-                response = await client.post(
-                    f"{self.auto_control_url}/input",
-                    json={"device_id": device_id, "platform": device.device_type.value, "text": params.get("text", "")},
-                )
-
-            elif action == "scroll":
-                response = await client.post(
-                    f"{self.auto_control_url}/scroll",
-                    json={
-                        "device_id": device_id,
-                        "platform": device.device_type.value,
-                        "direction": params.get("direction", "down"),
-                        "amount": params.get("amount", 500),
-                    },
-                )
-
-            elif action == "screenshot":
-                response = await client.post(
-                    f"{self.auto_control_url}/screenshot",
-                    json={"device_id": device_id, "platform": device.device_type.value},
-                )
-
-            elif action == "open_app":
-                response = await client.post(
-                    f"{self.auto_control_url}/open_app",
-                    json={
-                        "device_id": device_id,
-                        "platform": device.device_type.value,
-                        "app_name": params.get("app_name", ""),
-                    },
-                )
-
-            elif action == "press_key":
-                response = await client.post(
-                    f"{self.auto_control_url}/press_key",
-                    json={"device_id": device_id, "platform": device.device_type.value, "key": params.get("key", "")},
-                )
-
-            else:
-                # 通用命令
-                response = await client.post(
-                    f"{self.auto_control_url}/execute",
-                    json={"device_id": device_id, "action": action, "params": params},
-                )
-
-            result = response.json()
-            logger.info(f"Command sent to {device_id}: {action} -> {result.get('success', False)}")
-            return result
-
+            if device_control.get_device(device_id) is None:
+                device = self.devices[device_id]
+                await device_control.register_device(device_id, device.device_type.value, device.name)
+            result = await device_control.execute_action(device_id, action, params)
         except Exception as e:
             logger.error(f"Failed to send command to {device_id}: {e}")
             return {"success": False, "error": str(e)}
+        logger.info(f"Command sent to {device_id}: {action} -> {result.get('success', False)}")
+        return result
 
     async def cancel_task(self, task_id: str) -> bool:
         """取消任务"""

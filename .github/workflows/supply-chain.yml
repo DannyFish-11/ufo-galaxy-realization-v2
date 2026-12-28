@@ -122,7 +122,7 @@ jobs:
           - name: galaxy-node
             dockerfile: Dockerfile.node
             context: .
-            build-args: "NODE_NAME=Node_02_Tasker\nNODE_PORT=8002"
+            build-args: "NODE_NAME=Node_06_Filesystem\nNODE_PORT=8006"
 
     steps:
       - uses: actions/checkout@v4

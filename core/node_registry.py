@@ -667,7 +667,7 @@ class NodeRegistry:
 
         Returns:
             {
-                "loaded": ["Node_01", "Node_02", ...],
+                "loaded": ["Node_01", "Node_03", ...],
                 "failed": {"Node_03": "error message", ...},
                 "skipped": ["Node_XX_NoMain", ...],
                 "total": 108,

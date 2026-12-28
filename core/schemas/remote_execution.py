@@ -45,7 +45,7 @@ class ExecutorTargetType(str, Enum):
         (WebSocket / AIP protocol).  Routed through
         ``_route_cross_device_envelope()`` → ``DeviceRouter``.
     node_service
-        Target is an internal Galaxy node service (e.g. Node_04_Router,
+        Target is an internal Galaxy node service (e.g. Node_06_Filesystem,
         Node_71_MultiDeviceCoordination).  Routed through
         ``_route_cross_device_envelope()`` → ``DeviceRouter``.
     go_worker

@@ -24,9 +24,8 @@ from pydantic import BaseModel
 import subprocess
 from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
-from core.document_text import read_document
+from core.web_search import read_page
 from core.knowledge_store import KnowledgeEntry, KnowledgeStore  # noqa: F401 — KnowledgeEntry 由这里再导出
-from nodes.common.url_guard import guarded_async_client
 
 logger = logging.getLogger("Galaxy.Node105KB")
 
@@ -93,20 +92,10 @@ class UnifiedKnowledgeBase(KnowledgeStore):
 
     async def add_from_url(self, url: str, metadata: Dict[str, Any] = None, title: str = "") -> Dict[str, Any]:
         """从网址添加知识(网页或网上的 PDF / Word);存的是正文,不是网页源码"""
-        try:
-            async with guarded_async_client(
-                timeout=60.0, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (compatible; Galaxy)"}
-            ) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-        except Exception as e:
-            raise ValueError(f"抓取网页失败: {e}")
-
-        def _store() -> Dict[str, Any]:
-            found, text = read_document(response.content, url, response.headers.get("content-type", ""))
-            return self.add_document(text, url, "url", title=title or found or url, metadata=metadata)
-
-        return await asyncio.to_thread(_store)
+        found, text = await read_page(url)
+        return await asyncio.to_thread(
+            self.add_document, text, url, "url", title=title or found or url, metadata=metadata
+        )
 
     async def add_from_github(self, repo_url: str, metadata: Dict[str, Any] = None) -> str:
         """从 GitHub 仓库添加知识"""
@@ -208,7 +197,7 @@ class UnifiedKnowledgeBase(KnowledgeStore):
         if self.use_mock:
             answer = f"根据知识库中的 {len(relevant_entries)} 条相关信息，我找到了以下内容：\n\n{context}"
         else:
-            # 真实模式：调用 LLM 生成答案（通过 Node_50 或 Gemini）
+            # 真实模式：调用 LLM 生成答案（Gemini）
             try:
                 # 尝试调用 Gemini API
                 import os

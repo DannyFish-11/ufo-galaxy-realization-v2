@@ -21,30 +21,12 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_02_Tasker": {
-      "id": "02",
-      "name": "Tasker",
-      "path": "nodes/Node_02_Tasker",
-      "has_main": true,
-      "main_size": 16833,
-      "status": "active",
-      "production_ready": true
-    },
     "Node_03_SecretVault": {
       "id": "03",
       "name": "SecretVault",
       "path": "nodes/Node_03_SecretVault",
       "has_main": true,
       "main_size": 8618,
-      "status": "active",
-      "production_ready": true
-    },
-    "Node_04_Router": {
-      "id": "04",
-      "name": "Router",
-      "path": "nodes/Node_04_Router",
-      "has_main": true,
-      "main_size": 16681,
       "status": "active",
       "production_ready": true
     },
@@ -90,15 +72,6 @@
       "path": "nodes/Node_09_Sandbox",
       "has_main": true,
       "main_size": 11380,
-      "status": "active",
-      "production_ready": true
-    },
-    "Node_100_MemorySystem": {
-      "id": "100",
-      "name": "MemorySystem",
-      "path": "nodes/Node_100_MemorySystem",
-      "has_main": true,
-      "main_size": 20538,
       "status": "active",
       "production_ready": true
     },
@@ -156,15 +129,6 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_108_MetaCognition": {
-      "id": "108",
-      "name": "MetaCognition",
-      "path": "nodes/Node_108_MetaCognition",
-      "has_main": false,
-      "main_size": 0,
-      "status": "stub",
-      "production_ready": false
-    },
     "Node_109_ProactiveSensing": {
       "id": "109",
       "name": "ProactiveSensing",
@@ -192,15 +156,6 @@
       "status": "stub",
       "production_ready": false
     },
-    "Node_111_ContextManager": {
-      "id": "111",
-      "name": "ContextManager",
-      "path": "nodes/Node_111_ContextManager",
-      "has_main": false,
-      "main_size": 0,
-      "status": "stub",
-      "production_ready": false
-    },
     "Node_112_SelfHealing": {
       "id": "112",
       "name": "SelfHealing",
@@ -219,28 +174,10 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_116_ExternalToolWrapper": {
-      "id": "116",
-      "name": "ExternalToolWrapper",
-      "path": "nodes/Node_116_ExternalToolWrapper",
-      "has_main": false,
-      "main_size": 0,
-      "status": "stub",
-      "production_ready": false
-    },
     "Node_117_OpenCode": {
       "id": "117",
       "name": "OpenCode",
       "path": "nodes/Node_117_OpenCode",
-      "has_main": false,
-      "main_size": 0,
-      "status": "stub",
-      "production_ready": false
-    },
-    "Node_118_NodeFactory": {
-      "id": "118",
-      "name": "NodeFactory",
-      "path": "nodes/Node_118_NodeFactory",
       "has_main": false,
       "main_size": 0,
       "status": "stub",
@@ -579,15 +516,6 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_50_Transformer": {
-      "id": "50",
-      "name": "Transformer",
-      "path": "nodes/Node_50_Transformer",
-      "has_main": true,
-      "main_size": 11570,
-      "status": "active",
-      "production_ready": true
-    },
     "Node_51_QuantumDispatcher": {
       "id": "51",
       "name": "QuantumDispatcher",
@@ -714,15 +642,6 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_67_HealthMonitor": {
-      "id": "67",
-      "name": "HealthMonitor",
-      "path": "nodes/Node_67_HealthMonitor",
-      "has_main": true,
-      "main_size": 22004,
-      "status": "active",
-      "production_ready": true
-    },
     "Node_68_Security": {
       "id": "68",
       "name": "Security",
@@ -813,15 +732,6 @@
       "status": "active",
       "production_ready": true
     },
-    "Node_80_MemorySystem": {
-      "id": "80",
-      "name": "MemorySystem",
-      "path": "nodes/Node_80_MemorySystem",
-      "has_main": true,
-      "main_size": 29353,
-      "status": "active",
-      "production_ready": true
-    },
     "Node_81_Orchestrator": {
       "id": "81",
       "name": "Orchestrator",
@@ -864,33 +774,6 @@
       "path": "nodes/Node_85_PromptLibrary",
       "has_main": true,
       "main_size": 18078,
-      "status": "active",
-      "production_ready": true
-    },
-    "Node_90_MultimodalVision": {
-      "id": "90",
-      "name": "MultimodalVision",
-      "path": "nodes/Node_90_MultimodalVision",
-      "has_main": true,
-      "main_size": 20329,
-      "status": "active",
-      "production_ready": true
-    },
-    "Node_91_MultimodalAgent": {
-      "id": "91",
-      "name": "MultimodalAgent",
-      "path": "nodes/Node_91_MultimodalAgent",
-      "has_main": true,
-      "main_size": 13668,
-      "status": "active",
-      "production_ready": true
-    },
-    "Node_92_AutoControl": {
-      "id": "92",
-      "name": "AutoControl",
-      "path": "nodes/Node_92_AutoControl",
-      "has_main": true,
-      "main_size": 10255,
       "status": "active",
       "production_ready": true
     },

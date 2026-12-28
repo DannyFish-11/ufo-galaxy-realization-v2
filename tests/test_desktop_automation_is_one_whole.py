@@ -208,8 +208,8 @@ def test_the_status_says_what_each_level_has_here(auth_headers):
     assert [b["name"] for b in levels["gui"]["backends"]] == ["pyautogui", "desktop_node"]
 
 
-def test_the_node_92_path_says_not_here_for_a_device_it_does_not_know(monkeypatch):
-    """坐标级那条 HTTP 打自动控制节点(Node_92)的路只认设备控制服务里登记过的设备:没登记就照实说「不接」,
+def test_the_node_path_says_not_here_for_a_device_it_does_not_know(monkeypatch):
+    """坐标级那条 HTTP 打桌面自动化节点(Node_45)的路只认设备控制服务里登记过的设备:没登记就照实说「不接」,
     不记成它的失败(原先它标着「本进程键鼠」、看着随时可用,真点下去才回 Device not found 并被记一笔)。"""
     from core.device_control_service import device_control
 
@@ -228,7 +228,7 @@ def _fake(name, level, ok):
 
 
 def test_the_banner_says_ready_only_when_this_desktop_can_be_operated():
-    """启动横幅那一行说的是「这台电脑的桌面能不能动手」。只剩经自动控制节点给登记过的设备动手的那条路时,
+    """启动横幅那一行说的是「这台电脑的桌面能不能动手」。只剩经桌面自动化节点给登记过的设备动手的那条路时,
     不算这台能动手:不是 Windows 桌面就照实说不适用(不算降级),是 Windows 却一条路都没有才算部分可用。"""
     remote_only = (_fake("win32", da.LEVEL_SYSTEM_API, False), _fake("pyautogui", da.LEVEL_GUI, True))
     state, line = da.summary_line(backends=remote_only, platform="linux")
@@ -260,13 +260,13 @@ def test_the_core_services_banner_does_not_count_not_applicable_as_degraded():
     assert (summary, status) == ("2/3 就绪 · 1 个部分可用", "warn")
 
 
-def test_the_node_92_row_says_it_depends_on_the_device(tmp_path, monkeypatch):
-    """第 6 轮真跑：状态接口把 Node_92 那条（名字叫 pyautogui）写成「能用」、原因空着，而启动日志同时说「pyautogui 没装」。
+def test_the_node_row_says_it_depends_on_the_device(tmp_path, monkeypatch):
+    """第 6 轮真跑：状态接口把那条（名字叫 pyautogui）写成「能用」、原因空着，而启动日志同时说「pyautogui 没装」。
 
-    这条路是 HTTP 打设备那头的自动控制节点，本机装没装 pyautogui 与它无关；能不能动手看那台设备登记了没有 —— 照这个说。
+    这条路是 HTTP 打设备那头的桌面自动化节点，本机装没装 pyautogui 与它无关；能不能动手看那台设备登记了没有 —— 照这个说。
     """
     monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
     rows = {r["name"]: r for lv in da.describe(app="notepad.exe")["levels"] for r in lv["backends"]}
     row = rows["pyautogui"]
     if row["available"]:
-        assert "按设备" in row["reason"] and "Node_92" in row["reason"], row
+        assert "按设备" in row["reason"] and "Node_45" in row["reason"], row

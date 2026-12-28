@@ -6,6 +6,7 @@ Node 03: SecretVault - 密钥管理
 import os
 import json
 from core.atomic_json import atomic_write_json
+from core.data_paths import data_path_or_legacy
 import base64
 import hashlib
 import logging
@@ -91,7 +92,7 @@ def _resolve_master_key() -> Optional[str]:
         )
         return None
 
-    vault_file = os.getenv("SECRETVAULT_FILE", "/tmp/secretvault.json")
+    vault_file = os.getenv("SECRETVAULT_FILE") or data_path_or_legacy("secretvault.json", "/tmp/secretvault.json")
     key_file = os.getenv("SECRETVAULT_KEY_FILE", os.path.join(os.path.dirname(vault_file) or ".", ".secretvault.key"))
     try:
         if os.path.exists(key_file):
@@ -164,7 +165,7 @@ class SecretVault:
 
     def _load_secrets(self):
         """加载持久化的密钥"""
-        vault_file = os.getenv("SECRETVAULT_FILE", "/tmp/secretvault.json")
+        vault_file = os.getenv("SECRETVAULT_FILE") or data_path_or_legacy("secretvault.json", "/tmp/secretvault.json")
         if os.path.exists(vault_file):
             try:
                 with open(vault_file, 'r', encoding='utf-8') as f:
@@ -176,7 +177,7 @@ class SecretVault:
 
     def _save_secrets(self):
         """保存密钥到文件"""
-        vault_file = os.getenv("SECRETVAULT_FILE", "/tmp/secretvault.json")
+        vault_file = os.getenv("SECRETVAULT_FILE") or data_path_or_legacy("secretvault.json", "/tmp/secretvault.json")
         try:
             # 原子写:这是密钥库。写到一半被打断会把整份密钥连同旧值一起废掉
             # (open(w) 先清空再写),而它恰恰是最不该丢的那份数据。

@@ -288,20 +288,12 @@ class UnifiedNodeExecutor:
     can be used as a shared singleton.
     """
 
-    # Root path to the nodes/ directory — populated lazily from _helpers so
-    # that this module does not impose a hard startup-order constraint.
-    _nodes_root: Optional[str] = None
+    # 每次现取(晚导入,不强加启动次序);缓存在类上的话,取到过一次假的就再也回不来。
+    @staticmethod
+    def _get_nodes_root() -> str:
+        from core.routes._helpers import nodes_root
 
-    def _get_nodes_root(self) -> str:
-        if self._nodes_root is None:
-            try:
-                from core.routes._helpers import nodes_root
-
-                UnifiedNodeExecutor._nodes_root = nodes_root
-            except Exception as exc:
-                logger.debug("Fallback triggered: %s", exc)
-                UnifiedNodeExecutor._nodes_root = os.path.join(os.path.dirname(os.path.dirname(__file__)), "nodes")
-        return self._nodes_root  # type: ignore[return-value]
+        return nodes_root
 
     async def execute(self, envelope: NodeInvocationEnvelope) -> NodeInvocationResult:
         """Execute a node invocation described by *envelope*.

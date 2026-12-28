@@ -59,10 +59,8 @@ LABELS: Dict[str, str] = {
     # ── network ──
     "GATEWAY_PORT": "网关端口",
     # ── devices ──
-    "NODE_92_URL": "设备控制服务的地址",
     "NODE_45_URL": "桌面端点的地址",
     "NODE_33_URL": "安卓 ADB 控制的地址",
-    "NODE_71_URL": "多设备编排的地址",
     "NODE_71_HOST": "多设备编排的主机名",
     "NODE_95_URL": "视觉采样服务的地址",
     "NODE_97_URL": "学术检索服务的地址",

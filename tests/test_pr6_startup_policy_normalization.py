@@ -106,19 +106,19 @@ class TestPolicyCounts:
 
     def test_total_node_count(self, nodes):
         # 130→125:registry-drift 收口移除 5 个虚构节点(能力已归位为
-        # core.adapters 传输适配器)。
-        assert len(nodes) == 124, f"Expected 124 total nodes, got {len(nodes)}"
+        # core.adapters 传输适配器)。124→110:2026-12-28 删掉 14 个重复或空心的节点。
+        assert len(nodes) == 110, f"Expected 110 total nodes, got {len(nodes)}"
 
     def test_active_count(self, nodes):
         active = sum(1 for e in nodes.values() if e.get("startup_policy") == "active")
         # 95→90:Canonical Node Audit registry-drift 收口移除了 5 个
         # 无目录的虚构 active 节点(Node_37/38/41/42/48 传输能力已归位
         # 为 core.adapters 传输适配器)。
-        assert active == 90, f"Expected 90 active nodes, got {active}"
+        assert active == 80, f"Expected 80 active nodes, got {active}"
 
     def test_optional_count(self, nodes):
         optional = sum(1 for e in nodes.values() if e.get("startup_policy") == "optional")
-        assert optional == 28, f"Expected 28 optional nodes, got {optional}"
+        assert optional == 24, f"Expected 24 optional nodes, got {optional}"
 
     def test_skip_count(self, nodes):
         skip = sum(1 for e in nodes.values() if e.get("startup_policy") == "skip")

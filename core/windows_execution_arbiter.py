@@ -254,7 +254,7 @@ def _make_default_uia_executor() -> Optional[UIAExecutor]:
 
 
 def _make_default_gui_executor() -> Optional[GUIExecutor]:
-    """第 3 级(坐标)的执行器:自动控制节点 Node_92(pyautogui)与桌面操作节点 Node_36,按现场排序(:mod:`core.desktop_automation`)。"""
+    """第 3 级(坐标)的执行器:桌面自动化节点 Node_45(pyautogui)与桌面操作节点 Node_36,按现场排序(:mod:`core.desktop_automation`)。"""
     from core.desktop_automation import LEVEL_GUI, level_executor
 
     return level_executor(LEVEL_GUI)

@@ -455,7 +455,6 @@ class TestLegacyOrchestratorPathRegistry:
         for path in [
             "nodes.Node_110_SmartOrchestrator",
             "nodes.Node_81_Orchestrator",
-            "nodes.Node_50_Transformer",
         ]:
             entry = LEGACY_PATH_REGISTRY[path]
             combined = (entry.notes or "") + (entry.recommendation or "")
@@ -487,7 +486,7 @@ class TestLegacyOrchestratorNodePrefixes:
         from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_NODE_PREFIXES
 
         assert LEGACY_ORCHESTRATOR_NODE_PREFIXES is not None
-        assert len(LEGACY_ORCHESTRATOR_NODE_PREFIXES) >= 3
+        assert len(LEGACY_ORCHESTRATOR_NODE_PREFIXES) >= 2
 
     def test_node_110_in_prefixes(self) -> None:
         from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_NODE_PREFIXES
@@ -498,11 +497,6 @@ class TestLegacyOrchestratorNodePrefixes:
         from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_NODE_PREFIXES
 
         assert "nodes.Node_81_Orchestrator" in LEGACY_ORCHESTRATOR_NODE_PREFIXES
-
-    def test_node_50_in_prefixes(self) -> None:
-        from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_NODE_PREFIXES
-
-        assert "nodes.Node_50_Transformer" in LEGACY_ORCHESTRATOR_NODE_PREFIXES
 
     def test_prefixes_is_frozenset(self) -> None:
         from core.orchestration_authority.legacy_paths import LEGACY_ORCHESTRATOR_NODE_PREFIXES

@@ -55,7 +55,7 @@ def _norm(name: str) -> str:
 def _reload_main(node_info: Dict[str, Any]) -> Any:
     """通用入口没把 main.py 载成(``FusionNode.instance`` 是 None):自己载一次,记下结果或原因(各一次)。
 
-    Node_118 的 main.py 好好的,只是它有一条路由叫 ``get_instance(instance_id)``,通用入口把它当成工厂去调、缺参数就放弃了。
+    曾有节点的 main.py 好好的,只是它有一条路由叫 ``get_instance(instance_id)``,通用入口把它当成工厂去调、缺参数就放弃了。
     """
     if "_main" in node_info:
         return node_info["_main"]

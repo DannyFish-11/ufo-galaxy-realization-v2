@@ -146,7 +146,7 @@ GALAXY_AUTH_ENABLED=true
 | `GALAXY_SECRET_BACKEND` | No | `env` | Back-end for `CredentialVault`: `env` \| `vault` \| `kms`. |
 | `SECRETVAULT_URL` | When `vault` | `http://localhost:8003` | Base URL of Node_03 (SecretVault). |
 | `SECRETVAULT_MASTER_KEY` | When `vault` | (auto-generated) | Fernet master key for Node_03 encryption. |
-| `SECRETVAULT_FILE` | No | `/tmp/secretvault.json` | Persistence file path for Node_03. |
+| `SECRETVAULT_FILE` | No | `<data dir>/secretvault.json` | Persistence file path for Node_03. |
 
 ### Back-end descriptions
 

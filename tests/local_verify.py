@@ -29,7 +29,6 @@ import httpx
 NODES = [
     {"name": "Node_00_StateMachine", "port": 8000, "critical": True},
     {"name": "Node_68_Security", "port": 8068, "critical": True},
-    {"name": "Node_50_Transformer", "port": 8050, "critical": True},
     {"name": "Node_58_ModelRouter", "port": 8058, "critical": True},
     {"name": "Node_33_ADB", "port": 8033, "critical": False},
 ]
@@ -56,7 +55,6 @@ def start_node(node: dict) -> subprocess.Popen:
     env = os.environ.copy()
     env["STATE_MACHINE_URL"] = "http://localhost:8000"
     env["SECURITY_URL"] = "http://localhost:8068"
-    env["TRANSFORMER_URL"] = "http://localhost:8050"
     env["USE_MOCK_DRIVERS"] = "true"
     env["LOG_LEVEL"] = "WARNING"
 
@@ -189,56 +187,6 @@ async def run_tests():
                 tests_passed += 1
             else:
                 print(f"   ⚠️  Expected cloud tier, got '{tier}'")
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-
-        # Test 5: Hardware Gateway
-        tests_total += 1
-        print("\n📋 Test 5: Hardware Gateway (Node 50)")
-        try:
-            response = await client.post(
-                "http://localhost:8050/execute",
-                json={"action": "adb_screenshot", "target_node": "33", "params": {}, "source_node": "test"},
-            )
-            result = response.json()
-            if result.get("success"):
-                print("   ✅ Hardware request processed")
-                print(f"   Execution path: {len(result.get('execution_path', []))} steps")
-                tests_passed += 1
-            else:
-                print(f"   ❌ Failed: {result.get('error')}")
-        except Exception as e:
-            print(f"   ❌ Error: {e}")
-
-        # Test 6: Concurrent Requests
-        tests_total += 1
-        print("\n📋 Test 6: Concurrent Requests")
-        try:
-
-            async def make_request(i):
-                return await client.post(
-                    "http://localhost:8050/execute",
-                    json={
-                        "action": "adb_tap",
-                        "target_node": "33",
-                        "params": {"x": i * 100, "y": 200},
-                        "source_node": f"concurrent_{i}",
-                    },
-                )
-
-            tasks = [make_request(i) for i in range(5)]
-            responses = await asyncio.gather(*tasks, return_exceptions=True)
-
-            successes = sum(1 for r in responses if not isinstance(r, Exception) and r.json().get("success"))
-
-            print(f"   Concurrent requests: 5")
-            print(f"   Successful: {successes}")
-
-            if successes >= 3:  # 60% success rate (some failures expected due to lock contention)
-                print("   ✅ Concurrent handling OK (some lock contention expected)")
-                tests_passed += 1
-            else:
-                print(f"   ⚠️  Low success rate: {successes}/5")
         except Exception as e:
             print(f"   ❌ Error: {e}")
 

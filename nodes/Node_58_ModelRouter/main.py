@@ -27,7 +27,6 @@ from core.port_config import get_service_port, get_node_port
 NODE_ID = os.getenv("NODE_ID", "58")
 NODE_NAME = os.getenv("NODE_NAME", "ModelRouter")
 STATE_MACHINE_URL = os.getenv("STATE_MACHINE_URL", f"http://localhost:{get_service_port('state_machine')}")
-TRANSFORMER_URL = os.getenv("TRANSFORMER_URL", f"http://localhost:{get_node_port('Node_50_Transformer')}")
 
 
 def _normalize_url(raw: str, default: str) -> str:

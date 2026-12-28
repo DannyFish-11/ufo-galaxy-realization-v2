@@ -15,7 +15,7 @@ Usage
 -----
 # Generate report for all nodes (or a subset)
 python scripts/gen_node_security_report.py \\
-    --nodes Node_00_StateMachine Node_02_Tasker \\
+    --nodes Node_00_StateMachine Node_06_Filesystem \\
     --image-prefix ghcr.io/org/galaxy- \\
     --tag latest \\
     --output-dir /tmp/security-reports
@@ -197,7 +197,7 @@ def build_node_report(
     """Build and return a security report dict for a single node."""
     timestamp = datetime.now(timezone.utc).isoformat()
 
-    # Derive image reference from node name (e.g. Node_02_Tasker → tasker)
+    # Derive image reference from node name (e.g. Node_06_Filesystem → filesystem)
     # Convention: image_prefix + node_name.lower() + :tag
     image_name = node_name.lower().replace("_", "-")
     image_ref = f"{image_prefix}{image_name}:{tag}"

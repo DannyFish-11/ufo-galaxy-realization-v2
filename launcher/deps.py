@@ -134,6 +134,7 @@ CORE_MODULES: Dict[str, str] = {
     "jsonschema": "jsonschema",  # 事件总线 schema 校验
     "huggingface_hub": "huggingface-hub",  # 本地模型 HF 下载 + Ollama 回退
     "tqdm": "tqdm",  # 模型下载进度条
+    "ddgs": "ddgs",  # 不用密钥的网页搜索(core/web_search.py)；几 MB 的轮子
     "edge_tts": "edge-tts",  # TTS 默认引擎；缺了就是"回复出字、一句话不说"
     "sherpa_onnx": "sherpa-onnx",  # 本机听写首选(两个轮子共二十几 MB,不带 torch)；缺了退回慢几倍的 Whisper
     "opentelemetry.sdk": "opentelemetry-sdk",  # otel 默认开，得真装上才不是纸面开关

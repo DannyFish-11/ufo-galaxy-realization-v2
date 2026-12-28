@@ -6,6 +6,7 @@ Node 05: Auth - 认证服务
 import os
 import json
 from core.atomic_json import atomic_write_json
+from core.data_paths import data_path_or_legacy
 import hashlib
 import logging
 import secrets
@@ -90,7 +91,7 @@ class AuthManager:
 
     def _load_users(self):
         """加载用户数据"""
-        users_file = os.getenv("AUTH_USERS_FILE", "/tmp/auth_users.json")
+        users_file = os.getenv("AUTH_USERS_FILE") or data_path_or_legacy("auth_users.json", "/tmp/auth_users.json")
         if os.path.exists(users_file):
             try:
                 with open(users_file, 'r', encoding='utf-8') as f:
@@ -105,7 +106,7 @@ class AuthManager:
 
     def _save_users(self):
         """保存用户数据"""
-        users_file = os.getenv("AUTH_USERS_FILE", "/tmp/auth_users.json")
+        users_file = os.getenv("AUTH_USERS_FILE") or data_path_or_legacy("auth_users.json", "/tmp/auth_users.json")
         try:
             # 原子写:用户表损坏等于所有人登不进来。
             atomic_write_json(

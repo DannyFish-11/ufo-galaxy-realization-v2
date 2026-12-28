@@ -15,7 +15,7 @@
      先动手、后核对 —— 每接着做一步之前,自己比一比要点的地方还是不是模型看到的样子,变了就停下重看;
   3. 安全门:动作必须在白名单内;连续 3 次重复同一动作视为死循环,中止;
   4. 执行:交给桌面自动化整体(core.desktop_automation,经 Windows 执行仲裁器)——按现场挑方式:
-     系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36);
+     系统接口 → 控件(本仓 UIA)→ 坐标(桌面自动化节点 Node_45、桌面操作节点 Node_36);
      别的节点(如安卓)经 invoke_node 直接派,动作别名复用 core.routes.ui_act 的 _ACTION_ALIAS;
   5. 静置:等画面反应完、静下来(最多 GALAXY_CU_SETTLE_S,默认 1s),回到 1。
 人中途开口:手先停住;是改口就当场作废正在想的和没做的,带着新的话重看(core.change_of_mind)。
@@ -359,7 +359,7 @@ async def _default_perceive() -> Optional[str]:
 async def _act_on_this_desktop(action: str, params: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """这一步交给桌面自动化整体(:mod:`core.desktop_automation`,经 Windows 执行仲裁器)做。
 
-    整体按现场挑方式:系统接口 → 控件(本仓 UIA)→ 坐标(自动控制节点 Node_92、桌面操作节点 Node_36),顺序随这一步
+    整体按现场挑方式:系统接口 → 控件(本仓 UIA)→ 坐标(桌面自动化节点 Node_45、桌面操作节点 Node_36),顺序随这一步
     带的信息与前台程序上的战绩调整。Node_36 已经是坐标级里的一个后端 —— 整体都没做成就是没做成,这里**不再**
     另派一次节点(原先仲裁器失败后会再单独调一次 Node_36,同一步可能被做两遍)。
 

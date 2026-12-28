@@ -12,7 +12,7 @@ Node 113: AndroidVLM - Android GUI 理解引擎
 8. 多 VLM 支持（Gemini、Qwen、Claude、GPT-4V）
 
 依赖节点：
-- Node_90_MultimodalVision: VLM 分析
+- 看图问你配的主模型(nodes.common.main_model)
 - Node_33 (Android): 截图和操作
 
 版本：1.1.0
@@ -33,21 +33,26 @@ from datetime import datetime
 
 from core.node_peer import peer_client
 from core.provider_registry import default_model
+from nodes.common.main_model import ask, code_block
 
 # 支持的 VLM 提供商列表
 SUPPORTED_VLM_PROVIDERS = ["auto", "gemini", "qwen", "claude", "gpt4v"]
 
 
+_FIND = """看这张手机截图,找到「{description}」。只回一个 JSON,不要别的字。坐标是从左上角数的像素,x、y 取元素中心。
+找到了:{{"found": true, "element": "名称", "position": {{"x": 0, "y": 0, "width": 0, "height": 0}}, "confidence": 0.0, "description": "样子"}}
+没找到:{{"found": false, "reason": "为什么"}}"""
+
+
 class AndroidVLMEngine:
     def __init__(self):
         # 节点地址
-        self.node_90_url = os.getenv("NODE_90_MULTIMODAL_VISION_URL", "http://localhost:8090")
         self.android_agent_url = os.getenv("ANDROID_AGENT_URL", "http://192.168.1.100:8033")
         
         # VLM 提供商（支持 auto, gemini, qwen, claude, gpt4v）
         self.vlm_provider = os.getenv("VLM_PROVIDER", "auto")
 
-        # Claude / GPT-4V 直连配置（当 Node_90 不可用时的后备）
+        # Claude / GPT-4V 直连配置（点名要用这两家时）
         self.claude_api_key = os.getenv("CLAUDE_API_KEY", "")
         self.openai_api_key = os.getenv("OPENAI_API_KEY", "")
 
@@ -146,26 +151,20 @@ class AndroidVLMEngine:
 
         resolved_provider = provider if provider != "auto" else self.vlm_provider
 
-        # Claude 直连（绕过 Node_90）
+        # Claude 直连
         if resolved_provider == "claude" and self.claude_api_key:
             return await self._analyze_with_claude(query, image_base64)
 
-        # GPT-4V 直连（绕过 Node_90）
+        # GPT-4V 直连
         if resolved_provider == "gpt4v" and self.openai_api_key:
             return await self._analyze_with_gpt4v(query, image_base64)
 
-        # 默认：调用 Node_90 分析（支持 gemini / qwen）
-        result = await self._call_node(
-            self.node_90_url,
-            "/analyze_screen",
-            {
-                "query": query,
-                "image_base64": image_base64,
-                "provider": resolved_provider
-            }
-        )
-        
-        return result
+        # 默认：问你配的主模型（要能看图）
+        try:
+            analysis = await ask(query, images=[image_base64])
+        except Exception as e:
+            return {"success": False, "error": getattr(e, "detail", "") or str(e)}
+        return {"success": True, "query": query, "analysis": analysis, "provider": "main"}
 
     async def _analyze_with_claude(self, query: str, image_base64: str) -> Dict[str, Any]:
         """使用 Claude 直接分析截图"""
@@ -277,20 +276,19 @@ class AndroidVLMEngine:
                 return screenshot_result
             image_base64 = screenshot_result["image"]
         
-        # 调用 Node_90 查找元素
-        result = await self._call_node(
-            self.node_90_url,
-            "/find_element",
-            {
-                "description": description,
-                "image_base64": image_base64,
-                "method": "llm",
-                "confidence": confidence
-            }
-        )
-        
-        return result
-    
+        try:
+            answer = await ask(_FIND.format(description=description), images=[image_base64])
+        except Exception as e:
+            return {"success": False, "error": getattr(e, "detail", "") or str(e)}
+        try:
+            result = json.loads(code_block(answer))
+            found = bool(result.get("found")) and float(result.get("confidence", 0)) >= confidence
+        except (ValueError, TypeError, AttributeError):
+            return {"success": False, "error": f"模型没按格式回答:{answer[:200]}"}
+        if found:
+            return {**result, "success": True}
+        return {"success": True, "found": False, "reason": result.get("reason", "把握不够")}
+
     async def smart_click(
         self,
         description: str,

@@ -20,7 +20,7 @@ duplicate to migrate away from.
     from core.port_config import get_node_port, get_service_port, PortConfig
 
     # 获取节点端口
-    port = get_node_port("Node_50_Transformer")  # → 8050
+    port = get_node_port("Node_15_OCR")  # → 8015
 
     # 获取基础设施端口
     redis_port = get_service_port("redis")  # → 6379
@@ -164,7 +164,7 @@ class PortConfig:
           3. 内置默认值
 
         Args:
-            node_name: 节点名称，如 "Node_50_Transformer" 或 "Node_50"
+            node_name: 节点名称，如 "Node_15_OCR" 或 "Node_15"
 
         Returns:
             端口号
@@ -185,7 +185,7 @@ class PortConfig:
         if node_name in self._node_ports:
             return self._node_ports[node_name]
 
-        # 前缀匹配（支持 "Node_50" 匹配 "Node_50_Transformer"）
+        # 前缀匹配（支持 "Node_15" 匹配 "Node_15_OCR"）
         for key, port in self._node_ports.items():
             if key.startswith(node_name + "_") or key == node_name:
                 return port
@@ -268,7 +268,7 @@ def get_node_port(node_name: str) -> int:
     """获取节点端口号（便捷函数）
 
     Args:
-        node_name: 节点名称，如 "Node_50_Transformer"
+        node_name: 节点名称，如 "Node_15_OCR"
 
     Returns:
         端口号

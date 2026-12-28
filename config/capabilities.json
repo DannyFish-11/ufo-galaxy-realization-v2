@@ -25,17 +25,6 @@
       "last_updated": "2026-03-03T15:35:39.715283"
     },
     {
-      "name": "Node_02_Tasker",
-      "description": "任务调度引擎",
-      "node_id": "Node_02_Tasker",
-      "node_name": "Node_02_Tasker",
-      "category": "core",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715293"
-    },
-    {
       "name": "Node_03_SecretVault",
       "description": "密钥保险箱",
       "node_id": "Node_03_SecretVault",
@@ -45,17 +34,6 @@
       "output_schema": {},
       "status": "registered",
       "last_updated": "2026-03-03T15:35:39.715300"
-    },
-    {
-      "name": "Node_04_Router",
-      "description": "全局路由器",
-      "node_id": "Node_04_Router",
-      "node_name": "Node_04_Router",
-      "category": "core",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715306"
     },
     {
       "name": "Node_05_Auth",
@@ -553,17 +531,6 @@
       "last_updated": "2026-03-03T15:35:39.715574"
     },
     {
-      "name": "Node_50_Transformer",
-      "description": "Transformer推理引擎",
-      "node_id": "Node_50_Transformer",
-      "node_name": "Node_50_Transformer",
-      "category": "intelligence",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715579"
-    },
-    {
       "name": "Node_51_QuantumDispatcher",
       "description": "量子计算调度器",
       "node_id": "Node_51_QuantumDispatcher",
@@ -718,17 +685,6 @@
       "last_updated": "2026-03-03T15:35:39.715649"
     },
     {
-      "name": "Node_67_HealthMonitor",
-      "description": "健康监控",
-      "node_id": "Node_67_HealthMonitor",
-      "node_name": "Node_67_HealthMonitor",
-      "category": "monitoring",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715654"
-    },
-    {
       "name": "Node_68_Security",
       "description": "安全监控",
       "node_id": "Node_68_Security",
@@ -839,17 +795,6 @@
       "last_updated": "2026-03-03T15:35:39.715706"
     },
     {
-      "name": "Node_80_MemorySystem",
-      "description": "记忆系统",
-      "node_id": "Node_80_MemorySystem",
-      "node_name": "Node_80_MemorySystem",
-      "category": "advanced",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715711"
-    },
-    {
       "name": "Node_81_Orchestrator",
       "description": "任务编排器",
       "node_id": "Node_81_Orchestrator",
@@ -905,39 +850,6 @@
       "last_updated": "2026-03-03T15:35:39.715738"
     },
     {
-      "name": "Node_90_MultimodalVision",
-      "description": "多模态视觉",
-      "node_id": "Node_90_MultimodalVision",
-      "node_name": "Node_90_MultimodalVision",
-      "category": "multimodal",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715744"
-    },
-    {
-      "name": "Node_91_MultimodalAgent",
-      "description": "多模态智能体",
-      "node_id": "Node_91_MultimodalAgent",
-      "node_name": "Node_91_MultimodalAgent",
-      "category": "multimodal",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715749"
-    },
-    {
-      "name": "Node_92_AutoControl",
-      "description": "自动控制",
-      "node_id": "Node_92_AutoControl",
-      "node_name": "Node_92_AutoControl",
-      "category": "multimodal",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715754"
-    },
-    {
       "name": "Node_95_WebRTC_Receiver",
       "description": "WebRTC接收器",
       "node_id": "Node_95_WebRTC_Receiver",
@@ -969,17 +881,6 @@
       "output_schema": {},
       "status": "registered",
       "last_updated": "2026-03-03T15:35:39.715814"
-    },
-    {
-      "name": "Node_100_MemorySystem",
-      "description": "MemorySystem",
-      "node_id": "Node_100_MemorySystem",
-      "node_name": "Node_100_MemorySystem",
-      "category": "academic",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715820"
     },
     {
       "name": "Node_101_CodeEngine",
@@ -1048,17 +949,6 @@
       "last_updated": "2026-03-03T15:35:39.715851"
     },
     {
-      "name": "Node_108_MetaCognition",
-      "description": "元认知系统",
-      "node_id": "Node_108_MetaCognition",
-      "node_name": "Node_108_MetaCognition",
-      "category": "academic",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715856"
-    },
-    {
       "name": "Node_109_ProactiveSensing",
       "description": "主动感知",
       "node_id": "Node_109_ProactiveSensing",
@@ -1079,17 +969,6 @@
       "output_schema": {},
       "status": "registered",
       "last_updated": "2026-03-03T15:35:39.715866"
-    },
-    {
-      "name": "Node_111_ContextManager",
-      "description": "上下文管理器",
-      "node_id": "Node_111_ContextManager",
-      "node_name": "Node_111_ContextManager",
-      "category": "academic",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715871"
     },
     {
       "name": "Node_112_SelfHealing",
@@ -1114,17 +993,6 @@
       "last_updated": "2026-03-03T15:35:39.715881"
     },
     {
-      "name": "Node_116_ExternalToolWrapper",
-      "description": "外部工具包装器",
-      "node_id": "Node_116_ExternalToolWrapper",
-      "node_name": "Node_116_ExternalToolWrapper",
-      "category": "academic",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715886"
-    },
-    {
       "name": "Node_117_OpenCode",
       "description": "开放代码",
       "node_id": "Node_117_OpenCode",
@@ -1134,17 +1002,6 @@
       "output_schema": {},
       "status": "registered",
       "last_updated": "2026-03-03T15:35:39.715892"
-    },
-    {
-      "name": "Node_118_NodeFactory",
-      "description": "节点工厂",
-      "node_id": "Node_118_NodeFactory",
-      "node_name": "Node_118_NodeFactory",
-      "category": "academic",
-      "input_schema": {},
-      "output_schema": {},
-      "status": "registered",
-      "last_updated": "2026-03-03T15:35:39.715896"
     }
   ]
 }

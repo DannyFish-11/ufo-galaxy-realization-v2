@@ -317,15 +317,12 @@ class ConfigManager:
             "core": [
                 NodeConfig("00", "StateMachine", _p("Node_00_StateMachine", 8000), "core", True, critical=True),
                 NodeConfig("01", "OneAPI", _p("Node_01_OneAPI", 7995), "core", True, critical=True),
-                NodeConfig("02", "Tasker", _p("Node_02_Tasker", 8002), "core", True, critical=True),
                 NodeConfig("03", "SecretVault", _p("Node_03_SecretVault", 8003), "core", True, critical=True),
-                NodeConfig("04", "Router", _p("Node_04_Router", 8004), "core", True, critical=True),
                 NodeConfig("05", "Auth", _p("Node_05_Auth", 8005), "core", True, critical=True),
                 NodeConfig("06", "Filesystem", _p("Node_06_Filesystem", 8006), "core", True, critical=True),
             ],
             "monitoring": [
                 NodeConfig("65", "LoggerCentral", _p("Node_65_LoggerCentral", 8065), "monitoring", True, critical=True),
-                NodeConfig("67", "HealthMonitor", _p("Node_67_HealthMonitor", 8067), "monitoring", True, critical=True),
             ],
         }
 
@@ -417,7 +414,7 @@ class SystemManager:
                 # NODE_PORT 与 PORT 都要传:两条部署路径历史上各用一个名字 ——
                 # 这里(原生启动器)传 PORT,而 deploy/compose/full.yml 与
                 # Dockerfile.node 传 NODE_PORT。于是读 NODE_PORT 的节点
-                # (Node_23_Time、Node_80_MemorySystem)在容器里对、在这里错:
+                # (如 Node_23_Time)在容器里对、在这里错:
                 # 它们取不到 PORT,退回代码里写死的字面量,而启动器探活敲的是
                 # config/unified_ports.yaml 的值,两者不等 → 明明活着却报"启动超时"。
                 env["NODE_PORT"] = str(config.port)

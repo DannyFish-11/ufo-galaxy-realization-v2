@@ -49,6 +49,8 @@ _CORE_TOOL_MARKERS = (
     "team__work",
     "practice__self",
     "computer_use__",
+    "web__search",
+    "web__read",
 )
 
 

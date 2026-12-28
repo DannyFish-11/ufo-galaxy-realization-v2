@@ -88,4 +88,4 @@ class TestExecutorIntegration:
         处理的 status / help 两个自述动作。
         """
         table = nap._load_permissions()
-        assert set(table.keys()) == {27, 33, 34, 36, 45, 74, 92, 122, 124}
+        assert set(table.keys()) == {27, 33, 34, 36, 45, 74, 122, 124}

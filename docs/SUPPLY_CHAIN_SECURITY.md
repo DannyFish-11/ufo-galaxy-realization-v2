@@ -103,7 +103,7 @@ docker build -t galaxy-main:local .
 syft galaxy-main:local -o spdx-json > galaxy-main.sbom.spdx.json
 
 # Or for a node image
-docker build --build-arg NODE_NAME=Node_02_Tasker -f Dockerfile.node \
+docker build --build-arg NODE_NAME=Node_06_Filesystem -f Dockerfile.node \
     -t galaxy-node-tasker:local .
 syft galaxy-node-tasker:local -o spdx-json > galaxy-node-tasker.sbom.spdx.json
 ```
@@ -192,7 +192,7 @@ python scripts/gen_node_security_report.py \
 
 # Specific nodes with SBOM directory
 python scripts/gen_node_security_report.py \
-    --nodes Node_02_Tasker Node_04_Router \
+    --nodes Node_06_Filesystem Node_22_BraveSearch \
     --sbom-dir /tmp/sboms \
     --output-dir /tmp/security-reports
 

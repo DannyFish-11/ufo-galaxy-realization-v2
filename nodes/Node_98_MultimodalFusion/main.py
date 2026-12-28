@@ -5,7 +5,7 @@ Fuses multiple modalities (text, images, audio transcripts) into unified
 representations for downstream AI tasks.
 
 Integrates with:
-  - Node_90 (Vision)  for image understanding
+  - the main model   for image understanding
   - Node_94 (Audio)   for audio transcription
   - OpenAI            for fusion reasoning
 """
@@ -42,7 +42,6 @@ logger = logging.getLogger(__name__)
 NODE_ID = "98"
 NODE_NAME = "MultimodalFusion"
 
-NODE_90_VISION_URL = os.getenv("NODE_90_VISION_URL", "http://localhost:8090")
 NODE_94_AUDIO_URL = os.getenv("NODE_94_AUDIO_URL", "http://localhost:8094")
 
 _start_time = datetime.now()
@@ -168,7 +167,6 @@ async def status():
         "uptime_seconds": round(uptime, 1),
         "model_configured": configured(),
         "connected_nodes": {
-            "Node_90_Vision": NODE_90_VISION_URL,
             "Node_94_Audio": NODE_94_AUDIO_URL,
         },
         "capabilities": ["fuse", "embed_multimodal", "cross_modal_search"],

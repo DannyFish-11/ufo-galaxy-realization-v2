@@ -484,7 +484,7 @@ class CapabilityOrchestrator:
 
         from core.port_config import get_node_port
 
-        node_name = cap.source  # e.g. "Node_50_Transformer"
+        node_name = cap.source  # e.g. "Node_58_ModelRouter"
 
         # 1. 尝试通过 NodeRegistry in-process 调用
         try:

@@ -42,8 +42,6 @@ port = int(os.getenv("NODE_93_PORT", "8093"))
 NODE_ID = "93"
 NODE_NAME = "VideoProcessor"
 
-# Environment variables
-NODE_90_VISION_URL = os.getenv("NODE_90_VISION_URL", "http://localhost:8090")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -234,7 +232,6 @@ async def health_check():
         "node": "Node_93_VideoProcessor",
         "version": "1.0.0",
         "model_configured": configured(),
-        "node_90_vision_url": NODE_90_VISION_URL,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -247,7 +244,6 @@ async def node_status():
         "port": port,
         "status": "running",
         "model_configured": configured(),
-        "node_90_vision_url": NODE_90_VISION_URL,
         "supported_video_formats": SUPPORTED_VIDEO_FORMATS,
         "supported_image_formats": SUPPORTED_IMAGE_FORMATS,
         "timestamp": datetime.now(timezone.utc).isoformat(),

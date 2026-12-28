@@ -210,7 +210,7 @@ def test_a_web_address_is_fetched_guarded_and_stored_as_text(kb, monkeypatch):
     def client(**kw):
         return httpx.AsyncClient(transport=httpx.MockTransport(answer), **kw)
 
-    monkeypatch.setattr("nodes.Node_105_UnifiedKnowledgeBase.main.guarded_async_client", client)
+    monkeypatch.setattr("nodes.common.url_guard.guarded_async_client", client)
     assert _tool("add", source="https://site.test/old")["result"]["title"] == "保修政策"
     assert kb.search_hybrid("保修期")[0].content == "保修期三年"
     monkeypatch.undo()

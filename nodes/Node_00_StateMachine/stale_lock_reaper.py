@@ -201,7 +201,7 @@ if __name__ == "__main__":
             "expires_at": (now + timedelta(seconds=100)).isoformat()
         }
         store.locks["test_lock_2"] = {
-            "node_id": "Node_50_Transformer",
+            "node_id": "Node_45_DesktopAuto",
             "token": "test-token-2",
             "acquired_at": (now - timedelta(seconds=100)).isoformat(),
             "expires_at": (now + timedelta(seconds=200)).isoformat()

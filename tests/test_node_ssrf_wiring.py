@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: "这个的 URL 是谁给的"。
 FLAGGED_FILES = {
     "nodes/Node_08_Fetch/main.py": 0,
-    "nodes/Node_105_UnifiedKnowledgeBase/main.py": 1,
+    "core/web_search.py": 0,  # 105 号知识库存网页、智能体读网页都从这里抓
     "nodes/Node_119_BenchmarkEval/main.py": 0,
     "nodes/Node_121_Web/main.py": 0,
     "nodes/Node_15_OCR/main.py": 0,

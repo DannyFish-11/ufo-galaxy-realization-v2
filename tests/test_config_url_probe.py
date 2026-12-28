@@ -53,14 +53,14 @@ class TestProbeReflectsRealConnectivity:
     def test_reachable_port_reports_true_with_latency(self, client, open_tcp_port, monkeypatch):
         monkeypatch.setitem(
             config_module.CONFIG_SCHEMA,
-            "NODE_92_URL",
+            "NODE_45_URL",
             {"default": f"http://127.0.0.1:{open_tcp_port}", "type": "url", "category": "ports", "description": "x"},
         )
-        monkeypatch.delenv("NODE_92_URL", raising=False)
+        monkeypatch.delenv("NODE_45_URL", raising=False)
 
-        resp = client.post("/api/config/probe", json={"keys": ["NODE_92_URL"]})
+        resp = client.post("/api/config/probe", json={"keys": ["NODE_45_URL"]})
         assert resp.status_code == 200
-        result = resp.json()["results"]["NODE_92_URL"]
+        result = resp.json()["results"]["NODE_45_URL"]
         assert result["reachable"] is True
         assert isinstance(result["latency_ms"], (int, float))
         assert result["error"] is None
@@ -74,13 +74,13 @@ class TestProbeReflectsRealConnectivity:
 
         monkeypatch.setitem(
             config_module.CONFIG_SCHEMA,
-            "NODE_92_URL",
+            "NODE_45_URL",
             {"default": f"http://127.0.0.1:{closed_port}", "type": "url", "category": "ports", "description": "x"},
         )
-        monkeypatch.delenv("NODE_92_URL", raising=False)
+        monkeypatch.delenv("NODE_45_URL", raising=False)
 
-        resp = client.post("/api/config/probe", json={"keys": ["NODE_92_URL"]})
-        result = resp.json()["results"]["NODE_92_URL"]
+        resp = client.post("/api/config/probe", json={"keys": ["NODE_45_URL"]})
+        result = resp.json()["results"]["NODE_45_URL"]
         assert result["reachable"] is False
         assert result["error"] is not None
 
@@ -105,13 +105,13 @@ class TestProbeReflectsRealConnectivity:
     def test_multiple_keys_probed_concurrently(self, client, open_tcp_port, monkeypatch):
         monkeypatch.setitem(
             config_module.CONFIG_SCHEMA,
-            "NODE_92_URL",
+            "NODE_45_URL",
             {"default": f"http://127.0.0.1:{open_tcp_port}", "type": "url", "category": "ports", "description": "x"},
         )
-        monkeypatch.delenv("NODE_92_URL", raising=False)
+        monkeypatch.delenv("NODE_45_URL", raising=False)
         monkeypatch.delenv("QDRANT_URL", raising=False)
 
-        resp = client.post("/api/config/probe", json={"keys": ["NODE_92_URL", "QDRANT_URL"]})
+        resp = client.post("/api/config/probe", json={"keys": ["NODE_45_URL", "QDRANT_URL"]})
         results = resp.json()["results"]
-        assert results["NODE_92_URL"]["reachable"] is True
+        assert results["NODE_45_URL"]["reachable"] is True
         assert results["QDRANT_URL"]["reachable"] is False

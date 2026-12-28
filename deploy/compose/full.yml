@@ -514,44 +514,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_111_ContextManager — 上下文管理器
-  node-111-contextmanager:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_111_ContextManager
-        NODE_PORT: "7998"
-    container_name: galaxy-node-111-contextmanager
-    profiles: [full]
-    ports:
-      - "7998:7998"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_111_ContextManager
-      - NODE_PORT=7998
-      - NODE_ID=Node_111_ContextManager
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:7998/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_112_SelfHealing — 自愈系统
   node-112-selfhealing:
     build:
@@ -628,44 +590,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_02_Tasker — 任务调度引擎
-  node-02-tasker:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_02_Tasker
-        NODE_PORT: "8002"
-    container_name: galaxy-node-02-tasker
-    profiles: [core]
-    ports:
-      - "8002:8002"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_02_Tasker
-      - NODE_PORT=8002
-      - NODE_ID=Node_02_Tasker
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8002/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_03_SecretVault — 密钥保险箱
   node-03-secretvault:
     build:
@@ -699,44 +623,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8003/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_04_Router — 全局路由器
-  node-04-router:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_04_Router
-        NODE_PORT: "8004"
-    container_name: galaxy-node-04-router
-    profiles: [core]
-    ports:
-      - "8004:8004"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_04_Router
-      - NODE_PORT=8004
-      - NODE_ID=Node_04_Router
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8004/health"]
       interval: 20s
       timeout: 5s
       start_period: 30s
@@ -2224,44 +2110,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_48_Serial — 串口通信
-  node-50-transformer:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_50_Transformer
-        NODE_PORT: "8050"
-    container_name: galaxy-node-50-transformer
-    profiles: [full]
-    ports:
-      - "8050:8050"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_50_Transformer
-      - NODE_PORT=8050
-      - NODE_ID=Node_50_Transformer
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8050/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_51_QuantumDispatcher — 量子计算调度器
   node-51-quantumdispatcher:
     build:
@@ -2789,44 +2637,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8065/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_67_HealthMonitor — 健康监控
-  node-67-healthmonitor:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_67_HealthMonitor
-        NODE_PORT: "8066"
-    container_name: galaxy-node-67-healthmonitor
-    profiles: [core]
-    ports:
-      - "8066:8066"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_67_HealthMonitor
-      - NODE_PORT=8066
-      - NODE_ID=Node_67_HealthMonitor
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8066/health"]
       interval: 20s
       timeout: 5s
       start_period: 30s
@@ -3592,120 +3402,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_90_MultimodalVision — 多模态视觉
-  node-90-multimodalvision:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_90_MultimodalVision
-        NODE_PORT: "8090"
-    container_name: galaxy-node-90-multimodalvision
-    profiles: [full]
-    ports:
-      - "8090:8090"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_90_MultimodalVision
-      - NODE_PORT=8090
-      - NODE_ID=Node_90_MultimodalVision
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8090/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_91_MultimodalAgent — 多模态智能体
-  node-91-multimodalagent:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_91_MultimodalAgent
-        NODE_PORT: "8091"
-    container_name: galaxy-node-91-multimodalagent
-    profiles: [full]
-    ports:
-      - "8091:8091"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_91_MultimodalAgent
-      - NODE_PORT=8091
-      - NODE_ID=Node_91_MultimodalAgent
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8091/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_92_AutoControl — 自动控制
-  node-92-autocontrol:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_92_AutoControl
-        NODE_PORT: "8092"
-    container_name: galaxy-node-92-autocontrol
-    profiles: [full]
-    ports:
-      - "8092:8092"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_92_AutoControl
-      - NODE_PORT=8092
-      - NODE_ID=Node_92_AutoControl
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8092/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_93_VideoProcessor — 视频处理与分析
   node-93-videoprocessor:
     build:
@@ -3967,44 +3663,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8099/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_100_MemorySystem — 记忆系统V2
-  node-100-memorysystem:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_100_MemorySystem
-        NODE_PORT: "8100"
-    container_name: galaxy-node-100-memorysystem
-    profiles: [full]
-    ports:
-      - "8100:8100"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_100_MemorySystem
-      - NODE_PORT=8100
-      - NODE_ID=Node_100_MemorySystem
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8100/health"]
       interval: 20s
       timeout: 5s
       start_period: 30s
@@ -4276,44 +3934,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_108_MetaCognition — 元认知系统
-  node-108-metacognition:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_108_MetaCognition
-        NODE_PORT: "8108"
-    container_name: galaxy-node-108-metacognition
-    profiles: [full]
-    ports:
-      - "8108:8108"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_108_MetaCognition
-      - NODE_PORT=8108
-      - NODE_ID=Node_108_MetaCognition
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8108/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_109_ProactiveSensing — 主动感知
   node-109-proactivesensing:
     build:
@@ -4428,82 +4048,6 @@ services:
       start_period: 30s
       retries: 3
 
-  # Node_115_PluginManager — 插件管理器
-  node-115-pluginmanager:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_115_PluginManager
-        NODE_PORT: "8115"
-    container_name: galaxy-node-115-pluginmanager
-    profiles: [full]
-    ports:
-      - "8115:8115"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_115_PluginManager
-      - NODE_PORT=8115
-      - NODE_ID=Node_115_PluginManager
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8115/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_116_ExternalToolWrapper — 外部工具包装器
-  node-116-externaltoolwrapper:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_116_ExternalToolWrapper
-        NODE_PORT: "8116"
-    container_name: galaxy-node-116-externaltoolwrapper
-    profiles: [full]
-    ports:
-      - "8116:8116"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_116_ExternalToolWrapper
-      - NODE_PORT=8116
-      - NODE_ID=Node_116_ExternalToolWrapper
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8116/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
   # Node_117_OpenCode — 开放代码
   node-117-opencode:
     build:
@@ -4537,44 +4081,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8117/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_118_NodeFactory — 节点工厂
-  node-118-nodefactory:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_118_NodeFactory
-        NODE_PORT: "8118"
-    container_name: galaxy-node-118-nodefactory
-    profiles: [full]
-    ports:
-      - "8118:8118"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_118_NodeFactory
-      - NODE_PORT=8118
-      - NODE_ID=Node_118_NodeFactory
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8118/health"]
       interval: 20s
       timeout: 5s
       start_period: 30s
@@ -5069,44 +4575,6 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8163/health"]
-      interval: 20s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-
-  # Node_80_MemorySystem — 记忆系统
-  node-80-memorysystem:
-    build:
-      context: ../..
-      dockerfile: Dockerfile.node
-      args:
-        NODE_NAME: Node_80_MemorySystem
-        NODE_PORT: "8180"
-    container_name: galaxy-node-80-memorysystem
-    profiles: [core]
-    ports:
-      - "8180:8180"
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - QDRANT_URL=http://qdrant:6333
-      - GALAXY_NATS_URL=nats://nats:4222
-      - STATE_MACHINE_URL=http://node-00-statemachine:8000
-      - NODE_NAME=Node_80_MemorySystem
-      - NODE_PORT=8180
-      - NODE_ID=Node_80_MemorySystem
-    depends_on:
-      redis:
-        condition: service_healthy
-    volumes:
-      - ../../config:/app/config:ro
-      - ../../nodes:/app/nodes:ro
-      - ../../core:/app/core:ro
-      - galaxy-data:/app/data
-    networks:
-      - galaxy-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8180/health"]
       interval: 20s
       timeout: 5s
       start_period: 30s

@@ -118,7 +118,6 @@ def test_gated_action_names_exist_in_the_manifest(num, node_dir):
 # ── 动态:真把请求打进去 ─────────────────────────────────────────────────────
 LIVE_CASES = [
     # (节点号, 模块, 路径, 请求体, 过闸用的动作名)
-    (92, "nodes.Node_92_AutoControl.main", "/click", {"x": 1, "y": 1}, "click"),
     (34, "nodes.Node_34_Scrcpy.main", "/tap", {"x": 1, "y": 1}, "tap"),
     (45, "nodes.Node_45_DesktopAuto.main", "/type", {"text": "a"}, "type"),
     (124, "nodes.Node_124_LinuxDesktopAuto.main", "/type", {"text": "a"}, "type_text"),

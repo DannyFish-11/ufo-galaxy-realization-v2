@@ -83,18 +83,6 @@
       "description": "统一API网关",
       "health_endpoint": "/health"
     },
-    "Node_02_Tasker": {
-      "port": 8002,
-      "group": "core",
-      "priority": 1,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": true,
-      "description": "任务调度引擎",
-      "health_endpoint": "/health"
-    },
     "Node_03_SecretVault": {
       "port": 8003,
       "group": "core",
@@ -105,18 +93,6 @@
       "optional_dependencies": [],
       "critical": true,
       "description": "密钥保险箱",
-      "health_endpoint": "/health"
-    },
-    "Node_04_Router": {
-      "port": 8004,
-      "group": "core",
-      "priority": 1,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": true,
-      "description": "全局路由器",
       "health_endpoint": "/health"
     },
     "Node_05_Auth": {
@@ -597,18 +573,6 @@
       "description": "3D打印控制",
       "health_endpoint": "/health"
     },
-    "Node_50_Transformer": {
-      "port": 8050,
-      "group": "intelligence",
-      "priority": 4,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "Transformer推理引擎",
-      "health_endpoint": "/health"
-    },
     "Node_51_QuantumDispatcher": {
       "port": 8051,
       "group": "intelligence",
@@ -799,18 +763,6 @@
       "description": "配置管理器",
       "health_endpoint": "/health"
     },
-    "Node_67_HealthMonitor": {
-      "port": 8067,
-      "group": "monitoring",
-      "priority": 5,
-      "dependencies": [
-        "Node_65_LoggerCentral"
-      ],
-      "optional_dependencies": [],
-      "critical": true,
-      "description": "健康监控",
-      "health_endpoint": "/health"
-    },
     "Node_68_Security": {
       "port": 8068,
       "group": "monitoring",
@@ -939,16 +891,6 @@
       "description": "本地大语言模型",
       "health_endpoint": "/health"
     },
-    "Node_80_MemorySystem": {
-      "port": 8180,
-      "group": "advanced",
-      "priority": 6,
-      "dependencies": [],
-      "optional_dependencies": [],
-      "critical": true,
-      "description": "记忆系统",
-      "health_endpoint": "/health"
-    },
     "Node_81_Orchestrator": {
       "port": 8081,
       "group": "orchestration",
@@ -1057,42 +999,6 @@
       "description": "External API gateway and request routing service",
       "health_endpoint": "/health"
     },
-    "Node_90_MultimodalVision": {
-      "port": 8090,
-      "group": "multimodal",
-      "priority": 8,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "多模态视觉",
-      "health_endpoint": "/health"
-    },
-    "Node_91_MultimodalAgent": {
-      "port": 8091,
-      "group": "multimodal",
-      "priority": 8,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "多模态智能体",
-      "health_endpoint": "/health"
-    },
-    "Node_92_AutoControl": {
-      "port": 8092,
-      "group": "multimodal",
-      "priority": 8,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "自动控制",
-      "health_endpoint": "/health"
-    },
     "Node_93_VideoProcessor": {
       "port": 8093,
       "group": "extended",
@@ -1175,18 +1081,6 @@
       "optional_dependencies": [],
       "critical": false,
       "description": "Vector embedding generation and similarity search service",
-      "health_endpoint": "/health"
-    },
-    "Node_100_MemorySystem": {
-      "port": 8100,
-      "group": "academic",
-      "priority": 9,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "记忆系统",
       "health_endpoint": "/health"
     },
     "Node_101_CodeEngine": {
@@ -1273,18 +1167,6 @@
       "description": "Structured function-calling dispatch and schema registry",
       "health_endpoint": "/health"
     },
-    "Node_108_MetaCognition": {
-      "port": 8108,
-      "group": "academic",
-      "priority": 9,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "元认知系统",
-      "health_endpoint": "/health"
-    },
     "Node_109_ProactiveSensing": {
       "port": 8109,
       "group": "academic",
@@ -1302,25 +1184,11 @@
       "group": "academic",
       "priority": 9,
       "dependencies": [
-        "Node_01_OneAPI",
-        "Node_02_Tasker"
+        "Node_01_OneAPI"
       ],
       "optional_dependencies": [],
       "critical": false,
       "description": "智能编排器",
-      "health_endpoint": "/health"
-    },
-    "Node_111_ContextManager": {
-      "port": 8111,
-      "group": "academic",
-      "priority": 9,
-      "dependencies": [
-        "Node_13_SQLite",
-        "Node_20_Qdrant"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "上下文管理器",
       "health_endpoint": "/health"
     },
     "Node_112_SelfHealing": {
@@ -1328,8 +1196,7 @@
       "group": "academic",
       "priority": 9,
       "dependencies": [
-        "Node_65_LoggerCentral",
-        "Node_67_HealthMonitor"
+        "Node_65_LoggerCentral"
       ],
       "optional_dependencies": [],
       "critical": false,
@@ -1340,9 +1207,7 @@
       "port": 8113,
       "group": "academic",
       "priority": 9,
-      "dependencies": [
-        "Node_90_MultimodalVision"
-      ],
+      "dependencies": [],
       "optional_dependencies": [],
       "critical": false,
       "description": "Android视觉语言模型",
@@ -1360,30 +1225,6 @@
       "description": "Document parsing, extraction and structured output service",
       "health_endpoint": "/health"
     },
-    "Node_115_PluginManager": {
-      "port": 8115,
-      "group": "development",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "Plugin loading, lifecycle and dependency management",
-      "health_endpoint": "/health"
-    },
-    "Node_116_ExternalToolWrapper": {
-      "port": 8116,
-      "group": "academic",
-      "priority": 9,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "外部工具包装器",
-      "health_endpoint": "/health"
-    },
     "Node_117_OpenCode": {
       "port": 8117,
       "group": "academic",
@@ -1394,18 +1235,6 @@
       "optional_dependencies": [],
       "critical": false,
       "description": "开放代码",
-      "health_endpoint": "/health"
-    },
-    "Node_118_NodeFactory": {
-      "port": 8118,
-      "group": "academic",
-      "priority": 9,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "critical": false,
-      "description": "节点工厂",
       "health_endpoint": "/health"
     },
     "Node_119_BenchmarkEval": {

@@ -331,7 +331,7 @@ galaxy_gateway/android_bridge.py   ← 桥接层（AIP v3）
 Node_113_AndroidVLM (android_vlm_engine.py)
     │  HTTP POST /analyze
     ▼
-Node_90_MultimodalVision            ← VLM 分析（Gemini/Qwen）
+Node_113_AndroidVLM → 主模型        ← VLM 分析（Gemini/Qwen）
 ```
 
 ### 关键环境变量

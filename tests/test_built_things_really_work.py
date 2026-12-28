@@ -80,7 +80,6 @@ def test_a_failure_without_a_reason_shows_what_the_node_said():
     "node, path",
     [
         ("Node_109_ProactiveSensing", "/events/no-such/acknowledge"),
-        ("Node_111_ContextManager", "/contexts/no-such/switch"),
     ],
 )
 async def test_an_unknown_id_is_named(node, path):

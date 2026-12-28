@@ -40,17 +40,6 @@
       "description": "Auto-generated config for Node_01_OneAPI",
       "startup_policy": "active"
     },
-    "Node_02_Tasker": {
-      "port": 8002,
-      "group": "core",
-      "priority": 1,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_02_Tasker",
-      "startup_policy": "active"
-    },
     "Node_03_SecretVault": {
       "port": 8003,
       "group": "core",
@@ -60,17 +49,6 @@
       ],
       "optional_dependencies": [],
       "description": "Auto-generated config for Node_03_SecretVault",
-      "startup_policy": "active"
-    },
-    "Node_04_Router": {
-      "port": 8004,
-      "group": "core",
-      "priority": 1,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_04_Router",
       "startup_policy": "active"
     },
     "Node_05_Auth": {
@@ -615,17 +593,6 @@
       "description": "Auto-generated config for Node_49_OctoPrint",
       "startup_policy": "active"
     },
-    "Node_50_Transformer": {
-      "port": 8050,
-      "group": "extended",
-      "priority": 4,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_50_Transformer",
-      "startup_policy": "active"
-    },
     "Node_51_QuantumDispatcher": {
       "port": 8051,
       "group": "extended",
@@ -797,17 +764,6 @@
       ],
       "startup_policy": "active"
     },
-    "Node_67_HealthMonitor": {
-      "port": 8067,
-      "group": "extended",
-      "priority": 4,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_67_HealthMonitor",
-      "startup_policy": "active"
-    },
     "Node_68_Security": {
       "port": 8068,
       "group": "extended",
@@ -920,17 +876,6 @@
       "description": "Auto-generated config for Node_79_LocalLLM",
       "startup_policy": "active"
     },
-    "Node_80_MemorySystem": {
-      "port": 8080,
-      "group": "extended",
-      "priority": 4,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_80_MemorySystem",
-      "startup_policy": "active"
-    },
     "Node_81_Orchestrator": {
       "port": 8081,
       "group": "academic",
@@ -986,39 +931,6 @@
       "description": "Auto-generated config for Node_85_PromptLibrary",
       "startup_policy": "active"
     },
-    "Node_90_MultimodalVision": {
-      "port": 8090,
-      "group": "academic",
-      "priority": 5,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_90_MultimodalVision",
-      "startup_policy": "active"
-    },
-    "Node_91_MultimodalAgent": {
-      "port": 8091,
-      "group": "academic",
-      "priority": 5,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_91_MultimodalAgent",
-      "startup_policy": "active"
-    },
-    "Node_92_AutoControl": {
-      "port": 8092,
-      "group": "academic",
-      "priority": 5,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_92_AutoControl",
-      "startup_policy": "active"
-    },
     "Node_95_WebRTC_Receiver": {
       "port": 8095,
       "group": "academic",
@@ -1056,17 +968,6 @@
       ],
       "optional_dependencies": [],
       "description": "Auto-generated config for Node_97_AcademicSearch",
-      "startup_policy": "active"
-    },
-    "Node_100_MemorySystem": {
-      "port": 8100,
-      "group": "academic",
-      "priority": 5,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Auto-generated config for Node_100_MemorySystem",
       "startup_policy": "active"
     },
     "Node_101_CodeEngine": {
@@ -1141,26 +1042,10 @@
       "priority": 2,
       "dependencies": [
         "Node_01_OneAPI",
-        "Node_02_Tasker",
-        "Node_67_HealthMonitor",
         "Node_103_KnowledgeGraph"
       ],
       "optional_dependencies": [],
       "description": "智能任务编排引擎 - 动态任务分解、并行执行、自适应优化",
-      "startup_policy": "active"
-    },
-    "Node_111_ContextManager": {
-      "port": 7998,
-      "group": "core",
-      "priority": 2,
-      "dependencies": [
-        "Node_13_SQLite",
-        "Node_20_Qdrant",
-        "Node_73_Learning",
-        "Node_100_MemorySystem"
-      ],
-      "optional_dependencies": [],
-      "description": "上下文管理引擎 - 跨会话持久化、用户画像、智能检索",
       "startup_policy": "active"
     },
     "Node_112_SelfHealing": {
@@ -1168,9 +1053,7 @@
       "group": "core",
       "priority": 2,
       "dependencies": [
-        "Node_02_Tasker",
         "Node_65_LoggerCentral",
-        "Node_67_HealthMonitor",
         "Node_73_Learning"
       ],
       "optional_dependencies": [],
@@ -1179,9 +1062,7 @@
     },
     "Node_113_AndroidVLM": {
       "port": 8113,
-      "dependencies": [
-        "Node_90_MultimodalVision"
-      ],
+      "dependencies": [],
       "priority": 40,
       "group": "enhancement",
       "description": "Android GUI 理解引擎（VLM + 无障碍服务）",
@@ -1261,20 +1142,6 @@
       ],
       "optional_dependencies": [],
       "description": "Autonomous continual-learning service",
-      "optional": true,
-      "startup_policy": "optional",
-      "audit_action": "repair",
-      "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
-    },
-    "Node_108_MetaCognition": {
-      "port": 8108,
-      "group": "academic",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Meta-cognitive monitoring and self-reflection service",
       "optional": true,
       "startup_policy": "optional",
       "audit_action": "repair",
@@ -1504,34 +1371,6 @@
       "audit_action": "repair",
       "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
     },
-    "Node_115_PluginManager": {
-      "port": 8115,
-      "group": "development",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Plugin loading, lifecycle and dependency management",
-      "optional": true,
-      "startup_policy": "optional",
-      "audit_action": "repair",
-      "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
-    },
-    "Node_116_ExternalToolWrapper": {
-      "port": 8116,
-      "group": "development",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Wrapper for external CLI tools and third-party services",
-      "optional": true,
-      "startup_policy": "optional",
-      "audit_action": "repair",
-      "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
-    },
     "Node_117_OpenCode": {
       "port": 8117,
       "group": "development",
@@ -1541,20 +1380,6 @@
       ],
       "optional_dependencies": [],
       "description": "Open-ended code execution and sandboxed REPL service",
-      "optional": true,
-      "startup_policy": "optional",
-      "audit_action": "repair",
-      "audit_reason": "Runnable node not in config — config drift resolved by PR-7"
-    },
-    "Node_118_NodeFactory": {
-      "port": 8118,
-      "group": "development",
-      "priority": 3,
-      "dependencies": [
-        "Node_01_OneAPI"
-      ],
-      "optional_dependencies": [],
-      "description": "Dynamic node creation, templating and registration service",
       "optional": true,
       "startup_policy": "optional",
       "audit_action": "repair",

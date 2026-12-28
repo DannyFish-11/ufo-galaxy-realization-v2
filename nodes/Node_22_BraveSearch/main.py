@@ -1,8 +1,10 @@
 """
 Node 22: BraveSearch - Brave搜索节点
 ======================================
-提供网页搜索、图片搜索、新闻搜索功能
+网页、新闻、图片、视频搜索:走全系统共用的 ``core/web_search.py`` —— 配了 Brave 密钥用 Brave,
+没配走不用密钥的公开搜索引擎。搜索联想词(suggest)只有 Brave 有。
 """
+import asyncio
 import os
 import requests
 from datetime import datetime
@@ -10,6 +12,7 @@ from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.web_search import SearchFailed, search as web_search
 from nodes.common.cors_config import get_cors_origins
 
 from nodes.common.node_auth import install_node_auth
@@ -29,78 +32,12 @@ class SearchRequest(BaseModel):
     query: str
     count: int = 10
     offset: int = 0
-    search_type: str = "web"  # web, images, news
+    search_type: str = "web"  # web, news, images, videos
 
 class BraveSearchManager:
     def __init__(self):
         self.api_key = BRAVE_API_KEY
         self.api_url = BRAVE_API_URL
-
-    def search(self, query: str, count: int = 10, offset: int = 0, 
-               search_type: str = "web") -> Dict:
-        """执行搜索"""
-        if not self.api_key:
-            raise RuntimeError("Brave API key not configured")
-
-        endpoint = f"/{search_type}/search"
-        headers = {
-            "X-Subscription-Token": self.api_key,
-            "Accept": "application/json"
-        }
-        params = {
-            "q": query,
-            "count": min(count, 20),
-            "offset": offset
-        }
-
-        response = requests.get(
-            f"{self.api_url}{endpoint}",
-            headers=headers,
-            params=params,
-            timeout=10
-        )
-
-        if response.status_code != 200:
-            raise RuntimeError(f"Brave API error: {response.text}")
-
-        data = response.json()
-
-        if search_type == "web":
-            results = []
-            for item in data.get("web", {}).get("results", []):
-                results.append({
-                    "title": item.get("title"),
-                    "url": item.get("url"),
-                    "description": item.get("description"),
-                    "age": item.get("age")
-                })
-            return {
-                "query": query,
-                "results": results,
-                "total": data.get("web", {}).get("total", 0)
-            }
-        elif search_type == "images":
-            results = []
-            for item in data.get("results", []):
-                results.append({
-                    "title": item.get("title"),
-                    "url": item.get("url"),
-                    "thumbnail": item.get("thumbnail", {}).get("src"),
-                    "source": item.get("page", {}).get("url")
-                })
-            return {"query": query, "results": results}
-        elif search_type == "news":
-            results = []
-            for item in data.get("results", []):
-                results.append({
-                    "title": item.get("title"),
-                    "url": item.get("url"),
-                    "description": item.get("description"),
-                    "published": item.get("age")
-                })
-            return {"query": query, "results": results}
-
-        return data
 
     def suggest(self, query: str) -> List[str]:
         """搜索建议"""
@@ -133,7 +70,8 @@ async def health():
         "status": "healthy",
         "node_id": "22",
         "name": "BraveSearch",
-        "api_configured": bool(BRAVE_API_KEY),
+        "api_configured": True,
+        "brave_key": bool(BRAVE_API_KEY),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -144,7 +82,8 @@ async def node_status():
         "node_id": "22",
         "name": "BraveSearch",
         "port": 8022,
-        "configured": bool(BRAVE_API_KEY),
+        "configured": True,
+        "brave_key": bool(BRAVE_API_KEY),
         "timestamp": datetime.now().isoformat()
     }
 
@@ -152,15 +91,12 @@ async def node_status():
 async def search(request: SearchRequest):
     """执行搜索"""
     try:
-        result = brave_manager.search(
-            query=request.query,
-            count=request.count,
-            offset=request.offset,
-            search_type=request.search_type
+        rows = await asyncio.to_thread(
+            web_search, request.query, request.count, request.search_type, request.offset
         )
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return {"query": request.query, "results": rows}
+    except SearchFailed as e:
+        raise HTTPException(status_code=502, detail=str(e))
 
 @app.get("/suggest")
 async def suggest(query: str):
@@ -177,7 +113,7 @@ def actions() -> Dict[str, Any]:
 
     return {
         "search": {
-            "summary": "联网搜索(Brave),回标题、链接、摘要",
+            "summary": "联网搜索(不用密钥;配了 Brave 密钥就先用它),回标题、链接、摘要",
             "params": [
                 param("query", required=True),
                 param("count", "int", note="条数,默认 10"),
@@ -185,39 +121,36 @@ def actions() -> Dict[str, Any]:
                 param("search_type", note="web(默认)/ news / images / videos"),
             ],
         },
-        "suggest": {"summary": "搜索联想词", "params": [param("query", required=True)]},
+        "suggest": {"summary": "搜索联想词(要 BRAVE_API_KEY)", "params": [param("query", required=True)]},
     }
 
 
 async def execute(command: str, **params: Any) -> Dict[str, Any]:
-    """统一执行器的入口(``fusion_entry.py`` 在模块上按 process / execute / run / handle 找)。
-
-    此前这个模块一个都没有:进程内调这个节点(模型的 ``node__22__search``、边说边核的联网那一级)永远回
-    「No executable method found」—— 联网搜索在进程内从没走通过。缺 Key、搜不到都照实失败,不模拟结果。
-    """
-    import asyncio
-
-    brave_manager.api_key = os.getenv("BRAVE_API_KEY", "") or brave_manager.api_key  # 面板后配的 Key 也认
+    """统一执行器的入口(``fusion_entry.py`` 在模块上按 process / execute / run / handle 找)。搜不到照实失败。"""
     if command not in ("search", "suggest"):
         return {"success": False, "error": f"Unknown action: {command}(支持 search / suggest)"}
     query = str(params.get("query") or params.get("q") or "").strip()
     if not query:
         return {"success": False, "error": "缺 query"}
+    if command == "search":
+        try:
+            rows = await asyncio.to_thread(
+                web_search,
+                query,
+                int(params.get("count") or 10),
+                str(params.get("search_type") or "web"),
+                int(params.get("offset") or 0),
+            )
+        except SearchFailed as exc:
+            return {"success": False, "error": str(exc)}
+        return {"success": True, "query": query, "results": rows}
+    brave_manager.api_key = os.getenv("BRAVE_API_KEY", "") or brave_manager.api_key  # 面板后配的 Key 也认
     if not brave_manager.api_key:
-        return {"success": False, "error": "没配 BRAVE_API_KEY,联网搜索用不了"}
+        return {"success": False, "error": "没配 BRAVE_API_KEY,联想词用不了"}
     try:
-        if command == "suggest":
-            return {"success": True, "suggestions": await asyncio.to_thread(brave_manager.suggest, query)}
-        data = await asyncio.to_thread(
-            brave_manager.search,
-            query,
-            int(params.get("count") or 10),
-            int(params.get("offset") or 0),
-            str(params.get("search_type") or "web"),
-        )
+        return {"success": True, "suggestions": await asyncio.to_thread(brave_manager.suggest, query)}
     except Exception as exc:  # noqa: BLE001 — 网络 / 配额 / 返回不对,照实说
-        return {"success": False, "error": f"Brave 搜索失败:{exc}"}
-    return {"success": True, **(data if isinstance(data, dict) else {"results": data})}
+        return {"success": False, "error": f"Brave 联想词失败:{exc}"}
 
 
 if __name__ == "__main__":

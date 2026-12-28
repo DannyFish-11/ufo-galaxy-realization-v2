@@ -60,14 +60,6 @@ layer_kernel:
       critical: true
       description: "统一API网关"
       
-    Node_02_Tasker:
-      port: 8002
-      name: "Tasker"
-      group: "core"
-      critical: true
-      dependencies: ["Node_01_OneAPI"]
-      description: "任务调度引擎"
-      
     Node_03_SecretVault:
       port: 8003
       name: "SecretVault"
@@ -75,14 +67,6 @@ layer_kernel:
       critical: true
       dependencies: ["Node_01_OneAPI"]
       description: "密钥保险箱"
-      
-    Node_04_Router:
-      port: 8004
-      name: "Router"
-      group: "core"
-      critical: true
-      dependencies: ["Node_01_OneAPI"]
-      description: "全局路由器"
       
     Node_05_Auth:
       port: 8005
@@ -434,14 +418,6 @@ layer_intelligence:
   description: "智能推理与AI层"
   priority: 4
   nodes:
-    Node_50_Transformer:
-      port: 8050
-      name: "Transformer"
-      group: "intelligence"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "Transformer推理引擎"
-      
     Node_51_QuantumDispatcher:
       port: 8051
       name: "QuantumDispatcher"
@@ -585,14 +561,6 @@ layer_monitoring:
       dependencies: ["Node_01_OneAPI"]
       description: "配置管理器"
       
-    Node_67_HealthMonitor:
-      port: 8066
-      name: "HealthMonitor"
-      group: "monitoring"
-      critical: true
-      dependencies: ["Node_65_LoggerCentral"]
-      description: "健康监控"
-      
     Node_68_Security:
       port: 8067
       name: "Security"
@@ -704,13 +672,6 @@ layer_advanced:
       dependencies: []
       description: "数据校验服务"
 
-    Node_80_MemorySystem:
-      port: 8180
-      name: "MemorySystem"
-      group: "advanced"
-      critical: true
-      dependencies: []
-      description: "记忆系统"
 
 # =============================================================================
 # LAYER 6: ORCHESTRATION - 编排与控制 (8081-8099)
@@ -798,36 +759,13 @@ layer_multimodal:
   description: "多模态处理层"
   priority: 8
   nodes:
-    Node_90_MultimodalVision:
-      port: 8090
-      name: "MultimodalVision"
-      group: "multimodal"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "多模态视觉"
-      
-    Node_91_MultimodalAgent:
-      port: 8091
-      name: "MultimodalAgent"
-      group: "multimodal"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "多模态智能体"
-      
-    Node_92_AutoControl:
-      port: 8092
-      name: "AutoControl"
-      group: "multimodal"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "自动控制"
 
     Node_93_VideoProcessor:
       port: 8093
       name: "VideoProcessor"
       group: "multimodal"
       critical: false
-      dependencies: ["Node_01_OneAPI", "Node_90_MultimodalVision"]
+      dependencies: ["Node_01_OneAPI"]
       description: "视频处理与分析"
 
     Node_94_AudioAnalysis:
@@ -867,7 +805,7 @@ layer_multimodal:
       name: "MultimodalFusion"
       group: "multimodal"
       critical: false
-      dependencies: ["Node_01_OneAPI", "Node_90_MultimodalVision", "Node_94_AudioAnalysis"]
+      dependencies: ["Node_01_OneAPI", "Node_94_AudioAnalysis"]
       description: "多模态融合"
 
     Node_99_EmbeddingService:
@@ -885,14 +823,6 @@ layer_academic:
   description: "学术研究层"
   priority: 9
   nodes:
-    Node_100_MemorySystem:
-      port: 8100
-      name: "MemorySystemV2"
-      group: "academic"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "记忆系统V2"
-      
     Node_101_CodeEngine:
       port: 8101
       name: "CodeEngine"
@@ -949,14 +879,6 @@ layer_academic:
       dependencies: ["Node_01_OneAPI"]
       description: "函数调用调度器"
       
-    Node_108_MetaCognition:
-      port: 8108
-      name: "MetaCognition"
-      group: "academic"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "元认知系统"
-      
     Node_109_ProactiveSensing:
       port: 8109
       name: "ProactiveSensing"
@@ -970,23 +892,15 @@ layer_academic:
       name: "SmartOrchestrator"
       group: "academic"
       critical: false
-      dependencies: ["Node_01_OneAPI", "Node_02_Tasker"]
+      dependencies: ["Node_01_OneAPI"]
       description: "智能编排器"
-      
-    Node_111_ContextManager:
-      port: 7998
-      name: "ContextManager"
-      group: "academic"
-      critical: false
-      dependencies: ["Node_13_SQLite", "Node_20_Qdrant"]
-      description: "上下文管理器"
       
     Node_112_SelfHealing:
       port: 7999
       name: "SelfHealing"
       group: "academic"
       critical: false
-      dependencies: ["Node_65_LoggerCentral", "Node_67_HealthMonitor"]
+      dependencies: ["Node_65_LoggerCentral"]
       description: "自愈系统"
       
     Node_113_AndroidVLM:
@@ -994,7 +908,7 @@ layer_academic:
       name: "AndroidVLM"
       group: "academic"
       critical: false
-      dependencies: ["Node_90_MultimodalVision"]
+      dependencies: []
       description: "Android视觉语言模型"
 
     Node_114_DocumentIntelligence:
@@ -1005,22 +919,6 @@ layer_academic:
       dependencies: ["Node_01_OneAPI"]
       description: "文档智能解析与理解"
 
-    Node_115_PluginManager:
-      port: 8115
-      name: "PluginManager"
-      group: "academic"
-      critical: false
-      dependencies: []
-      description: "插件管理器"
-      
-    Node_116_ExternalToolWrapper:
-      port: 8116
-      name: "ExternalToolWrapper"
-      group: "academic"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "外部工具包装器"
-      
     Node_117_OpenCode:
       port: 8117
       name: "OpenCode"
@@ -1029,13 +927,6 @@ layer_academic:
       dependencies: ["Node_01_OneAPI"]
       description: "开放代码"
       
-    Node_118_NodeFactory:
-      port: 8118
-      name: "NodeFactory"
-      group: "academic"
-      critical: false
-      dependencies: ["Node_01_OneAPI"]
-      description: "节点工厂"
 
     Node_119_BenchmarkEval:
       port: 8119
@@ -1224,9 +1115,6 @@ port_conflicts_resolved:
     
   - old: "Node_64_Telemetry: 19999 (inconsistent)"
     new: "Node_64_Telemetry: 8063"
-
-  - old: "Node_80_MemorySystem: 8080 (conflict with Dashboard Backend)"
-    new: "Node_80_MemorySystem: 8180"
 
   - old: "Gateway: 8088 (inconsistent with actual gateway_main.py)"
     new: "Gateway: 9000"

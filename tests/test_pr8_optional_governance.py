@@ -15,7 +15,7 @@ Validates:
   6.  Every optional node has a requirements.txt (packaging check).
   7.  Every optional node main.py / fusion_entry.py passes py_compile.
   8.  No optional node has hygiene violations in its node directory.
-  9.  audit report optional_count equals 29.
+  9.  audit report optional_count equals 24.
   10. audit report optional_baseline_pass covers all optional nodes.
   11. audit report optional_baseline_fail is empty.
   12. audit report optional_promotion_ready covers all optional nodes.
@@ -95,13 +95,9 @@ OPTIONAL_NODES: List[str] = [
     "Node_98_MultimodalFusion",
     "Node_99_EmbeddingService",
     "Node_107_FunctionCalling",
-    "Node_108_MetaCognition",
     "Node_109_ProactiveSensing",
     "Node_114_DocumentIntelligence",
-    "Node_115_PluginManager",
-    "Node_116_ExternalToolWrapper",
     "Node_117_OpenCode",
-    "Node_118_NodeFactory",
     "Node_119_BenchmarkEval",
     "Node_120_File",
     "Node_121_Web",
@@ -274,8 +270,8 @@ def test_optional_node_no_hygiene_violations(name):
 
 
 def test_audit_optional_count(audit_report):
-    """Test 9: audit report optional_count equals 29."""
-    assert audit_report.get("optional_count") == 28, f"optional_count={audit_report.get('optional_count')}, expected 28"
+    """Test 9: audit report optional_count equals 24."""
+    assert audit_report.get("optional_count") == 24, f"optional_count={audit_report.get('optional_count')}, expected 24"
 
 
 def test_audit_optional_baseline_pass_complete(audit_report):
@@ -510,7 +506,7 @@ def test_audit_optional_count_attribute(node_audit_module):
     """Test 36: run_audit result has optional_count attribute set."""
     report = node_audit_module.run_audit(PROJECT_ROOT)
     assert hasattr(report, "optional_count")
-    assert report.optional_count == 28
+    assert report.optional_count == 24
 
 
 def test_optional_baseline_pass_only_optional_nodes(audit_report, ndj_nodes):

@@ -1,6 +1,6 @@
 """节点声明的类别在没登记的时候也算数(第 11 轮)。
 
-``core/orchestration_authority/legacy_paths.py`` 声明 Node_110 / Node_81 / Node_50 是旧编排节点(``LEGACY_ORCHESTRATOR_NODE``),
+``core/orchestration_authority/legacy_paths.py`` 声明 Node_110 / Node_81 是旧编排节点(``LEGACY_ORCHESTRATOR_NODE``),
 规范调用路径不经它们调度。可是声明从没生效:
 
 * 启动器登记节点时一律写 ``CAPABILITY_NODE``;
@@ -16,7 +16,7 @@ import asyncio
 
 import pytest
 
-LEGACY = ("Node_110_SmartOrchestrator", "Node_81_Orchestrator", "Node_50_Transformer")
+LEGACY = ("Node_110_SmartOrchestrator", "Node_81_Orchestrator")
 
 
 @pytest.fixture(autouse=True)
@@ -134,12 +134,12 @@ def test_relaunching_a_node_corrects_its_stale_class(monkeypatch):
     from launcher.node_startup import NodeSystemLauncher
 
     fabric = NodeFabricRegistry()
-    fabric.register(NodeInfo(node_id="Node_50_Transformer", architectural_class=C.CAPABILITY_NODE))
+    fabric.register(NodeInfo(node_id="Node_81_Orchestrator", architectural_class=C.CAPABILITY_NODE))
     monkeypatch.setattr(fabric_mod, "get_node_fabric_registry", lambda: fabric)
     launcher = NodeSystemLauncher.__new__(NodeSystemLauncher)
     launcher.node_configs = {}
-    launcher._register_node_in_canonical_registry("Node_50_Transformer", 8050, "healthy")
-    assert fabric.get("Node_50_Transformer").architectural_class is C.LEGACY_ORCHESTRATOR_NODE
+    launcher._register_node_in_canonical_registry("Node_81_Orchestrator", 8081, "healthy")
+    assert fabric.get("Node_81_Orchestrator").architectural_class is C.LEGACY_ORCHESTRATOR_NODE
 
 
 def test_rest_says_403_not_500_when_governance_refuses():

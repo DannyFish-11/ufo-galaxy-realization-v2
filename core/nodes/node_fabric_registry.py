@@ -104,7 +104,7 @@ class NodeArchitecturalClass(str, Enum):
 
     ``LEGACY_ORCHESTRATOR_NODE``
         Historical multi-node orchestrator entrypoints that previously acted
-        as parallel system brains (e.g. Node_110, Node_81, Node_50).
+        as parallel system brains (e.g. Node_110, Node_81).
         These are explicitly demoted: they must not be primary entry surfaces,
         and their orchestration paths are guarded by
         ``core.orchestration_authority.legacy_paths``.  Kept for thin-wrapper

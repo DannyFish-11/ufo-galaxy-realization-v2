@@ -2,10 +2,9 @@
 Galaxy Gateway v5.0 - 自主学习和编程版本
 
 集成模块：
-1. Node_100_MemorySystem - 记忆和学习
-2. Node_101_CodeEngine - 代码理解和生成
-3. Node_102_DebugOptimize - 调试和优化
-4. Node_103_KnowledgeGraph - 知识图谱和推理
+1. Node_101_CodeEngine - 代码理解和生成
+2. Node_102_DebugOptimize - 调试和优化
+3. Node_103_KnowledgeGraph - 知识图谱和推理
 
 新增能力：
 - 从经验中学习
@@ -18,6 +17,7 @@ Galaxy Gateway v5.0 - 自主学习和编程版本
 作者：Manus AI
 """
 
+import asyncio
 import atexit
 import json
 import os
@@ -88,7 +88,6 @@ def __getattr__(name: str):
 
 # 节点服务地址
 NODE_SERVICES = {
-    "memory": os.getenv("MEMORY_SERVICE_URL", "http://localhost:8100"),
     "code": os.getenv("CODE_SERVICE_URL", "http://localhost:8101"),
     "debug": os.getenv("DEBUG_SERVICE_URL", "http://localhost:8102"),
     "knowledge": os.getenv("KNOWLEDGE_SERVICE_URL", "http://localhost:8103"),
@@ -168,7 +167,7 @@ class NodeClient:
     def client(self) -> httpx.AsyncClient:
         """惰性构造底层 httpx 客户端。
 
-        原先是在 ``__init__`` 里直接建的,而模块底部会在 **import 时**构造 4 个
+        原先是在 ``__init__`` 里直接建的,而模块底部会在 **import 时**构造几个
         NodeClient 单例 —— 于是每次 import 本模块都要建 4 个连接池。实测这一项占
         ``gateway_service`` 导入耗时的 388ms(4 × ~97ms),而网关进程在真正发出
         第一个节点请求之前,这些池子一个都用不上。
@@ -176,7 +175,9 @@ class NodeClient:
         单例本身是对的(避免每次健康检查新建客户端),要改的只是**建的时机**。
         """
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=60.0)
+            from core.node_peer import peer_client
+
+            self._client = peer_client(timeout=60.0)  # 这几个节点平时不单独起进程,没人听端口时在本进程里答
         return self._client
 
     async def aclose(self) -> None:
@@ -230,14 +231,13 @@ class NodeClient:
 
 
 # 初始化客户端
-memory_client = NodeClient(NODE_SERVICES["memory"])
 code_client = NodeClient(NODE_SERVICES["code"])
 debug_client = NodeClient(NODE_SERVICES["debug"])
 knowledge_client = NodeClient(NODE_SERVICES["knowledge"])
 
 # PR-ASYNC-CLIENT: register cleanup to prevent resource leaks on exit
 
-_all_clients = [memory_client, code_client, debug_client, knowledge_client]
+_all_clients = [code_client, debug_client, knowledge_client]
 
 
 async def _close_all_clients():
@@ -300,47 +300,23 @@ class AutonomousLearningEngine:
     """自主学习引擎"""
 
     async def learn_from_experience(self, request: LearnFromExperienceRequest) -> Dict[str, Any]:
-        """从经验中学习"""
-        # 1. 存储经验
-        experience_data = {
-            "command": request.command,
-            "context": request.context,
-            "actions": request.actions,
-            "result": request.result,
-            "success": request.success,
-            "duration": 0.0,
-            "session_id": "auto_learning",
-        }
+        """记进智能体自己的经验库(做类似的事时会翻出来),不另存一份"""
+        from core.rag_memory import get_rag_memory
 
-        store_result = await memory_client.post("/store_experience", experience_data)
-
-        if not store_result.get("success"):
-            return {"success": False, "error": "存储经验失败"}
-
-        # 2. 识别模式
-        pattern_result = await memory_client.post("/identify_patterns", {"min_occurrences": 2})
-
-        # 3. 提取知识
-        knowledge_result = await memory_client.post("/extract_knowledge", {"min_confidence": 0.6})
-
-        # 4. 更新知识图谱
-        if knowledge_result.get("success") and knowledge_result.get("knowledge"):
-            for knowledge in knowledge_result["knowledge"][:5]:  # 限制数量
-                # 添加实体
-                await knowledge_client.post(
-                    "/add_entity",
-                    {
-                        "name": request.command,
-                        "type": "command",
-                        "properties": {"success_rate": knowledge.get("confidence", 0.0)},
-                    },
-                )
-
+        memory = get_rag_memory()
+        steps = [*request.actions, {"context": request.context}] if request.context else request.actions
+        entry = await asyncio.to_thread(
+            memory.log_experience,
+            "gateway-v5",
+            request.command,
+            steps,
+            json.dumps(request.result, ensure_ascii=False, default=str),
+            request.success,
+        )
         return {
             "success": True,
-            "experience_id": store_result.get("experience_id"),
-            "patterns_found": pattern_result.get("count", 0),
-            "knowledge_extracted": knowledge_result.get("count", 0),
+            "experience_id": entry.experience_id,
+            "patterns_found": len(memory.get_learned_patterns()),
         }
 
 
@@ -493,11 +469,12 @@ async def _auto_program_impl(request: AutonomousProgrammingRequest) -> Dict[str,
 
 
 async def _stats_impl() -> Dict[str, Any]:
-    memory_stats = await memory_client.get("/stats")
+    from core.rag_memory import get_rag_memory
+
     knowledge_stats = await knowledge_client.get("/stats")
     return {
         "success": True,
-        "memory": memory_stats,
+        "memory": get_rag_memory().get_stats(),
         "knowledge": knowledge_stats,
         "timestamp": datetime.now().isoformat(),
     }

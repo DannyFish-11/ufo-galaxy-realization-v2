@@ -81,18 +81,6 @@ cp .env.example .env
 - LLM 推理请求返回 mock 响应
 - 启动日志输出：`以降级 mock 模式启动`
 
-#### Node_111_ContextManager（端口 7998）
-
-**前提条件（可选）：**
-- Node_01_OneAPI 或其他 LLM 路由正在运行
-- 环境变量 `LLM_ROUTER_URL`（默认 `http://localhost:7995`）
-
-**降级时行为：**
-- 健康检查返回 `{"status": "healthy", "mode": "degraded", ...}`，HTTP 200 ✅
-- 上下文管理（内存存储）仍可用
-- 不依赖 LLM 的功能不受影响
-- 启动日志输出：`以降级 mock 模式启动`
-
 #### Node_112_SelfHealing（端口 7999）
 
 **前提条件（可选）：**
@@ -123,7 +111,6 @@ python unified_launcher.py
 ⚠️  Node_01_OneAPI 以 degraded 模式启动 — 部分功能可能受限，但不影响系统启动
 ✅  Node_09_Sandbox 健康检查通过
 ⚠️  Node_110_SmartOrchestrator 以 degraded 模式启动 — 部分功能可能受限，但不影响系统启动
-⚠️  Node_111_ContextManager 以 degraded 模式启动 — 部分功能可能受限，但不影响系统启动
 ⚠️  Node_112_SelfHealing 以 degraded 模式启动 — 部分功能可能受限，但不影响系统启动
 ```
 
@@ -141,7 +128,7 @@ python unified_launcher.py
 
 1. `Node_00_StateMachine`（状态机，核心依赖）
 2. `Node_01_OneAPI`（LLM 路由，其他节点的依赖）
-3. `Node_09_Sandbox`、`Node_110_SmartOrchestrator`、`Node_111_ContextManager`、`Node_112_SelfHealing`（可并行）
+3. `Node_09_Sandbox`、`Node_110_SmartOrchestrator`、`Node_112_SelfHealing`（可并行）
 
 ---
 
@@ -185,7 +172,6 @@ PYTHONPATH=/path/to/project/root python3 nodes/Node_110_SmartOrchestrator/main.p
 curl http://localhost:7995/health  # Node_01_OneAPI
 curl http://localhost:7996/health  # Node_09_Sandbox
 curl http://localhost:7997/health  # Node_110_SmartOrchestrator
-curl http://localhost:7998/health  # Node_111_ContextManager
 curl http://localhost:7999/health  # Node_112_SelfHealing
 
 # 检查 Python 路径（排查 core 包遮蔽问题）

@@ -72,7 +72,6 @@ LOCAL_LLM_PRIORITY = int(os.getenv("LOCAL_LLM_PRIORITY", "1"))  # 1=最高优先
 
 # 其他工具 API
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")
-BRAVE_API_KEY = os.getenv("BRAVE_API_KEY", "")
 
 # ============ 运行时状态缓存（避免健康检查时阻塞事件循环） ============
 _local_llm_available: bool = False
@@ -143,7 +142,7 @@ async def lifespan(app: FastAPI):
             k
             for k, v in [
                 ("weather", OPENWEATHER_API_KEY),
-                ("search", BRAVE_API_KEY),
+                ("search", True),
                 ("video_generation", PIXVERSE_API_KEY),
             ]
             if v
@@ -488,24 +487,12 @@ def get_weather(city: str, units: str = "metric") -> Dict:
 
 
 def web_search(query: str, count: int = 10) -> Dict:
-    """BraveSearch API - 已验证可用"""
-    if not BRAVE_API_KEY:
-        return {"error": "BRAVE_API_KEY not configured"}
+    """网页搜索(core/web_search.py:有 Brave 密钥用 Brave,没有也能搜)"""
+    from core.web_search import SearchFailed, search
 
     try:
-        response = requests.get(
-            "https://api.search.brave.com/res/v1/web/search",
-            headers={"X-Subscription-Token": BRAVE_API_KEY},
-            params={"q": query, "count": count},
-            timeout=10,
-        )
-        response.raise_for_status()
-        data = response.json()
-        results = []
-        for item in data.get("web", {}).get("results", []):
-            results.append({"title": item.get("title"), "url": item.get("url"), "description": item.get("description")})
-        return {"success": True, "query": query, "results": results}
-    except Exception as e:
+        return {"success": True, "query": query, "results": search(query, count)}
+    except SearchFailed as e:
         return {"error": str(e)}
 
 
@@ -519,7 +506,7 @@ async def health():
         k
         for k, v in [
             ("weather", OPENWEATHER_API_KEY),
-            ("search", BRAVE_API_KEY),
+            ("search", True),
             ("video_generation", PIXVERSE_API_KEY),
         ]
         if v

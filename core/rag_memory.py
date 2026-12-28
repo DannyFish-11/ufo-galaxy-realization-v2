@@ -13,8 +13,7 @@ RAGMemory — 检索增强记忆系统 (Knowledge Core 统一入口)
 知识后端优先级（查询路径）:
   1. Node_105_UnifiedKnowledgeBase — 主多源知识后端/索引器
   2. Node_72_KnowledgeBase         — 轻量兼容/回退后端
-  3. Node_80_MemorySystem (Memos)  — 长期记忆持久化来源
-  4. 内部经验日志                   — 本地 RAGMemory 经验库
+  3. 内部经验日志                   — 本地 RAGMemory 经验库
 
 写入路径 (ingest_knowledge):
   - 优先写入 Node_105 (in-process)
@@ -110,7 +109,7 @@ class ExperienceEntry:
 class KnowledgeChunk:
     """知识片段 — 统一知识核心标准结构
 
-    所有知识后端（Node_105、Node_72、Node_80 等）返回的知识片段
+    所有知识后端（Node_105、Node_72 等）返回的知识片段
     均规范化为此结构，保证上层消费者的一致性。
 
     字段说明:
@@ -164,7 +163,7 @@ class RAGMemory:
 
     **架构地位**: 本类是 Galaxy/OpenClawd 系统中知识访问的唯一规范化入口。
     Agent、Planner 及高层组件应通过此类访问或写入知识，而不直接调用
-    Node_105、Node_72 或 Node_80 等底层节点。
+    Node_105、Node_72 等底层节点。
 
     功能整合:
     - 经验日志 (内存 + 文件持久化)
@@ -333,7 +332,6 @@ class RAGMemory:
         查询路径（优先级顺序）:
         1. Node_105_UnifiedKnowledgeBase — 主多源知识后端
         2. Node_72_KnowledgeBase         — 兼容/回退后端
-        3. Node_80 Memos                 — 长期记忆来源
 
         Args:
             query:   查询文本
@@ -403,34 +401,6 @@ class RAGMemory:
                     )
             except Exception as e:
                 logger.debug(f"Node_72 query failed: {e}")
-
-        # ── 3. Node_80 Memos — 长期记忆来源 ──────────────────────────────
-        if len(chunks) < top_k and not sources:
-            try:
-                from core.node_peer import node_url, peer_client
-
-                async with peer_client(timeout=5) as client:
-                    response = await client.post(
-                        f"{node_url('Node_80_MemorySystem')}/memory/recall",
-                        json={"query": query, "limit": top_k - len(chunks)},
-                    )
-                    if response.status_code == 200:
-                        data = response.json()
-                        for mem in data.get("memories", []):
-                            chunks.append(
-                                KnowledgeChunk(
-                                    chunk_id=mem.get("id", ""),
-                                    content=mem.get("content", ""),
-                                    source="Node_80_Memos",
-                                    source_type="memos",
-                                    relevance_score=mem.get("relevance_score", 0.5),
-                                    tags=mem.get("tags", []),
-                                    metadata=mem.get("metadata", {}),
-                                    timestamp=_epoch(mem.get("created_at") or mem.get("timestamp")),
-                                )
-                            )
-            except Exception as e:
-                logger.debug(f"Node_80 memory recall failed: {e}")
 
         return chunks[:top_k]
 

@@ -133,47 +133,8 @@ class TestAutoExpandDeployAsNode:
 
         self.AutonomousCoder = AutonomousCoder
 
-    def test_deploy_as_node_calls_node_factory_register(self, tmp_path):
-        """_deploy_as_node must call NodeFactory.register_node when available."""
-        from enhancements.reasoning.autonomous_coder import CodingTask
-
-        coder = self.AutonomousCoder()
-        task = CodingTask(
-            requirement="print('hello')",
-            language="python",
-            target_type="node",
-            constraints=[],
-            expected_output=None,
-            context_code=None,
-        )
-        mock_factory = MagicMock()
-        nodes_dir = tmp_path / "nodes"
-        nodes_dir.mkdir()
-        orig_join = os.path.join
-
-        def _join(*a):
-            # Redirect the top-level nodes directory to tmp_path
-            if len(a) == 4 and a[-1] == "nodes":
-                return str(nodes_dir)
-            return orig_join(*a)
-
-        with (
-            patch(
-                "nodes.Node_118_NodeFactory.main.get_node_factory",
-                return_value=mock_factory,
-            ),
-            patch(
-                "core.capability_manager.get_capability_manager",
-                side_effect=Exception("cap mgr unavailable"),
-            ),
-            patch("os.path.join", side_effect=_join),
-        ):
-            coder._deploy_as_node("print('hello')", task)
-
-        mock_factory.register_node.assert_called()
-
-    def test_deploy_as_node_node_factory_error_is_non_fatal(self, tmp_path):
-        """NodeFactory failure must be swallowed; the method must not propagate it."""
+    def test_deploy_as_node_registration_error_is_non_fatal(self, tmp_path):
+        """Registration failure must be swallowed; the method must not propagate it."""
         from enhancements.reasoning.autonomous_coder import CodingTask
 
         coder = self.AutonomousCoder()
@@ -191,10 +152,6 @@ class TestAutoExpandDeployAsNode:
 
         with (
             patch(
-                "nodes.Node_118_NodeFactory.main.get_node_factory",
-                side_effect=Exception("factory error"),
-            ),
-            patch(
                 "core.capability_manager.get_capability_manager",
                 side_effect=Exception("cap mgr error"),
             ),
@@ -208,7 +165,7 @@ class TestAutoExpandDeployAsNode:
                 return orig_join(*a)
 
             with patch("os.path.join", side_effect=_join):
-                # Should not raise even though both registries fail
+                # Should not raise even though registration fails
                 node_name, main_file = coder._deploy_as_node("print('x')", task)
             assert node_name.startswith("Node_")
 
@@ -245,10 +202,6 @@ class TestAutoExpandDeployAsNode:
             return orig_join(*a)
 
         with (
-            patch(
-                "nodes.Node_118_NodeFactory.main.get_node_factory",
-                side_effect=Exception("factory unavailable"),
-            ),
             patch(
                 "core.capability_manager.get_capability_manager",
                 return_value=mock_cap_mgr,

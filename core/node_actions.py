@@ -115,7 +115,7 @@ def _entry_target(info: Dict[str, Any]) -> Tuple[Any, Any]:
 def use_routes_directly(info: Dict[str, Any]) -> bool:
     """通用入口调不了这个节点、该直接按路由调:
 
-    * 通用入口没把 main.py 载成(Node_118:它把路由 ``get_instance(instance_id)`` 当成了工厂);
+    * 通用入口没把 main.py 载成(曾有节点把路由 ``get_instance(instance_id)`` 当成了工厂);
     * 它找到的「入口」其实是一条路由(Node_35 的 ``execute``、Node_55 的 ``process`` 收的是请求对象,拿
       ``(command, **params)`` 去调必错)。
     """

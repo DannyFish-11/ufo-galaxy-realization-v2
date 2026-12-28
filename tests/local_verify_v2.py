@@ -176,50 +176,10 @@ async def test_database_persistence():
     return True
 
 
-async def test_multi_resource_locking():
-    """Test multi-resource locking in Node 50."""
-    print("\n" + "=" * 60)
-    print("TEST 4: Multi-Resource Locking (Node 50)")
-    print("=" * 60)
-
-    from nodes.Node_50_Transformer.main import HardwareArbiter
-
-    # Check ACTION_RESOURCE_MAP
-    print("\nAction → Resource Mapping:")
-    print("-" * 50)
-
-    expected_multi_resource = {
-        "adb_screenshot": ["adb", "screen", "camera"],
-        "scrcpy_start": ["scrcpy", "adb", "screen", "camera"],
-        "print_start": ["printer", "serial"],
-    }
-
-    passed = True
-    for action, expected_resources in expected_multi_resource.items():
-        actual = HardwareArbiter.ACTION_RESOURCE_MAP.get(action, [])
-        match = set(actual) == set(expected_resources)
-        status = "✅" if match else "❌"
-        print(f"{status} {action}: {actual}")
-        if not match:
-            print(f"   Expected: {expected_resources}")
-            passed = False
-
-    # Verify status check needs no locks
-    status_resources = HardwareArbiter.ACTION_RESOURCE_MAP.get("print_status", [])
-    if status_resources == []:
-        print(f"✅ print_status: No locks required (correct)")
-    else:
-        print(f"❌ print_status: Should not require locks")
-        passed = False
-
-    print(f"\n→ Multi-resource locking: {'✅ PASSED' if passed else '❌ FAILED'}")
-    return passed
-
-
 async def test_full_routing_flow():
     """Test full routing flow with persistence."""
     print("\n" + "=" * 60)
-    print("TEST 5: Full Routing Flow with Persistence")
+    print("TEST 4: Full Routing Flow with Persistence")
     print("=" * 60)
 
     from nodes.Node_58_ModelRouter.main import OLLAMA_URL, ONEAPI_URL, DatabaseManager, ModelRouter, RouteRequest
@@ -269,7 +229,7 @@ async def main():
     """Run all tests."""
     print("=" * 60)
     print("Galaxy 64-Core System - Enhanced Verification")
-    print("Testing: SQLite, Cost Estimation, Multi-Resource Locking")
+    print("Testing: SQLite, Cost Estimation")
     print("=" * 60)
 
     results = []
@@ -278,7 +238,6 @@ async def main():
         results.append(("Complexity Judge", await test_complexity_judge()))
         results.append(("Cost Estimator", await test_cost_estimator()))
         results.append(("Database Persistence", await test_database_persistence()))
-        results.append(("Multi-Resource Locking", await test_multi_resource_locking()))
         results.append(("Full Routing Flow", await test_full_routing_flow()))
     except Exception as e:
         print(f"\n❌ Test failed with error: {e}")

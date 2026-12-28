@@ -95,13 +95,9 @@ PR7_REPAIR_NODES = [
     "Node_98_MultimodalFusion",
     "Node_99_EmbeddingService",
     "Node_107_FunctionCalling",
-    "Node_108_MetaCognition",
     "Node_109_ProactiveSensing",
     "Node_114_DocumentIntelligence",
-    "Node_115_PluginManager",
-    "Node_116_ExternalToolWrapper",
     "Node_117_OpenCode",
-    "Node_118_NodeFactory",
     "Node_119_BenchmarkEval",
     "Node_120_File",
     "Node_121_Web",
@@ -167,7 +163,7 @@ def test_no_missing_config_entries(ndj_nodes):
 
 # 2. node_dependencies.json has 124 nodes(registry-drift 收口后)
 def test_total_node_count(ndj_nodes):
-    assert len(ndj_nodes) == 124
+    assert len(ndj_nodes) == 110
 
 
 # 3. Reserved nodes have startup_policy 'skip'

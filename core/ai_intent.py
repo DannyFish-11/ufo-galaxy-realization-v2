@@ -73,7 +73,7 @@ class IntentParser:
         "task_manage": {
             "keywords": ["任务", "待办", "计划", "安排", "整理", "todo", "task", "plan"],
             "command": "task_manage",
-            "target": "Node_02_Tasker",
+            "target": "schedule",
         },
         "device_control": {
             "keywords": ["设备", "手机", "打开", "关闭", "截图", "点击", "device"],

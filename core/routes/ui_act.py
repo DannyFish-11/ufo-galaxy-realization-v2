@@ -80,7 +80,6 @@ _ACTION_ALIAS = {
     },
     "Node_45_DesktopAuto": {"tap": "click", "double_tap": "double_click", "set_text": "type", "scroll": "scroll"},
     "Node_33_ADB": {"tap": "tap", "long_press": "tap", "set_text": "input", "swipe": "swipe", "scroll": "swipe"},
-    "Node_92_AutoControl": {"tap": "click", "set_text": "input", "scroll": "scroll"},
 }
 
 

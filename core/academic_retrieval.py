@@ -157,8 +157,8 @@ class AcademicRetriever:
 
     This class is the canonical access point for academic knowledge in Galaxy.
     Agents, planners, and OpenClawd should use this class (or the
-    ``academic__*`` capability bus tools) rather than invoking Node_97 or
-    Node_80 directly.
+    ``academic__*`` capability bus tools) rather than invoking Node_97
+    directly.
 
     Methods
     -------

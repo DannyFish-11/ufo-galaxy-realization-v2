@@ -54,8 +54,8 @@ All ports are defined in **`config/unified_ports.yaml`** — the single authorit
 from core.port_config import get_node_port, get_service_port
 
 # Node port
-port = get_node_port("Node_50_Transformer")   # → 8050
-port = get_node_port("Node_50")               # prefix match → 8050
+port = get_node_port("Node_81_Orchestrator")  # → 8081
+port = get_node_port("Node_81")               # prefix match → 8081
 
 # Infrastructure port
 redis_port = get_service_port("redis")         # → 6379
@@ -64,7 +64,7 @@ launcher_port = get_service_port("unified_launcher")  # → 9000
 
 Environment variable overrides are also supported:
 ```bash
-export GALAXY_PORT_NODE_50_TRANSFORMER=9050   # override Node_50 port
+export GALAXY_PORT_NODE_81_ORCHESTRATOR=9081  # override Node_81 port
 export GALAXY_REDIS_PORT=6380                 # override redis port
 ```
 
@@ -140,7 +140,6 @@ Adds all **critical** nodes to infrastructure:
 - Node_67_HealthMonitor (8066)
 - Node_68_Security (8067)
 - Node_79_LocalLLM (8079)
-- Node_80_MemorySystem (8180)
 - Galaxy Launcher (9000)
 
 ```bash
@@ -247,7 +246,7 @@ unified_launcher.py
 Each node main.py also reads its port from `core.port_config`:
 ```python
 from core.port_config import get_node_port
-NODE_PORT = int(os.getenv("NODE_PORT", str(get_node_port("Node_50_Transformer"))))
+NODE_PORT = int(os.getenv("NODE_PORT", str(get_node_port("Node_81_Orchestrator"))))
 ```
 
 ---
@@ -273,7 +272,6 @@ Kernel Layer (critical, profile: core):
   Node_64_LoggerCentral → Node_67_Security
   Node_66_HealthMonitor
   Node_79_LocalLLM
-  Node_80_MemorySystem
 
 All other nodes (profile: full):
   Depend on Redis + (indirectly) Node_01_OneAPI

@@ -13,6 +13,12 @@
     "策略文件缓存本身带 60 秒 TTL，改了会自己读到；进程里没有任何地方写这几个 .md，显式重载只给手工改文件后想立即生效的人用"
    ]
   },
+  "core/agent_factory.py": {
+   "AgentFactory.register_template": [
+    "object",
+    "临时加一种队员模板；现有的都写在 AGENT_TEMPLATES 里"
+   ]
+  },
   "core/agent_manifest.py": {
    "AgentManifest.create_multi_step_agent": [
     "object",
@@ -335,6 +341,12 @@
     "节点激活资格判定 + 状态迁移：随「节点按角色激活」这一对象一起接；core/routes/projection.py 已读本模块其余部分"
    ]
   },
+  "core/node_discovery.py": {
+   "NodeDiscoveryService.discover_by_capability": [
+    "object",
+    "按能力找节点并给出地址：节点分到别的机器上跑时用；眼下都在本进程里按需加载"
+   ]
+  },
   "core/node_protocol.py": {
    "*": [
     "wire",
@@ -401,6 +413,12 @@
     "系统播放声已经经 build_multimodal_context 作为原生模态注入请求；转写式注入目前只给麦克风开（GALAXY_DESKTOP_AUDIO_AUTOINJECT，默认关）。系统播放声比麦克风更敏感（会议、私信语音），要不要另开一道转写注入由所有者决定，不替你打开"
    ]
   },
+  "core/policy/hitl_policy.py": {
+   "HITLPolicy.decision_history": [
+    "object",
+    "最近批过什么：面板的批准记录走 approval 那一份，要看原始决定时用"
+   ]
+  },
   "core/presence/presence_director.py": {
    "*": [
     "object",
@@ -429,6 +447,18 @@
    "is_release_blocked": [
     "object",
     "core/routes/operator.py 已读就绪矩阵；需要布尔时用"
+   ]
+  },
+  "core/served_engine_facts.py": {
+   "clear_cache": [
+    "testhook",
+    "测试之间清掉问来的结果；运行时按时间自己过期"
+   ]
+  },
+  "core/session_manager.py": {
+   "SessionManager.record_tool_call": [
+    "object",
+    "会话证据里专记一次工具调用的便捷写法；证据统一走 record_evidence"
    ]
   },
   "core/slo_metrics.py": {
@@ -547,12 +577,6 @@
    "equivalent_legacy_command": [
     "object",
     "存在只为让「每种老用法都有新写法」可测（docstring 写明，tests/test_launcher_nodes.py 在用）；旧 system_manager.py 已退役，运行期不该再提示老写法"
-   ]
-  },
-  "nodes/Node_116_ExternalToolWrapper/main.py": {
-   "ExternalToolWrapper.register_custom_handler": [
-    "object",
-    "扩展点：随 execute_custom 一起"
    ]
   },
   "nodes/Node_43_MAVLink/universal_drone_controller.py": {
