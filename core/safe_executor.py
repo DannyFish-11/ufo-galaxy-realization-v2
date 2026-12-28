@@ -34,7 +34,9 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
+import sys
 import tempfile
 import time
 import uuid
@@ -49,6 +51,9 @@ logger = logging.getLogger("Galaxy.SafeExecutor")
 # 安全检查
 # ============================================================================
 
+# 用智能体自己的那份 Python:装好的库都在里面,Windows 上也没有 python3 这个命令
+_PYTHON = sys.executable or "python3"
+
 # 危险 pattern (阻止执行)
 _DANGEROUS_PATTERNS_PYTHON = [
     "os.system",
@@ -59,7 +64,6 @@ _DANGEROUS_PATTERNS_PYTHON = [
     '__import__("os")',
     "exec(",
     "eval(",
-    "compile(",
     "open('/etc",
     "open('/proc",
     "shutil.rmtree",
@@ -80,11 +84,15 @@ _DANGEROUS_PATTERNS_PYTHON = [
     "setattr(",
 ]
 
+# 内建的 compile() 拦,re.compile() 是处理文字的家常便饭,不拦
+_BUILTIN_COMPILE = re.compile(r"(?<!\bre\.)compile\(")
+# 按命令认:只看字样的话 date / printf 里带个 format 就被拦
+_DISK_FORMAT = re.compile(r"\bformat(\.com)?[\"',\s]+[a-z]:")
+
 _DANGEROUS_PATTERNS_BASH = [
     "rm -rf",
     "dd if=",
     "mkfs",
-    "format",
     "fdisk",
     ":(){ :|:& };:",
     "chmod 777",
@@ -134,6 +142,10 @@ def check_code_safety(code: str, language: str = "python") -> Optional[str]:
     for pattern in patterns:
         if pattern.lower() in code_lower:
             return f"Dangerous pattern detected: {pattern}"
+    if _DANGEROUS_PATTERNS_BASH[0] in patterns and _DISK_FORMAT.search(code_lower):
+        return "Dangerous pattern detected: format"
+    if _DANGEROUS_PATTERNS_PYTHON[0] in patterns and _BUILTIN_COMPILE.search(code_lower):
+        return "Dangerous pattern detected: compile("
 
     return None
 
@@ -227,7 +239,7 @@ class SafeExecutor:
 
     ALLOWED_LANGUAGES = {"python", "javascript", "bash"}
     DEFAULT_TIMEOUT = 15  # seconds
-    DEFAULT_MEMORY_MB = 128
+    DEFAULT_MEMORY_MB = 4096  # 占地址的上限,不是真用掉的:pandas / node 光启动就要 1 GB 上下
 
     def __init__(self, node09_url: str = ""):
         """
@@ -425,12 +437,7 @@ class SafeExecutor:
         安全模型：pattern-based 检测 + subprocess 隔离 + 超时限制。
         不依赖 Python builtins 限制（容易绕过），而是在独立子进程中运行。
         """
-        wrapped = "import sys\n" "try:\n"
-        indented = "\n".join("    " + line for line in code.split("\n"))
-        wrapped += indented + "\n"
-        wrapped += "except Exception as _e:\n    print(f'Error: {_e}', file=sys.stderr)\n    sys.exit(1)\n"
-
-        return await self._run_subprocess(["python3", "-c", wrapped], timeout, stdin, "python")
+        return await self._run_subprocess([_PYTHON, "-c", code], timeout, stdin, "python")
 
     async def _exec_bash(self, code: str, timeout: int, stdin: str) -> ExecutionResult:
         """Bash 沙箱执行"""
@@ -448,6 +455,8 @@ class SafeExecutor:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                # 输出一律 utf-8(中文 Windows 默认不是);画图存文件,不弹窗口干等
+                env={"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **os.environ},
             )
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
                 proc.communicate(input=stdin.encode() if stdin else None),
@@ -533,7 +542,7 @@ class SafeExecutor:
         """
         语法预检 — 利用各语言运行时自带的语法检查工具。
 
-        Python  → python3 -m py_compile <tmpfile>
+        Python  → 智能体自己的 Python -m py_compile <tmpfile>
         Bash    → bash -n <tmpfile>
         JavaScript → node --check <tmpfile>
 
@@ -550,7 +559,7 @@ class SafeExecutor:
                 tmp_path = f.name
 
             if language == "python":
-                cmd = ["python3", "-m", "py_compile", tmp_path]
+                cmd = [_PYTHON, "-m", "py_compile", tmp_path]
             elif language == "bash":
                 cmd = ["bash", "-n", tmp_path]
             elif language == "javascript":

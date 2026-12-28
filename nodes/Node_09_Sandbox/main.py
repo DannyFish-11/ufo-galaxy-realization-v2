@@ -7,7 +7,7 @@ Node 09: Sandbox - 安全的代码沙箱执行环境
 """
 
 import asyncio
-import os, subprocess, tempfile, signal
+import os, subprocess, sys, tempfile, signal
 import re
 import logging
 from contextlib import asynccontextmanager
@@ -34,6 +34,18 @@ _available_languages: List[str] = []
 _sandbox_mode: str = "healthy"  # 始终 healthy，只是语言列表可能为空
 
 
+# 这是「占地址」的上限,不是真用掉的内存:pandas / node 光启动就要占 1 GB 上下,给少了一律起不来。
+MEMORY_LIMIT_MB = 4096
+
+# Python 代码用智能体自己的那份 Python:装好的数据分析库都在里面,Windows 上也没有 python3 这个命令。
+PYTHON = sys.executable or "python3"
+
+
+def _run_env() -> Dict[str, str]:
+    """输出一律 utf-8(中文 Windows 默认不是);画图存文件,不弹窗口干等。"""
+    return {"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **os.environ}
+
+
 class ExecuteRequest(BaseModel):
     code: str
     language: str = "python"
@@ -41,7 +53,7 @@ class ExecuteRequest(BaseModel):
     stdin: Optional[str] = None
     args: Optional[List[str]] = None
     env: Optional[Dict[str, str]] = None
-    memory_limit_mb: Optional[int] = 256
+    memory_limit_mb: Optional[int] = MEMORY_LIMIT_MB
     cpu_limit_seconds: Optional[int] = None
 
 
@@ -54,7 +66,7 @@ class FileExecuteRequest(BaseModel):
 
 
 LANGUAGE_CONFIG = {
-    "python": {"ext": ".py", "cmd": ["python3"], "version_check": ["python3", "--version"]},
+    "python": {"ext": ".py", "cmd": [PYTHON], "version_check": [PYTHON, "--version"]},
     "python2": {"ext": ".py", "cmd": ["python2"], "version_check": ["python2", "--version"]},
     "javascript": {"ext": ".js", "cmd": ["node"], "version_check": ["node", "--version"]},
     "typescript": {"ext": ".ts", "cmd": ["ts-node"], "version_check": ["ts-node", "--version"]},
@@ -138,7 +150,6 @@ DANGEROUS_PATTERNS = [
     "rm -rf",
     "dd if=",
     "mkfs",
-    "format",
     "fdisk",
     ":(){ :|:& };:",
     "chmod 777",
@@ -146,10 +157,11 @@ DANGEROUS_PATTERNS = [
     "curl http",
     "nc -l",
     "telnet",
-    "ssh",
     "/etc/passwd",
     "/etc/shadow",
 ]
+# 这两个要按命令认:单看字样的话,每一句 "{}".format() 和 crosshair 都会被拦。
+DANGEROUS_COMMANDS = {"format": r"\bformat(\.com)?[\"',\s]+[a-z]:", "ssh": r"\bssh\b"}
 
 
 def check_code_safety(code: str) -> tuple[bool, Optional[str]]:
@@ -157,6 +169,9 @@ def check_code_safety(code: str) -> tuple[bool, Optional[str]]:
     for pattern in DANGEROUS_PATTERNS:
         if pattern in code.lower():
             return False, f"Dangerous pattern detected: {pattern}"
+    for name, command in DANGEROUS_COMMANDS.items():
+        if re.search(command, code.lower()):
+            return False, f"Dangerous pattern detected: {name}"
     return True, None
 
 
@@ -291,7 +306,7 @@ async def execute_code(request: ExecuteRequest):
             f.write(request.code)
 
         # 准备环境变量
-        env = os.environ.copy()
+        env = _run_env()
         if request.env:
             env.update(request.env)
 
@@ -305,13 +320,14 @@ async def execute_code(request: ExecuteRequest):
 
             # 设置资源限制的预执行函数
             def preexec_fn():
-                set_resource_limits(request.memory_limit_mb or 256, request.cpu_limit_seconds)
+                set_resource_limits(request.memory_limit_mb or MEMORY_LIMIT_MB, request.cpu_limit_seconds)
 
             result = await asyncio.to_thread(
                 subprocess.run,
                 cmd,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=request.timeout,
                 input=request.stdin,
                 cwd=tmpdir,
@@ -395,7 +411,7 @@ async def execute_files(request: FileExecuteRequest):
 
         try:
             cmd, compile_err = _prepare_run_command(
-                config, entry_file, tmpdir, None, request.timeout, os.environ.copy(),
+                config, entry_file, tmpdir, None, request.timeout, _run_env(),
                 source_content=_entry_content,
             )
             if compile_err is not None:
@@ -404,7 +420,8 @@ async def execute_files(request: FileExecuteRequest):
 
             result = await asyncio.to_thread(
                 subprocess.run,
-                cmd, capture_output=True, text=True, timeout=request.timeout, input=request.stdin, cwd=tmpdir
+                cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=request.timeout,
+                input=request.stdin, cwd=tmpdir, env=_run_env()
             )
 
             return {

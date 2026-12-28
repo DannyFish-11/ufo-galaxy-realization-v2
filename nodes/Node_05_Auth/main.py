@@ -100,9 +100,25 @@ class AuthManager:
                         self._users[username] = User(**user_data)
             except Exception as e:
                 print(f"Failed to load users: {e}")
-        # 创建默认管理员
-        if "admin" not in self._users:
-            self.create_user("admin", "admin123", email="admin@localhost", role="admin", permissions=["*"])
+        self._settle_admin()
+
+    def _settle_admin(self):
+        """管理员的密码只来自 AUTH_ADMIN_PASSWORD;没设就没有管理员,不给人人都知道的默认密码。
+
+        旧版自动建过密码是 admin123 的管理员:设了新密码就换上,没设就停用。
+        """
+        password = os.getenv("AUTH_ADMIN_PASSWORD", "")
+        admin = self._users.get("admin")
+        if admin is None:
+            if password:
+                self.create_user("admin", password, email="admin@localhost", role="admin", permissions=["*"])
+        elif self._verify_password("admin123", admin.password_hash):
+            if password and password != "admin123":
+                admin.password_hash, admin.is_active = self._hash_password(password), True
+            else:
+                logger.warning("管理员账号还是旧的默认密码,已停用;设 AUTH_ADMIN_PASSWORD 后重启即可恢复")
+                admin.is_active = False
+            self._save_users()
 
     def _save_users(self):
         """保存用户数据"""
