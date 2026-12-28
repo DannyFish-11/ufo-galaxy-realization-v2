@@ -69,6 +69,20 @@ def note_bound_session(session: Any) -> None:
         handle.runtime_session_id = str(getattr(session, "runtime_session_id", "") or "")
 
 
+def current_request() -> Optional[_InflightRequest]:
+    """此刻在哪一次可停的请求里；不在为 ``None``。"""
+    return _CURRENT_INFLIGHT.get()
+
+
+def stop_request(handle: _InflightRequest, reason: str) -> bool:
+    """只停这一件，别的照做。"""
+    if handle.task is None or handle.task.done():
+        return False
+    handle.stopped, handle.stop_reason = True, reason
+    handle.task.cancel()
+    return True
+
+
 def stopped_result(handle: _InflightRequest) -> Dict[str, Any]:
     """被停下的请求交还给调用方的结果。
 
@@ -175,12 +189,8 @@ class StopMixin:
         """
         cancelled: List[Dict[str, str]] = []
         for handle in list(self._inflight_registry().values()):
-            task = handle.task
-            if task is None or task.done():
+            if not stop_request(handle, reason or "user_stop"):
                 continue
-            handle.stopped = True
-            handle.stop_reason = reason or "user_stop"
-            task.cancel()
             cancelled.append({"source": handle.source, "runtime_session_id": handle.runtime_session_id})
 
         speech_interrupted = False

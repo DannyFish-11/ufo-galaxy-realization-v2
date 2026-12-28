@@ -677,11 +677,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
             from core.live_check import finish_speaking, stream_ledger, use_turn
             from core.llm_stream import use_stream
+            from core.side_talk import Front
 
             frames: "asyncio.Queue" = asyncio.Queue()
+            front = Front(_chat_timeout)  # 等不住、或者他又说起别的:这一轮转后台接着做(core/side_talk.py)
             # 出字同时进核对线(core/live_check.py):核出来不对的句子推一帧 revise,面板原地划掉、跟一句更正;
             # 还在生成时请它收住、带着更正接着说
-            ledger, sink = stream_ledger(frames.put_nowait)
+            ledger, sink = stream_ledger(front.passing(frames.put_nowait))
             # 文字/语音锁步:句子【被念出的那一刻】起,该句文字才开始上屏,文字与语音同刻。
             #
             # 历史上锁步默认【关】,原因是真机反馈"一大段蹦一段又一段"——那不是锁步本身的错,而是旧实现把整句
@@ -733,7 +735,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             async def _run():
                 # 在【任务自身上下文】里挂 sink/抑制标记:contextvars 随 await 链
                 # 传播到 openclawd 的答案生成点;任务结束自动消散,不污染别的请求。
-                with use_stream(sink), use_turn(ledger):
+                with use_stream(sink), use_turn(ledger), front.waiting():
                     if speaker is not None:
                         suppress_final_speak_in_context()
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
@@ -753,7 +755,6 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                     )
 
             task = asyncio.get_running_loop().create_task(_run())
-            deadline = asyncio.get_running_loop().time() + _chat_timeout
             streamed_chars = 0
             revealed_chars = 0  # 锁步下已逐句上屏的字符数
             manifested = False
@@ -823,7 +824,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 while True:
                     if task.done() and frames.empty():
                         break
-                    if asyncio.get_running_loop().time() >= deadline:
+                    if front.done_waiting() and not task.done():
                         raise asyncio.TimeoutError
                     kind = payload = None
                     try:
@@ -1077,22 +1078,13 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 # 回到待机态。
                 yield _sse({"type": "phase", "phase": "silent"})
             except asyncio.TimeoutError:
-                logger.error("chat_stream 超时(%.0fs)——终止本轮并收流", _chat_timeout)
-                task.cancel()
                 if speaker is not None:
                     try:
                         await speaker.interrupt()
                     except Exception:  # noqa: BLE001
                         pass
-                yield _sse(
-                    {
-                        "type": "error",
-                        "error": (
-                            f"响应超时（{int(_chat_timeout)}s 未返回）。"
-                            "请在「模型」tab 配置可用的 API Key 或本地 Ollama 后重试。"
-                        ),
-                    }
-                )
+                for frame in front.leave(task, aloud=speaker is not None):
+                    yield _sse(frame)
                 yield _sse({"type": "phase", "phase": "silent"})
             except Exception as exc:  # noqa: BLE001 — surface any failure to the client
                 logger.error("chat_stream 处理异常: %s", exc, exc_info=True)
@@ -1107,7 +1099,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             finally:
                 # 客户端断连(生成器被提前关闭)时清场:取消在飞的 runtime 任务、
                 # 掐断朗读。正常完成路径这里全是无害的空操作。
-                if not task.done():
+                if not task.done() and not front.left:
                     task.cancel()
                     if speaker is not None:
                         try:

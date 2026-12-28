@@ -224,7 +224,7 @@ LABELS: Dict[str, str] = {
     # ── voice ──
     "GALAXY_VOICE_DIAG_S": "麦克风自检的延迟",
     # ── agent ──
-    "GALAXY_CHAT_TIMEOUT_S": "单轮对话的总超时",
+    "GALAXY_CHAT_TIMEOUT_S": "面板上最多等多久就转后台",
     # ── voice ──
     "GALAXY_LOCKSTEP_CPS": "同刻时的文字速度",
     "GALAXY_LOCKSTEP_GRACE_S": "同刻时等首个语音块的宽限",

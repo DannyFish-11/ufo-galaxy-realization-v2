@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 logger = logging.getLogger("Galaxy.SpeakingUp")
 
@@ -40,10 +40,12 @@ async def put_in_conversation(text: str, *, source: str = "ambient") -> str:
         return ""
 
 
-async def tell_person(text: str, *, source: str, device_id: str = "", recorded: bool = False) -> None:
+async def tell_person(
+    text: str, *, source: str, device_id: str = "", recorded: bool = False, aloud: bool = True
+) -> None:
     """把一件你托付过的事的结果告诉你。``device_id``:当初在哪台设备上托付的(空 = 电脑)。
 
-    ``recorded``:这段话已经由智能体主循环记进对话了,只推面板、不再记一遍。
+    ``recorded``:这段话已经由智能体主循环记进对话了,只推面板、不再记一遍。``aloud``:要不要出声。
     """
     text = (text or "").strip()
     if not text:
@@ -59,7 +61,11 @@ async def tell_person(text: str, *, source: str, device_id: str = "", recorded: 
         await put_in_conversation(text, source=source)
     if device_id and await _on_device(device_id, text):
         return
-    if not _holding() and not await in_live_talk(f"【提醒】用一两句话告诉他(全文已经在他面板上了):{text[:600]}"):
+    if (
+        aloud
+        and not _holding()
+        and not await in_live_talk(f"【提醒】用一两句话告诉他(全文已经在他面板上了):{text[:600]}")
+    ):
         _aloud(text, source)
 
 
@@ -80,15 +86,24 @@ async def do_and_tell(
             device_id=device_id or None,
             session_id=session_id or mainline_session_id(create=True) or None,
         )
-        ok, text, why = bool(out.get("success")), str(out.get("response") or "").strip(), str(out.get("error") or "")
     except Exception as exc:  # noqa: BLE001
         logger.warning("%s: 「%s」没做成: %s", source, about, exc)
-        ok, text, why = False, "", str(exc)
+        out = {"success": False, "error": str(exc)}
+    return await tell_outcome(out, source=source, about=about or message, device_id=device_id)
+
+
+async def tell_outcome(
+    out: Dict[str, Any], *, source: str, about: str, device_id: str = "", aloud: bool = True
+) -> Tuple[bool, str]:
+    """一件没人等着的事有了结果(``handle_request`` 的返回):告诉他。他自己叫停的不用再说。返回(成没成,原因或回答)。"""
+    if out.get("stopped"):
+        return False, "被停下了"
+    ok, text, why = bool(out.get("success")), str(out.get("response") or "").strip(), str(out.get("error") or "")
     if ok:
-        await tell_person(text, source=source, device_id=device_id, recorded=True)
+        await tell_person(text, source=source, device_id=device_id, recorded=True, aloud=aloud)
     else:
         why = why or text or "没说原因"
-        await tell_person(f"「{about or message}」没做成:{why}", source=source, device_id=device_id)
+        await tell_person(f"「{about}」没做成:{why}", source=source, device_id=device_id, aloud=aloud)
     return ok, text if ok else why
 
 
@@ -135,4 +150,4 @@ def _aloud(text: str, source: str) -> None:
         logger.debug("没念出来: %s", exc)
 
 
-__all__ = ["do_and_tell", "in_live_talk", "put_in_conversation", "tell_person"]
+__all__ = ["do_and_tell", "in_live_talk", "put_in_conversation", "tell_outcome", "tell_person"]

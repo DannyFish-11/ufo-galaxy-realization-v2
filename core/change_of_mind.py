@@ -6,7 +6,7 @@
 * :meth:`Course.say` —— 他改口了。模型正在想的那一步作废,没动手的不动了,带着新的话重新想;
 * :meth:`Course.hold` / :meth:`Course.go` —— 他刚开口,还不知道说什么:手先停在半空,最多停 ``_HOLD_S``。
 
-没人开过 ``Course`` 的任务(面板打字、定时任务……)里,这些都什么也不做。
+没人开过 ``Course`` 的任务里,这些都什么也不做。面板打字、定时任务的由 :mod:`core.side_talk` 开。
 """
 
 from __future__ import annotations
@@ -57,6 +57,11 @@ class Course:
     @property
     def unheard(self) -> List[str]:
         return self.words[self.heard :]
+
+
+def current() -> Optional[Course]:
+    """此刻在做的这件事开着的那一条;没人开过为 ``None``。"""
+    return _current.get()
 
 
 @contextlib.contextmanager
@@ -129,4 +134,4 @@ def take_in(messages: List[Dict[str, Any]]) -> bool:
     return True
 
 
-__all__ = ["Course", "Ear", "changed", "on_course", "take_in"]
+__all__ = ["Course", "Ear", "changed", "current", "on_course", "take_in"]

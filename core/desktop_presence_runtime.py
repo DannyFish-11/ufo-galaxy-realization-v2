@@ -104,6 +104,7 @@ from typing import Any, Dict, List, Optional
 from core import carry_on as _carry_on
 from core import presence_line as _presence_line
 from core import presence_stop as _presence_stop
+from core import side_talk as _side_talk
 from core.desktop_presence_system import (
     DesktopPresenceStateMachine,
     build_desktop_presence_system_view,
@@ -1128,10 +1129,9 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                     origin=source,
                     metadata={"conversation_session_id": conversation_session_id},
                 ) as _preemption_signal:
-                    async with lane_manager.acquire(
-                        conversation_session_id,
-                        control_session_id=control_session_id,
-                    ) as lane:
+                    async with _side_talk.turn(
+                        lane_manager, conversation_session_id, control_session_id=control_session_id
+                    ) as (lane, through):
                         # 抢占的**消费点**。等会话车道这一段可能很长（同会话的上一个
                         # 请求还在跑 LLM），而抢占恰恰会发生在这段等待里：槽位已经被
                         # 更高优先级的请求顶走了，这时候再开工等于把并发上限突破一个。
@@ -1178,7 +1178,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                         _presence_mode = _dispatch_presence_runtime_hint["presence_mode"]
                         _stream_runtime_status = self.realtime_streaming_backbone_summary().get("runtime_status") or {}
 
-                        result = await self._dispatch(
+                        result = await through(self._dispatch)(
                             rsession=rsession,
                             message=message,
                             source=source,

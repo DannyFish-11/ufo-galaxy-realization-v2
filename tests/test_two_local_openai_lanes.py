@@ -196,6 +196,36 @@ class TestBothAtOnceIsTheRealShape:
         assert "好" in json.dumps(res, ensure_ascii=False, default=str)
 
 
+class TestTheTwoLanesShareTheWork:
+    """两台本机模型都在:说话、看听归感知位,干活归推理位;真走路由,看请求落到谁那里。"""
+
+    @pytest.mark.parametrize(
+        "task,talking,to_reasoning",
+        [
+            ("agent_control", False, True),
+            ("planning", False, True),
+            ("coding", False, True),
+            ("fast_response", False, False),
+            ("agent_control", True, False),  # 后台正做着事,旁边陪你说话的那一句
+        ],
+    )
+    def test_who_gets_it(self, perception, reasoning, monkeypatch, task, talking, to_reasoning):
+        from core.routing_tail import talking_aside
+
+        (pa, phits), (ra, rhits) = perception, reasoning
+        monkeypatch.setenv("GALAXY_MODEL_TIER", "D")
+        monkeypatch.setenv("GALAXY_LOCAL_OPENAI_URL", pa)
+        monkeypatch.setenv("GALAXY_REASONING_OPENAI_URL", ra)
+        router = R.MultiLLMRouter()
+
+        async def go():
+            talking_aside.set(talking)
+            return await router.chat([{"role": "user", "content": "你好"}], task_type=task)
+
+        asyncio.run(go())
+        assert (phits["chat"], rhits["chat"]) == ((0, 1) if to_reasoning else (1, 0))
+
+
 class TestCapabilitiesComeFromTheCatalogNotTheLane:
     """**这组是最要紧的。**
 

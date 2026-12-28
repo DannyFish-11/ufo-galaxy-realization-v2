@@ -64,6 +64,9 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger("Galaxy.CanonicalDispatcher")
 
+#: 设备做一个动作,没另说时最多等它这么久(秒)
+DEVICE_REPLY_S = 30.0
+
 # ---------------------------------------------------------------------------
 # PR-530: Spine observability hardening sentinel
 # ---------------------------------------------------------------------------
@@ -254,6 +257,7 @@ class CanonicalDispatcher:
         device_id: Optional[str] = None,
         session_id: Optional[str] = None,
         trace_id: Optional[str] = None,
+        timeout_s: Optional[float] = None,
     ) -> DispatchResult:
         """Dispatch a capability invocation and return a :class:`DispatchResult`.
 
@@ -266,6 +270,8 @@ class CanonicalDispatcher:
         device_id / session_id / trace_id:
             Per-call context overrides; fall back to instance defaults when
             ``None``.
+        timeout_s:
+            Device actions only: how long to wait for the device's result (default ``DEVICE_REPLY_S``).
         """
         _device_id = device_id if device_id is not None else self.device_id
         _session_id = session_id if session_id is not None else self.session_id
@@ -316,7 +322,7 @@ class CanonicalDispatcher:
             elif layer == CapabilityLayer.NODE:
                 result = await self._dispatch_node(tool_name, arguments)
             elif layer == CapabilityLayer.DEVICE:
-                result = await self._dispatch_device(tool_name, arguments)
+                result = await self._dispatch_device(tool_name, arguments, timeout_s or DEVICE_REPLY_S)
             elif layer == CapabilityLayer.GITHUB:
                 result = await self._dispatch_github(tool_name, arguments)
             else:
@@ -607,6 +613,7 @@ class CanonicalDispatcher:
         self,
         tool_name: str,
         arguments: Dict[str, Any],
+        timeout_s: float = DEVICE_REPLY_S,
     ) -> DispatchResult:
         """Route a ``device__*`` invocation to the device communication layer.
 
@@ -620,6 +627,8 @@ class CanonicalDispatcher:
             Canonical tool name (``device__<device_id>__<action>``).
         arguments:
             Arguments dict forwarded verbatim as the command payload.
+        timeout_s:
+            How long the device may take before the action counts as failed.
         """
         parts = tool_name.split("__", 2)
         if len(parts) < 3:
@@ -650,7 +659,7 @@ class CanonicalDispatcher:
             from core.device_boundaries import as_reported, record_end, record_start
 
             graph_task = record_start(device_id, action)
-            raw = await ucm.send_command_and_wait(device_id, action, dict(arguments or {}), timeout=30.0)
+            raw = await ucm.send_command_and_wait(device_id, action, dict(arguments or {}), timeout=timeout_s)
             ok, payload, err = as_reported(raw)
             record_end(graph_task, ok, payload, err)
             if not ok:

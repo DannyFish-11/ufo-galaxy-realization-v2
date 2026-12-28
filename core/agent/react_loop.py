@@ -24,9 +24,14 @@ import os
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from core import change_of_mind, side_talk
+from core.human_wait import time_left
 from core.liminal_activity import commit_to_manifest
 
 logger = logging.getLogger("Galaxy.Agent.ReactLoop")
+
+#: 离这一趟的时限还剩这么久(秒;时限短的按它的 15% 算)就不再起新的一步,把话交代清楚
+WRAP_UP_BEFORE_S = 45.0
 
 
 def _env_int(name: str, default: int) -> int:
@@ -128,6 +133,7 @@ async def run_react_tool_loop(
     tools: Optional[List[Dict[str, Any]]] = None,
     sink: Any = None,
     inbox: Optional[Callable[[bool], str]] = None,
+    hears: bool = False,
 ) -> ToolLoopResult:
     """统一的 native function-calling ReAct 循环（供同构的两处复用）。
 
@@ -148,19 +154,34 @@ async def run_react_tool_loop(
             核对线中途驳倒一句时带着更正接着说 —— 与主循环同一套。
         inbox: 一起干活的同事发来的话(``core.agent_bus.Desk.inbox``),每次调模型之前取一次放进对话;参数为真时是
             「正要交卷」,有专门对他说的话就再想一轮。
+        hears: 对着人说话的那一个:做到一半他改口了当场听(``core.change_of_mind``);步数用完还没做完的,接着做
+            下一趟(``core.side_talk``)。与主循环同一套。
     """
     resp: Any = None
     iteration = 0
     reflection_rounds = 0
     sig_history: List[str] = []
 
+    why, wrap_up = "步数", min(WRAP_UP_BEFORE_S, time_left() * 0.15)
     while iteration < max_iterations:
+        if hears and iteration and time_left() < wrap_up:  # 在两步之间收住,别等到点把正在做的那一步切断
+            why = "时间"
+            break
         note = inbox(False) if inbox is not None else ""
         if note:
             messages.append({"role": "user", "content": note})
             sig_history.append("")  # 来了新消息,同样的调用不再是空转
+        if hears and change_of_mind.take_in(messages):  # 上一轮动手时他改口了
+            sig_history.append("")
         resp = await llm_call(messages)
         iteration += 1
+        if hears and getattr(resp, "provider", "") == "none":
+            side_talk.not_finished(side_talk.MODEL_GONE)
+        if hears and change_of_mind.take_in(messages):  # 它想的时候他改口了:想出来的作废,带着新的话重想
+            if sink is not None and getattr(sink, "chars", 0):
+                sink.reset()
+            sig_history.append("")
+            continue
 
         tool_calls = getattr(resp, "tool_calls", None)
         if not tool_calls:
@@ -233,7 +254,9 @@ async def run_react_tool_loop(
             from core.tool_call_validator import validate_tool_call
 
             check = validate_tool_call(tc_name, tc_args, tools) if tools else None
-            if check is not None and not check.valid:
+            if hears and change_of_mind.changed():
+                result = {"success": False, "error": "他刚改口了,这一个没有做"}
+            elif check is not None and not check.valid:
                 result = {"success": False, "error": check.feedback_text()}  # 不派发:错误在校验里死,不在真实世界死
             else:
                 commit_to_manifest(tc_name)  # 想完了,开始动手(重复调用无害;不在一次请求里时什么都不做)
@@ -267,5 +290,12 @@ async def run_react_tool_loop(
         messages.extend(media_message(results))
 
     if iteration:
-        resp = await _closing_words(messages, llm_call, "这一轮能走的步数用完了") or resp
+        resp = (
+            await _closing_words(
+                messages, llm_call, "这一轮的时间快用完了" if why == "时间" else "这一轮能走的步数用完了"
+            )
+            or resp
+        )
+        if hears:
+            side_talk.not_finished(f"这一趟的{why}用完了")
     return ToolLoopResult(resp, iteration, reflection_rounds, "max_iterations")

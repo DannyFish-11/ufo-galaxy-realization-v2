@@ -407,3 +407,28 @@ def test_a_plan_drives_a_real_watch_step_by_step(gateway, watch_id):
         out = pending.result(timeout=15)
     assert out["success"] is True, json.dumps(out, ensure_ascii=False)
     assert [s["status"] for s in out["steps"]] == ["success", "success"]
+
+
+@pytest.mark.parametrize("asked,waited", [(90, 90.0), (None, 30.0), (99999, 600.0)])
+def test_a_step_gets_the_time_it_was_given(asked, waited, monkeypatch):
+    """计划里写了这一步最多做多久,就真的等那么久;原先不管写多少,设备动作一律 30 秒掐断。"""
+    from core.capabilities import canonical_dispatcher
+    from core.unified import connection_manager
+
+    seen = []
+
+    class Links:
+        def is_device_connected(self, device_id):
+            return True
+
+        async def send_command_and_wait(self, device_id, action, params, timeout):
+            seen.append(timeout)
+            return {"success": True}
+
+    monkeypatch.setattr(connection_manager, "get_unified_connection_manager", lambda: Links())
+    limit = agent_tools._action_limit({"timeout_s": asked})
+    dispatcher = canonical_dispatcher.CanonicalDispatcher()
+    asyncio.run(
+        dispatcher.dispatch("device__w1__notify", {}, session_id="s", **({"timeout_s": limit} if limit else {}))
+    )
+    assert seen == [waited]

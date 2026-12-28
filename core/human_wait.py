@@ -35,6 +35,8 @@ T = TypeVar("T")
 @dataclass
 class _TurnClock:
     started: float
+    #: 这一层一共给多少秒
+    limit: float = float("inf")
     #: 外面那一层的计时(:func:`run_within` 套 :func:`run_within`)
     parent: Optional["_TurnClock"] = None
     #: 等别人已经用掉的秒数(等完的那几段)
@@ -97,9 +99,15 @@ def waiting_on_team():
     return _waiting_elsewhere()
 
 
+def time_left() -> float:
+    """离这一轮被掐断还有多少秒(里外几层取最早的);不在任何一轮里为无穷。"""
+    clock, now = _CLOCK.get(), time.monotonic()
+    return min((c.limit - c.spent(now) for c in clock.chain()), default=float("inf")) if clock else float("inf")
+
+
 async def run_within(aw: Awaitable[T], timeout: float) -> T:
     """像 ``asyncio.wait_for(aw, timeout)``,只是等别人的时间不计时。超时抛 ``asyncio.TimeoutError``,并取消 ``aw``。"""
-    clock = _TurnClock(started=time.monotonic(), parent=_CLOCK.get())
+    clock = _TurnClock(started=time.monotonic(), limit=timeout, parent=_CLOCK.get())
     token = _CLOCK.set(clock)
     try:
         task: "asyncio.Future[T]" = asyncio.ensure_future(aw)  # 在设了计时之后起:任务里看得到这一轮的计时
@@ -132,4 +140,4 @@ async def run_within(aw: Awaitable[T], timeout: float) -> T:
         raise
 
 
-__all__ = ["run_within", "waiting_for_human", "waiting_on_device", "waiting_on_team"]
+__all__ = ["run_within", "time_left", "waiting_for_human", "waiting_on_device", "waiting_on_team"]

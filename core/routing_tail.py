@@ -28,7 +28,10 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, List, Set
+
+from core.model_catalog import SLOT_PERCEPTION, SLOT_REASONING
 
 
 def _opt_in_names() -> Set[str]:
@@ -58,6 +61,48 @@ def quick_stays_here(router: Any, order: List[str], task_type: Any) -> List[str]
         return order
     here = [n for n in ("local_openai", "ollama", "reasoning_openai") if n in router.providers]
     return here + [n for n in order if n not in here]
+
+
+#: 此刻是「一边在做事、一边陪人说话」的那一句(core/side_talk.py 设):做事的那台正忙着,说话走能看能听的那台
+talking_aside: "ContextVar[bool]" = ContextVar("galaxy_talking_aside", default=False)
+
+#: 两台本地服务各自的位子(见 ``multi_llm_router._LOCAL_OPENAI_LANES``)
+_LANES = {SLOT_PERCEPTION: "local_openai", SLOT_REASONING: "reasoning_openai"}
+
+
+def _seated(router: Any, seat: str) -> str:
+    """本机两个模型分工时,坐在 ``seat`` 这一位上的是哪个(``厂商:型号``);不是双模型、或那一位没起来为空。"""
+    from core.model_catalog import get_tier, load_tier, model_for_role
+
+    tier = get_tier(load_tier())
+    if tier and tier.slot_for(SLOT_PERCEPTION) is not tier.slot_for(SLOT_REASONING):
+        hosted = router._provider_serving(model_for_role(seat))
+        if hosted is not None and router.providers[hosted[0]].is_available():
+            return f"{hosted[0]}:{hosted[1]}"
+    if all(n in router.providers and router.providers[n].is_available() for n in _LANES.values()):
+        return f"{_LANES[seat]}:{router.providers[_LANES[seat]].default_model}"
+    return ""
+
+
+def right_seat(router: Any, candidates: List[str], messages: List[Any], task_type: Any) -> List[str]:
+    """本机有两个模型时各干各的:说话、看图、听声音归感知位,其余的活归推理位(它是纯文本的)。
+
+    只在本地的那几个之间调次序 —— 云端排在前面的照旧在前面;那一位没起来就不动,另一个顶上。
+    此前只有快答分了座,别的活按打分落到同一台上,推理位那台一次都轮不到。
+    """
+    from core.modality import TEXT, modalities_in
+    from core.multi_llm_router import TaskType, is_local_provider
+
+    def local(candidate: str) -> bool:
+        name = candidate.partition(":")[0]
+        return name in router.providers and is_local_provider(name, router.providers[name])
+
+    first = next((i for i, c in enumerate(candidates) if local(c)), None)
+    if first is None:
+        return candidates
+    talk = task_type is TaskType.FAST_RESPONSE or talking_aside.get() or set(modalities_in(messages)) != {TEXT}
+    own = _seated(router, SLOT_PERCEPTION if talk else SLOT_REASONING)
+    return candidates[:first] + [own] + [c for c in candidates[first:] if c != own] if own else candidates
 
 
 def seeing_first(router: Any, candidates: List[str], messages: List[Any]) -> List[str]:

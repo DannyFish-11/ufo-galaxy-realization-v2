@@ -22,7 +22,7 @@ def fresh(tmp_path, monkeypatch):
 def told(monkeypatch):
     out = []
 
-    async def tell(text, *, source, device_id="", recorded=False):
+    async def tell(text, *, source, device_id="", recorded=False, aloud=True):
         out.append((text, device_id))
 
     monkeypatch.setattr(speaking_up, "tell_person", tell)

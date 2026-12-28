@@ -8536,7 +8536,6 @@ class OpenClawd:
         _ran_out = False
         try:
             # 等人点头、等设备做完不算进这一轮的时限(core/human_wait.py):它们各有自己的期限。
-            # 用 wait_for 的话,手机上一段 180 秒的委派、手表上第 100 秒才点的「批准」都会被拦腰掐断。
             await _run_within(_inner_loop(), timeout)
         except _asyncio.TimeoutError:
             _ran_out = True
@@ -8556,9 +8555,10 @@ class OpenClawd:
         final_text = full_answer(_token_sink, last_response.content) if last_response else ""
         timed_out = last_response is None  # 如果整个循环超时还没拿到 response
         if (_ran_out or hit_max_iterations) and last_response is not None and last_response.tool_calls:
-            # 停在「还想调工具」上:那一条的正文多半是空的,原样返回就是「成功」加一句空话。
-            from core.react_wrap_up import wrap_up
+            from core.react_wrap_up import wrap_up  # 停在「还想调工具」上:那条正文多半是空的,不能原样返回
+            from core.side_talk import not_finished
 
+            not_finished("这一趟的时间用完了" if _ran_out else "这一趟的步数用完了")
             final_text, _tokens = await wrap_up(
                 router, messages, tools, tool_records, task_type=task_type, stream=_token_sink, ran_out=_ran_out
             )

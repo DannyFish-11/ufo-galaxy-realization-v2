@@ -1377,7 +1377,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "90",
         "type": "number",
         "category": "agent",
-        "description": "单轮对话的总超时(秒,超了就中止本轮 · 默认 90)",
+        "description": "面板上最多等多久(秒,到了还没做完就转到后台接着做、做完告诉你 · 默认 90)",
     },
     "GALAXY_LOCKSTEP_CPS": {
         "default": "14.0",

@@ -36,6 +36,8 @@ WAIT_FOR_PERSON_S = 60.0
 _FILE = "unfinished.json"
 _MAX_STEPS = 40
 _ARGS_CHARS = 200
+_ACCOUNT_CHARS = 2000
+_AGAIN = "交代的这件事做到一半断了(后台重启过),现在接着做]\n"
 _NOT_KEPT = frozenset({"e2e", "test"})
 
 DOING, DONE, FAILED = "不知道做没做完", "做成了", "没做成"
@@ -100,6 +102,7 @@ class Unfinished:
             text = json.dumps(args, ensure_ascii=False, default=str) if args else ""
             one = {"name": name, "args": text[:_ARGS_CHARS], "how": DOING}
             entry["steps"] = [*entry["steps"], one][-_MAX_STEPS:]
+            entry["last"] = time.time()
             self._save()
         return one
 
@@ -107,6 +110,26 @@ class Unfinished:
         with self._lock:
             one["how"] = DONE if ok else FAILED
             self._save()
+
+    def entry(self, entry_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return self._now.get(entry_id or "")
+
+    def follow(self, entry_id: str, before: Dict[str, Any]) -> None:
+        """转到后台接着做的同一件事:前面做过的步骤、交代的时间跟过来。"""
+        with self._lock:
+            if entry_id in self._now:
+                self._now[entry_id].update(
+                    {k: before[k] for k in ("steps", "at", "last", "account", "stretch") if k in before}
+                )
+                self._save()
+
+    def note(self, entry_id: str, account: str) -> None:
+        """一趟没做完停下来时,它自己交代的话。"""
+        with self._lock:
+            if entry_id in self._now:
+                self._now[entry_id].update(account=account[:_ACCOUNT_CHARS], stretch=True)
+                self._save()
 
     def take_left(self) -> List[Dict[str, Any]]:
         """断在半路的归这一轮管;真接手的那一刻才从盘上划掉(:meth:`drop`)。"""
@@ -174,6 +197,11 @@ def begin(message: Any, *, source: str, device_id: str = "", session_id: str = "
     return _current.set(get_unfinished().add(entry, seen))
 
 
+def now() -> Optional[Dict[str, Any]]:
+    """此刻在做的这件事的那一笔(步骤会接着往里记);不用记的为 ``None``。"""
+    return get_unfinished().entry(_current.get())
+
+
 def words_now() -> str:
     """此刻在做的这件事,用户原来是怎么说的(一字不改)。不在一件事里、或不是人说的(到点自己来做的)为空。"""
     return get_unfinished().words(_current.get())
@@ -196,11 +224,16 @@ def end(token: Any) -> None:
 def keeps_steps(dispatch: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """装在调工具的那个方法上:开始记一笔,做完补上成没成。"""
 
+    from core import side_talk
+    from core.tool_permissions import within_its_own_limit
+
     @functools.wraps(dispatch)
     async def one_step(self: Any, tool_name: str, arguments: dict) -> Any:
         entry_id = _current.get()
         one = get_unfinished().step(entry_id, tool_name, arguments) if entry_id else None
-        result = await dispatch(self, tool_name, arguments)
+        side_talk.acts()
+        result = await within_its_own_limit(tool_name, arguments, dispatch(self, tool_name, arguments))
+        side_talk.did(tool_name, arguments, result)
         if one is not None:
             get_unfinished().stepped(one, bool(isinstance(result, dict) and result.get("success")))
         return result
@@ -228,17 +261,25 @@ def _short(text: str) -> str:
     return text if len(text) <= 60 else text[:60] + "…"
 
 
-def _asked_again(entry: Dict[str, Any]) -> str:
-    """交还给智能体的那段话:原话 + 做到哪了。"""
-    lines = [
-        f"[{time.strftime('%H:%M', time.localtime(entry['at']))} 交代的这件事做到一半断了(后台重启过),现在接着做]",
-        entry["message"],
-    ]
+def so_far(entry: Dict[str, Any], *why: str) -> str:
+    """一件没做完的事做到哪了:交还给智能体接着做时说的话。"""
+    lines = list(why)
+    if entry.get("account"):
+        lines.append(f"上一趟停下时你自己交代的:{entry['account']}")
     steps = entry.get("steps") or []
     if steps:
-        lines.append("断之前做过的:")
+        lines.append("做过的:")
         lines += [f"- {s['name']} {s['args']} → {s['how']}" for s in steps]
         lines.append("先看清楚实际做到哪了,做成了的别再做一遍,尤其是「不知道做没做完」的那步。")
+    lines.append("接着往下做,全做完了再回答他,不用问他要不要接着做。")
+    return "\n".join(lines)
+
+
+def _asked_again(entry: Dict[str, Any]) -> str:
+    """断了以后交还给智能体的那段话:原话 + 做到哪了。"""
+    when = time.strftime("%H:%M", time.localtime(entry["at"]))
+    lines = [f"[{when} {_AGAIN}{so_far(entry, entry['message'])}"]
+    steps = entry.get("steps") or []
     if any(s["name"] == "devices__plan" and s["how"] == DOING for s in steps):
         ids = _plans(entry.get("session_id", ""))
         if ids:
@@ -259,12 +300,13 @@ async def _carry_on(entry: Dict[str, Any]) -> None:
 
     device_id = entry.get("device_id", "")
     await _person_is_back(device_id)
-    said = _short(entry["message"].split("\n")[1] if entry["source"] == SOURCE else entry["message"])
+    words = entry["message"]
+    said = _short(words.split(_AGAIN, 1)[1].split("\n")[0] if _AGAIN in words else words)
     when = time.strftime("%m-%d %H:%M", time.localtime(entry["at"]))
     get_unfinished().drop(entry["id"])
-    if entry["source"] == SOURCE:
+    if entry["source"] == SOURCE and not entry.get("stretch"):
         text = f"「{said}」接着做的时候又断了,先不自动试了。要再来一次跟我说一声。"
-    elif time.time() - entry["at"] > STILL_FRESH_S:
+    elif time.time() - entry.get("last", entry["at"]) > STILL_FRESH_S:
         text = f"「{said}」({when} 交代的)做到一半断了,没做完。要接着做就跟我说一声。"
     else:
         await do_and_tell(

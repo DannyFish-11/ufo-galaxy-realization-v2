@@ -271,7 +271,7 @@ class _StepRunner:
                 steps=step.get("steps") or None,
             )
         return await agent_tools._invoke(
-            {"device_id": step["device_id"], "action": step["action"], "params": step["params"]}, session_id
+            {k: step[k] for k in ("device_id", "action", "params", "timeout_s")}, session_id
         )
 
 

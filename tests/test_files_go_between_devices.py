@@ -22,7 +22,7 @@ ME = "laptop-2"
 def said(monkeypatch):
     out = []
 
-    async def tell(text, *, source, device_id="", recorded=False):
+    async def tell(text, *, source, device_id="", recorded=False, aloud=True):
         out.append((text, device_id))
 
     monkeypatch.setattr("core.speaking_up.tell_person", tell)

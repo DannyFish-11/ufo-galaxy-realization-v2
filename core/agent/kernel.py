@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from core import side_talk
 from core.agent.execution_planner import (
     ExecutionPlan,
     ExecutionPlanner,
@@ -406,10 +407,11 @@ class AgentKernel:
         except asyncio.TimeoutError:
             latency = (time.monotonic() - t0) * 1000
             logger.error("AgentKernel: 整体超时 (%.1fs)", timeout)
+            side_talk.not_finished("这一趟的时间用完了")
             resp = KernelResponse(
                 success=False,
                 mode=IntentMode.CHAT_ONLY,
-                reply=f"请求处理超时（{timeout:.0f}s），请稍后重试。",
+                reply=f"这一趟的时间（{timeout:.0f} 秒）用完了，还没有结果。",
                 session_id=sid,
                 conversation_session_id=sid,
                 control_session_id=control_session_id,
@@ -696,15 +698,16 @@ class AgentKernel:
                 metadata["modalities"] = mods
             from core.anticipatory_context import strip_appended_annotations
 
-            await record_session_turn(
-                conversation_session_id=session_id,
-                role="user",
-                content=strip_appended_annotations(user_msg),  # 面板读的就是它：不能带机器注解
-                device_id=device_id,
-                metadata=metadata,
-                pictures=await asyncio.to_thread(sent_pictures, multimodal_context),
-            )
-            if not assistant_msg:
+            if side_talk.keeps("user"):
+                await record_session_turn(
+                    conversation_session_id=session_id,
+                    role="user",
+                    content=strip_appended_annotations(user_msg),  # 面板读的就是它：不能带机器注解
+                    device_id=device_id,
+                    metadata=metadata,
+                    pictures=await asyncio.to_thread(sent_pictures, multimodal_context),
+                )
+            if not assistant_msg or not side_talk.keeps("assistant"):
                 return
             await record_session_turn(
                 conversation_session_id=session_id,

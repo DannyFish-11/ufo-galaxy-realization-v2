@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 
+from core import side_talk
 from core.agent.agent_receipt import read_agent_receipt
 from core.agent.intent_router import IntentResult
 from core.agent.task_context import task_context
@@ -659,8 +660,7 @@ class ExecutionPlanner:
 
                 _ct = get_cost_tracker()
                 _recent = _ct.get_recent(10)
-                # NOTE (C阶段 5C 简化): 取最后 1 条 cost 记录近似本次调用开销。
-                # 在高并发场景可能与其他并发请求混淆；后续可通过 correlation_id 精确关联。
+                # 取最后 1 条 cost 记录近似本次调用开销；同时有几件事在跑时可能记到别的头上。
                 if _recent:
                     _last = _recent[-1]
                     result.total_tokens = _last.get("input_tokens", 0) + _last.get("output_tokens", 0)
@@ -686,7 +686,7 @@ class ExecutionPlanner:
         except asyncio.TimeoutError:
             duration_ms = (time.monotonic() - t0) * 1000
             logger.error("ExecutionPlanner: 任务执行超时 (%.1fs)", plan.timeout)
-            # C阶段 4B: 超时也记录到任务记忆
+            side_talk.not_finished("这一趟的时间用完了")
             if _TASK_MEMORY_AVAILABLE:
                 try:
                     _get_task_memory().record_task(
@@ -702,7 +702,7 @@ class ExecutionPlanner:
             return ExecutionResult(
                 success=False,
                 mode=strategy,
-                reply=f"任务执行超时（超过 {plan.timeout:.0f}s），请简化任务或稍后重试。",
+                reply=f"这一趟的时间（{plan.timeout:.0f} 秒）用完了，事情还没做完。",
                 agent_steps=steps,
                 tool_calls=tool_calls,
                 error="timeout",

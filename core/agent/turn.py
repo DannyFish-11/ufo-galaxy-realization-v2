@@ -119,12 +119,13 @@ def build_turn(
 ) -> List[Dict[str, Any]]:
     """这一轮要发的完整消息。"""
     from core.agent.multimodal_messages import build_user_message_content
+    from core.side_talk import notes_now
 
     notes, said, extra = _split(context)
     words, seen = _split_annotations(message)
     said = _with_gaps_marked(said, words)
     system = system_text(soul=soul, agents_policy=agents_policy, user_policy=user_policy, notes=notes)
-    tail = right_now(device_id=device_id, seen=seen, extra=extra)
+    tail = right_now(device_id=device_id, seen=seen, extra=[*extra, *notes_now()])
     return [
         {"role": "system", "content": system},
         *said,

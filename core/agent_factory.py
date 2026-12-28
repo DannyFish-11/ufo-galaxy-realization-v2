@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from core import side_talk
 from core.agent_bus import AgentMessage, AgentMessageBus, Crew, Desk, get_message_bus  # noqa: F401 — 前两个供旧导入路径
 from core.agent_supply import (
     SupplyDecision,
@@ -956,6 +957,8 @@ class AgentFactory:
             except asyncio.TimeoutError:
                 latency = (time.monotonic() - t0) * 1000
                 agent.metrics["tasks_failed"] += 1
+                if agent.speaks:
+                    side_talk.not_finished("这一趟的时间用完了")
                 results.append(
                     {
                         "task": _task_echo(task),
@@ -1014,9 +1017,7 @@ class AgentFactory:
                 {"role": "user", "content": build_user_message_content(task_text, mm_ctx)},
             ]
 
-            # 工具:常用的直接给,少用的经 tools__find 现拿(core/agent/toolbox.py)
-            tools = []
-            box = None
+            tools, box = [], None  # 常用的直接给,少用的经 tools__find 现拿(core/agent/toolbox.py)
             try:
                 from core.openclawd import get_openclawd
 
@@ -1031,8 +1032,7 @@ class AgentFactory:
                 tools.extend(desk.tools)  # 就地加:tools__find 找到的也追加在这张表上
                 messages[0] = {**messages[0], "content": f"{messages[0]['content']}{desk.intro()}"}
 
-            # ReAct 循环 —— 复用统一执行器 core.agent.react_loop（与团队成员同构）。
-            # 反思自检 + 环路检测 + 上限/预算均由 ReactConfig 集中配置（环境变量可覆盖）。
+            # 循环在 core.agent.react_loop（与团队成员同一个）；反思、环路检测、上限都由 ReactConfig 配置。
             import time as _time
 
             from core.agent.react_loop import ReactConfig, run_react_tool_loop
@@ -1049,9 +1049,7 @@ class AgentFactory:
 
             async def _llm_call(msgs):
                 async def _call():
-                    # PR-3: chat_with_tools() 在 Unified/Multi 两种 router 上均有定义，
-                    # 确保统一策略层生效，无论持有哪种 router。
-                    # 断点 3：声明过需求的 Agent 在 on 档按角色的 task_type 与决定的脑调用；其余逐字段照旧。
+                    # 声明过需求的 Agent 在 on 档按角色的 task_type 与决定的脑调用(call_kwargs)；其余照旧。
                     if hasattr(self.llm_router, "chat_with_tools"):
                         return await self.llm_router.chat_with_tools(
                             messages=msgs, tools=tools if tools else None, **call_kwargs(agent.supply), **streaming
@@ -1123,6 +1121,7 @@ class AgentFactory:
                 tools=tools or None,
                 sink=sink,
                 inbox=desk.inbox if desk is not None else None,
+                hears=agent.speaks,
             )
             resp = loop.final_response
             record_divergence(agent.supply, getattr(resp, "provider", "") or "", getattr(resp, "model", "") or "")

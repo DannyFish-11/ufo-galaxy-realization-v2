@@ -36,6 +36,7 @@ from core.device_onboarding.gateway_address import gateway_http_base
 from core.device_onboarding.models import CandidateStatus, HumanStep
 from core.device_onboarding.service import _auto_allows, get_onboarding_service, onboarding_enabled
 from core.device_onboarding.taxonomy import is_native_transport
+from core.device_queue import DEFAULT_TIMEOUT_S
 
 logger = logging.getLogger("Galaxy.Onboarding.AgentTools")
 
@@ -100,6 +101,7 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
             "device_id": {"type": "string"},
             "action": {"type": "string"},
             "params": {"type": "object"},
+            "timeout_s": {"type": "number", "description": "How long the action may take (default 30, max 600)"},
         },
         ["device_id", "action"],
     ),
@@ -406,6 +408,15 @@ BRIDGE_INVOKERS: Dict[str, Callable[[Any, str, Dict[str, Any], str], Awaitable[D
 }
 
 
+def _action_limit(args: Dict[str, Any]) -> Optional[float]:
+    """这一个动作说好最多做多久;没说为 ``None``(各条下发路径用自己的默认)。"""
+    try:
+        asked = float(args.get("timeout_s") or 0.0)
+    except (TypeError, ValueError):
+        return None
+    return max(5.0, min(asked, 600.0)) if asked > 0 else None
+
+
 async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
     from core import file_passing
     from core.device_boundaries import member
@@ -414,8 +425,9 @@ async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
     did = str(args.get("device_id") or "")
     action = str(args.get("action") or "").strip()
     params = dict(args.get("params") or {})
+    limit = {k: v for k, v in {"timeout_s": _action_limit(args)}.items() if v}
     if nats_dispatch_bridge.is_worker(did):  # 执行端不是设备:没有屏幕也没有人,活在不联网的沙箱里做
-        return await nats_dispatch_bridge.run_on_worker(did, action, params, session_id=session_id)
+        return await nats_dispatch_bridge.run_on_worker(did, action, params, session_id=session_id, **limit)
     # 边界 1(core/device_boundaries.py):在名册里、连着、开了准入的批准过 —— 不在线的设备不该先去问人要不要做
     stop = member(did)
     if stop:
@@ -438,7 +450,7 @@ async def _invoke(args: Dict[str, Any], session_id: str) -> Dict[str, Any]:
             return stop
 
         async def send(p: Dict[str, Any]) -> Dict[str, Any]:
-            r = await get_canonical_dispatcher().dispatch(f"device__{did}__{action}", p, session_id=session_id)
+            r = await get_canonical_dispatcher().dispatch(f"device__{did}__{action}", p, session_id=session_id, **limit)
             return r.as_legacy_dict()
 
         if action in (file_passing.SAVE, file_passing.SEND):
@@ -683,7 +695,10 @@ async def dispatch_devices_tool(action: str, arguments: Dict[str, Any], *, sessi
             if nats_dispatch_bridge.is_worker(did):  # 同时做几件由执行端自己定,不进「一台设备一件事」的队列
                 return await _invoke(args, session_id)
             # 边界 5:同一台设备一次只做一件事(每台设备一个队列),不同设备照样并行;一定有结果
-            return await one_at_a_time(did, lambda: _invoke(args, session_id))
+            limit = _action_limit(args)  # 设备回话的期限在里层;队列这层只多留一点
+            return await one_at_a_time(
+                did, lambda: _invoke(args, session_id), timeout=max(DEFAULT_TIMEOUT_S, limit + 10) if limit else None
+            )
         if action == "delegate":
             from core.phone_bridge import DEFAULT_DELEGATE_TIMEOUT_S, delegate
 

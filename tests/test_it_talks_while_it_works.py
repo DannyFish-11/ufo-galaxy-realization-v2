@@ -1,0 +1,412 @@
+"""一边做事一边说话,做不完自己接着做:真的走 handle_request 和调工具那条路,只有大脑是假的。"""
+
+import asyncio
+import json
+import time
+import types
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from core import carry_on, change_of_mind, desktop_presence_runtime, side_talk, speaking_up
+from core.desktop_presence_runtime import DesktopPresenceRuntime
+
+
+@pytest.fixture(autouse=True)
+def fresh(tmp_path, monkeypatch):
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(side_talk, "OUTAGE_WAITS_S", (0.0, 0.0))
+    carry_on.reset_unfinished()
+    yield tmp_path / "unfinished.json"
+    carry_on.reset_unfinished()
+
+
+@pytest.fixture
+def told(monkeypatch):
+    out = []
+
+    async def tell(text, **kw):
+        out.append(text)
+
+    monkeypatch.setattr(speaking_up, "tell_person", tell)
+    return out
+
+
+@pytest.fixture
+def judged(monkeypatch):
+    """旁听的那个小模型:认几个词;问过几次记下来。"""
+    from core import voice_call_agent
+
+    asked = []
+
+    async def judge(text, context, running):
+        asked.append((text, running))
+        return {"换": "change", "别": "stop", "办": "do"}.get(text[0], "")
+
+    monkeypatch.setattr(voice_call_agent, "_judge", judge)
+    return asked
+
+
+class Hands:
+    @carry_on.keeps_steps
+    async def use(self, tool_name, arguments):
+        await asyncio.sleep(0)
+        return {"success": tool_name != "fails", "result": arguments}
+
+
+@pytest.fixture
+def runtime(monkeypatch):
+    """真门口 + 真车道;``runtime.brain(message, notes)`` 是假大脑。"""
+    rt = DesktopPresenceRuntime()
+    rt.turns = []
+
+    async def dispatch(**kw):
+        notes = "\n".join(side_talk.notes_now())
+        rt.turns.append((kw["message"], notes))
+        return await rt.brain(kw["message"], notes)
+
+    monkeypatch.setattr(rt, "_dispatch", dispatch)
+    monkeypatch.setattr(desktop_presence_runtime, "get_desktop_presence_runtime", lambda: rt)
+    return rt
+
+
+def ask(rt, text, source="chat", session_id="s-side"):
+    return asyncio.create_task(rt.handle_request(message=text, source=source, session_id=session_id))
+
+
+async def settle(n=40):
+    for _ in range(n):
+        await asyncio.sleep(0.005)
+
+
+def long_job(rt, answers=None):
+    """「大活」一直做到 ``rt.finish``;别的话当场答。"""
+    rt.finish = asyncio.Event()
+
+    async def brain(message, notes):
+        if message != "大活":
+            return {"success": True, "response": f"答:{message}"}
+        await Hands().use("look", {"at": 1})
+        await rt.finish.wait()
+        return {"success": True, "response": "大活做完了"}
+
+    rt.brain = brain
+
+
+async def test_a_word_is_answered_while_the_job_goes_on(runtime, judged):
+    long_job(runtime)
+    job = ask(runtime, "大活")
+    await settle()
+    out = await asyncio.wait_for(ask(runtime, "今天天气不错"), 3)
+    assert out["response"] == "答:今天天气不错" and not job.done()
+    assert "大活" in runtime.turns[-1][1] and "look" in runtime.turns[-1][1], "它知道后台在做什么、做到哪"
+    runtime.finish.set()
+    assert (await job)["response"] == "大活做完了"
+
+
+async def test_two_words_in_a_row_keep_their_order_and_cost_no_extra_question(runtime, judged):
+    gate, order = asyncio.Event(), []
+
+    async def brain(message, notes):
+        if message == "一":
+            await gate.wait()
+        order.append(message)
+        return {"success": True, "response": message}
+
+    runtime.brain = brain
+    first, second = ask(runtime, "一"), ask(runtime, "二")
+    await settle()
+    assert order == []
+    gate.set()
+    await asyncio.gather(first, second)
+    assert order == ["一", "二"] and judged == []
+
+
+async def test_saying_stop_stops_it_without_asking_a_model(runtime, judged):
+    long_job(runtime)
+    job = ask(runtime, "大活")
+    await settle()
+    await asyncio.wait_for(ask(runtime, "停下。"), 3)
+    assert (await job)["stopped"] and judged == []
+    assert "已经替他停下了" in runtime.turns[-1][1]
+    assert "别重复去做" not in runtime.turns[-1][1]
+
+
+async def test_a_change_of_mind_reaches_the_running_job(runtime, judged):
+    heard = []
+
+    async def brain(message, notes):
+        if message != "大活":
+            return {"success": True, "response": "好"}
+        await Hands().use("look", {"at": 1})
+        while not change_of_mind.changed():
+            await asyncio.sleep(0.01)
+        change_of_mind.take_in(heard)
+        return {"success": True, "response": "改好了"}
+
+    runtime.brain = brain
+    job = ask(runtime, "大活")
+    await settle()
+    await ask(runtime, "换成红的")
+    assert (await asyncio.wait_for(job, 3))["response"] == "改好了" and "换成红的" in heard[0]["content"]
+    assert "已经转过去了" in runtime.turns[-1][1]
+
+
+async def test_a_job_too_busy_to_hear_is_done_over(runtime, judged, told, monkeypatch):
+    monkeypatch.setattr(side_talk, "HEAR_WITHIN_S", 0.05)
+    long_job(runtime)
+    job = ask(runtime, "大活")
+    await settle()
+    old = runtime.brain
+
+    async def brain(message, notes):
+        if "换成红的" in notes and message == "大活":
+            return {"success": True, "response": "红的做好了"}
+        return await old(message, notes)
+
+    runtime.brain = brain
+    await ask(runtime, "换成红的")
+    assert (await asyncio.wait_for(job, 3))["stopped"]
+    await settle()
+    assert len(told) == 1 and told[0].startswith("红的做好了")
+
+
+def stretches(rt, total, each, ends="步数用完"):
+    """要做 ``total`` 步、一趟只够 ``each`` 步的事。"""
+    rt.done = []
+
+    async def brain(message, notes):
+        for _ in range(each):
+            if len(rt.done) == total:
+                return {"success": True, "response": "全做完了"}
+            await Hands().use("step", {"n": len(rt.done)})
+            rt.done.append(len(rt.done))
+        side_talk.not_finished(ends)
+        return {"success": True, "response": "还差一些"}
+
+    rt.brain = brain
+
+
+async def test_what_does_not_fit_in_one_go_goes_on_by_itself(runtime, told, fresh):
+    stretches(runtime, total=7, each=3)
+    out = await ask(runtime, "七步的事")
+    assert "我接着在后台做" in out["response"], "手表、手机上问的等不了那么久:先说给他"
+    await settle()
+    assert runtime.done == list(range(7)) and told == ["全做完了"]
+    assert [m for m, _ in runtime.turns] == ["七步的事"] * 3
+    assert "上一趟停下时你自己交代的:还差一些" in runtime.turns[1][1] and '"n": 5' in runtime.turns[2][1]
+    carry_on.get_unfinished().saved()
+    assert json.loads(fresh.read_text(encoding="utf-8"))["items"] == []
+
+
+async def test_a_step_repeated_over_and_over_is_stuck_not_progress(runtime, told):
+    async def brain(message, notes):
+        await Hands().use("step", {"n": 1})
+        side_talk.not_finished("步数用完")
+        return {"success": True, "response": "还没好"}
+
+    runtime.brain = brain
+    await ask(runtime, "转圈的事")
+    await settle()
+    assert len(runtime.turns) == 2 and "卡住" in told[0]
+
+
+async def test_stop_also_stops_the_later_stretches(runtime, told, judged):
+    stretches(runtime, total=10**6, each=3)
+    monkey = runtime.brain
+
+    async def slow(message, notes):
+        if message != "没完的事":
+            return {"success": True, "response": "停了"}
+        await asyncio.sleep(0.02)
+        return await monkey(message, notes)
+
+    runtime.brain = slow
+    await ask(runtime, "没完的事")
+    await settle(20)
+    await ask(runtime, "停下")
+    n = len(runtime.done)
+    await settle(30)
+    assert len(runtime.done) == n and told == []
+
+
+@pytest.mark.parametrize("down,answer", [(2, "全做完了"), (9, "模型一直连不上")])
+async def test_a_job_waits_out_a_model_that_went_away(runtime, told, down, answer):
+    left = [down]
+    stretches(runtime, total=4, each=9)
+    works = runtime.brain
+
+    async def brain(message, notes):
+        if len(runtime.done) == 2 and left[0]:
+            left[0] -= 1
+            side_talk.not_finished(side_talk.MODEL_GONE)
+            return {"success": True, "response": "模型不可用"}
+        if len(runtime.done) < 2:
+            for n in range(2):
+                await Hands().use("step", {"n": n})
+                runtime.done.append(n)
+            return await brain(message, notes)
+        return await works(message, notes)
+
+    runtime.brain = brain
+    await ask(runtime, "四步的事")
+    await settle()
+    assert answer in told[0]
+
+
+async def test_no_model_at_all_is_said_at_once(runtime, told):
+    async def brain(message, notes):
+        side_talk.not_finished(side_talk.MODEL_GONE)
+        return {"success": True, "response": "没配模型"}
+
+    runtime.brain = brain
+    assert (await ask(runtime, "你好"))["response"] == "没配模型" and len(runtime.turns) == 1
+
+
+async def test_someone_elses_agent_does_not_go_on_by_itself(runtime, told):
+    stretches(runtime, total=7, each=3)
+    await ask(runtime, "外面来的", source="outside_agent")
+    await settle()
+    assert len(runtime.turns) == 1 and told == []
+
+
+async def test_after_a_crash_in_a_later_stretch_it_still_goes_on(runtime, told, monkeypatch, fresh):
+    monkeypatch.setattr(carry_on, "WAIT_FOR_PERSON_S", 0.0)
+    stuck = asyncio.Event()
+
+    async def brain(message, notes):
+        await Hands().use("step", {"n": len(runtime.turns)})
+        if len(runtime.turns) == 2:
+            await stuck.wait()
+        if len(runtime.turns) == 1:
+            side_talk.not_finished("步数用完")
+        return {"success": True, "response": "接上做完了"}
+
+    runtime.brain = brain
+    await ask(runtime, "长事")
+    await settle()
+    carry_on.get_unfinished().saved()
+    saved = fresh.read_text(encoding="utf-8")
+    await runtime.stop_current_activity()
+    await settle(5)
+    carry_on.get_unfinished().saved()
+    fresh.write_text(saved, encoding="utf-8")
+    carry_on.reset_unfinished()
+    carry_on.pick_up()
+    await asyncio.gather(*carry_on._running)
+    assert told == ["接上做完了"] and '"n": 1' in runtime.turns[-1][0] and '"n": 2' in runtime.turns[-1][0]
+
+
+# ── 循环自己 ─────────────────────────────────────────────────────────────
+
+
+async def test_the_loop_that_does_the_work_hears_a_change(monkeypatch):
+    from core.agent.react_loop import run_react_tool_loop
+
+    course, did = change_of_mind.Course(), []
+    call = lambda n, d: {"id": n, "function": {"name": "book", "arguments": json.dumps({"day": d})}}  # noqa: E731
+    replies = [([call("a", "明天"), call("b", "明天返程")], ""), ([call("c", "后天")], ""), ([], "订好了后天的")]
+
+    async def llm(messages):
+        calls, text = replies.pop(0)
+        return types.SimpleNamespace(tool_calls=calls, content=text, provider="p")
+
+    async def dispatch(name, args):
+        did.append(args["day"])
+        if len(did) == 1:
+            course.say("不对,是后天")
+        return {"success": True, "result": "ok"}
+
+    said = [{"role": "user", "content": "订明天的票"}]
+    with change_of_mind.on_course(course):
+        out = await run_react_tool_loop(
+            messages=said, llm_call=llm, dispatch_tool=dispatch, max_iterations=6, hears=True
+        )
+    assert did == ["明天", "后天"] and out.final_response.content == "订好了后天的" and course.unheard == []
+
+
+async def test_it_stops_between_steps_before_the_time_runs_out(monkeypatch):
+    """快到点了就在两步之间收住:到点硬切的话,正在做的那一步做没做成谁也不知道。"""
+    from core.agent import react_loop
+    from core.human_wait import run_within
+
+    monkeypatch.setattr(react_loop, "WRAP_UP_BEFORE_S", 0.3)
+    finished = []
+
+    async def llm(messages):
+        if "不能再调用工具" in str(messages[-1]["content"]):
+            return types.SimpleNamespace(tool_calls=None, content="做了几步,还差几步", provider="p")
+        call = {"id": f"c{len(finished)}", "function": {"name": "step", "arguments": json.dumps({"n": len(finished)})}}
+        return types.SimpleNamespace(tool_calls=[call], content="", provider="p")
+
+    async def dispatch(name, args):
+        await asyncio.sleep(0.1)
+        finished.append(args["n"])
+        return {"success": True}
+
+    loop = react_loop.run_react_tool_loop(
+        messages=[{"role": "user", "content": "长事"}],
+        llm_call=llm,
+        dispatch_tool=dispatch,
+        max_iterations=99,
+        hears=True,
+    )
+    out = await run_within(loop, 2.0)
+    assert out.final_response.content == "做了几步,还差几步" and 2 <= len(finished) <= 18
+
+
+async def test_a_long_step_keeps_its_own_time(monkeypatch):
+    from core import tool_permissions
+    from core.human_wait import run_within
+
+    monkeypatch.setattr(tool_permissions, "_long_running_s", lambda name, args: 0.4 if name == "long" else 0.0)
+
+    async def step(s):
+        await asyncio.sleep(s)
+        return {"success": True}
+
+    def run(name, s):
+        return run_within(tool_permissions.within_its_own_limit(name, {}, step(s)), 0.1)
+
+    assert (await run("long", 0.25))["success"]
+    assert "执行超时" in (await run("long", 0.6))["error"]
+    with pytest.raises(asyncio.TimeoutError):
+        await run("short", 0.25)
+
+
+# ── 面板那一格 ───────────────────────────────────────────────────────────
+
+
+def panel(runtime, monkeypatch, wait_s, *says):
+    import core.routes.chat as chat_mod
+
+    monkeypatch.setenv("GALAXY_CHAT_TIMEOUT_S", str(wait_s))
+    app = FastAPI()
+    app.include_router(chat_mod.create_router(service_manager=None, config=None))
+    out = []
+    with TestClient(app) as client:
+        for text in says:
+            with client.stream("POST", "/api/v1/chat/stream", json={"message": text, "session_id": "s-panel"}) as r:
+                out.append([json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")])
+        time.sleep(1.0)  # 面板那头已经收完了,后台的还在做
+    return out
+
+
+def test_the_panel_hands_it_to_the_background_and_hears_when_it_is_done(runtime, told, judged, monkeypatch):
+    monkeypatch.setattr(side_talk, "FLOWING_S", 0.0)
+
+    async def brain(message, notes):
+        if message != "大活":
+            await asyncio.sleep(1.2)
+            return {"success": True, "response": "在"}
+        await Hands().use("look", {"at": 1})
+        await asyncio.sleep(1.2)
+        return {"success": True, "response": "大活做完了"}
+
+    runtime.brain = brain
+    first, second = panel(runtime, monkeypatch, 0.5, "大活", "在吗")
+    done = [f for f in first if f["type"] == "done"][0]
+    assert done["background"] and "后台接着做" in done["response"] and first[-1]["phase"] == "silent"
+    assert [t for t in told if t.startswith("大活做完了")], "没有被掐掉,做完说了"
+    assert any(f["type"] == "done" for f in second)

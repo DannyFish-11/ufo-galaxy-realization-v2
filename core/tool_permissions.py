@@ -19,12 +19,13 @@
   - 可通过 config 扩展策略，不硬编码
 """
 
+import asyncio
 import fnmatch
 import logging
 import time
 from collections import defaultdict
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -474,6 +475,23 @@ def tool_call_timeout_s(
     except Exception as exc:  # noqa: BLE001 — 算不出来就按已有的给
         logger.debug("长任务预算没算出来(%s): %s", tool_name, exc)
     return min(MAX_TOOL_TIMEOUT_S, budget)
+
+
+async def within_its_own_limit(tool_name: str, arguments: Optional[Dict], call: Awaitable[Any]) -> Any:
+    """自己就要跑好几分钟的工具(:func:`_long_running_s`)按它自己的期限算,不占这一趟的时限;别的原样等。
+
+    算进去的话,一段做七分钟的桌面操作每次都在第五分钟被拦腰掐断,接着做还是从头掐断一次。
+    """
+    limit = min(MAX_TOOL_TIMEOUT_S, _long_running_s(tool_name, dict(arguments or {})))
+    if not limit:
+        return await call
+    from core.human_wait import run_within, waiting_on_device
+
+    async with waiting_on_device():
+        try:
+            return await run_within(call, limit)
+        except asyncio.TimeoutError:
+            return {"success": False, "error": f"工具 {tool_name} 执行超时 ({limit:.0f}s)"}
 
 
 def _risk_order(level: ToolRiskLevel) -> int:

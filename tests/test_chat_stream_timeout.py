@@ -6,8 +6,8 @@
 模型不可达/首调初始化慢/提供商挂起,该调用可能长时间(甚至无限)不返回,而 SSE
 从不吐 done/error → 前端 spinner 永远转 → "转圈圈不回答"。
 
-修复:chat_stream 用 asyncio.wait_for(超时=GALAXY_CHAT_TIMEOUT_S,默认 90s)包裹,
-超时即吐一个 error 帧 + silent 相位并收流,保证前端 spinner 一定清除。
+现在:等满 GALAXY_CHAT_TIMEOUT_S(默认 90s)就收流,前端 spinner 一定清除。已经开始处理的那一轮转到后台接着做
+(``tests/test_it_talks_while_it_works.py``);连门都没进去就挂住的,停掉并吐一个 error 帧 —— 这里钉的是后一种。
 """
 
 from __future__ import annotations

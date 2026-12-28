@@ -150,6 +150,9 @@ export function createDock(cb: DockCallbacks): DockHandles {
     delete field.dataset['lit'];
   });
 
+  // 挂在这句话上、还没发出去的图。发之前看得见、点一下就拿掉。
+  let pictures: readonly Picture[] = [];
+
   /**
    * 发送键,在它忙的时候就是停止键。
    *
@@ -164,17 +167,19 @@ export function createDock(cb: DockCallbacks): DockHandles {
   const sendIcon = icon(ICONS.send, 15, 2);
   const stopIcon = icon(ICONS.stop, 13, 2);
   let stoppable = false;
+  // 它在做事时你照样能接着说:框里有字,这颗键就是发送;空着才是停止
+  const stops = (): boolean => stoppable && !input.value.trim() && !pictures.length;
   function paintSend(): void {
-    send.dataset['mode'] = stoppable ? 'stop' : 'send';
-    send.setAttribute('aria-label', stoppable ? '停止' : '发送');
-    send.title = stoppable ? '让它现在停下' : '';
-    send.replaceChildren(stoppable ? stopIcon : sendIcon);
+    const stop = stops();
+    send.dataset['mode'] = stop ? 'stop' : 'send';
+    send.setAttribute('aria-label', stop ? '停止' : '发送');
+    send.title = stop ? '让它现在停下' : '';
+    send.replaceChildren(stop ? stopIcon : sendIcon);
   }
+  input.addEventListener('input', paintSend);
   paintSend();
   field.append(input, send);
 
-  // 挂在这句话上、还没发出去的图。发之前看得见、点一下就拿掉。
-  let pictures: readonly Picture[] = [];
   const tray = document.createElement('div');
   tray.className = 'pics';
   function paintTray(): void {
@@ -193,6 +198,7 @@ export function createDock(cb: DockCallbacks): DockHandles {
         return b;
       }),
     );
+    paintSend();
   }
 
   async function attach(files: readonly File[]): Promise<void> {
@@ -236,7 +242,7 @@ export function createDock(cb: DockCallbacks): DockHandles {
     cb.onSend(text || '[图片]', sending);
   }
   send.addEventListener('click', () => {
-    if (stoppable) cb.onStop();
+    if (stops()) cb.onStop();
     else submit();
   });
   input.addEventListener('keydown', (e) => {
