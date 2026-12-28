@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from core import a2a_link as a2a
-from core.presence_stop import answer_for_device
+from core.presence_stop import CALLED_OFF, answer_for_device
 
 logger = logging.getLogger("Galaxy.PhoneBridge")
 
@@ -81,6 +81,7 @@ class _Bridge:
     seen_turns: Set[str] = field(default_factory=set)
     delegations: Dict[str, "asyncio.Future[Dict[str, Any]]"] = field(default_factory=dict)
     progress: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    talking: Set[str] = field(default_factory=set)  # 还没回话的那几句(消息编号)
     returned_at: float = 0.0
 
 
@@ -349,7 +350,27 @@ def _has_to_wait(conversation: str) -> bool:
 
 
 async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
+    from core.side_talk import from_message
+
     b = _bridge(device_id)
+    b.talking.add(env.msg_id)
+    try:
+        with from_message(env.msg_id):
+            await _answer(b, env, text)
+    finally:
+        b.talking.discard(env.msg_id)
+
+
+async def _call_off(b: _Bridge, message: str) -> None:
+    """手机上按了停止。那一句刚到、还没开始做的话,等它开始了再停。"""
+    from core.side_talk import call_off
+
+    while not call_off(message) and message in b.talking:
+        await asyncio.sleep(0.1)
+
+
+async def _answer(b: _Bridge, env: a2a.Envelope, text: str) -> None:
+    device_id = b.device_id
     reply, ok = "", False
     conversation = _conversation()
     if _has_to_wait(conversation):
@@ -363,6 +384,8 @@ async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
             device_id=device_id,
             session_id=conversation,
         )
+        if result.get("stop_reason") == CALLED_OFF:
+            return
         ok, reply = answer_for_device(result)
         if not reply:
             reply = "做完了。" if ok else f"没处理成:{result.get('error') or '原因不明'}"
@@ -401,12 +424,16 @@ def note_to_device(device_id: str, text: str) -> bool:
     except RuntimeError:
         return False
 
+    from core.side_talk import message_now
+
+    body = {"role": "assistant", "text": text, "progress": True, "success": True, "in_reply_to": message_now()}
+
     async def _send() -> None:
         try:
             await a2a.send(
                 device_id,
                 a2a.Kind.CONVERSATION,
-                {"role": "assistant", "text": text, "progress": True, "success": True},
+                body,
                 session_id=b.session_id,
             )
         except Exception as exc:  # noqa: BLE001
@@ -421,12 +448,14 @@ def note_to_device(device_id: str, text: str) -> bool:
 async def _on_conversation(device_id: str, env: a2a.Envelope) -> None:
     """手机上说的一句话 → 中心智能体的同一个会话 → 回答回到手机。
 
-    一轮对话要几秒到几分钟,在后台跑:这台手机后面的帧(确认、进度)不必等它。
+    一轮对话要几秒到几分钟,在后台跑:这台手机后面的帧(确认、进度、下一句)不必等它。
+    ``stop`` 是手机上按了停止:停掉它编号的那一句,别的照做。
     """
-    text = str(env.body.get("text") or "").strip()
-    if not text:
+    text, stop = str(env.body.get("text") or "").strip(), str(env.body.get("stop") or "")
+    if not (text or stop):
         return
-    task = asyncio.get_running_loop().create_task(_converse(device_id, env, text))
+    todo = _call_off(_bridge(device_id), stop) if stop else _converse(device_id, env, text)
+    task = asyncio.get_running_loop().create_task(todo)
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
 

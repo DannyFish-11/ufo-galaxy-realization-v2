@@ -5,7 +5,6 @@ Galaxy Configuration API
 
 import logging
 import os
-import re
 from pathlib import Path
 from typing import Any, Dict
 
@@ -116,14 +115,12 @@ class ConfigUpdateRequest(BaseModel):
 #: 与 ``GALAXY_API_TOKEN`` 本身。面板本来就不回填密钥(``ui/settings.ts``:只看有没有值,
 #: 输入框留空=不改),要的只是「配没配」。收到原样写回的掩码当没改。
 SECRET_MASK = "********"
-#: 与面板 ``ui/settings.ts`` 的 ``SECRET_RE`` 同一条:面板当密钥画(不回填)的,这里也不下发真值。
-_SECRET_NAME = re.compile(r"(_KEY|_TOKENS?|_SECRET|PASSWORD|_CREDENTIAL)$")
 
 
 def _masked(key: str) -> bool:
-    from core.config_schema import classify_key
+    from core.config_schema import is_secret
 
-    return classify_key(key) == "secret" or bool(_SECRET_NAME.search(key))
+    return is_secret(key)
 
 
 def _secret_is_set(key_name: str) -> bool:

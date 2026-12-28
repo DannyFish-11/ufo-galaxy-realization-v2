@@ -44,6 +44,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from core.config_schema import env_without_secrets
+
 logger = logging.getLogger("Galaxy.SafeExecutor")
 
 
@@ -456,7 +458,7 @@ class SafeExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 # 输出一律 utf-8(中文 Windows 默认不是);画图存文件,不弹窗口干等
-                env={"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **os.environ},
+                env={"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **env_without_secrets()},
             )
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
                 proc.communicate(input=stdin.encode() if stdin else None),

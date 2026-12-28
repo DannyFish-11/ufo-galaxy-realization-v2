@@ -28,6 +28,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from core.config_schema import env_without_secrets, is_secret
 from core.port_config import get_node_port, get_service_port
 from nodes.common.cors_config import get_cors_origins
 
@@ -503,7 +504,7 @@ class ShellService:
         cwd = self._resolve_cwd(request.cwd)
 
         # Prepare environment
-        env = os.environ.copy()
+        env = env_without_secrets()
         if request.env:
             env.update(request.env)
 
@@ -621,7 +622,7 @@ class ShellService:
         cwd = self._resolve_cwd(request.cwd)
 
         # Prepare environment
-        env = os.environ.copy()
+        env = env_without_secrets()
         if request.env:
             env.update(request.env)
 
@@ -683,7 +684,7 @@ class ShellService:
 
         cwd = self._resolve_cwd(request.cwd)
 
-        env = os.environ.copy()
+        env = env_without_secrets()
         if request.env:
             env.update(request.env)
 
@@ -744,12 +745,14 @@ class ShellService:
         return {"success": True, "count": len(processes), "processes": processes}
 
     def get_env(self, key: Optional[str] = None) -> Dict[str, Any]:
-        """Get environment variables."""
+        """Get environment variables. Secrets are never handed out: only whether one is set."""
+        if key and is_secret(key):
+            return {"success": True, "key": key, "exists": key in os.environ, "error": "this is a secret; its value is not shown"}
         if key:
             value = os.environ.get(key)
             return {"success": True, "key": key, "value": value, "exists": value is not None}
         else:
-            return {"success": True, "environment": dict(os.environ)}
+            return {"success": True, "environment": env_without_secrets()}
 
     async def which(self, command: str) -> Dict[str, Any]:
         """Find command location."""

@@ -16,6 +16,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from core.config_schema import env_without_secrets
 from nodes.common.cors_config import get_cors_origins
 
 # resource 模块仅 Unix 下可用
@@ -42,8 +43,8 @@ PYTHON = sys.executable or "python3"
 
 
 def _run_env() -> Dict[str, str]:
-    """输出一律 utf-8(中文 Windows 默认不是);画图存文件,不弹窗口干等。"""
-    return {"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **os.environ}
+    """输出一律 utf-8(中文 Windows 默认不是);画图存文件,不弹窗口干等。你的密钥不给它。"""
+    return {"PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg", **env_without_secrets()}
 
 
 class ExecuteRequest(BaseModel):

@@ -70,6 +70,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
+from core.config_schema import env_without_secrets
 from core.execution_evidence_model import ExecutionEvidenceState
 
 logger = logging.getLogger("Galaxy.EngineeringVerification")
@@ -257,10 +258,10 @@ def normalize_verification_command(
 # ---------------------------------------------------------------------------
 
 
-def isolated_env(home: Path) -> Dict[str, str]:
+def isolated_env(home: Path, base: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """隔离副本里跑的子进程用的环境：家目录换成 *home*，智能体记在 ``~/.galaxy`` 里的偏好、反馈才不会被它写花。"""
     home.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+    env = {**(os.environ if base is None else base), "HOME": str(home), "USERPROFILE": str(home)}
     env.setdefault("PYTHONUSERBASE", site.getuserbase())  # ``pip install --user`` 装的包仍要找得到
     return env
 
@@ -330,9 +331,9 @@ def run_verification(
             started_at=started,
         )
 
-    env = None
+    env = env_without_secrets()  # 测试里跑的可能就是智能体刚写的代码
     if cwd is not None and Path(cwd).resolve() != REPO_ROOT:
-        env = isolated_env(Path(cwd).resolve().parent / "home")
+        env = isolated_env(Path(cwd).resolve().parent / "home", env)
         # 在隔离工作区里跑：守卫脚本的绝对路径换成工作区里的那一份，否则验的是活树而不是补丁。
         root, sandbox = str(REPO_ROOT), str(Path(cwd).resolve())
         argv = tuple(sandbox + a[len(root) :] if a.startswith(root + os.sep) else a for a in argv)

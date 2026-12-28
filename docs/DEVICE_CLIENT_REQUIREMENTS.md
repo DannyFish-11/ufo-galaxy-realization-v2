@@ -138,6 +138,10 @@ addProperty("approvals", true)
 建议看 `body.progress`：为 `true` 时显示成一条状态 / 进度（不结束「正在处理」的状态、不当最终回答），没有或为 `false` 才是回答。
 A2 做完后这类进度句会很少（只在手机声明了 `false`、或中心对它一无所知时出现），所以这是建议，不是必须。
 
+手机可以同时等着好几句：回答和进度都带 `in_reply_to`（问句那一帧的 `msg_id`），按它认是哪一句的。
+人按了停止时发 `{"kind": "conversation", "body": {"role": "user", "stop": "<那一句的 msg_id>"}}`：中心停掉那一件
+（转到后台的也停），别的照做，不再为它回话。
+
 ---
 
 ## 二、手表（`DannyFish-11/galaxy-wearos`）

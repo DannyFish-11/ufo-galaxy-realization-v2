@@ -52,6 +52,8 @@ _turn: "contextvars.ContextVar[Optional[Turn]]" = contextvars.ContextVar("galaxy
 _front: "contextvars.ContextVar[Optional[Front]]" = contextvars.ContextVar("galaxy_side_talk_front", default=None)
 #: 转到后台的那一趟从这里接:(上一趟, 上一趟交代的话)
 _goes_on: "contextvars.ContextVar[Optional[tuple]]" = contextvars.ContextVar("galaxy_side_talk_goes_on", default=None)
+#: 设备上这一句的编号(:func:`from_message`):进度带着它回去,那台设备要停也凭它
+_message: "contextvars.ContextVar[str]" = contextvars.ContextVar("galaxy_side_talk_message", default="")
 _turns: List["Turn"] = []
 _background: Set["asyncio.Future[Any]"] = set()
 
@@ -87,6 +89,7 @@ class Turn:
         self.loop = asyncio.get_running_loop()
         before, told = _goes_on.get() or (None, "")
         self.stretch: int = before.stretch if before else 1
+        self.message: str = before.message if before else _message.get()
         self.pause: float = before.pause if before else 0.0  # 下一趟开始前先等多久
         self.outages: int = before.outages if before else 0  # 模型连着断了几次
         self.acting = bool(before)
@@ -331,6 +334,30 @@ def notes_now() -> List[str]:
     return list(me.notes) if me is not None else []
 
 
+@contextlib.contextmanager
+def from_message(message: str) -> Iterator[None]:
+    """里面做的是设备上编号为 *message* 的那一句。"""
+    token = _message.set(message)
+    try:
+        yield
+    finally:
+        _message.reset(token)
+
+
+def message_now() -> str:
+    me = _turn.get()
+    return me.message if me is not None else _message.get()
+
+
+def call_off(message: str) -> bool:
+    """设备上按了停止:停掉它编号为 *message* 的那一句,转到后台的也停。返回找到没有。"""
+    mine = [t for t in _alive() if t.message == message and not t.done_for]
+    for t in mine:
+        t.step_aside()
+        t.stop(presence_stop.CALLED_OFF)
+    return bool(mine)
+
+
 def busy_acting(lane: str) -> bool:
     """这条车道上那件已经动手了:再说的话不排它后面。"""
     return any(t.lane == lane and t.acting and not t.over for t in _alive())
@@ -433,4 +460,17 @@ class Front:
         await tell_outcome(out, source=str(turn.entry["source"]), about=turn.words, aloud=aloud)
 
 
-__all__ = ["Front", "MODEL_GONE", "acts", "busy_acting", "did", "keeps", "not_finished", "notes_now", "turn"]
+__all__ = [
+    "Front",
+    "MODEL_GONE",
+    "acts",
+    "busy_acting",
+    "call_off",
+    "did",
+    "from_message",
+    "keeps",
+    "message_now",
+    "not_finished",
+    "notes_now",
+    "turn",
+]

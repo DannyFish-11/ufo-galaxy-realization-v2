@@ -23,6 +23,8 @@ Design contract
 
 from __future__ import annotations
 
+import os
+import re
 from typing import Any, Dict, FrozenSet, Literal
 
 # ---------------------------------------------------------------------------
@@ -176,6 +178,19 @@ class ConfigDefaults:
 # ---------------------------------------------------------------------------
 
 KeyClass = Literal["secret", "config", "unknown"]
+
+
+#: 名字像密钥的。面板当密钥画(不回填)的也是这一条(``ui/settings.ts`` 的 ``SECRET_RE``)。
+_SECRET_NAME = re.compile(r"(_KEY|_TOKENS?|_SECRET|PASSWORD|_CREDENTIAL)$")
+
+
+def is_secret(key: str) -> bool:
+    return classify_key(key) == "secret" or bool(_SECRET_NAME.search(key.strip().upper()))
+
+
+def env_without_secrets() -> Dict[str, str]:
+    """给智能体写的代码和命令用的环境:去掉名字像密钥的变量。要用哪个就在调用时明着传进去。"""
+    return {k: v for k, v in os.environ.items() if not is_secret(k)}
 
 
 def classify_key(key: str) -> KeyClass:

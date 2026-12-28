@@ -36,6 +36,7 @@ from core import stop_key as _stop_key
 logger = logging.getLogger("Galaxy.PresenceStop")
 
 __all__ = [
+    "CALLED_OFF",
     "START_OVER",
     "ActingMixin",
     "StopMixin",
@@ -86,6 +87,8 @@ def current_request() -> Optional[_InflightRequest]:
 
 #: 停掉是为了带着改口重新做(core/side_talk.py),不是不做了
 START_OVER = "start_over"
+#: 交代它的那台设备自己按的停止:它已经知道了,不用再回话
+CALLED_OFF = "called_off"
 
 
 def stop_request(handle: _InflightRequest, reason: str) -> bool:

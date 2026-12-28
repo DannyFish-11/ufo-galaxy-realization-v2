@@ -435,7 +435,10 @@ def phone(monkeypatch):
         env = types.SimpleNamespace(msg_id=text, task_id="", trace_id="", body={"text": text})
         await phone_bridge._converse("phone-1", env, text)
 
-    out.says = says
+    async def stops(text):
+        await phone_bridge._on_conversation("phone-1", types.SimpleNamespace(msg_id="x", body={"stop": text}))
+
+    out.says, out.stops = says, stops
     out.heard = lambda: [b["text"] for _, b in out.got]
     return out
 
@@ -511,3 +514,39 @@ async def test_a_long_result_still_reaches_the_watch(monkeypatch):
     assert await speaking_up._on_device("watch-1", "长" * 900)
     assert len(sent[0]) == 500 and sent[0].endswith("…"), "手表同步对话时按这个记号换成整句"
     assert await speaking_up._on_device("watch-1", "短的") and sent[1] == "短的"
+
+
+async def test_the_stop_button_on_the_phone_stops_that_one_and_nothing_else(runtime, judged, phone):
+    long_job(runtime)
+    job = asyncio.create_task(phone.says("大活"))
+    await settle()
+    aside = asyncio.create_task(phone.says("今天天气不错"))
+    await asyncio.gather(aside, phone.stops("没说过的"))
+    assert not job.done()
+    await phone.stops("大活")
+    await asyncio.wait_for(job, 3)
+    assert phone.heard() == ["答:今天天气不错"], "手机自己按的,不用再回一句「停下了」"
+
+
+async def test_a_stop_that_overtakes_the_start_still_counts(runtime, judged, phone):
+    long_job(runtime)
+    job = asyncio.create_task(phone.says("大活"))
+    await asyncio.sleep(0)
+    await phone.stops("大活")
+    await asyncio.wait_for(job, 3)
+    assert phone.heard() == []
+
+
+async def test_progress_names_the_sentence_it_belongs_to(runtime, judged, phone):
+    """手机同时等着几句,进度要认得出是哪一句的。"""
+    from core.phone_bridge import note_to_device
+
+    async def asks_first(message, notes):
+        note_to_device("phone-1", "这一步要你点头")
+        return {"success": True, "response": "好"}
+
+    runtime.brain = asks_first
+    await phone.says("删掉旧照片")
+    await settle()
+    note = next(b for _, b in phone.got if b.get("progress"))
+    assert note["in_reply_to"] == "删掉旧照片"

@@ -115,7 +115,7 @@ def test_an_echoed_mask_is_not_saved_as_the_key(client, monkeypatch):
 
 def test_backend_and_panel_agree_on_what_a_secret_name_is():
     """面板当密钥画的(不回填),后端就不下发真值 —— 两边是同一条规则。"""
-    from core.routes.config import _SECRET_NAME
+    from core.config_schema import _SECRET_NAME
 
     ts = (REPO / "electron/renderer/panel/src/ui/settings.ts").read_text(encoding="utf-8")
     m = re.search(r"const SECRET_RE = /(.+)/;", ts)
