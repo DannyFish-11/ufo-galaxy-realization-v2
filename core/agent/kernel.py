@@ -411,7 +411,7 @@ class AgentKernel:
             resp = KernelResponse(
                 success=False,
                 mode=IntentMode.CHAT_ONLY,
-                reply=f"这一趟的时间（{timeout:.0f} 秒）用完了，还没有结果。",
+                reply=f"这一趟超时了（{timeout:.0f} 秒），还没有结果。",
                 session_id=sid,
                 conversation_session_id=sid,
                 control_session_id=control_session_id,

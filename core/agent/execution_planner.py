@@ -702,7 +702,7 @@ class ExecutionPlanner:
             return ExecutionResult(
                 success=False,
                 mode=strategy,
-                reply=f"这一趟的时间（{plan.timeout:.0f} 秒）用完了，事情还没做完。",
+                reply=f"这一趟超时了（{plan.timeout:.0f} 秒），事情还没做完。",
                 agent_steps=steps,
                 tool_calls=tool_calls,
                 error="timeout",

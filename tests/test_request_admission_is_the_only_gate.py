@@ -243,7 +243,7 @@ def test_admission_wraps_the_lane_not_the_other_way_round():
     admissions = [n for n in ast.walk(tree) if isinstance(n, ast.AsyncWith) and _is(n, "admit_request")]
     assert admissions, "请求路径上找不到 admit_request —— 准入没接"
     admission = admissions[0]
-    lanes = [n for n in ast.walk(admission) if isinstance(n, ast.AsyncWith) and _is(n, "acquire")]
+    lanes = [n for n in ast.walk(admission) if isinstance(n, ast.AsyncWith) and _is(n, "turn")]  # core/side_talk.turn 去拿车道
     assert lanes, "会话车道不在准入内层 —— 顺序反了，被拒的请求会先排队再被拒"
 
 
@@ -277,8 +277,8 @@ def test_the_lane_wait_actually_consults_the_preemption_signal():
         and any(
             isinstance(i.context_expr, ast.Call)
             and isinstance(i.context_expr.func, ast.Attribute)
-            and i.context_expr.func.attr == "acquire"
-            and getattr(i.context_expr.func.value, "id", "") == "lane_manager"
+            and i.context_expr.func.attr == "turn"
+            and getattr(i.context_expr.args[0], "id", "") == "lane_manager"
             for i in n.items
         )
     ]

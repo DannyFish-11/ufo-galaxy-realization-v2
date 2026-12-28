@@ -239,21 +239,21 @@ class TestToolDispatchTimeout:
     """验证工具分发有超时保护"""
 
     def test_react_loop_has_wait_for(self, openclawd):
-        """_react_loop 内部使用 asyncio.wait_for 包裹工具调用。
+        """_react_loop 每一次工具调用都有期限(``run_within`` = 等人的时间不算的 ``wait_for``)。
 
         这条原本还断言字面量 ``timeout=30``。写死 30 秒被实测证明是个 bug:
         它对机器工具合理,对**等人的工具**是错的 —— ``ask_human__request``
         声明的 timeout_s(最大 3600)会被外层在 30 秒掐断,高风险工具的
         确认闸刚把决策推上手表也会被取消,用户手指落下时已经没人在等了。
 
-        所以断言改成守**不变量**而不是守那个魔数:必须有 wait_for、超时必须
+        所以断言改成守**不变量**而不是守那个魔数:每次调用必须套着期限、超时必须
         由预算函数算出、且预算必须有上界(不能变成无界等待)。这比"源码里
         出现过 30 这个数字"严格。
         """
         import inspect
 
         source = inspect.getsource(openclawd._react_loop)
-        assert "wait_for" in source, "_react_loop 应使用 asyncio.wait_for 保护工具调用"
+        assert "run_within(self._dispatch_tool_call(tc_name, tc_args), _budget_s)" in source, "工具调用没有套期限"
         assert "tool_call_timeout_s" in source, "单工具超时应由预算函数算出,而不是写死"
         assert "timeout=None" not in source, "工具调用不得无界等待"
 
