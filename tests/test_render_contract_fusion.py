@@ -432,7 +432,7 @@ def test_runtime_binds_the_manifest_hook_before_dispatch():
     dispatch_lines = [
         n.lineno
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_dispatch"
+        if isinstance(n, ast.Attribute) and n.attr == "_dispatch"  # through(self._dispatch)(...)
     ]
     assert bind_lines, "运行时没有绑定 manifest_hook —— 认知层的宣告会落空"
     assert dispatch_lines, "找不到 _dispatch 调用"
@@ -497,7 +497,7 @@ def test_runtime_commits_to_manifest_at_the_dispatch_chokepoint():
     dispatch_calls = sorted(
         n.lineno
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_dispatch"
+        if isinstance(n, ast.Attribute) and n.attr == "_dispatch"  # through(self._dispatch)(...)
     )
     assert dispatch_calls, "找不到 _dispatch 调用"
     after_dispatch = [ln for ln in enter_calls if ln > dispatch_calls[0]]
@@ -526,7 +526,7 @@ def test_pre_dispatch_manifest_only_survives_behind_the_kill_switch():
     dispatch_line = min(
         n.lineno
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_dispatch"
+        if isinstance(n, ast.Attribute) and n.attr == "_dispatch"  # through(self._dispatch)(...)
     )
 
     # 回退开关分支（`elif not _manifest_on_first_token:` / `if not ...:`）的行号区间，
