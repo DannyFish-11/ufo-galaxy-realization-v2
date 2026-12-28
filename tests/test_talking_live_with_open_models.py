@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import types
 
 import pytest
@@ -103,8 +104,10 @@ def parts(monkeypatch, tmp_path):
     async def ready():
         return object()
 
+    names = itertools.count()  # 不能按现有文件数取名:念完的会删,后一句就和前一句重名、互相删掉
+
     async def synth(text):
-        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.pcm"
+        path = tmp_path / f"{next(names)}.pcm"
         path.write_text(text, encoding="utf-8")
         return str(path)
 
