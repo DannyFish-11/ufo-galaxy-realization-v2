@@ -29,13 +29,23 @@ import dataclasses
 import functools
 import inspect
 import logging
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from core import stop_key as _stop_key
 
 logger = logging.getLogger("Galaxy.PresenceStop")
 
-__all__ = ["ActingMixin", "StopMixin", "note_bound_session", "operating", "stop_fields", "stoppable", "stopped_result"]
+__all__ = [
+    "START_OVER",
+    "ActingMixin",
+    "StopMixin",
+    "answer_for_device",
+    "note_bound_session",
+    "operating",
+    "stop_fields",
+    "stoppable",
+    "stopped_result",
+]
 
 # RUF006：发出去就不管的任务要留引用，免得被事件循环的弱引用回收到一半。
 _BACKGROUND_TASKS: set = set()
@@ -74,6 +84,10 @@ def current_request() -> Optional[_InflightRequest]:
     return _CURRENT_INFLIGHT.get()
 
 
+#: 停掉是为了带着改口重新做(core/side_talk.py),不是不做了
+START_OVER = "start_over"
+
+
 def stop_request(handle: _InflightRequest, reason: str) -> bool:
     """只停这一件，别的照做。"""
     if handle.task is None or handle.task.done():
@@ -102,6 +116,14 @@ def stopped_result(handle: _InflightRequest) -> Dict[str, Any]:
         "tristate": "silent",
         "entrypoint_source": handle.source,
     }
+
+
+def answer_for_device(result: Dict[str, Any]) -> Tuple[bool, str]:
+    """这一轮做完，对正在等它回话的设备（手机、手表）说什么：``(成没成, 那句话)``。被人停下不算失败。"""
+    if result.get("stopped"):
+        again = result.get("stop_reason") == START_OVER
+        return True, "好,按你改的重新做,做完告诉你。" if again else "停下了。"
+    return bool(result.get("success", True)), str(result.get("response") or result.get("reply") or "")
 
 
 def _unknown_actions(runtime_session_id: str) -> List[Dict[str, Any]]:

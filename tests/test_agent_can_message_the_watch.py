@@ -87,6 +87,19 @@ def test_no_devices_online_is_reported_not_hidden():
     assert out["targets"] == []
 
 
+def test_a_device_that_is_not_there_is_not_reported_as_told(monkeypatch):
+    """连接层发不出去时只返回 False、不抛;原先被当成送到了,智能体就以为已经告诉你了。"""
+    from core import upper_ports
+
+    class _Nobody:
+        async def send_to_device(self, device_id, message):
+            return False
+
+    monkeypatch.setattr(upper_ports, "resolve", lambda name: _Nobody())
+    out = _run(am.push_agent_message(text="好了", devices=["wear-off"]))
+    assert out["delivered"] == [] and out["failed"] == ["wear-off"]
+
+
 def test_without_named_devices_no_device_is_picked_for_the_agent(monkeypatch):
     """不点名就谁也不发:发给谁是模型的判断,这里不按声明替它挑。"""
     sent = []

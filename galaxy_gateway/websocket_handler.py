@@ -744,17 +744,17 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                 try:
                     from core.conversation_mainline import window_conversation_id
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
+                    from core.presence_stop import answer_for_device
 
-                    runtime = get_desktop_presence_runtime()
-                    rt = await runtime.handle_request(
+                    rt = await get_desktop_presence_runtime().handle_request(
                         message=transcript,
                         source="device_voice",
                         device_id=device_id,
                         session_id=window_conversation_id(_payload.get("session_id")),
                     )
-                    reply = str(rt.get("response") or "")
+                    ok, reply = answer_for_device(rt)
                     result = {
-                        "success": bool(rt.get("success", True)),
+                        "success": ok,
                         "response": reply,
                         "text": reply,
                         "intent": rt.get("intent", "chat"),
@@ -880,9 +880,9 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                 try:
                     from core.conversation_mainline import window_conversation_id
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
+                    from core.presence_stop import answer_for_device
 
-                    runtime = get_desktop_presence_runtime()
-                    rt = await runtime.handle_request(
+                    rt = await get_desktop_presence_runtime().handle_request(
                         message=human_msg,
                         source="device_decision",
                         device_id=device_id,
@@ -900,9 +900,9 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                             else None
                         ),
                     )
-                    reply = str(rt.get("response") or "")
+                    ok, reply = answer_for_device(rt)
                     result = {
-                        "success": bool(rt.get("success", True)),
+                        "success": ok,
                         "response": reply,
                         "text": reply,
                         "decision_id": decision_id,

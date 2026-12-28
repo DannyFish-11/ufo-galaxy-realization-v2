@@ -130,9 +130,18 @@ def _holding() -> bool:
 
 
 async def _on_device(device_id: str, text: str) -> bool:
-    try:
-        from core.interaction.agent_message import dispatch_notify_tool
+    """回到当初托付的那台设备。装着桥接 Agent 的(手机)写进它的对话;别的调它自己报的消息动作,长了截短 ——
+    结尾的「…」就是「全文在对话里」,手表同步对话时换成整句。"""
+    from core.interaction.agent_message import dispatch_notify_tool, message_action
+    from core.phone_bridge import say_to_device
 
+    try:
+        if await say_to_device(device_id, text):
+            return True
+        spec = ((message_action(device_id).get("params") or {}).get("properties") or {}).get("text") or {}
+        limit = int(spec.get("maxLength") or 0)
+        if 0 < limit < len(text):
+            text = text[: limit - 1] + "…"
         out = await dispatch_notify_tool({"text": text, "device_ids": [device_id]})
     except Exception as exc:  # noqa: BLE001
         out = {"success": False, "reasons": str(exc)}

@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 
 from core import a2a_link as a2a
+from core.presence_stop import answer_for_device
 
 logger = logging.getLogger("Galaxy.PhoneBridge")
 
@@ -338,20 +339,21 @@ async def _on_context_handoff(device_id: str, env: a2a.Envelope) -> None:
     logger.info("phone bridge: %s handed over %d turn(s)", device_id, count)
 
 
-def _someone_else_is_talking(conversation: str) -> bool:
-    """这条对话正有一轮在做(别的窗口说的,或上一句还没做完):新来的要排队,得告诉人一声。"""
+def _has_to_wait(conversation: str) -> bool:
+    """这条对话正有一轮在想、还没动手:新来的要排队,得告诉人一声。已经动手做事的那种不用等(core/side_talk.py)。"""
     from core.session_execution_lane import get_session_execution_lane_manager
+    from core.side_talk import busy_acting
 
     lane = get_session_execution_lane_manager().snapshot(conversation)
-    return bool(lane and lane.get("locked"))
+    return bool(lane and lane.get("locked")) and not busy_acting(conversation)
 
 
 async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
     b = _bridge(device_id)
     reply, ok = "", False
     conversation = _conversation()
-    if _someone_else_is_talking(conversation):
-        note_to_device(device_id, "前面还有一件事在做,做完就轮到你这句。")
+    if _has_to_wait(conversation):
+        note_to_device(device_id, "前面那句还在想,想好就轮到你这句。")
     try:
         from core.desktop_presence_runtime import get_desktop_presence_runtime
 
@@ -361,8 +363,7 @@ async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
             device_id=device_id,
             session_id=conversation,
         )
-        ok = bool(result.get("success", True))
-        reply = str(result.get("response") or result.get("reply") or "")
+        ok, reply = answer_for_device(result)
         if not reply:
             reply = "做完了。" if ok else f"没处理成:{result.get('error') or '原因不明'}"
     except Exception as exc:  # noqa: BLE001 — 回一句失败,不让手机一直等
@@ -376,6 +377,15 @@ async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
         task_id=env.task_id,
         trace_id=env.trace_id,
     )
+
+
+async def say_to_device(device_id: str, text: str) -> bool:
+    """没人在等的一句(后台做完的事):写进这台手机的对话并提醒;它此刻没连着就等连上补发。返回这会儿送到没有。"""
+    b = _bridges.get(device_id)
+    if b is None or not b.installed:
+        return False
+    body = {"role": "assistant", "text": text, "success": True}
+    return (await a2a.send(device_id, a2a.Kind.CONVERSATION, body, session_id=b.session_id))[1]
 
 
 def note_to_device(device_id: str, text: str) -> bool:

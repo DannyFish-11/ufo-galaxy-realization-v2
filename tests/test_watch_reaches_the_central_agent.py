@@ -385,6 +385,23 @@ def test_what_the_wearer_says_reaches_the_agent_and_the_reply_pairs_with_the_que
     assert call["device_id"] == watch_id
 
 
+@pytest.mark.parametrize("why, says", [("asked_to_stop", "停下了"), ("start_over", "重新做")])
+def test_a_job_that_was_stopped_ends_with_words_on_the_wrist(gateway, watch_id, monkeypatch, why, says):
+    """原先是一条空的失败,手表上什么都看不到。"""
+    import core.desktop_presence_runtime as dpr
+
+    class _Stopped:
+        async def handle_request(self, **_):
+            return {"success": False, "response": "", "stopped": True, "stop_reason": why}
+
+    monkeypatch.setattr(dpr, "get_desktop_presence_runtime", lambda: _Stopped())
+    with _connect(gateway, watch_id) as ws:
+        _register(ws, watch_id)
+        ws.send_json(_watch_command_frame(watch_id, "voice_query", {"text": "大活"}, "cmd_6", 6))
+        r = _recv(ws)
+    assert r["success"] is True and says in r["data"]["text"], r
+
+
 def test_the_wearers_words_do_not_enter_the_desktop_tri_state(gateway, watch_id, agent):
     from core.presence_line import decide_presence_line
 

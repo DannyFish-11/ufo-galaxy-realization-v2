@@ -243,7 +243,9 @@ def test_admission_wraps_the_lane_not_the_other_way_round():
     admissions = [n for n in ast.walk(tree) if isinstance(n, ast.AsyncWith) and _is(n, "admit_request")]
     assert admissions, "请求路径上找不到 admit_request —— 准入没接"
     admission = admissions[0]
-    lanes = [n for n in ast.walk(admission) if isinstance(n, ast.AsyncWith) and _is(n, "turn")]  # core/side_talk.turn 去拿车道
+    lanes = [
+        n for n in ast.walk(admission) if isinstance(n, ast.AsyncWith) and _is(n, "turn")
+    ]  # core/side_talk.turn 去拿车道
     assert lanes, "会话车道不在准入内层 —— 顺序反了，被拒的请求会先排队再被拒"
 
 

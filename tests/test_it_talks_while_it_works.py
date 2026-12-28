@@ -410,3 +410,104 @@ def test_the_panel_hands_it_to_the_background_and_hears_when_it_is_done(runtime,
     assert done["background"] and "后台接着做" in done["response"] and first[-1]["phase"] == "silent"
     assert [t for t in told if t.startswith("大活做完了")], "没有被掐掉,做完说了"
     assert any(f["type"] == "done" for f in second)
+
+
+# ── 从手机、手表上交代的 ─────────────────────────────────────────────────
+
+
+@pytest.fixture
+def phone(monkeypatch):
+    """装着桥接 Agent 的一台手机:发给它的每一条记在 ``phone.got``。"""
+    from core import a2a_link, phone_bridge
+
+    out = types.SimpleNamespace(got=[], online=True)
+
+    async def send(device_id, kind, body=None, **kw):
+        out.got.append((kind, body))
+        return None, out.online
+
+    monkeypatch.setattr(a2a_link, "send", send)
+    monkeypatch.setattr(phone_bridge, "_conversation", lambda: "s-side")
+    monkeypatch.setattr(phone_bridge, "_bridges", {})
+    phone_bridge._bridge("phone-1").installed = True
+
+    async def says(text):
+        env = types.SimpleNamespace(msg_id=text, task_id="", trace_id="", body={"text": text})
+        await phone_bridge._converse("phone-1", env, text)
+
+    out.says = says
+    out.heard = lambda: [b["text"] for _, b in out.got]
+    return out
+
+
+async def test_the_phone_is_told_to_wait_only_when_it_has_to(runtime, judged, phone):
+    long_job(runtime)
+    job = ask(runtime, "大活")
+    await settle()
+    await phone.says("今天天气不错")
+    assert phone.heard() == ["答:今天天气不错"], "当场就答的,别说「轮到你再说」"
+
+    thinking = asyncio.Event()
+
+    async def slow(message, notes):
+        await thinking.wait()
+        return {"success": True, "response": message}
+
+    runtime.finish.set()
+    await job
+    runtime.brain = slow
+    first = ask(runtime, "一")
+    await settle()
+    second = asyncio.create_task(phone.says("二"))
+    await settle()
+    assert "还在想" in phone.heard()[-1]
+    thinking.set()
+    await asyncio.gather(first, second)
+    assert phone.heard()[-1] == "二"
+
+
+async def test_a_job_stopped_from_elsewhere_ends_plainly_on_the_phone(runtime, judged, phone):
+    long_job(runtime)
+    job = asyncio.create_task(phone.says("大活"))
+    await settle()
+    await ask(runtime, "停下")
+    await job
+    assert phone.heard() == ["停下了。"]
+
+
+async def test_a_job_done_over_says_so_on_the_phone(runtime, judged, phone, told, monkeypatch):
+    monkeypatch.setattr(side_talk, "HEAR_WITHIN_S", 0.05)
+    long_job(runtime)
+    job = asyncio.create_task(phone.says("大活"))
+    await settle()
+    await ask(runtime, "换成红的")
+    await asyncio.wait_for(job, 3)
+    assert "重新做" in phone.heard()[-1]
+    await runtime.stop_current_activity()
+
+
+@pytest.mark.parametrize("online", [True, False])
+async def test_a_finished_job_lands_in_the_phones_own_conversation(phone, monkeypatch, online):
+    phone.online = online
+    assert await speaking_up._on_device("phone-1", "长" * 3000) is online, "没连着:连上补发,这会儿先在电脑上说"
+    kind, body = phone.got[0]
+    assert kind == "conversation" and body["text"] == "长" * 3000 and not body.get("progress")
+
+
+async def test_a_long_result_still_reaches_the_watch(monkeypatch):
+    """手表的消息动作最多收 500 字;原先超过一个字就整条不发,做完了手表上什么都没有。"""
+    from core.device_boundaries import check_params
+    from core.interaction import agent_message
+    from tests.device_self_frames import watch_self
+
+    action, sent = watch_self(["notify"])["actions"][0], []
+
+    async def notify(args):
+        sent.append(args["text"])
+        return {"success": check_params(action, {"text": args["text"]}) is None}
+
+    monkeypatch.setattr(agent_message, "message_action", lambda did: action)
+    monkeypatch.setattr(agent_message, "dispatch_notify_tool", notify)
+    assert await speaking_up._on_device("watch-1", "长" * 900)
+    assert len(sent[0]) == 500 and sent[0].endswith("…"), "手表同步对话时按这个记号换成整句"
+    assert await speaking_up._on_device("watch-1", "短的") and sent[1] == "短的"

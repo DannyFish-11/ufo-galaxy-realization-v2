@@ -520,10 +520,11 @@ async def _withdraw_other_branches(
 
 
 async def _default_emit(device_id: str, message: Dict[str, Any]) -> None:
-    """Default transport: deliver via the gateway connection manager."""
+    """Default transport: deliver via the gateway connection manager. 没发出去(设备不在线)就抛,别当成送到了。"""
     connection_manager = upper_ports.resolve("gateway.websocket_handler.connection_manager")
 
-    await connection_manager.send_to_device(device_id, message)
+    if await connection_manager.send_to_device(device_id, message) is False:
+        raise ConnectionError(f"{device_id} 不在线")
 
 
 def _is_askable_type(dtype: str) -> bool:

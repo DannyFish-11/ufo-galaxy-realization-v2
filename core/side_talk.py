@@ -121,9 +121,9 @@ class Turn:
         """做完了,或者已经被叫停、正在收场。"""
         return self.over or bool(self.handle is not None and self.handle.stopped)
 
-    def stop(self) -> None:
+    def stop(self, why: str = "asked_to_stop") -> None:
         if self.handle is not None:
-            presence_stop.stop_request(self.handle, "asked_to_stop")
+            presence_stop.stop_request(self.handle, why)
 
     # ── 一趟接一趟 ───────────────────────────────────────────────────
 
@@ -284,7 +284,7 @@ async def _or_start_over(turn: Turn) -> None:
     if turn.managed or turn.over or not turn.course.unheard:
         return
     said = ";".join(turn.course.unheard)
-    turn.stop()
+    turn.stop(presence_stop.START_OVER)
     turn.stretch += 1
     turn._move_to_background(carry_on.so_far(turn.entry, f"这件事做到一半他又说:{said}。以这句为准,重新来过"))
 
@@ -329,6 +329,11 @@ def notes_now() -> List[str]:
     """这一轮要附给模型的话(后台在做什么、上一趟做到哪),由 :mod:`core.agent.turn` 放进「此刻」。"""
     me = _turn.get()
     return list(me.notes) if me is not None else []
+
+
+def busy_acting(lane: str) -> bool:
+    """这条车道上那件已经动手了:再说的话不排它后面。"""
+    return any(t.lane == lane and t.acting and not t.over for t in _alive())
 
 
 def acts() -> None:
@@ -428,4 +433,4 @@ class Front:
         await tell_outcome(out, source=str(turn.entry["source"]), about=turn.words, aloud=aloud)
 
 
-__all__ = ["Front", "MODEL_GONE", "acts", "did", "keeps", "not_finished", "notes_now", "turn"]
+__all__ = ["Front", "MODEL_GONE", "acts", "busy_acting", "did", "keeps", "not_finished", "notes_now", "turn"]
