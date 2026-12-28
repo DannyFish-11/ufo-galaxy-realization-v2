@@ -57,6 +57,7 @@ except ImportError:
 # Configuration
 # =============================================================================
 
+from core.data_paths import data_path_or_legacy
 from core.port_config import get_service_port
 
 NODE_ID = os.getenv("NODE_ID", "80")
@@ -73,11 +74,11 @@ MEMOS_URL = os.getenv("MEMOS_URL", "http://localhost:5230")
 MEMOS_TOKEN = os.getenv("MEMOS_TOKEN", "")
 
 # ChromaDB 配置（语义记忆）
-CHROMA_PATH = os.getenv("CHROMA_PATH", "./chroma_db")
+CHROMA_PATH = os.getenv("CHROMA_PATH") or data_path_or_legacy("chroma_db", "chroma_db")
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "galaxy_memory")
 
 # SQLite 配置（用户画像）
-SQLITE_PATH = os.getenv("SQLITE_PATH", "./user_profile.db")
+SQLITE_PATH = os.getenv("SQLITE_PATH") or data_path_or_legacy("user_profile.db", "user_profile.db")
 
 # 离线模式
 OFFLINE_MODE = os.getenv("OFFLINE_MODE", "false").lower() == "true"

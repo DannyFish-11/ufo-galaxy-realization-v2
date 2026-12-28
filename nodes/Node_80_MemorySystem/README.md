@@ -67,6 +67,7 @@ MEMOS_TOKEN=  # 可选，在 Memos 设置中生成
 
 # 本地存储
 CHROMA_PATH=./chroma_db
+# 默认存在数据目录里,一般不用填
 SQLITE_PATH=./user_profile.db
 
 # 离线模式
