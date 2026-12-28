@@ -168,6 +168,8 @@ class CryptoManager:
         if not CRYPTO_AVAILABLE:
             raise RuntimeError("cryptography not installed")
 
+        if not private_key_pem:
+            raise ValueError("签名要给 private_key(PEM);没有的话先用 /rsa/generate 生成一对")
         private_key = serialization.load_pem_private_key(private_key_pem.encode(), password=None)
         signature = private_key.sign(
             data.encode(),

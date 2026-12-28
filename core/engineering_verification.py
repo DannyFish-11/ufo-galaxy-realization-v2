@@ -552,6 +552,25 @@ def _ladder_observations(
     return [run_verification(c, proposal_id=proposal_id, timeout_s=timeout_s, cwd=cwd) for c in commands]
 
 
+def not_written_yet(patch: str) -> bool:
+    """这份补丁还没写进文件:它现在还能原样打上去。不是 diff、没装 git、文件对不上时说不准,回 ``False``。"""
+    if "\n@@ " not in patch or "+++ " not in patch:
+        return False
+    try:
+        run = subprocess.run(  # noqa: S603,S607 — 固定参数,只检查不改文件
+            ["git", "apply", "--check", "-"],
+            input=patch if patch.endswith("\n") else patch + "\n",
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return run.returncode == 0
+
+
 def verify(
     command: Union[str, Sequence[str], None],
     *,

@@ -22,6 +22,8 @@ Node 79: Local LLM
 - Qwen2.5-3B-Instruct (简单任务，快速响应)
 """
 
+import uvicorn
+import httpx
 import os
 import json
 import asyncio
@@ -35,8 +37,9 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-import uvicorn
-import httpx
+
+from core.node_peer import peer_client
+from core.port_config import get_node_port
 from nodes.common.cors_config import get_cors_origins
 
 # =============================================================================
@@ -61,7 +64,7 @@ OLLAMA_URL = _normalize_ollama_url(os.getenv("OLLAMA_URL", ""))
 
 # Fallback 配置（云端 LLM）
 FALLBACK_ENABLED = os.getenv("FALLBACK_ENABLED", "true").lower() == "true"
-FALLBACK_URL = os.getenv("FALLBACK_URL", "http://localhost:8001")  # Node 01 (OneAPI)
+FALLBACK_URL = os.getenv("FALLBACK_URL", f"http://localhost:{get_node_port('Node_01_OneAPI')}")  # Node 01 (OneAPI)
 
 # 模型配置 —— 默认取全系统唯一主脑(OLLAMA_MODEL / core.model_selection),
 # 而不是本节点独立写死的 qwen2.5/deepseek-coder(那套模型从未被实际拉取过，
@@ -456,8 +459,8 @@ class LocalLLMService:
     
     def __init__(self):
         self.ollama = OllamaClient()
-        self.fallback_client = httpx.AsyncClient(timeout=60) if FALLBACK_ENABLED else None
-    
+        self.fallback_client = peer_client(timeout=60) if FALLBACK_ENABLED else None
+
     async def health_check(self) -> bool:
         """健康检查"""
         return await self.ollama.health_check()

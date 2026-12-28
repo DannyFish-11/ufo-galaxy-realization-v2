@@ -287,12 +287,16 @@ class StockTrackerService:
         
         # 获取所有股票行情
         quotes = []
+        why: Any = ""
         for symbol in symbols:
             try:
                 quote = await self.get_quote(symbol)
                 quotes.append(quote)
             except Exception as exc:
-                logger.warning("Exception suppressed: %s", exc)
+                logger.warning("%s 的行情没拿到: %s", symbol, exc)
+                why = exc
+        if not quotes:
+            raise HTTPException(status_code=502, detail=f"一只股票的行情都没拿到:{why}")
 
         # 排序
         gainers = sorted(quotes, key=lambda x: x.change_percent, reverse=True)[:5]

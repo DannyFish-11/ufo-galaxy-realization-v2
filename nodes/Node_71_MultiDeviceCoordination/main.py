@@ -56,11 +56,11 @@ app.add_middleware(
 install_node_auth(app, "Node_71_MultiDeviceCoordination")
 
 
-# 统一设备类型 — 从 core.device_types 导入（单一事实来源）
+from core.device_types import DeviceStatus  # noqa: F811,E402
 from core.device_types import DeviceType  # noqa: F811,E402
 
-
-from core.device_types import DeviceStatus  # noqa: F811,E402
+# 统一设备类型 — 从 core.device_types 导入（单一事实来源）
+from core.node_peer import peer_client  # noqa: E402
 from core.schemas.device import DeviceModel  # noqa: E402
 from nodes.Node_71_MultiDeviceCoordination.core.canonical_device_view_adapter import (  # noqa: E402
     CoordinationDeviceView,
@@ -251,7 +251,7 @@ class MultiDeviceCoordinator:
     async def _get_client(self) -> httpx.AsyncClient:
         """获取 HTTP 客户端"""
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=30.0)
+            self._client = peer_client(timeout=30.0)
         return self._client
 
     # ==================== 规范设备摄取（Canonical Device Intake — PR-7）====================

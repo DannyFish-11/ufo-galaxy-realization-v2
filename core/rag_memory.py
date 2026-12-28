@@ -407,15 +407,11 @@ class RAGMemory:
         # ── 3. Node_80 Memos — 长期记忆来源 ──────────────────────────────
         if len(chunks) < top_k and not sources:
             try:
-                import httpx
+                from core.node_peer import node_url, peer_client
 
-                from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-                _url = "http://localhost:8080/memory/recall"
-                async with httpx.AsyncClient(timeout=5) as client:
+                async with peer_client(timeout=5) as client:
                     response = await client.post(
-                        _url,
-                        headers=internal_headers_for(_url),
+                        f"{node_url('Node_80_MemorySystem')}/memory/recall",
                         json={"query": query, "limit": top_k - len(chunks)},
                     )
                     if response.status_code == 200:

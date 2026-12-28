@@ -7414,96 +7414,10 @@ class OpenClawd:
     # ========================================================================
 
     async def _dispatch_github_tool(self, action: str, arguments: dict) -> dict:
-        """Dispatch GitHub system resource tool calls.
+        """``github__*``:装插件、把仓库读进知识库、取仓库上下文。执行只有一份,见 :mod:`core.github_tools`。"""
+        from core.github_tools import run_github_tool
 
-        GitHub is a first-class system resource with three roles:
-        1. **Addon source** — install/uninstall/list, by ``GitHubInstaller``.
-        2. **Knowledge source** — ingest repo content into the unified
-           Knowledge Core.  Handled by ``GitHubRepoIngester.ingest_repo()``.
-        3. **Engineering context source** — retrieve structured repo context
-           for planning/coding flows.  Handled by
-           ``GitHubRepoIngester.get_repo_context()``.
-
-        Supported actions:
-            install   — install MCP tool or Skill from GitHub URL.
-            uninstall — uninstall addon by name.
-            list      — list all installed GitHub addons.
-            status    — installer status.
-            ingest    — ingest repo content into Knowledge Core.
-            context   — retrieve engineering context from a GitHub repo.
-
-        Args:
-            action:    Action name (strip of ``github__`` prefix).
-            arguments: Tool arguments from LLM tool_calls.
-
-        Returns:
-            ``{"success": bool, "result": Any, "error": Optional[str]}``
-        """
-        try:
-            from core.github_installer import get_github_installer
-
-            installer = get_github_installer()
-
-            if action == "install":
-                url = arguments.get("url", "")
-                if not url:
-                    return {"success": False, "error": "github__install requires 'url' argument"}
-                result = await installer.install(
-                    url=url,
-                    ref=arguments.get("ref"),
-                    addon_type=arguments.get("type"),
-                    dry_run=bool(arguments.get("dry_run", False)),
-                )
-                return result
-
-            elif action == "uninstall":
-                name = arguments.get("name", "")
-                if not name:
-                    return {"success": False, "error": "github__uninstall requires 'name' argument"}
-                return await installer.uninstall(name)
-
-            elif action == "list":
-                return await installer.list_addons(check_updates=bool(arguments.get("check_updates")))
-
-            elif action == "status":
-                return installer.get_status()
-
-            elif action == "ingest":
-                url = arguments.get("url", "")
-                if not url:
-                    return {"success": False, "error": "github__ingest requires 'url' argument"}
-                from core.github_installer import get_github_ingester
-
-                ingester = get_github_ingester()
-                return await ingester.ingest_repo(
-                    url=url,
-                    ref=arguments.get("ref"),
-                    include_code=bool(arguments.get("include_code", False)),
-                )
-
-            elif action == "context":
-                url = arguments.get("url", "")
-                if not url:
-                    return {"success": False, "error": "github__context requires 'url' argument"}
-                from core.github_installer import get_github_ingester
-
-                ingester = get_github_ingester()
-                return ingester.get_repo_context(
-                    url=url,
-                    ref=arguments.get("ref"),
-                )
-
-            else:
-                return {
-                    "success": False,
-                    "error": (
-                        f"Unknown github action: '{action}'. "
-                        "Valid actions: install, uninstall, list, status, ingest, context."
-                    ),
-                }
-        except Exception as exc:
-            logger.warning("_dispatch_github_tool '%s' failed: %s", action, exc)
-            return {"success": False, "error": str(exc)}
+        return await run_github_tool(action, arguments)
 
     # ========================================================================
     # Academic System Resource Tools — academic__search / __ingest / __recall

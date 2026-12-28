@@ -190,6 +190,19 @@ class NodeInvocationEnvelope:
 # ---------------------------------------------------------------------------
 
 
+def why_failed(answer: Any) -> Optional[str]:
+    """节点的一份回答里说没说「没做成」:说了就给原因,没说是 ``None``。
+
+    两种说法都算:``{"success": False, …}``;没写 success、只回了一个 ``{"error": "…"}``。
+    """
+    if not isinstance(answer, dict):
+        return None
+    if answer.get("success") is False or ("success" not in answer and answer.get("error")):
+        why = answer.get("error") or answer.get("message") or answer.get("stderr")
+        return str(why or f"节点只说没做成,没说原因:{str(answer)[:200]}")
+    return None
+
+
 @dataclass
 class NodeInvocationResult:
     """Canonical result envelope returned by :func:`invoke_node`.
@@ -224,11 +237,11 @@ class NodeInvocationResult:
         if not self.success or not isinstance(self.result, dict):
             return
         layers = [self.result] + [self.result[k] for k in ("data", "result") if isinstance(self.result.get(k), dict)]
-        failed = next((layer for layer in layers if layer.get("success") is False), None)
-        if failed is not None:
+        why = next((w for w in map(why_failed, layers) if w), None)
+        if why is not None:
             self.success = False
             self.node_reported_failure = True
-            self.error = self.error or str(failed.get("error") or failed.get("message") or "节点执行失败")
+            self.error = self.error or why
 
     def to_legacy_dict(self) -> Dict[str, Any]:
         """Return a backward-compatible dict shaped like the old execution result.

@@ -31,6 +31,7 @@ import httpx
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 
+from core.node_peer import peer_client
 from core.provider_registry import default_model
 
 # 支持的 VLM 提供商列表
@@ -64,7 +65,7 @@ class AndroidVLMEngine:
         last_error = None
         for attempt in range(1, self.max_retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                async with peer_client(timeout=timeout) as client:
                     response = await client.post(f"{url}{endpoint}", json=data)
                     response.raise_for_status()
                     return response.json()

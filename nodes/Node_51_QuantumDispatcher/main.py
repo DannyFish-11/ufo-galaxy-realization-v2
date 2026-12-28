@@ -17,11 +17,13 @@ from contextlib import asynccontextmanager
 from enum import Enum
 from dataclasses import dataclass
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+import uvicorn
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-import uvicorn
-import httpx
+
+from core.node_peer import peer_client
+from core.port_config import get_node_port, get_service_port
 from nodes.common.cors_config import get_cors_origins
 
 # =============================================================================
@@ -448,8 +450,8 @@ class QuantumDispatcher:
         self.simulator_url = simulator_url
         self.analyzer = ProblemAnalyzer()
         self.generator = CircuitGenerator()
-        self.http_client = httpx.AsyncClient(timeout=SIMULATION_TIMEOUT)
-        
+        self.http_client = peer_client(timeout=SIMULATION_TIMEOUT)
+
         # Statistics
         self.stats = {
             "total_requests": 0,

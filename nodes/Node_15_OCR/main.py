@@ -88,18 +88,32 @@ async def _ocr_model(image_base64: str, prompt: str) -> Dict[str, Any]:
     return {"text": await ask(prompt, images=[image_base64], max_tokens=4096), "engine_used": "model"}
 
 
-def _ocr_tesseract(image: "Image.Image") -> Dict[str, Any]:
+def _ocr_tesseract(image: "Image.Image", language: str = "") -> Dict[str, Any]:
     if not TESSERACT_AVAILABLE:
         raise HTTPException(
             status_code=503,
             detail={"error": "pytesseract not installed or Tesseract binary not found", "success": False},
         )
     try:
-        data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
-        text = pytesseract.image_to_string(image)
+        # 只用装了语言包的那几种:要的没装,tesseract 整个报错,一个字都不认
+        have = set(pytesseract.get_languages())
+        lang = "+".join(x for x in language.split("+") if x in have) or None
+        data = pytesseract.image_to_data(image, lang=lang, output_type=pytesseract.Output.DICT)
+        text = pytesseract.image_to_string(image, lang=lang)
         confidences = [v for c in data["conf"] if str(c).lstrip("-").isdigit() and (v := int(c)) >= 0]
         avg_conf = sum(confidences) / len(confidences) if confidences else 0.0
-        return {"text": text.strip(), "engine_used": "tesseract", "confidence": round(avg_conf, 2)}
+        words = [
+            {"text": t, "x": x, "y": y, "width": w, "height": h, "confidence": float(c) / 100}
+            for t, x, y, w, h, c in zip(*(data[k] for k in ("text", "left", "top", "width", "height", "conf")))
+            if t.strip()
+        ]
+        return {
+            "text": text.strip(),
+            "engine_used": "tesseract",
+            "confidence": round(avg_conf, 2),
+            "words": words,
+            "language": lang or "eng",
+        }
     except Exception as exc:
         raise HTTPException(
             status_code=500,
@@ -111,6 +125,7 @@ def _ocr_tesseract(image: "Image.Image") -> Dict[str, Any]:
 class OcrRequest(BaseModel):
     image_base64: str
     engine: str = "auto"
+    language: str = "eng+chi_sim"
     prompt: str = "Extract all text from this image. Return only the extracted text."
 
 
@@ -167,13 +182,13 @@ async def ocr(request: OcrRequest):
         result = await _ocr_model(request.image_base64, request.prompt)
     elif engine == "tesseract":
         image = _decode_image(request.image_base64)
-        result = _ocr_tesseract(image)
+        result = _ocr_tesseract(image, request.language)
     elif engine == "auto":
         if configured():
             result = await _ocr_model(request.image_base64, request.prompt)
         elif TESSERACT_AVAILABLE:
             image = _decode_image(request.image_base64)
-            result = _ocr_tesseract(image)
+            result = _ocr_tesseract(image, request.language)
         else:
             raise HTTPException(
                 status_code=503,

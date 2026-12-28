@@ -530,14 +530,10 @@ async def delete_context(context_id: str, recursive: bool = False):
 
 @app.post("/contexts/{context_id}/values")
 async def set_value(context_id: str, request: SetValueRequest):
-    success = context_manager.set(
-        context_id,
-        request.key,
-        request.value,
-        ContextScope(request.scope),
-        request.ttl
-    )
-    return {"success": success}
+    success = context_manager.set(context_id, request.key, request.value, ContextScope(request.scope), request.ttl)
+    if not success:
+        raise HTTPException(status_code=404, detail=f"没有这个上下文:{context_id}")
+    return {"success": True}
 
 @app.get("/contexts/{context_id}/values")
 async def get_all_values(context_id: str, include_inherited: bool = False):
@@ -558,8 +554,9 @@ async def delete_value(context_id: str, key: str):
 
 @app.post("/contexts/{context_id}/switch")
 async def switch_context(context_id: str):
-    success = context_manager.switch_context(context_id)
-    return {"success": success}
+    if not context_manager.switch_context(context_id):
+        raise HTTPException(status_code=404, detail=f"没有这个上下文:{context_id}")
+    return {"success": True}
 
 @app.post("/contexts/pop")
 async def pop_context():
@@ -584,12 +581,10 @@ async def list_snapshots():
 
 @app.post("/contexts/merge")
 async def merge_contexts(request: MergeContextRequest):
-    success = context_manager.merge_contexts(
-        request.source_id,
-        request.target_id,
-        request.overwrite
-    )
-    return {"success": success}
+    success = context_manager.merge_contexts(request.source_id, request.target_id, request.overwrite)
+    if not success:
+        raise HTTPException(status_code=404, detail=f"两个上下文得都在:{request.source_id}、{request.target_id}")
+    return {"success": True}
 
 @app.post("/cleanup")
 async def cleanup_expired():

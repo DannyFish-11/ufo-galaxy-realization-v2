@@ -366,7 +366,7 @@ class AcademicRetriever:
     async def _search_via_node97(self, query: str, source: str, max_results: int, failed: List[str]) -> List[Dict]:
         """Call Node_97's /search endpoint.  Returns [] on failure; what failed is appended to *failed*."""
         try:
-            import httpx
+            from core.node_peer import peer_client
 
             payload = {
                 "query": query,
@@ -374,14 +374,8 @@ class AcademicRetriever:
                 "max_results": max_results,
                 "save_to_memos": False,  # we ingest through RAGMemory instead
             }
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-                resp = await client.post(
-                    f"{_NODE_97_URL}/search",
-                    json=payload,
-                    headers=internal_headers_for(_NODE_97_URL),
-                )
+            async with peer_client(timeout=30.0) as client:
+                resp = await client.post(f"{_NODE_97_URL}/search", json=payload)
                 if resp.status_code == 502:  # 各个来源都没查成,原因在 detail 里
                     failed.append(str(resp.json().get("detail") or "各来源都没查成"))
                     return []

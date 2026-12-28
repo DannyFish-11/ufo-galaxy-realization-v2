@@ -14,7 +14,8 @@ import logging
 import time
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
-import httpx
+
+from core.node_peer import node_url, peer_client
 
 # RUF006: retain fire-and-forget create_task results so the event loop's weak
 # reference can't let them be garbage-collected mid-execution.
@@ -30,15 +31,15 @@ class StaleLockReaper:
         store,  # MemoryStore 实例
         scan_interval: int = 60,  # 扫描间隔（秒）
         max_lock_age: int = 300,  # 最大锁持有时间（秒）
-        audit_log_url: Optional[str] = "http://localhost:8065/log"
+        audit_log_url: Optional[str] = f"{node_url('Node_65_LoggerCentral')}/log",
     ):
         self.store = store
         self.scan_interval = scan_interval
         self.max_lock_age = max_lock_age
         self.audit_log_url = audit_log_url
         self.running = False
-        self.http_client = httpx.AsyncClient(timeout=5)
-        
+        self.http_client = peer_client(timeout=5)
+
         # 统计信息
         self.stats = {
             "total_scans": 0,

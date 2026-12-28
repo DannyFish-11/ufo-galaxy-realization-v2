@@ -12,20 +12,22 @@ Node 91: MultimodalAgent - 多模态 Agent（推理和规划）
 作者：Manus AI
 """
 
+import asyncio
 import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
 
 import os
-import asyncio
-import httpx
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from nodes.common.cors_config import get_cors_origins
 
+from core.node_peer import peer_client
+from nodes.common.cors_config import get_cors_origins
+from nodes.common.main_model import configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node 91 - MultimodalAgent", version="1.0.0")
@@ -51,16 +53,6 @@ from core.port_config import get_node_port
 NODE_50_NLU_URL = os.getenv("NODE_50_NLU_URL", f"http://localhost:{get_node_port('Node_50_Transformer')}")
 NODE_90_VISION_URL = os.getenv("NODE_90_VISION_URL", f"http://localhost:{get_node_port('Node_90_MultimodalVision')}")
 NODE_92_CONTROL_URL = os.getenv("NODE_92_CONTROL_URL", f"http://localhost:{get_node_port('Node_92_AutoControl')}")
-
-# 多模态 LLM
-llm_client = None
-try:
-    from google import genai
-    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    if GEMINI_API_KEY:
-        llm_client = genai.Client(api_key=GEMINI_API_KEY)
-except ImportError:
-    pass
 
 # ============================================================================
 # 数据模型
@@ -92,7 +84,7 @@ class Action(BaseModel):
 async def call_node(url: str, endpoint: str, data: dict) -> dict:
     """调用其他节点"""
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with peer_client(timeout=60.0) as client:
             response = await client.post(f"{url}{endpoint}", json=data)
             response.raise_for_status()
             return response.json()
@@ -375,7 +367,7 @@ async def health():
     node_92_status = "unknown"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_90_VISION_URL}/health")
             if response.status_code == 200:
                 node_90_status = "healthy"
@@ -384,7 +376,7 @@ async def health():
         node_90_status = "unhealthy"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_92_CONTROL_URL}/health")
             if response.status_code == 200:
                 node_92_status = "healthy"
@@ -397,12 +389,8 @@ async def health():
         "node_id": "91",
         "name": "MultimodalAgent",
         "version": "1.0.0",
-        "dependencies": {
-            "node_90_vision": node_90_status,
-            "node_92_control": node_92_status,
-            "llm": llm_client is not None
-        },
-        "timestamp": datetime.now().isoformat()
+        "dependencies": {"node_90_vision": node_90_status, "node_92_control": node_92_status, "llm": configured()},
+        "timestamp": datetime.now().isoformat(),
     }
 
 # ============================================================================

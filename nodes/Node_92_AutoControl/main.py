@@ -21,12 +21,13 @@ import asyncio
 import os
 from datetime import datetime
 from typing import Any, Dict, Optional
+from urllib.parse import quote
 
-import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from core.node_peer import peer_client
 from nodes.common.action_gate import action_guard
 from nodes.common.cors_config import get_cors_origins
 
@@ -104,7 +105,7 @@ class HotkeyRequest(BaseModel):
 async def call_node(url: str, endpoint: str, data: dict) -> dict:
     """调用其他节点"""
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with peer_client(timeout=30.0) as client:
             response = await client.post(f"{url}{endpoint}", json=data)
             response.raise_for_status()
             return response.json()
@@ -135,17 +136,12 @@ async def windows_input(text: str) -> Dict[str, Any]:
 
 async def windows_scroll(amount: int) -> Dict[str, Any]:
     """Windows 滚动"""
-    result = await call_node(NODE_45_DESKTOP_URL, "/scroll", {
-        "amount": amount
-    })
-    return result
+    # 这里 amount > 0 是往下;pyautogui 正数是往上
+    return await call_node(NODE_45_DESKTOP_URL, f"/scroll?amount={-amount}", {})
 
 async def windows_press_key(key: str) -> Dict[str, Any]:
     """Windows 按键"""
-    result = await call_node(NODE_45_DESKTOP_URL, "/press", {
-        "key": key
-    })
-    return result
+    return await call_node(NODE_45_DESKTOP_URL, f"/press?key={quote(key, safe='')}", {})
 
 async def windows_hotkey(keys: str) -> Dict[str, Any]:
     """Windows 组合键"""
@@ -169,26 +165,29 @@ async def android_click(device_id: str, x: int, y: int) -> Dict[str, Any]:
 
 async def android_input(device_id: str, text: str) -> Dict[str, Any]:
     """Android 输入（通过 Node_33 ADB）"""
-    result = await call_node(NODE_33_ADB_URL, "/input_text", {
-        "device_id": device_id,
-        "text": text
-    })
+    result = await call_node(NODE_33_ADB_URL, "/input", {"device_id": device_id, "text": text})
     return result
+
+
+#: 往哪边滚 → 手指从哪滑到哪(落在常见手机屏幕中间,横竖都在屏内)
+_SWIPES = {
+    "down": (500, 1400, 500, 600),
+    "up": (500, 600, 500, 1400),
+    "right": (900, 1000, 200, 1000),
+    "left": (200, 1000, 900, 1000),
+}
+
 
 async def android_scroll(device_id: str, direction: str) -> Dict[str, Any]:
     """Android 滚动（通过 Node_33 ADB）"""
-    result = await call_node(NODE_33_ADB_URL, "/swipe", {
-        "device_id": device_id,
-        "direction": direction
-    })
-    return result
+    if direction not in _SWIPES:
+        return {"success": False, "error": f"不认识的方向 {direction},可以是 {'、'.join(_SWIPES)}"}
+    x1, y1, x2, y2 = _SWIPES[direction]
+    return await call_node(NODE_33_ADB_URL, "/swipe", {"device_id": device_id, "x1": x1, "y1": y1, "x2": x2, "y2": y2})
 
 async def android_press_key(device_id: str, key: str) -> Dict[str, Any]:
     """Android 按键（通过 Node_33 ADB）"""
-    result = await call_node(NODE_33_ADB_URL, "/press_key", {
-        "device_id": device_id,
-        "key": key
-    })
+    result = await call_node(NODE_33_ADB_URL, "/keyevent", {"device_id": device_id, "keycode": key})
     return result
 
 # ============================================================================
@@ -272,7 +271,7 @@ async def health():
     node_33_status = "unknown"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_45_DESKTOP_URL}/health")
             if response.status_code == 200:
                 node_45_status = "healthy"
@@ -281,7 +280,7 @@ async def health():
         node_45_status = "unhealthy"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_33_ADB_URL}/health")
             if response.status_code == 200:
                 node_33_status = "healthy"

@@ -54,8 +54,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-SPEECH_PROVIDER = os.getenv("SPEECH_PROVIDER", "openai").lower()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+#: 没指定就看有没有 OpenAI Key:有就用它,没有就用本机的听写和朗读(不要 Key)
+SPEECH_PROVIDER = os.getenv("SPEECH_PROVIDER", "").lower() or ("openai" if OPENAI_API_KEY else "local")
 AZURE_SPEECH_KEY = os.getenv("AZURE_SPEECH_KEY", "")
 AZURE_SPEECH_REGION = os.getenv("AZURE_SPEECH_REGION", "eastus")
 GOOGLE_APPLICATION_CREDENTIALS = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")
@@ -160,6 +161,8 @@ class SpeechService:
         return True, None
 
     def _check_provider(self):
+        if SPEECH_PROVIDER == "local":
+            return True, None
         if SPEECH_PROVIDER == "openai":
             return self._check_openai_key()
         elif SPEECH_PROVIDER == "azure":
@@ -191,13 +194,27 @@ class SpeechService:
         except Exception as e:
             return {"success": False, "error": f"Failed to load audio: {e}"}
 
-        if SPEECH_PROVIDER == "openai":
+        if SPEECH_PROVIDER == "local":
+            return await self._transcribe_local(audio_bytes, req)
+        elif SPEECH_PROVIDER == "openai":
             return await self._transcribe_openai(audio_bytes, req)
         elif SPEECH_PROVIDER == "azure":
             return await self._transcribe_azure(audio_bytes, req)
         elif SPEECH_PROVIDER == "google":
             return await self._transcribe_google(audio_bytes, req)
         return {"success": False, "error": f"Unsupported provider: {SPEECH_PROVIDER}"}
+
+    async def _transcribe_local(self, audio_bytes: bytes, req: TranscribeRequest) -> Dict[str, Any]:
+        from core.modality_bridge import transcribe_b64
+
+        audio, language = base64.b64encode(audio_bytes).decode(), (req.language or "zh").split("-")[0]
+        text = await asyncio.to_thread(transcribe_b64, audio, mime="audio/wav", language=language)
+        if text is None:
+            return {
+                "success": False,
+                "error": "没听出话来:要么这段里没人说话,要么本机的听写模型还没装好(面板「语音」里能看到)",
+            }
+        return {"success": True, "text": text, "language": language, "provider": "local"}
 
     async def _transcribe_openai(self, audio_bytes: bytes, req: TranscribeRequest) -> Dict[str, Any]:
         model = req.model or "whisper-1"
@@ -291,13 +308,33 @@ class SpeechService:
         if not ok:
             return {"success": False, "error": err}
 
-        if SPEECH_PROVIDER == "openai":
+        if SPEECH_PROVIDER == "local":
+            return await self._synthesize_local(req)
+        elif SPEECH_PROVIDER == "openai":
             return await self._synthesize_openai(req)
         elif SPEECH_PROVIDER == "azure":
             return await self._synthesize_azure(req)
         elif SPEECH_PROVIDER == "google":
             return await self._synthesize_google(req)
         return {"success": False, "error": f"Unsupported provider: {SPEECH_PROVIDER}"}
+
+    async def _synthesize_local(self, req: SynthesizeRequest) -> Dict[str, Any]:
+        from core.speech_output import synthesize_to_file
+
+        path = await synthesize_to_file(req.text, voice=req.voice)
+        if not path:
+            return {"success": False, "error": "本机的朗读引擎用不了(没装好,或在线音色连不上)"}
+        with open(path, "rb") as f:
+            audio = f.read()
+        os.unlink(path)
+        return {
+            "success": True,
+            "audio_base64": base64.b64encode(audio).decode(),
+            "format": os.path.splitext(path)[1].lstrip(".") or "wav",
+            "voice": req.voice,
+            "provider": "local",
+            "size_bytes": len(audio),
+        }
 
     async def _synthesize_openai(self, req: SynthesizeRequest) -> Dict[str, Any]:
         voice = req.voice or "alloy"

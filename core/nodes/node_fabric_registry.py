@@ -479,6 +479,11 @@ class NodeFabricRegistry:
         with self._rw_lock:
             return self._nodes.get(node_id)
 
+    def is_unconfirmed(self, node_id: str) -> bool:
+        """这条登记是从上次运行恢复的,这次启动后还没报过活。"""
+        with self._rw_lock:
+            return node_id in self._revalidation_pending
+
     def list_nodes(self) -> List[NodeInfo]:
         """返回所有已注册节点的列表副本。"""
         with self._rw_lock:

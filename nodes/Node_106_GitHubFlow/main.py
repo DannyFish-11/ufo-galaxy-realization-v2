@@ -13,6 +13,7 @@ GitHub 工作流自动化系统
 日期：2026-01-22
 """
 
+import subprocess
 import logging
 import os
 import json
@@ -24,7 +25,8 @@ from dataclasses import dataclass, asdict
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import subprocess
+
+from core.node_peer import peer_client
 from core.oauth_connectors import token_for
 from core.provider_registry import default_model
 from nodes.common.cors_config import get_cors_origins
@@ -375,7 +377,7 @@ PR 说明：{body}
     async def index_repo_to_kb(self, repo_url: str) -> Dict:
         """将 GitHub 仓库索引到知识库"""
         try:
-            async with httpx.AsyncClient(timeout=300.0) as client:
+            async with peer_client(timeout=300.0) as client:
                 response = await client.post(
                     f"{self.kb_url}/add",
                     json={

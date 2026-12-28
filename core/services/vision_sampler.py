@@ -27,7 +27,6 @@ Environment variables:
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import os
 import time
@@ -79,33 +78,16 @@ def _node_95_url() -> str:
 # ---------------------------------------------------------------------------
 
 
-async def _fetch_frame(
-    session: Any,  # aiohttp.ClientSession
-    device_id: str,
-    node_url: str,
-) -> Optional[bytes]:
-    """Fetch a single JPEG frame from Node_95.
-
-    Returns raw JPEG bytes on success, or ``None`` if the request fails.
-    """
-    url = f"{node_url}/frame/{device_id}"
+async def _fetch_frame(client: Any, device_id: str, node_url: str) -> Optional[str]:
+    """向 Node_95 要这台设备此刻的画面(base64 的 JPEG);没有就返回 ``None``。"""
     try:
-        async with session.get(url, timeout=5) as resp:
-            if resp.status == 200:
-                return await resp.read()
-            logger.warning(
-                "VisionSampler: frame fetch returned HTTP %d for device=%s",
-                resp.status,
-                device_id,
-            )
-            return None
-    except Exception as exc:
-        logger.warning(
-            "VisionSampler: failed to fetch frame from %s — %s",
-            url,
-            exc,
-        )
-        return None
+        resp = await client.post(f"{node_url}/get_latest_frame", json={"device_id": device_id, "format": "jpeg"})
+        if resp.status_code == 200:
+            return resp.json().get("frame_data") or None
+        logger.warning("VisionSampler: 没拿到 %s 的画面(HTTP %d):%s", device_id, resp.status_code, resp.text[:200])
+    except Exception as exc:  # noqa: BLE001 — 这一帧没拿到,下一帧再试
+        logger.warning("VisionSampler: 没拿到 %s 的画面:%s", device_id, exc)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -200,80 +182,17 @@ async def run_sampling_session(
         }
 
     # ── Collect frames ───────────────────────────────────────────────────────
-    try:
-        import aiohttp  # type: ignore
+    from core.node_peer import peer_client
 
-        t_end = time.monotonic() + duration
-        from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-        # 会话级带上身份:Node_95 的 HTTP 面现在也有鉴权。按**目标地址**取 header,
-        # 外部地址会得到空字典,所以不会把内部令牌发给第三方。
-        async with aiohttp.ClientSession(headers=internal_headers_for(node_url)) as session:
-            while time.monotonic() < t_end:
-                frame_start = time.monotonic()
-                raw = await _fetch_frame(session, device_id, node_url)
-                if raw:
-                    b64 = base64.b64encode(raw).decode("utf-8")
-                    images.append(
-                        MultiModalImage(
-                            mime="image/jpeg",
-                            data=b64,
-                            source="node_95_webrtc",
-                        )
-                    )
-                    frames_sampled += 1
-                    logger.debug(
-                        "VisionSampler: captured frame %d (device=%s)",
-                        frames_sampled,
-                        device_id,
-                    )
-                elapsed = time.monotonic() - frame_start
-                sleep_for = max(0.0, interval - elapsed)
-                if sleep_for > 0:
-                    await asyncio.sleep(sleep_for)
-
-    except ImportError:
-        logger.warning("VisionSampler: aiohttp not available — attempting fallback with urllib")
-        # ── urllib fallback for environments without aiohttp ─────────────────
-        import urllib.request
-
-        t_end = time.monotonic() + duration
-        loop = asyncio.get_running_loop()
+    t_end = time.monotonic() + duration
+    async with peer_client(timeout=5.0) as client:
         while time.monotonic() < t_end:
             frame_start = time.monotonic()
-            url = f"{node_url}/frame/{device_id}"
-            try:
-                raw = await loop.run_in_executor(
-                    None,
-                    lambda u=url: urllib.request.urlopen(
-                        u, timeout=5
-                    ).read(),  # noqa: S310 – URL validated by _node_95_url()
-                )
-                b64 = base64.b64encode(raw).decode("utf-8")
-                images.append(
-                    MultiModalImage(
-                        mime="image/jpeg",
-                        data=b64,
-                        source="node_95_webrtc",
-                    )
-                )
+            b64 = await _fetch_frame(client, device_id, node_url)
+            if b64:
+                images.append(MultiModalImage(mime="image/jpeg", data=b64, source="node_95_webrtc"))
                 frames_sampled += 1
-            except Exception as exc:
-                logger.warning("VisionSampler: urllib frame fetch failed — %s", exc)
-            elapsed = time.monotonic() - frame_start
-            sleep_for = max(0.0, interval - elapsed)
-            if sleep_for > 0:
-                await asyncio.sleep(sleep_for)
-
-    except Exception as exc:
-        logger.error("VisionSampler: frame collection error — %s", exc)
-        return {
-            "success": False,
-            "frames_sampled": frames_sampled,
-            "openclawd_response": None,
-            "command_result": None,
-            "error": str(exc),
-        }
+            await asyncio.sleep(max(0.0, interval - (time.monotonic() - frame_start)))
 
     if frames_sampled == 0:
         logger.warning(

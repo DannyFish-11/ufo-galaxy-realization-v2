@@ -14,27 +14,25 @@ Node 90: MultimodalVision - 多模态视觉理解
 作者：Manus AI
 """
 
-import subprocess  # 模块级：避免条件局部 import 导致 unbound
+import logging  # auto: ensure module logger is defined
 
 import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
 
-import os
-import sys
 import base64
-import io
-import asyncio
-import httpx
+import json
+import os
 from datetime import datetime
-from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from PIL import Image
-from core.provider_registry import default_model
-from nodes.common.cors_config import get_cors_origins
 
+from core.node_peer import peer_client
+from nodes.common.cors_config import get_cors_origins
+from nodes.common.main_model import ask, code_block, configured
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node 90 - MultimodalVision", version="1.0.0")
@@ -58,33 +56,6 @@ install_node_auth(app, "Node_90_MultimodalVision")
 NODE_15_OCR_URL = os.getenv("NODE_15_OCR_URL", "http://localhost:8015")
 NODE_45_DESKTOP_URL = os.getenv("NODE_45_DESKTOP_URL", "http://localhost:8045")
 NODE_95_WEBRTC_URL = os.getenv("NODE_95_WEBRTC_URL", "http://localhost:8095")
-
-# 多模态 LLM
-llm_client = None
-try:
-    from google import genai
-    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    if GEMINI_API_KEY:
-        llm_client = genai.Client(api_key=GEMINI_API_KEY)
-except ImportError:
-    pass
-
-# Qwen3-VL via OpenRouter
-try:
-    from openai import OpenAI
-    OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-    if OPENROUTER_API_KEY:
-        qwen_client = OpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=OPENROUTER_API_KEY
-        )
-        QWEN_VL_AVAILABLE = True
-    else:
-        qwen_client = None
-        QWEN_VL_AVAILABLE = False
-except ImportError:
-    qwen_client = None
-    QWEN_VL_AVAILABLE = False
 
 # ============================================================================
 # 数据模型
@@ -115,7 +86,6 @@ class AnalyzeScreenRequest(BaseModel):
     query: str
     image_path: Optional[str] = None
     image_base64: Optional[str] = None
-    provider: str = "auto"  # auto, gemini, qwen
     platform: str = "windows"  # windows, android
     device_id: Optional[str] = None  # 设备 ID（Android 必须）
 
@@ -136,23 +106,24 @@ class FindTemplateRequest(BaseModel):
 # 辅助函数
 # ============================================================================
 
-def load_image(image_path: Optional[str] = None, image_base64: Optional[str] = None) -> Image.Image:
-    """加载图片"""
-    if image_path:
-        if not os.path.exists(image_path):
-            raise HTTPException(status_code=404, detail="Image not found")
-        return Image.open(image_path)
-    elif image_base64:
-        image_data = base64.b64decode(image_base64)
-        return Image.open(io.BytesIO(image_data))
-    else:
-        raise HTTPException(status_code=400, detail="Provide image_path or image_base64")
 
-async def call_node(url: str, endpoint: str, data: dict) -> dict:
-    """调用其他节点"""
+def image_base64(image_path: Optional[str], given: Optional[str]) -> str:
+    """给的是图片文件就读出来,给的是 base64 就原样用"""
+    if given:
+        return given
+    if not image_path:
+        raise HTTPException(status_code=400, detail="Provide image_path or image_base64")
+    if not os.path.exists(image_path):
+        raise HTTPException(status_code=404, detail="Image not found")
+    with open(image_path, "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
+
+async def call_node(url: str, endpoint: str, data: Optional[dict] = None) -> dict:
+    """调用其他节点(不带 data 就是 GET)"""
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(f"{url}{endpoint}", json=data)
+        async with peer_client(timeout=60.0) as client:
+            response = await client.request("GET" if data is None else "POST", f"{url}{endpoint}", json=data)
             response.raise_for_status()
             return response.json()
     except Exception as e:
@@ -167,7 +138,7 @@ async def capture_screen(request: CaptureScreenRequest) -> Dict[str, Any]:
     """截取屏幕"""
     if request.platform == "windows":
         # 调用 Node_45_DesktopAuto
-        result = await call_node(NODE_45_DESKTOP_URL, "/screenshot", {})
+        result = await call_node(NODE_45_DESKTOP_URL, "/screenshot")
         return result
     elif request.platform == "android":
         # 调用 Node_95 获取 Android 画面
@@ -209,13 +180,15 @@ async def capture_screen(request: CaptureScreenRequest) -> Dict[str, Any]:
 async def ocr_recognize(request: OCRRequest) -> Dict[str, Any]:
     """OCR 识别"""
     # 调用 Node_15_OCR
-    result = await call_node(NODE_15_OCR_URL, "/recognize", {
-        "image_path": request.image_path,
-        "image_base64": request.image_base64,
-        "language": request.language,
-        "engine": request.engine
-    })
-    return result
+    return await call_node(
+        NODE_15_OCR_URL,
+        "/ocr",
+        {
+            "image_base64": image_base64(request.image_path, request.image_base64),
+            "language": request.language,
+            "engine": request.engine,
+        },
+    )
 
 # ============================================================================
 # 查找元素
@@ -247,13 +220,15 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
     # 选择方法
     if request.method == "ocr" or (request.method == "auto" and len(request.description) < 20):
         # 使用 OCR 查找文本
-        ocr_result = await ocr_recognize(OCRRequest(
-            image_path=request.image_path,
-            image_base64=request.image_base64,
-            language="eng+chi_sim",
-            engine="auto"
-        ))
-        
+        ocr_result = await ocr_recognize(
+            OCRRequest(
+                image_path=request.image_path,
+                image_base64=request.image_base64,
+                language="eng+chi_sim",
+                engine="tesseract",  # 要的是字在哪,只有它给位置
+            )
+        )
+
         if ocr_result.get("success"):
             # 查找匹配的文本
             for word in ocr_result.get("words", []):
@@ -271,22 +246,15 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
                         },
                         "confidence": word["confidence"]
                     }
-            
-            return {
-                "success": True,
-                "found": False,
-                "method": "ocr",
-                "reason": "Text not found in OCR results"
-            }
-    
+
+            if request.method == "ocr":
+                return {"success": True, "found": False, "method": "ocr", "reason": "Text not found in OCR results"}
+        elif request.method == "ocr":
+            return ocr_result
+
     if request.method == "llm" or request.method == "auto":
-        # 使用 LLM 查找元素
-        if not llm_client:
-            return {"success": False, "error": "LLM not available"}
-        
-        # 加载图片
-        image = load_image(request.image_path, request.image_base64)
-        
+        image = image_base64(request.image_path, request.image_base64)
+
         # 构建查询
         query = f"""请分析这个屏幕截图，找到"{request.description}"的位置。
 
@@ -310,29 +278,10 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
   "reason": "未找到的原因"
 }}
 """
-        
+
+        answer = await ask(query, images=[image])
         try:
-            # 使用 Gemini 分析
-            response = llm_client.models.generate_content(
-                model=default_model("google"),
-                contents=[query, image]
-            )
-            
-            # 解析 JSON
-            import json
-            response_text = response.text.strip()
-            
-            # 清理响应
-            if response_text.startswith("```json"):
-                response_text = response_text[7:]
-            if response_text.startswith("```"):
-                response_text = response_text[3:]
-            if response_text.endswith("```"):
-                response_text = response_text[:-3]
-            response_text = response_text.strip()
-            
-            result = json.loads(response_text)
-            
+            result = json.loads(code_block(answer))
             if result.get("found") and result.get("confidence", 0) >= request.confidence:
                 return {
                     "success": True,
@@ -347,10 +296,10 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
                     "method": "llm",
                     "reason": result.get("reason", "Confidence too low")
                 }
-        
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-    
+
+        except (ValueError, AttributeError):
+            return {"success": False, "error": f"模型没按格式回答:{answer[:200]}"}
+
     return {"success": False, "error": "No suitable method found"}
 
 # ============================================================================
@@ -359,18 +308,7 @@ async def find_element(request: FindElementRequest) -> Dict[str, Any]:
 
 @app.post("/analyze_screen")
 async def analyze_screen(request: AnalyzeScreenRequest) -> Dict[str, Any]:
-    """分析屏幕（支持 Gemini 和 Qwen3-VL）"""
-    # 选择 provider
-    provider = request.provider
-    if provider == "auto":
-        # 优先使用 Qwen3-VL，其次 Gemini
-        if QWEN_VL_AVAILABLE:
-            provider = "qwen"
-        elif llm_client:
-            provider = "gemini"
-        else:
-            return {"success": False, "error": "No VLM provider available"}
-    
+    """分析屏幕（问你配的主模型，要能看图）"""
     # 加载图片
     if not request.image_path and not request.image_base64:
         # 截取屏幕
@@ -389,92 +327,9 @@ async def analyze_screen(request: AnalyzeScreenRequest) -> Dict[str, Any]:
         
         # 根据返回的字段名获取图片
         request.image_base64 = screenshot_result.get("image_base64") or screenshot_result.get("image")
-    
-    try:
-        if provider == "qwen":
-            # 使用 Qwen3-VL via OpenRouter
-            if not QWEN_VL_AVAILABLE:
-                return {"success": False, "error": "Qwen3-VL not available"}
-            
-            # 上传图片并获取 URL
-            if request.image_path:
-                # 使用manus-upload-file 上传（subprocess 已在模块级导入）
-                # 阻塞子进程（timeout=60），放到线程池避免冻结事件循环
-                result = await asyncio.to_thread(
-                    subprocess.run,
-                    ["manus-upload-file", request.image_path],
-                    capture_output=True,
-                    text=True, encoding="utf-8", errors="replace",
-                    timeout=60
-                )
-                image_url = result.stdout.strip()
-            else:
-                # 将 base64 保存为临时文件再上传
-                import tempfile
-                image_data = base64.b64decode(request.image_base64)
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
-                    tmp.write(image_data)
-                    tmp_path = tmp.name
 
-                result = await asyncio.to_thread(
-                    subprocess.run,
-                    ["manus-upload-file", tmp_path],
-                    capture_output=True,
-                    text=True, encoding="utf-8", errors="replace",
-                    timeout=60
-                )
-                image_url = result.stdout.strip()
-                os.unlink(tmp_path)
-
-            # 调用 Qwen3-VL（同步 SDK 的 HTTP 调用是阻塞的，放到线程池）
-            response = await asyncio.to_thread(
-                lambda: qwen_client.chat.completions.create(
-                    model="qwen/qwen3-vl-32b-instruct",
-                    messages=[{
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": request.query},
-                            {"type": "image_url", "image_url": {"url": image_url}}
-                        ]
-                    }],
-                    temperature=0.2,
-                    max_tokens=2048
-                )
-            )
-            
-            return {
-                "success": True,
-                "query": request.query,
-                "analysis": response.choices[0].message.content,
-                "provider": "qwen"
-            }
-        
-        elif provider == "gemini":
-            # 使用 Gemini
-            if not llm_client:
-                return {"success": False, "error": "Gemini not available"}
-            
-            image = load_image(request.image_path, request.image_base64)
-            # Gemini SDK 的 generate_content 是同步阻塞 HTTP 调用，放到线程池
-            response = await asyncio.to_thread(
-                lambda: llm_client.models.generate_content(
-                    model=default_model("google"),
-                    contents=[request.query, image]
-                )
-            )
-            
-            return {
-                "success": True,
-                "query": request.query,
-                "analysis": response.text,
-                "provider": "gemini"
-            }
-        
-        else:
-            return {"success": False, "error": f"Unknown provider: {provider}"}
-    
-    except Exception as e:
-        return {"success": False, "error": str(e), "provider": provider}
+    analysis = await ask(request.query, images=[image_base64(request.image_path, request.image_base64)])
+    return {"success": True, "query": request.query, "analysis": analysis}
 
 # ============================================================================
 # 查找文本
@@ -524,10 +379,9 @@ async def find_text(request: FindTextRequest) -> Dict[str, Any]:
 async def find_template(request: FindTemplateRequest) -> Dict[str, Any]:
     """查找模板（使用模板匹配）"""
     # 调用 Node_45_DesktopAuto
-    result = await call_node(NODE_45_DESKTOP_URL, "/locate_advanced", {
-        "image_path": request.template_path,
-        "confidence": request.confidence
-    })
+    result = await call_node(
+        NODE_45_DESKTOP_URL, "/locate", {"image_path": request.template_path, "confidence": request.confidence}
+    )
     return result
 
 # ============================================================================
@@ -542,7 +396,7 @@ async def health():
     node_45_status = "unknown"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_15_OCR_URL}/health")
             if response.status_code == 200:
                 node_15_status = "healthy"
@@ -551,7 +405,7 @@ async def health():
         node_15_status = "unhealthy"
     
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with peer_client(timeout=5.0) as client:
             response = await client.get(f"{NODE_45_DESKTOP_URL}/health")
             if response.status_code == 200:
                 node_45_status = "healthy"
@@ -564,12 +418,8 @@ async def health():
         "node_id": "90",
         "name": "MultimodalVision",
         "version": "1.0.0",
-        "dependencies": {
-            "node_15_ocr": node_15_status,
-            "node_45_desktop": node_45_status,
-            "llm": llm_client is not None
-        },
-        "timestamp": datetime.now().isoformat()
+        "dependencies": {"node_15_ocr": node_15_status, "node_45_desktop": node_45_status, "llm": configured()},
+        "timestamp": datetime.now().isoformat(),
     }
 
 # ============================================================================

@@ -148,7 +148,9 @@ def test_ingest_runtime_wires_shared_pipeline() -> None:
     calls = [
         n
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "acquire_shared_audio_pipeline"
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id in ("acquire_shared_audio_pipeline", "get_shared_audio_pipeline")
     ]
     assert calls, "bus 侧仍在直接构造 AudioIngestPipeline —— 回到两路物理流"
 

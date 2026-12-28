@@ -90,7 +90,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Union
 
-from core.engineering_verification import evidence_for, verify
+from core.engineering_verification import evidence_for, not_written_yet, verify
 from core.execution_evidence_model import EvidenceTrustLevel, classify_execution_evidence
 
 logger = logging.getLogger("Galaxy.SelfImprovement")
@@ -638,7 +638,16 @@ class SelfHealingLoop:
                         "validate requires APPLY stage"
                     ),
                 }
-            target_files = list(proposal.target_files)
+            target_files, patch = list(proposal.target_files), proposal.patch_content
+
+        # 补丁还没落到文件里时,测试过了也只说明原来的代码能过
+        if not_written_yet(patch):
+            return {
+                "success": False,
+                "proposal_id": proposal_id,
+                "stage": EngineeringStage.APPLY.value,
+                "error": "补丁还没写进文件,现在验证的是原来的代码;先把改动写进文件,再用 engineer__validate 验证。",
+            }
 
         # 验证在锁外跑：它可能要几分钟，不能让别的提案跟着排队。
         # 普通命令跑一条（并判它跑的测试是否依赖 target_files）；ladder:Lx 按 target_files 跑一组。

@@ -60,6 +60,7 @@ Constraints
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import hashlib
 import json
@@ -1349,6 +1350,14 @@ def _fetch_repo_metadata_api(owner: str, repo: str) -> Dict[str, Any]:
 # ── Knowledge Resource: GitHubRepoIngester ────────────────────────────────────
 
 
+def _read_or_not(owner: str, repo: str, read: bool) -> Dict[str, Any]:
+    if read:
+        return {"success": True}
+    # 三种情况从接口的回应分不清,一并说
+    why = "仓库不存在、是私有的(要配 GITHUB_TOKEN),或这会儿连不上 GitHub"
+    return {"success": False, "error": f"{owner}/{repo} 什么都没读到:{why}"}
+
+
 class GitHubRepoIngester:
     """GitHub repository knowledge and engineering context resource.
 
@@ -1416,6 +1425,10 @@ class GitHubRepoIngester:
             ``{"success": bool, "owner": str, "repo": str, "ref": str,
                "ingested_count": int, "entry_ids": [...], "source": str}``
         """
+        # 逐个文件联网取,放到线程里,不占后端的事件循环
+        return await asyncio.to_thread(self._ingest_repo, url, ref, include_code)
+
+    def _ingest_repo(self, url: str, ref: Optional[str], include_code: bool) -> Dict[str, Any]:
         # 1. Validate URL
         validation = validate_repo_url(url)
         if not validation["valid"]:
@@ -1514,7 +1527,7 @@ class GitHubRepoIngester:
             len(ingested_files),
         )
         return {
-            "success": True,
+            **_read_or_not(owner, repo, bool(ingested_files)),
             "owner": owner,
             "repo": repo,
             "ref": effective_ref,
@@ -1614,7 +1627,7 @@ class GitHubRepoIngester:
             len(readme_content),
         )
         return {
-            "success": True,
+            **_read_or_not(owner, repo, bool(meta or readme_content or manifests)),
             "owner": owner,
             "repo": repo,
             "ref": effective_ref,

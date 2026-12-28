@@ -255,9 +255,10 @@ class KnowledgeGraphDB:
         try:
             conn = sqlite3.connect(self.db_path)
             cursor = conn.cursor()
-            
-            cursor.execute("""
-                INSERT INTO relations 
+
+            cursor.execute(
+                """
+                INSERT OR REPLACE INTO relations 
                 (id, from_entity, to_entity, relation_type, properties, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
             """, (

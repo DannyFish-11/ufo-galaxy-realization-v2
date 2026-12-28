@@ -911,7 +911,8 @@ if __name__ == "__main__":
 # =============================================================================
 
 try:
-    from academic_extension import academic_manager, PaperNote, CitationNetwork
+    from nodes.Node_80_MemorySystem.academic_extension import CitationNetwork, PaperNote, academic_manager
+
     HAS_ACADEMIC = True
 
     # 学术功能路由：仅在 academic_extension 成功导入时注册，

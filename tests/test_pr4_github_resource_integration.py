@@ -259,14 +259,14 @@ class TestIngestRepoUrlValidation:
         assert result["success"] is False
 
     def test_valid_url_passes_validation(self):
-        """Valid URL passes validation even if API calls fail (network mocked)."""
+        """Valid URL passes validation; reading nothing is still a failure, and says so."""
         ingester = _make_ingester()
         with (
             patch("core.github_installer._fetch_repo_metadata_api", return_value={}),
             patch("core.github_installer._fetch_file_content_api", return_value=None),
         ):
             result = _run(ingester.ingest_repo("https://github.com/owner/repo"))
-        assert result["success"] is True
+        assert result["success"] is False and "什么都没读到" in result["error"]
         assert result["owner"] == "owner"
         assert result["repo"] == "repo"
 
@@ -404,7 +404,7 @@ class TestIngestRepoKnowledgeCore:
         ):
             result = _run(ingester.ingest_repo("https://github.com/owner/empty-repo"))
 
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["ingested_count"] == 0
         assert result["ingested_files"] == []
         # No ingest calls when no files were fetched
@@ -636,7 +636,7 @@ class TestGetRepoContext:
     def test_context_keys_present(self):
         ingester = _make_ingester()
         with (
-            patch("core.github_installer._fetch_repo_metadata_api", return_value={}),
+            patch("core.github_installer._fetch_repo_metadata_api", return_value={"description": "d"}),
             patch("core.github_installer._fetch_file_content_api", return_value=None),
         ):
             result = ingester.get_repo_context("https://github.com/owner/repo")

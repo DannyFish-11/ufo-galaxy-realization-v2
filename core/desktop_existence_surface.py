@@ -682,14 +682,15 @@ class DesktopExistenceSurfaceBuilder:
     def _read_continuum_posture(self) -> ContinuumPostureSnapshot:
         """Read tri_state_phase / runtime_domain via build_runtime_projection."""
         try:
+            from core.panel_presence import live_continuum_state
             from core.projection import build_runtime_projection
 
-            proj = build_runtime_projection()
+            proj = build_runtime_projection(continuum_state=live_continuum_state(), timestamp=time.time())
             return ContinuumPostureSnapshot(
-                tri_state_phase=proj.get("tri_state_phase", ""),
-                runtime_domain=proj.get("runtime_domain"),
-                presence_intensity=float(proj.get("presence_intensity", 0.0)),
-                coherence=float(proj.get("coherence", 0.0)),
+                tri_state_phase=str(getattr(proj.tri_state_phase, "value", proj.tri_state_phase) or ""),
+                runtime_domain=getattr(proj.runtime_domain, "value", proj.runtime_domain),
+                presence_intensity=float(proj.presence_intensity or 0.0),
+                coherence=float(proj.coherence or 0.0),
             )
         except Exception as exc:
             logger.debug(

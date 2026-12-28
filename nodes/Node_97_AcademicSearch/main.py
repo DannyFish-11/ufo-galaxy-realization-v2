@@ -31,6 +31,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # FastAPI 应用
+from core.node_peer import peer_client
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Academic Search Node", version="1.1.0")
@@ -189,13 +190,12 @@ async def search_pubmed(query: str, max_results: int = 10) -> List[Dict]:
         raise _unavailable("PubMed", e) from e
 
 # 保存到 Memos
-async def save_to_memos(paper: Dict) -> bool:
-    """将论文笔记保存到 Memos"""
+async def save_to_memos(paper: Dict) -> None:
+    """将论文笔记保存到 Memos;没存成就抛出原因"""
+    if not MEMOS_TOKEN:
+        raise HTTPException(status_code=503, detail="没配 MEMOS_TOKEN,笔记没处存(存进自己的知识库用 Node_105 的 /add)")
     try:
-        if not MEMOS_TOKEN:
-            logger.warning("未配置 MEMOS_TOKEN，跳过保存")
-            return False
-        
+
         # 构建 Markdown 内容
         content = f"""# 📄 {paper['title']}
 
@@ -236,11 +236,9 @@ async def save_to_memos(paper: Dict) -> bool:
             response.raise_for_status()
         
         logger.info(f"论文已保存到 Memos: {paper['title'][:50]}...")
-        return True
-    
+
     except Exception as e:
-        logger.error(f"保存到 Memos 失败: {e}")
-        return False
+        raise HTTPException(status_code=502, detail=f"没存进 Memos({MEMOS_URL}):{e}") from e
 
 
 # IEEE Xplore 搜索
@@ -393,14 +391,8 @@ async def analyze_papers_with_agentcpm(papers: List[Dict], analysis_topic: str) 
             "save_to_memos": False
         }
 
-        from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{NODE_104_URL}/deep_research",
-                json=payload,
-                headers=internal_headers_for(NODE_104_URL),
-            )
+        async with peer_client(timeout=30.0) as client:
+            response = await client.post(f"{NODE_104_URL}/deep_research", json=payload)
             response.raise_for_status()
 
         result = response.json()
@@ -456,9 +448,12 @@ async def search_papers(request: SearchRequest):
             raise HTTPException(status_code=502, detail="；".join(failed.values()))
 
         # 保存到 Memos
-        if request.save_to_memos:
-            for paper in all_papers:
-                await save_to_memos(paper)
+        if request.save_to_memos and MEMOS_TOKEN:  # 没接 Memos 就不存;存不进也不影响搜到的
+            try:
+                for paper in all_papers:
+                    await save_to_memos(paper)
+            except HTTPException as exc:
+                failed["memos"] = str(exc.detail)
 
         # 摄取到统一知识库（Knowledge Core）
         ingested_count = 0
@@ -494,14 +489,12 @@ async def save_paper_note(note: PaperNote):
     """保存论文笔记到 Memos"""
     try:
         paper_dict = note.dict()
-        success = await save_to_memos(paper_dict)
-        
-        return {
-            "success": success,
-            "paper_id": note.paper_id,
-            "title": note.title
-        }
-    
+        await save_to_memos(paper_dict)
+
+        return {"success": True, "paper_id": note.paper_id, "title": note.title}
+
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"保存笔记失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -194,7 +194,7 @@ def test_a_folder_goes_in_and_what_failed_is_named(kb, tmp_path):
 
 def test_a_missing_file_and_a_password_are_refused_in_plain_words(kb):
     assert "文件不存在" in _tool("add", source="/没有/这个.pdf")["error"]
-    refused = _tool("add", text="api_key = sk-abcdefghijklmnopqrstuvwxyz1234567890")
+    refused = _tool("add", text="api_key = sk-" + "abcdefghij" * 4)  # 拼出来的假钥匙
     assert not refused["success"] and "密钥" in refused["error"]
     assert not kb.documents()
 

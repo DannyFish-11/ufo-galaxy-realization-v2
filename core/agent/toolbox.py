@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 import logging
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from typing import Any, Awaitable, Callable, Dict, List, Tuple
 
 from core.cognitive.bm25_index import bm25_rank
@@ -31,12 +31,12 @@ _SESSIONS_MAX = 64
 #: 少用、默认不列的几类内置工具 → 在 ``tools__find`` 说明里怎么介绍它。
 _ABOUT = {
     "github": "GitHub 项目与插件(查、装、卸)",
-    "academic": "论文检索与阅读",
+    "academic": "论文检索与阅读,以前存过的论文(papers)",
     "engineer": "改这套系统自己的代码",
     "resource": "系统资源登记与健康",
-    "tuning": "调系统参数(灵敏度、采样等)",
+    "tuning": "调系统参数(说话快慢、语速、音色、多久主动开口、灵敏度、采样等)",
     "knowledge": "知识库(把文件、文件夹、网页、文字存进去,看存了什么、删掉、取原文)",
-    "devices": "接入 / 移除设备、让手机、手表出门也能连这台电脑、找驱动",
+    "devices": "接入 / 移除设备、把发现的设备连上、让手机、手表出门也能连这台电脑、找驱动",
 }
 
 _unlocked: "OrderedDict[str, List[str]]" = OrderedDict()
@@ -97,6 +97,11 @@ class Toolbox:
             for n, score in bm25_rank(query, docs, top_k=len(docs)):
                 scores[n] = scores.get(n, 0.0) + score
         hits = sorted(scores, key=lambda n: -scores[n])[:FIND_TOP_K]
+        # 找对了门就把那一类剩下的一起给:一类最多几个,少跑一趟;光按字面排,「找驱动」会漏掉说明写英文的那个
+        doors = Counter(g for g in (n.split("__")[0] for n in hits) if g in _ABOUT)
+        if doors:
+            door = doors.most_common(1)[0][0]  # 找到最多的那一类;一样多时取排在前面的
+            hits += [n for n in self._all if n.split("__")[0] == door and n not in have and n not in hits]
         for name in hits:
             if name not in have:
                 self._unlocked.append(name)

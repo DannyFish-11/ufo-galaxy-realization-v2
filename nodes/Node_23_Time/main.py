@@ -96,8 +96,8 @@ class TimeManager:
             timezone2 = pytz.timezone(tz2)
 
             now = datetime.now(pytz.UTC)
-            offset1 = timezone1.utcoffset(now)
-            offset2 = timezone2.utcoffset(now)
+            offset1 = now.astimezone(timezone1).utcoffset()
+            offset2 = now.astimezone(timezone2).utcoffset()
 
             diff = offset2 - offset1
             diff_hours = diff.total_seconds() / 3600

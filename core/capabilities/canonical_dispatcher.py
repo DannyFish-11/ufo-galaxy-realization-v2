@@ -591,54 +591,13 @@ class CanonicalDispatcher:
         tool_name: str,
         arguments: Dict[str, Any],
     ) -> DispatchResult:
-        """Route a ``github__*`` invocation to the GitHub installer service."""
-        action = tool_name[len("github__") :]
-        try:
-            from core.github_installer import get_github_installer
+        """Route a ``github__*`` invocation to :mod:`core.github_tools`."""
+        from core.github_tools import run_github_tool
 
-            installer = get_github_installer()
-
-            if action == "install":
-                url = arguments.get("url", "")
-                if not url:
-                    return DispatchResult(
-                        success=False,
-                        error="github__install requires 'url' argument",
-                    )
-                raw = await installer.install(
-                    url=url,
-                    ref=arguments.get("ref"),
-                    addon_type=arguments.get("type"),
-                    dry_run=bool(arguments.get("dry_run", False)),
-                )
-                return DispatchResult(success=raw.get("success", False), result=raw)
-
-            elif action == "uninstall":
-                name = arguments.get("name", "")
-                if not name:
-                    return DispatchResult(
-                        success=False,
-                        error="github__uninstall requires 'name' argument",
-                    )
-                raw = await installer.uninstall(name)
-                return DispatchResult(success=raw.get("success", False), result=raw)
-
-            elif action == "list":
-                raw = await installer.list_addons(check_updates=bool(arguments.get("check_updates")))
-                return DispatchResult(success=True, result=raw)
-
-            elif action == "status":
-                raw = installer.get_status()
-                return DispatchResult(success=True, result=raw)
-
-            else:
-                return DispatchResult(
-                    success=False,
-                    error=(f"Unknown github action: '{action}'. " "Valid actions: install, uninstall, list, status."),
-                )
-        except Exception as exc:
-            logger.warning("CanonicalDispatcher: github__%s failed: %s", action, exc)
-            return DispatchResult(success=False, error=str(exc))
+        raw = await run_github_tool(tool_name[len("github__") :], arguments)
+        if raw.get("success"):
+            return DispatchResult(success=True, result=raw)
+        return DispatchResult(success=False, result=raw, error=raw.get("error") or "没做成")
 
     # ------------------------------------------------------------------
     # Device backend adapter (PR-3)

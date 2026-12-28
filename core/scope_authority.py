@@ -356,10 +356,10 @@ def current_scope() -> Optional[str]:
     那是**常态之一**,不是故障 —— 见模块头那处不对称。
     """
     try:
-        from core.desktop_presence_runtime import DesktopPresenceRuntime  # noqa: PLC0415
+        from core import desktop_presence_runtime as presence  # noqa: PLC0415
 
-        runtime = getattr(DesktopPresenceRuntime, "_instance", None)
-        state = getattr(runtime, "_continuum_state", None) if runtime is not None else None
+        runtime = presence._runtime_instance  # 只看已经在跑的,不为了问一句把它建出来
+        state = runtime.get_continuum_state() if runtime is not None else None
         return _scope_value(getattr(state, "runtime_domain", None) if state is not None else None)
     except Exception as exc:  # noqa: BLE001 — 问不到就是判不出来
         logger.debug("当前作用域问不到: %s", exc)

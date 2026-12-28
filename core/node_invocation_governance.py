@@ -495,6 +495,13 @@ def evaluate_invocation_governance(
         try:
             node_info = resolved_registry.get(node_id)
             registry_consulted = True
+            # 从上次运行恢复出来、这次还没人报过活的登记不算数:按没登记走(能在本进程里起)。
+            # 否则重启以后,上次登记过的节点反而一直被拒,从没登记过的倒能用
+            if (
+                node_info is not None
+                and getattr(resolved_registry, "is_unconfirmed", lambda _n: False)(node_id) is True
+            ):
+                node_info = None
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "governance gate: registry lookup failed for node_id=%s: %s",

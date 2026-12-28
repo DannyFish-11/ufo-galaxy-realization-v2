@@ -145,6 +145,12 @@ def kind(info: Dict[str, Any]) -> str:
 # ── 列动作 ────────────────────────────────────────────────────────────────────
 
 
+def _must_give(field: Any, info: Any) -> bool:
+    """这个参数是不是必填。新版 FastAPI 的字段对象上没有 ``required`` 了,只看它的话必填的全会列成可选。"""
+    ask = getattr(info, "is_required", None)
+    return bool(ask()) if callable(ask) else bool(getattr(field, "required", False))
+
+
 def _field_params(fields: Any, where: str) -> List[Dict[str, Any]]:
     from nodes.common.service_entry import type_text
 
@@ -157,7 +163,7 @@ def _field_params(fields: Any, where: str) -> List[Dict[str, Any]]:
                 "name": str(getattr(f, "alias", None) or getattr(f, "name", "")),
                 "in": where,
                 "type": type_text(tp),
-                "required": bool(getattr(f, "required", False)),
+                "required": _must_give(f, info),
             }
         )
     return out

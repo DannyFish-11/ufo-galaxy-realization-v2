@@ -128,6 +128,7 @@ class AutonomousLearningEngine:
                           outcome: Dict[str, Any], reward: float,
                           tags: List[str] = None) -> str:
         """记录经验"""
+        experience_type = ExperienceType(experience_type)  # 也收 "success" 这样的字
         experience = Experience(
             experience_id=str(uuid.uuid4()),
             experience_type=experience_type,
@@ -262,28 +263,23 @@ class AutonomousLearningEngine:
         overwrites in-place without creating duplicate entries.
         """
         try:
-            import aiohttp
+            from core.node_peer import node_url, peer_client
 
-            from core.internal_auth import internal_headers_for  # noqa: PLC0415
-
-            _url = "http://localhost:8105/api/knowledge"
-            async with aiohttp.ClientSession(headers=internal_headers_for(_url)) as session:
-                async with session.post(
-                    _url,
+            async with peer_client(timeout=5.0) as client:
+                resp = await client.post(
+                    f"{node_url('Node_105_UnifiedKnowledgeBase')}/add",
                     json={
-                        "title": f"Learned: {knowledge.category}",
-                        "content": knowledge.content,
+                        "source_type": "text",
                         "source": knowledge.source,
-                        "tags": [knowledge.category, "auto_learned"],
-                        "confidence": knowledge.confidence,
+                        "content": knowledge.content,
+                        "metadata": {"tags": [knowledge.category, "auto_learned"], "confidence": knowledge.confidence},
                     },
-                    timeout=aiohttp.ClientTimeout(total=5),
-                ) as resp:
-                    if resp.status == 200:
-                        logger.info(f"Pushed knowledge to Node_105 (HTTP): {knowledge.knowledge_id}")
+                )
+            resp.raise_for_status()
+            logger.info(f"Pushed knowledge to Node_105 (HTTP): {knowledge.knowledge_id}")
         except Exception as e:
-            logger.debug(f"Node_105 HTTP push skipped: {e}")
-    
+            logger.warning(f"学到的没能存进知识库: {e}")
+
     def _similarity(self, text1: str, text2: str) -> float:
         """简单的文本相似度计算"""
         words1 = set(text1.lower().split())

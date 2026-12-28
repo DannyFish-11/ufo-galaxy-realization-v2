@@ -115,6 +115,9 @@ class MultimodalIngressBus:
         self._cached_toolchain: Dict[str, Any] = {}
         # async callback for autonomous goal submission (set by shell)
         self._goal_submitter: Optional[Callable[[str], None]] = None
+        self._said: set = set()  # 正在发生、已经说过的事
+        self._screen_change = 0.0
+        self._cpu_was_busy = False
 
     # ------------------------------------------------------------------
     # Signal injection
@@ -153,6 +156,7 @@ class MultimodalIngressBus:
 
     def update_screen(self, state: ScreenState, quality: SignalQuality) -> None:
         """Ingest a new ScreenState snapshot（连续屏幕感知）。"""
+        self._screen_change = max(self._screen_change, state.change_score)
         self._screen = state
         self._screen_quality = quality
         self._screen_ts = time.monotonic()
@@ -297,6 +301,24 @@ class MultimodalIngressBus:
     # PR-ACTIVE-PERCEPTION: opportunity analysis (invoked by tick loop)
     # ------------------------------------------------------------------
 
+    def _first_time(self, what: str, happening: bool) -> bool:
+        """这件事刚发生才回 True;一直没过去就不再说第二遍。"""
+        if not happening:
+            self._said.discard(what)
+            return False
+        if what in self._said:
+            return False
+        self._said.add(what)
+        return True
+
+    @staticmethod
+    def _this_computer() -> tuple:
+        """(CPU, 内存) 占用,0~1;后台采样器最近一次的数,没采过就是 (None, None)。"""
+        from core.system_load_monitor import get_monitor
+
+        load = get_monitor().get_cached_load()
+        return (load.cpu.usage_percent / 100.0, load.memory.usage_percent / 100.0) if load else (None, None)
+
     def _analyze_opportunity(self, frame: PerceptionFrame) -> Optional[str]:
         """Inspect the current frame and decide whether an autonomous goal
         should be submitted.  Returns a natural-language goal string, or
@@ -313,26 +335,30 @@ class MultimodalIngressBus:
         """
         # Trigger 0 (opt-in): 屏幕显著变化 → 主动询问。即便 system 模态缺失也可触发。
         if os.getenv("GALAXY_PROACTIVE_SCREEN", "").strip().lower() in ("1", "true", "yes", "on"):
-            if frame.screen is not None and frame.screen.has_image and frame.screen.change_score >= 0.5:
+            # 看的是上次分析之后变得最厉害的那一下:只看此刻这一帧,变化早被后面的帧消化回 0 了
+            change, self._screen_change = self._screen_change, 0.0
+            seen = frame.screen if frame.screen is not None and frame.screen.has_image else None
+            if self._first_time("screen", seen is not None and max(change, seen.change_score) >= 0.25):
                 return "我注意到你屏幕上的内容变化挺大，需要我帮你处理当前界面上的事情吗？"
 
-        if frame.system is None:
-            return None
+        # 别的设备报了忙闲就看它的,没报就看这台电脑自己
+        cpu, mem = (
+            (frame.system.cpu_load, frame.system.memory_load) if frame.system is not None else self._this_computer()
+        )
 
-        # Trigger 1: high CPU for extended period → suggest diagnostics
-        cpu = frame.system.cpu_load
-        if cpu is not None and cpu > 0.85:
+        # Trigger 1: 连着两次(约一分钟)都高才算,开个软件那一下不算
+        busy = cpu is not None and cpu > 0.85
+        was_busy, self._cpu_was_busy = self._cpu_was_busy, busy
+        if self._first_time("cpu", busy and was_busy):
             return "系统CPU使用率很高，帮我诊断一下"
 
         # Trigger 2: memory pressure
-        mem = frame.system.memory_load
-        if mem is not None and mem > 0.90:
+        if self._first_time("memory", mem is not None and mem > 0.90):
             return "内存快用完了，帮我清理一下"
 
         # Trigger 3: time-based (simple wall-clock checks)
-        hour = time.localtime().tm_hour
-        minute = time.localtime().tm_min
-        if hour == 9 and 0 <= minute <= 5:
+        now = time.localtime()
+        if self._first_time("morning", now.tm_hour == 9 and now.tm_min <= 5):
             return "早上好，帮我看看今天的日程安排"
 
         # No trigger → remain silent

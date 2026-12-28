@@ -268,13 +268,13 @@ async def lifespan(app: FastAPI):
     # 这个 reaper 此前一直是死代码:实现完整,但唯一的集成方式写在
     # REAPER_INTEGRATION.md 里当范例,从来没人照着接过。
     try:
-        from stale_lock_reaper import StaleLockReaper
+        from nodes.Node_00_StateMachine.stale_lock_reaper import StaleLockReaper
 
         reaper = StaleLockReaper(store=store, scan_interval=60, max_lock_age=300)
         await reaper.start()
         logger.info("StaleLockReaper started (scan=60s, max_age=300s)")
     except Exception as _e:
-        logger.debug(f"StaleLockReaper not started (non-fatal): {_e}")
+        logger.warning(f"过期锁清理没启动,死锁不会自己释放: {_e}")
 
     yield
 

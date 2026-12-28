@@ -85,6 +85,7 @@ class RSSFeed(BaseModel):
     category: str
     enabled: bool = True
     last_updated: Optional[str] = None
+    last_error: Optional[str] = None  # 上一次没抓到的原因
 
 class NewsQuery(BaseModel):
     keywords: Optional[List[str]] = []
@@ -170,10 +171,12 @@ class NewsAggregatorService:
             
             # 更新订阅源状态
             feed.last_updated = datetime.now().isoformat()
-            
+            feed.last_error = None
+
             logger.info(f"Fetched {len(articles)} articles from {feed.url}")
         
         except Exception as e:
+            feed.last_error = str(e) or type(e).__name__
             logger.error(f"Failed to fetch RSS {feed.url}: {e}")
         
         return articles

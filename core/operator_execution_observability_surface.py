@@ -399,7 +399,7 @@ def _get_incomplete_result_count() -> int:
         from core.task_result_canonical_truth_chain import get_incomplete_result_ledger
 
         ledger = get_incomplete_result_ledger()
-        return len(ledger.snapshot())
+        return ledger.count()
     except Exception as exc:
         logger.debug(
             "operator_execution_observability: incomplete_result_ledger unavailable: %s",
@@ -475,7 +475,7 @@ def _check_takeover_tracking_integration() -> Dict[str, Any]:
         from core.takeover_tracking import get_takeover_tracking_runtime
 
         runtime = get_takeover_tracking_runtime()
-        records = runtime.snapshot()
+        records = runtime.snapshot().records
         return {
             "available": True,
             "recent_record_count": len(records[:10]),

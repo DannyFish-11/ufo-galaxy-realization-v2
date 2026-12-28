@@ -103,7 +103,8 @@ def _internal_calls_without_auth():
                 mark = re.compile("|".join([_URL_MARK.pattern, *map(re.escape, names)]))
                 if not mark.search(src):
                     continue
-                has_auth = "internal_headers_for" in src or "internal_auth_headers" in src
+                # peer_client(core/node_peer.py)自己按目标地址带身份
+                has_auth = any(x in src for x in ("internal_headers_for", "internal_auth_headers", "peer_client("))
                 for n in ast.walk(tree):
                     if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
                         continue

@@ -21,11 +21,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import sqlite3
 
-from fastapi import FastAPI, HTTPException, UploadFile, File
+import uvicorn
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-import uvicorn
-import httpx
+
+from core.atomic_json import atomic_write_json
+from core.node_peer import peer_client
+from core.port_config import get_node_port, get_service_port
 from nodes.common.cors_config import get_cors_origins
 
 # =============================================================================
@@ -327,8 +330,8 @@ class BackupService:
     def __init__(self, backup_dir: str):
         self.storage = BackupStorage(backup_dir)
         self.backup_dir = Path(backup_dir)
-        self.http_client = httpx.AsyncClient(timeout=30)
-        
+        self.http_client = peer_client(timeout=30)
+
         # Known nodes and how to collect/restore their data. "restore" is
         # only set for nodes that expose a genuine write-back endpoint -
         # everything else is backup-only and _restore_node_data() reports

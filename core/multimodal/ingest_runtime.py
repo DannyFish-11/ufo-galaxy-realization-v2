@@ -51,7 +51,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Callable  # auto: missing import
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 if TYPE_CHECKING:  # 仅类型检查:MultimodalIngressBus 实际用时在函数内懒导入
     from core.multimodal.ingress_bus import MultimodalIngressBus
@@ -85,6 +85,8 @@ continuous host perception is now the canonical default runtime path.
 _ingest_bus: Optional["MultimodalIngressBus"] = None  # type: ignore[name-defined]
 _ingest_task: Optional[asyncio.Task] = None  # background task running bus.run()
 _pipeline_tasks: list = []  # background tasks running pipeline.run()
+_waiting: list = []  # 接好了线、还等着事件循环的管线 (pipeline, 名字)
+_tick_ms: int = 200
 
 
 def get_ingest_bus():
@@ -101,6 +103,7 @@ def start_ingest_bus(
     runtime_session_id: Optional[str] = None,
     tick_ms: int = 200,
     goal_submitter: "Optional[Callable[[str], None]]" = None,
+    source_registry: "Optional[Any]" = None,
 ) -> bool:
     """Start the singleton MultimodalIngressBus if not already running.
 
@@ -111,12 +114,17 @@ def start_ingest_bus(
         runtime_session_id: Optional correlation ID for structured logs /
             EventBus observability.
         tick_ms: Tick interval for the ingress bus loop (default 200 ms).
+        source_registry: 登记麦克风/摄像头来源的那一份;外壳在自己的构造函数里调到这里,得把自己的
+            传进来 —— 不传就去取全局的外壳,那时它还没建完,会再建一个。
+
+    可以在事件循环起来之前调:先把线接好,循环起来后再调一次才真正转起来(启动时由
+    ``core/startup.py`` 调这第二次)。
 
     Returns:
-        ``True`` when the bus was (or is already) running after this call.
+        ``True`` when the bus exists after this call.
         ``False`` when startup was skipped due to a missing dependency or error.
     """
-    global _ingest_bus, _ingest_task  # noqa: PLW0603
+    global _ingest_bus, _tick_ms  # noqa: PLW0603
 
     # Check config flag —— import lazily to avoid circular imports at module load.
     # 默认 True：与 MULTIMODAL_INGEST_CANONICAL_DEFAULT_PATH 一致——连续宿主感知是
@@ -131,11 +139,8 @@ def start_ingest_bus(
         # 读不到配置时不再静默放弃：连续感知是规范默认，缺配置按默认开（仍会优雅降级）。
         logger.debug("unified_config unavailable (%s) — proceeding with canonical default ON", _cfg_err)
 
-    # Idempotent: a bus instance already exists. (Its run() task may not
-    # have started ticking yet — checking ``_running`` here would race and
-    # respawn a new bus/task set on every call.)
-    if _ingest_bus is not None:
-        logger.debug("MultimodalIngressBus already started — no-op")
+    if _ingest_bus is not None:  # 线已经接好:只差转起来(转着的话什么也不做)
+        _spin_up()
         return True
 
     # ── Construct bus ─────────────────────────────────────────────────────
@@ -150,13 +155,12 @@ def start_ingest_bus(
     # ── Wire audio pipeline (optional — skip if sounddevice missing) ──────
     audio_available = False
     try:
-        from core.multimodal.audio_ingest import acquire_shared_audio_pipeline
+        from core.multimodal.audio_ingest import get_shared_audio_pipeline
 
-        # 与语音循环共用同一路物理采集（见 audio_ingest 的共享说明）：
-        # 此前两边各建一个实例 → 同一个麦克风两路 InputStream。
-        audio_pipeline = acquire_shared_audio_pipeline()
+        # 与语音循环共用同一路物理采集。这里只旁听,不开麦也不占引用:麦克风开不开跟着「语音」走,
+        # 占着一份引用的话,人关了语音,麦克风还会一直开着。
+        audio_pipeline = get_shared_audio_pipeline()
         audio_pipeline.add_callback(bus.update_audio)
-        _schedule_pipeline(audio_pipeline, "audio")
         # 修复(误报"已启用"):构造 AudioIngestPipeline 成功只代表 Python 对象建好了,
         # 不代表 sounddevice 已装、能真正采集音频。如实取 audio_pipeline.is_available
         # (sounddevice 是否可导入),不再无条件 True 去骗健康标志。与下方 video 一致。
@@ -171,7 +175,7 @@ def start_ingest_bus(
 
         video_pipeline = VideoIngestPipeline()
         video_pipeline.add_callback(bus.update_video)
-        _schedule_pipeline(video_pipeline, "video")
+        _waiting.append((video_pipeline, "video"))
         # 修复(误报"已启用"):VideoIngestPipeline() 构造成功只说明 Python 对象建好了,
         # 不代表 aiortc 已装、更不代表真的连上了摄像头——这条 WebRTC ingest 管线在生产
         # 代码里目前没有任何调用方去 connect() 建立会话,永远收不到真实帧(真正在用的
@@ -183,32 +187,13 @@ def start_ingest_bus(
     except Exception as _video_err:
         logger.debug("VideoIngestPipeline unavailable (non-fatal): %s", _video_err)
 
-    # ── Wire desktop perception bridge（覆盖层三路 → 主动感知 bus）─────────────
-    # 这是【屏幕】进入连续感知的唯一通路，也让摄像头/麦克风按覆盖层实际采集如实反映到
-    # bus（避免与本地 cv2/sounddevice 抢设备）。store 为空时各模态保持 missing → 优雅降级。
-    desktop_bridge = _start_desktop_perception_bridge(bus, tick_ms)
-
     # PR-ACTIVE-PERCEPTION: wire autonomous goal submitter (shell-owned)
     if goal_submitter is not None:
         bus._goal_submitter = goal_submitter
 
-    # ── Start bus tick loop ───────────────────────────────────────────────
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        # No running event loop — bus will be started on next loop iteration.
-        _ingest_task = None
-    else:
-        coro = bus.run()
-        try:
-            _ingest_task = loop.create_task(coro)
-        except RuntimeError:
-            # Loop is shutting down — close the coroutine to avoid a
-            # "never awaited" leak.
-            coro.close()
-            _ingest_task = None
-
     _ingest_bus = bus
+    _tick_ms = tick_ms
+    spinning = _spin_up()
 
     # ── Emit observability event ──────────────────────────────────────────
     _emit_ingest_active(
@@ -221,18 +206,54 @@ def start_ingest_bus(
     _register_ingest_sources(
         audio_available=audio_available,
         video_available=video_available,
+        registry=source_registry,
     )
 
     logger.info(
-        "MultimodalIngressBus started — audio=%s video=%s desktop_bridge=%s(screen+cam+mic) "
-        "goal_submitter=%s runtime_session_id=%s",
+        "MultimodalIngressBus wired — audio=%s video=%s running=%s goal_submitter=%s runtime_session_id=%s",
         audio_available,
         video_available,
-        desktop_bridge,
+        spinning,
         goal_submitter is not None,
         runtime_session_id or "n/a",
     )
     return True
+
+
+def _spin_up() -> bool:
+    """把接好线的感知真正转起来:取帧循环、桌面覆盖层三路、视频管线。已经在转就不动;还没有事件循环就先不转。"""
+    global _ingest_task  # noqa: PLW0603
+    if _ingest_bus is None:
+        return False
+    if _ingest_task is not None and not _ingest_task.done() and not _ingest_task.get_loop().is_closed():
+        return True
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    coro = _ingest_bus.run()
+    try:
+        _ingest_task = loop.create_task(coro)
+    except RuntimeError:  # 循环正在关
+        coro.close()
+        return False
+    _start_desktop_perception_bridge(_ingest_bus, _tick_ms)
+    for pipeline, name in _waiting:
+        _schedule_pipeline(pipeline, name)
+    _waiting.clear()
+    return True
+
+
+def begin_with_the_backend() -> Dict[str, str]:
+    """后端开机时叫一次。起不来只记一笔,不拦开机。"""
+    try:
+        from core.desktop_presence_runtime import get_desktop_presence_runtime
+
+        get_desktop_presence_runtime()
+        return {"status": "ok" if start_ingest_bus() else "disabled"}
+    except Exception as exc:
+        logger.warning("持续感知启动失败(非致命): %s", exc)
+        return {"status": "degraded", "error": str(exc)}
 
 
 def stop_ingest_bus() -> list:
@@ -271,6 +292,7 @@ def stop_ingest_bus() -> list:
         except Exception as exc:
             logger.warning("Exception suppressed: %s", exc)
     _pipeline_tasks.clear()
+    _waiting.clear()
 
     logger.debug("MultimodalIngressBus stopped")
     return cancelled
@@ -471,6 +493,7 @@ def _register_ingest_sources(
     *,
     audio_available: bool,
     video_available: bool,
+    registry: Any = None,
 ) -> None:
     """PR-17: Register microphone and local camera sources in the shell registry.
 
@@ -483,10 +506,10 @@ def _register_ingest_sources(
     helper is a no-op.
     """
     try:
-        from core.desktop_presence_runtime import get_desktop_presence_runtime
+        if registry is None:
+            from core.desktop_presence_runtime import get_desktop_presence_runtime
 
-        runtime = get_desktop_presence_runtime()
-        registry = runtime.source_registry
+            registry = get_desktop_presence_runtime().source_registry
 
         from core.multimodal.perception_source_registry import (
             PerceptionSourceType,

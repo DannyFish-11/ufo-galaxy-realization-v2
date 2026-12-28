@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+from core.node_peer import peer_client
+
 logger = logging.getLogger(__name__)
 
 #: 一"格"滚动折算多少像素 —— computer_use 的 ``clicks`` 与本服务 ``scroll(amount)``
@@ -112,9 +114,7 @@ class DeviceControlService:
         路径，而且只在真被调用时才暴露。
         """
         if self._client is None:
-            from core.internal_auth import internal_auth_headers  # noqa: PLC0415
-
-            self._client = httpx.AsyncClient(timeout=30.0, headers=internal_auth_headers())
+            self._client = peer_client(timeout=30.0)
         return self._client
 
     # =========================================================================

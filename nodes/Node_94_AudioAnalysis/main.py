@@ -12,6 +12,11 @@ Node 94: AudioAnalysis - 实时音频分析与语音转文字
 import logging  # auto: ensure module logger is defined
 logger = logging.getLogger(__name__)
 
+import asyncio
+import base64
+import io
+import logging
+import math
 import os
 import io
 import base64
@@ -107,20 +112,6 @@ class MCPCallRequest(BaseModel):
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-def _require_api_key() -> None:
-    """Raise a clear HTTP 503 when the OpenAI key is missing."""
-    if not OPENAI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "OPENAI_API_KEY not configured",
-                "detail": (
-                    "Set the OPENAI_API_KEY environment variable to enable "
-                    "Whisper transcription features."
-                ),
-            },
-        )
-
 
 def _decode_audio(audio_base64: str, filename: str) -> bytes:
     """Decode base64 audio and return raw bytes."""
@@ -148,7 +139,18 @@ async def _whisper_transcribe(
     temperature: float,
     prompt: Optional[str],
 ) -> Dict[str, Any]:
-    """Call OpenAI Whisper transcriptions endpoint via httpx."""
+    """有 OpenAI Key 就用它的 Whisper(带分段和时间);没有就用本机的听写(只有文字)。"""
+    if not OPENAI_API_KEY:
+        from core.modality_bridge import transcribe_b64
+
+        audio = base64.b64encode(audio_bytes).decode()
+        text = await asyncio.to_thread(
+            transcribe_b64, audio, mime=f"audio/{_get_format(filename)}", language=language or "zh"
+        )
+        if text is None:
+            raise HTTPException(status_code=503, detail="没听出话来:要么这段里没人说话,要么本机的听写模型还没装好")
+        return {"text": text, "language": language or "zh"}
+
     url = f"{OPENAI_BASE_URL.rstrip('/')}/audio/transcriptions"
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
 
@@ -226,8 +228,6 @@ async def supported_formats():
 @app.post("/transcribe")
 async def transcribe(req: TranscribeRequest):
     """Transcribe audio using OpenAI Whisper API."""
-    _require_api_key()
-
     audio_bytes = _decode_audio(req.audio_base64, req.filename)
     _get_format(req.filename)  # validate format early
 
@@ -254,7 +254,7 @@ async def transcribe(req: TranscribeRequest):
         "duration_seconds": duration,
         "segments": segments,
         "processing_time_seconds": elapsed,
-        "model": "whisper-1",
+        "model": "whisper-1" if OPENAI_API_KEY else "local",
         "filename": req.filename,
     }
 
@@ -262,8 +262,6 @@ async def transcribe(req: TranscribeRequest):
 @app.post("/analyze")
 async def analyze(req: AnalyzeRequest):
     """Analyze audio characteristics: duration, language, confidence."""
-    _require_api_key()
-
     audio_bytes = _decode_audio(req.audio_base64, req.filename)
     _get_format(req.filename)
 
@@ -321,8 +319,8 @@ async def analyze(req: AnalyzeRequest):
 @app.post("/detect_language")
 async def detect_language(req: DetectLanguageRequest):
     """Detect the spoken language from an audio clip."""
-    _require_api_key()
-
+    if not OPENAI_API_KEY:
+        raise HTTPException(status_code=503, detail="判断是哪种语言要 OPENAI_API_KEY;本机的听写得先告诉它是哪种语言")
     audio_bytes = _decode_audio(req.audio_base64, req.filename)
     _get_format(req.filename)
 

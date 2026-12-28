@@ -159,7 +159,7 @@ def test_the_device_control_service_attaches_it_at_the_single_chokepoint():
         if isinstance(n, ast.AsyncFunctionDef) and n.name == "_get_client"
     )
     names = {c.func.id for c in ast.walk(fn) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
-    assert "internal_auth_headers" in names, "_get_client 没有带上内部身份"
+    assert "peer_client" in names, "_get_client 没有带上内部身份(peer_client 按目标地址带)"
 
 
 # ── 真实环境里发现的:HTTP 错误不能被当成正常结果 ─────────────────────────────

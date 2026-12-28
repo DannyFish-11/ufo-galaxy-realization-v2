@@ -299,6 +299,8 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
             # DesktopPresenceRuntime has no tristate_field; phase is driven
             # exclusively through the handle_request lifecycle (SILENT→LIMINAL
             # →MANIFEST→SILENT).  We fire a minimal wake-word request.
+            _wake_loop = asyncio.get_running_loop()
+
             def _on_wake_word():
                 async def _wake_request():
                     try:
@@ -316,9 +318,8 @@ async def lifespan(app: FastAPI):  # noqa: C901  (acceptable complexity for a bo
                     except Exception as _we:
                         logger.debug("VoiceWake: handle_request failed: %s", _we)
 
-                _bt_wake = asyncio.create_task(_wake_request())  # L3 fixed: use asyncio directly
-                _BACKGROUND_TASKS.add(_bt_wake)
-                _bt_wake.add_done_callback(_BACKGROUND_TASKS.discard)
+                # 这个回调在录音线程里被叫,那里没有事件循环,create_task 会直接报错
+                asyncio.run_coroutine_threadsafe(_wake_request(), _wake_loop)
 
             started = _vw.start(callback=_on_wake_word)
             if started:

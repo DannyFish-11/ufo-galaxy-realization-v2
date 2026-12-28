@@ -831,7 +831,7 @@ def _assemble_recovery_review() -> tuple[RecoveryDecisionReview, Optional[str]]:
         from core.runtime.runtime_observability_sink import build_observability_snapshot
 
         snap = build_observability_snapshot()
-        recovery_events = snap.get("recovery_decision_events") or []
+        recovery_events = snap.recovery_decision_events
         if not recovery_events:
             review = RecoveryDecisionReview(
                 decision_kind="unknown",

@@ -29,6 +29,7 @@ import json
 import logging
 import threading
 import types
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("Galaxy.NodeRouteBridge")
@@ -72,6 +73,8 @@ def _reload_main(node_info: Dict[str, Any]) -> Any:
 def main_namespace(node_info: Dict[str, Any]) -> Any:
     """节点 main.py 的那份模块(或它的全局名字空间 dict)—— 节点的 ``app`` 在这里。"""
     holder = node_info.get("instance")
+    if isinstance(getattr(holder, "main", None), types.ModuleType):  # 自己写的入口类把 main.py 放在这
+        return holder.main
     if holder is None or not hasattr(holder, "instance"):  # 模块函数入口 / 自定义入口类:看入口模块
         return node_info.get("module")
     inst = holder.instance
@@ -186,8 +189,11 @@ def _outcome(status: int, text: str) -> Dict[str, Any]:
     except ValueError:
         data = text
     if 200 <= status < 300:
-        if isinstance(data, dict) and data.get("success") is False:
-            return {"success": False, "error": str(data.get("error") or data.get("message") or "节点执行失败")}
+        from core.node_invocation import why_failed
+
+        why = why_failed(data)
+        if why is not None:
+            return {"success": False, "error": why}
         return {"success": True, "result": data}
     detail = data.get("detail") if isinstance(data, dict) else data
     if not isinstance(detail, str):
@@ -237,6 +243,7 @@ class _NodeHost:
         self.node_id = node_id
         self.app = app
         self.startup_error = ""
+        self._running: set = set()
         self.loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self.loop.run_forever, name=f"node-host-{node_id}", daemon=True)
         self._thread.start()
@@ -250,20 +257,89 @@ class _NodeHost:
         self._lifespan = self.app.router.lifespan_context(self.app)
         await self._lifespan.__aenter__()
 
-    async def _request(self, method: str, path: str, query: Dict, body: Any, timeout_s: float) -> Tuple[int, str]:
+    async def _ask(self, request: Any) -> Any:
+        """在节点自己的循环里把一个 httpx 请求交给它的应用,**回答一写完就返回** —— 和真 HTTP 一样。
+
+        不用 ``httpx.ASGITransport``:它要等应用整个跑完,连回答之后才开始的后台任务也等。「开始感知」的后台任务是个
+        一直转的循环,那样调就永远等不到「已开始」。
+        """
         import httpx
 
-        transport = httpx.ASGITransport(app=self.app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://node.local", timeout=timeout_s, headers=_headers()
-        ) as client:
-            resp = await client.request(method, path, params=query or None, json=body)
-            return resp.status_code, resp.text
+        request.headers.update(_headers())
+        body, done = await request.aread(), asyncio.Event()
+        got: Dict[str, Any] = {"status": 500, "headers": [], "body": b""}
+        asked = False
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": request.method,
+            "scheme": request.url.scheme,
+            "path": request.url.path,
+            "raw_path": request.url.raw_path.split(b"?")[0],
+            "query_string": request.url.query,
+            "root_path": "",
+            "headers": [(k.lower(), v) for k, v in request.headers.raw],
+            "server": (request.url.host, request.url.port),
+            "client": ("127.0.0.1", 0),
+        }
+
+        async def receive() -> Dict[str, Any]:
+            nonlocal asked
+            if asked:
+                await done.wait()
+                return {"type": "http.disconnect"}
+            asked = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        async def send(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                got.update(status=message["status"], headers=message.get("headers", []))
+            elif message["type"] == "http.response.body":
+                got["body"] += message.get("body", b"")
+                if not message.get("more_body"):
+                    done.set()
+
+        run = asyncio.ensure_future(self.app(scope, receive, send))
+        self._running.add(run)  # 后台任务还在它里面跑,得有人拿着
+        run.add_done_callback(self._ended)
+        answered = asyncio.ensure_future(done.wait())
+        try:
+            await asyncio.wait({run, answered}, return_when=asyncio.FIRST_COMPLETED)
+            if got["status"] >= 500:  # 路由里抛的错在回答之后才出来:等一下,把真正的原因带回去
+                await asyncio.wait({run}, timeout=1.0)
+            if run.done():
+                run.result()
+        except asyncio.CancelledError:
+            run.cancel()
+            raise
+        finally:
+            answered.cancel()
+        return httpx.Response(got["status"], headers=got["headers"], content=got["body"], request=request)
+
+    def _ended(self, run: Any) -> None:
+        self._running.discard(run)
+        if not run.cancelled() and run.exception() is not None:
+            logger.debug("节点 %s 的一次请求以异常收尾: %s", self.node_id, run.exception())
+
+    async def answer(self, request: Any) -> Any:
+        """替没起进程的这个节点答一个现成的 httpx 请求。"""
+        import httpx
+
+        timeout_s = (request.extensions.get("timeout") or {}).get("read")
+        fut = asyncio.wrap_future(asyncio.run_coroutine_threadsafe(self._ask(request), self.loop))
+        try:
+            return await asyncio.wait_for(fut, timeout_s)
+        except asyncio.TimeoutError as exc:
+            raise httpx.ReadTimeout(f"{self.node_id} 没在 {timeout_s} 秒内答完", request=request) from exc
 
     async def call(self, method: str, path: str, query: Dict, body: Any, timeout_s: float) -> Dict[str, Any]:
-        fut = asyncio.run_coroutine_threadsafe(self._request(method, path, query, body, timeout_s), self.loop)
-        status, text = await asyncio.wait_for(asyncio.wrap_future(fut), timeout_s)
-        out = {**_outcome(status, text), "via": "in_process"}
+        import httpx
+
+        request = httpx.Request(method, "http://node.local" + path, params=query or None, json=body)
+        fut = asyncio.run_coroutine_threadsafe(self._ask(request), self.loop)
+        resp = await asyncio.wait_for(asyncio.wrap_future(fut), timeout_s)
+        out = {**_outcome(resp.status_code, resp.text), "via": "in_process"}
         if not out["success"] and self.startup_error:
             out["error"] = f"{out['error']}(节点 startup 没跑成:{self.startup_error})"
         return out
@@ -294,6 +370,16 @@ def _host(node_id: str, app: Any) -> _NodeHost:
         if host is None or host.app is not app:
             host = _HOSTS[node_id] = _NodeHost(node_id, app)
         return host
+
+
+def node_host(node_id: str) -> Optional[_NodeHost]:
+    """按节点名取它的进程内实例,没有就起一个;没有 HTTP 应用可起是 ``None``。阻塞:在工作线程里调。"""
+    from core.routes._helpers import _load_node
+
+    node_dir = Path(__file__).resolve().parent.parent / "nodes" / node_id
+    info = _load_node(node_id, str(node_dir), str(node_dir / "fusion_entry.py"))
+    app = node_app(info) if info else None
+    return _host(node_id, app) if app is not None else None
 
 
 #: 收掉进程内实例时给调用方的一句话
@@ -371,6 +457,7 @@ __all__ = [
     "endpoint_routes",
     "no_entry",
     "node_app",
+    "node_host",
     "pick_route",
     "retire",
 ]

@@ -12,24 +12,19 @@ from typing import Any, Dict
 logger = logging.getLogger("Galaxy.PanelPresence")
 
 
-def _live_continuum_state() -> Any:
+def live_continuum_state() -> Any:
+    """最近一次请求算出来的连续体状态;还没有过请求(或取不到)就是无形态。"""
     from core.continuum.types import ContinuumPhase, ContinuumState
 
     try:
         from core.desktop_presence_runtime import get_desktop_presence_runtime
 
-        state = getattr(get_desktop_presence_runtime(), "_continuum_state", None)
+        state = get_desktop_presence_runtime().get_continuum_state()
         if state is not None:
-            return state
-        from core.cognitive.cognitive_field_engine import get_cognitive_field_engine
-
-        engine = get_cognitive_field_engine()
-        state = getattr(engine, "continuum_state", None) or getattr(engine, "_state", None)
-        if isinstance(state, ContinuumState):
             return state
     except Exception as exc:  # noqa: BLE001 — 取不到活的状态就按安静处理
         logger.debug("取不到活的连续体状态,按安静处理: %s", exc)
-    return ContinuumState(phase=ContinuumPhase.SILENT)
+    return ContinuumState(phase=ContinuumPhase.FORMLESS)
 
 
 def build_presence_slice() -> Dict[str, Any]:
@@ -38,7 +33,7 @@ def build_presence_slice() -> Dict[str, Any]:
     try:
         from core.projection import build_runtime_projection
 
-        projection = build_runtime_projection(continuum_state=_live_continuum_state(), timestamp=time.time())
+        projection = build_runtime_projection(continuum_state=live_continuum_state(), timestamp=time.time())
         phase = getattr(projection, "tri_state_phase", None)
         if phase is not None:
             slice_["tri_state_phase"] = str(getattr(phase, "value", phase))

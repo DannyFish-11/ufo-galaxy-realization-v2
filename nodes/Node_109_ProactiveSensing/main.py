@@ -586,8 +586,9 @@ async def emit_event(request: EmitEventRequest):
 
 @app.post("/events/{event_id}/acknowledge")
 async def acknowledge_event(event_id: str):
-    success = sensing_engine.acknowledge_event(event_id)
-    return {"success": success}
+    if not sensing_engine.acknowledge_event(event_id):
+        raise HTTPException(status_code=404, detail=f"没有这个事件:{event_id}")
+    return {"success": True}
 
 @app.post("/start")
 async def start_sensing(background_tasks: BackgroundTasks):

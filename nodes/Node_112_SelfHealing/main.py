@@ -805,7 +805,7 @@ class SelfHealingEngine:
         """默认通知处理 - 通过 Node_76_AlertManager 发送真实通知"""
         logger.info(f"Sending notification for fault: {fault.fault_id}")
         try:
-            import httpx
+            from core.node_peer import peer_client
             from core.port_config import get_node_port
             url = f"http://localhost:{get_node_port('Node_76_AlertManager')}/notify"
             payload = {
@@ -813,7 +813,7 @@ class SelfHealingEngine:
                 "message": f"[SelfHealing] Fault {fault.fault_id} on {fault.target}: {fault.description}",
                 "subject": f"Galaxy self-healing: {fault.fault_type.value}",
             }
-            async with httpx.AsyncClient(timeout=10) as client:
+            async with peer_client(timeout=10) as client:
                 resp = await client.post(url, json=payload)
                 result = resp.json()
                 if not result.get("success"):

@@ -809,6 +809,11 @@ async def bootstrap_subsystems(app: FastAPI, config: Any = None) -> dict:
         results["health_integration"] = {"status": "degraded", "error": str(e)}
         logger.warning(f"健康检查整合层启动失败: {e}")
 
+    # 持续感知:外壳在事件循环起来之前就把线接好了,到这里才真正转起来
+    from core.multimodal.ingest_runtime import begin_with_the_backend
+
+    results["continuous_perception"] = begin_with_the_backend()
+
     # ====================================================================
     # 15a. 常驻注意力循环（自发在场 / Ambient Attention Loop）
     # ====================================================================
@@ -1317,6 +1322,10 @@ async def shutdown_subsystems():
         await _shutdown_with_timeout("系统负载采样循环", get_load_monitor().stop_monitoring())
     except Exception as e:
         logger.warning(f"系统负载采样循环停止失败: {e}")
+
+    from core.multimodal.ingest_runtime import stop_ingest_bus
+
+    await _shutdown_with_timeout("持续感知", asyncio.gather(*stop_ingest_bus(), return_exceptions=True))
 
     # 0a-2. 常驻注意力循环（bootstrap 15a 里启动，需在关闭序列显式停掉后台任务）
     try:

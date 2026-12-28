@@ -116,11 +116,11 @@ def test_presence_slice_reads_the_live_state_and_falls_back_to_quiet(monkeypatch
     import core.panel_presence as presence
     from core.continuum.types import ContinuumPhase, ContinuumState
 
-    monkeypatch.setattr(presence, "_live_continuum_state", lambda: ContinuumState(phase=ContinuumPhase.MANIFEST))
+    monkeypatch.setattr(presence, "live_continuum_state", lambda: ContinuumState(phase=ContinuumPhase.MANIFEST))
     assert presence.build_presence_slice()["tri_state_phase"] == "manifest"
 
     def broken():
         raise RuntimeError("状态读不到")
 
-    monkeypatch.setattr(presence, "_live_continuum_state", broken)
+    monkeypatch.setattr(presence, "live_continuum_state", broken)
     assert presence.build_presence_slice() == {"tri_state_phase": "silent", "presence_intensity": 0.0, "coherence": 0.0}

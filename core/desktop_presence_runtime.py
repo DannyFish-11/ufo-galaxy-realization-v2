@@ -601,6 +601,8 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         # Active sessions keyed by runtime_session_id.
         # Sessions are removed upon completion to avoid unbounded growth.
         self._active_sessions: Dict[str, RuntimeSession] = {}
+        #: 最近一次请求算出来的连续体状态(dict);还没有过请求就是空的
+        self._last_continuum: Dict[str, Any] = {}
         self._presence_state_machine = DesktopPresenceStateMachine()
         self._latest_presence_runtime_hint: Dict[str, Any] = {
             "presence_mode": self._presence_state_machine.mode.value,
@@ -649,6 +651,14 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
     # ------------------------------------------------------------------
     # Cross-device registration (PR-CROSS-DEVICE)
     # ------------------------------------------------------------------
+
+    def get_continuum_state(self) -> Optional[Any]:
+        """最近一次请求算出来的 ``ContinuumState``;还没有过请求时是 ``None``。"""
+        if not self._last_continuum:
+            return None
+        from core.continuum.types import ContinuumState
+
+        return ContinuumState.model_validate(self._last_continuum)
 
     def _maybe_enable_cross_device(self) -> None:
         """Auto-detect cross-device mode and register to UDM/UCM.
@@ -1204,7 +1214,8 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                         _enter_manifest()
                         # PR-REALTIME-CONTINUUM: 保存 OpenClawd 的 ContinuumState
                         # 供后台 tick 循环实时推送到前端渲染层
-                        rsession._continuum_state = result.get("continuum", {})
+                        rsession._continuum_state = result.get("state_continuum") or {}
+                        self._last_continuum = rsession._continuum_state or self._last_continuum
                         lane_snapshot = lane.to_dict()
             except (ArbiterQuotaError, ArbiterNoSlotError, ArbiterPreemptedError) as _adm_err:
                 # 被准入层拒绝 —— 必须**优雅降级**。拒绝是这一层的正常输出、不是故障：
@@ -2274,9 +2285,10 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             started = start_ingest_bus(
                 runtime_session_id=None,
                 goal_submitter=self._submit_autonomous_goal,
+                source_registry=self._source_registry,
             )
             if started:
-                logger.info("DesktopPresenceRuntime: multimodal ingest bus started")
+                logger.info("DesktopPresenceRuntime: multimodal ingest bus wired")
         except Exception as _err:
             logger.debug("DesktopPresenceRuntime: ingest bus startup skipped (%s)", _err)
 
@@ -2305,16 +2317,9 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
             return
 
         async def _run() -> None:
-            try:
-                await self.handle_request(
-                    message=goal,
-                    source="active_perception",
-                    session_id="active_perception",
-                    user_id="system",
-                    entry_mode="local",
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("主动感知目标执行失败（非致命）：%s", exc)
+            from core.speaking_up import do_and_tell  # 和定时任务同一处:做完告诉你,没做成也说
+
+            await do_and_tell(goal, source="active_perception", about=goal)
 
         try:
             _bt = loop.create_task(_run())
