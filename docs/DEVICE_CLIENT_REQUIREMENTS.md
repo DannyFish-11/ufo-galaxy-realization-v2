@@ -142,6 +142,10 @@ A2 做完后这类进度句会很少（只在手机声明了 `false`、或中心
 人按了停止时发 `{"kind": "conversation", "body": {"role": "user", "stop": "<那一句的 msg_id>"}}`：中心停掉那一件
 （转到后台的也停），别的照做，不再为它回话。
 
+手机判断这一句自己单独就能做完时发 `{"kind": "conversation", "body": {"role": "user", "take": "<那一句的 msg_id>"}}`：
+中心还没动手（没调过工具）就让给它，回 `{"kind": "conversation", "body": {"in_reply_to": "<msg_id>", "taken": true}}`，
+手机收到才开始做；中心已经动手的不回，手机照常等回答。手机做完的结果用 `context_handoff` 交上来。
+
 ---
 
 ## 二、手表（`DannyFish-11/galaxy-wearos`）

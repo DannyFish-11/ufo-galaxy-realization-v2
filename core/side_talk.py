@@ -358,6 +358,14 @@ def call_off(message: str) -> bool:
     return bool(mine)
 
 
+def let_go(message: str) -> Optional[bool]:
+    """设备想自己做编号为 *message* 的那一句:还没动手就让给它,动了手的不让。还没开始的返回 ``None``。"""
+    mine = [t for t in _alive() if t.message == message]
+    if any(t.acting or t.done_for for t in mine):
+        return False
+    return call_off(message) or None
+
+
 def busy_acting(lane: str) -> bool:
     """这条车道上那件已经动手了:再说的话不排它后面。"""
     return any(t.lane == lane and t.acting and not t.over for t in _alive())
@@ -469,6 +477,7 @@ __all__ = [
     "did",
     "from_message",
     "keeps",
+    "let_go",
     "message_now",
     "not_finished",
     "notes_now",

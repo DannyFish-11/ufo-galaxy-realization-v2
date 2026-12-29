@@ -11,6 +11,8 @@
    并进对话主线(:func:`core.session_memory_facade.record_session_turn`,智能体读的就是它);
 3. **对话桥接**:手机上说的话(``conversation``)进中心智能体的对话主线,回答以 ``conversation`` 回到
    手机界面;来源是 ``device_chat`` —— 算人发起的回合,不进电脑三态(设备上说的话都是同一套来源分类)。
+   话一律先到中心;手机同时自己判断这件事是不是它单独就能做完,是就要过去(``take``):中心还没动手就让给它
+   (``taken``),省掉一来一回,做完的结果照样回到对话主线;中心已经动手的不让。
    中心要手机做一整段事时用 ``devices__delegate``(``delegate_goal`` → 手机本地循环 →
    ``delegate_progress`` / ``delegate_result``);
 4. **交还**:手机要关跨设备时发 ``context_return``(``body.request = true``)→ 中心交还摘要与没做完的事。
@@ -81,7 +83,7 @@ class _Bridge:
     seen_turns: Set[str] = field(default_factory=set)
     delegations: Dict[str, "asyncio.Future[Dict[str, Any]]"] = field(default_factory=dict)
     progress: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
-    talking: Set[str] = field(default_factory=set)  # 还没回话的那几句(消息编号)
+    talking: Dict[str, str] = field(default_factory=dict)  # 还没回话的那几句:消息编号 → 原话
     returned_at: float = 0.0
 
 
@@ -353,12 +355,12 @@ async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
     from core.side_talk import from_message
 
     b = _bridge(device_id)
-    b.talking.add(env.msg_id)
+    b.talking[env.msg_id] = text
     try:
         with from_message(env.msg_id):
             await _answer(b, env, text)
     finally:
-        b.talking.discard(env.msg_id)
+        b.talking.pop(env.msg_id, None)
 
 
 async def _call_off(b: _Bridge, message: str) -> None:
@@ -367,6 +369,28 @@ async def _call_off(b: _Bridge, message: str) -> None:
 
     while not call_off(message) and message in b.talking:
         await asyncio.sleep(0.1)
+
+
+async def _let_go(b: _Bridge, message: str) -> None:
+    """手机说这一句它自己做。还没动手就让给它,并记进对话主线;已经动手或答完的不回,它照常等到中心的回答。"""
+    from core.session_memory_facade import record_session_turn
+    from core.side_talk import let_go
+
+    text = b.talking.get(message, "")
+    while (given := let_go(message)) is None and message in b.talking:
+        await asyncio.sleep(0.02)
+    if not given:
+        return
+    await a2a.send(b.device_id, a2a.Kind.CONVERSATION, {"in_reply_to": message, "taken": True}, session_id=b.session_id)
+    note = "(上一句手机自己在做了,不用再派;进度用它的 running_tasks 看,结果做完会交过来)"
+    for role, content in (("user", text), ("system", note)):
+        await record_session_turn(
+            conversation_session_id=_conversation(),
+            role=role,
+            content=content,
+            device_id=b.device_id,
+            metadata={"source": BRIDGE_CHAT_SOURCE},
+        )
 
 
 async def _answer(b: _Bridge, env: a2a.Envelope, text: str) -> None:
@@ -449,12 +473,13 @@ async def _on_conversation(device_id: str, env: a2a.Envelope) -> None:
     """手机上说的一句话 → 中心智能体的同一个会话 → 回答回到手机。
 
     一轮对话要几秒到几分钟,在后台跑:这台手机后面的帧(确认、进度、下一句)不必等它。
-    ``stop`` 是手机上按了停止:停掉它编号的那一句,别的照做。
+    ``stop`` 是手机上按了停止:停掉它编号的那一句,别的照做。``take`` 是它编号的那一句手机自己做。
     """
-    text, stop = str(env.body.get("text") or "").strip(), str(env.body.get("stop") or "")
-    if not (text or stop):
+    text, stop, take = (str(env.body.get(k) or "").strip() for k in ("text", "stop", "take"))
+    if not (text or stop or take):
         return
-    todo = _call_off(_bridge(device_id), stop) if stop else _converse(device_id, env, text)
+    b = _bridge(device_id)
+    todo = _call_off(b, stop) if stop else _let_go(b, take) if take else _converse(device_id, env, text)
     task = asyncio.get_running_loop().create_task(todo)
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

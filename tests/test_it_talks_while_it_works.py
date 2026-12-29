@@ -550,3 +550,69 @@ async def test_progress_names_the_sentence_it_belongs_to(runtime, judged, phone)
     await settle()
     note = next(b for _, b in phone.got if b.get("progress"))
     assert note["in_reply_to"] == "删掉旧照片"
+
+
+# ── 手机自己能做的,当场就做 ─────────────────────────────────────────────
+
+
+@pytest.fixture
+def written(monkeypatch):
+    """记进对话主线的每一句。"""
+    from core import session_memory_facade
+
+    out = []
+
+    async def record(**kw):
+        out.append((kw["role"], kw["content"]))
+
+    monkeypatch.setattr(session_memory_facade, "record_session_turn", record)
+    return out
+
+
+async def takes(text):
+    from core import phone_bridge
+
+    await phone_bridge._on_conversation("phone-1", types.SimpleNamespace(msg_id="y", body={"take": text}))
+
+
+async def test_what_the_phone_can_do_alone_is_left_to_it_before_the_center_acts(runtime, judged, phone, written):
+    async def thinking(message, notes):
+        await asyncio.sleep(30)
+
+    runtime.brain = thinking
+    said = asyncio.create_task(phone.says("打开手电"))
+    await asyncio.sleep(0)
+    await takes("打开手电")  # 比中心开始想还早也算数
+    await asyncio.wait_for(said, 3)
+    await settle()
+    assert phone.got == [("conversation", {"in_reply_to": "打开手电", "taken": True})]
+    assert written[0] == ("user", "打开手电") and "手机自己在做" in written[1][1], "中心知道说过什么、谁在做"
+
+
+async def test_the_phone_does_not_wait_behind_what_the_center_is_thinking_about(runtime, judged, phone, written):
+    async def thinking(message, notes):
+        await asyncio.sleep(30)
+
+    runtime.brain = thinking
+    first = asyncio.create_task(phone.says("想个难题"))
+    await settle()
+    second = asyncio.create_task(phone.says("打开手电"))
+    await settle()
+    await takes("打开手电")
+    await asyncio.wait_for(second, 3)
+    assert not first.done(), "前面那句照样在想"
+    await phone.stops("想个难题")
+    await asyncio.wait_for(first, 3)
+
+
+async def test_what_the_center_already_started_stays_with_the_center(runtime, judged, phone, written):
+    long_job(runtime)
+    job = asyncio.create_task(phone.says("大活"))
+    await settle()
+    await takes("大活")
+    await settle()
+    runtime.finish.set()
+    await asyncio.wait_for(job, 3)
+    await takes("大活")
+    await settle()
+    assert phone.heard() == ["大活做完了"] and written == [], "不会两边各做一遍"
