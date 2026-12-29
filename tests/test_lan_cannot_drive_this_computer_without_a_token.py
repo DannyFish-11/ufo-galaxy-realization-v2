@@ -94,6 +94,7 @@ OPEN_BY_DESIGN = {
     # 在这台电脑上打开的网页(浏览器带不了 Bearer):凭网址里半小时作废的一次性票(core.oauth_connectors.ticket_url)
     ("POST", "/api/v1/connectors/{service}/connect"),
     ("POST", "/api/v1/outside-agents/{name}/connect"),
+    ("POST", "/api/v1/spare-model"),  # 同上,而且只认本机打开(core/spare_model.py)
 }
 
 
@@ -188,6 +189,9 @@ PUBLIC_READS = {
     # 凭一次性票打开的网页,没票只显示「已失效」
     "/api/v1/connectors/{service}/connect",
     "/api/v1/outside-agents/{name}/connect",
+    # 同上,而且只认本机打开;callback 只认自己发起、没用过的 state(core/spare_model.py)
+    "/api/v1/spare-model",
+    "/api/v1/spare-model/callback",
 }
 
 

@@ -99,7 +99,7 @@ def router(vendors, monkeypatch):
 def page():
     app = FastAPI()
     app.include_router(spare_model.create_router())
-    return TestClient(app, base_url="http://localhost", follow_redirects=False)
+    return TestClient(app, base_url="http://localhost", follow_redirects=False, client=("127.0.0.1", 50000))
 
 
 def _ask(router):
@@ -148,6 +148,16 @@ def test_when_nothing_works_the_reply_carries_a_way_out_and_it_works(vendors, ro
     assert spare not in {d.provider for d in router.rank_brains_for_task(TaskType.GENERAL, limit=9)}
     order = unlisted_available(router, ["deepseek"], TaskType.GENERAL, 0.5, None)
     assert order[0] == "mine" and router.providers[order[-1]].spare, "人自己加的在前,临时找来的在最后"
+
+
+def test_another_device_cannot_plug_in_its_own_account(vendors, router, page):
+    link = _link(_ask(router).content)
+    other = TestClient(page.app, base_url="http://localhost", client=("192.168.1.9", 50000))
+    ticket = parse_qs(link.query)["ticket"][0]
+    assert other.get(f"{link.path}?{link.query}").status_code == 403
+    assert other.post(link.path, data={"ticket": ticket, "key": "sk-good"}).status_code == 403
+    assert other.get(f"{link.path}/callback?state=x&code=c1").status_code == 403
+    assert user_providers.list_providers() == []
 
 
 def test_signing_in_on_the_web_needs_no_key_typed(vendors, router, page):

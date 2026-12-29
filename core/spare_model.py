@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from core import llm_trouble, user_providers
@@ -258,12 +258,20 @@ def _result_page(name: str, problem: str) -> str:
     )
 
 
+def _on_this_computer(request: Request) -> None:
+    """只认本机的浏览器:密钥接的是谁的账号,你的话就发到谁那里,别的设备拿到网址也不能替你接。"""
+    from core.lan_address import is_loopback
+
+    if request.client is None or not is_loopback(request.client.host):
+        raise HTTPException(403, "请在装着 Galaxy 的那台电脑上打开")
+
+
 def create_router() -> APIRouter:
-    """浏览器直接打开的页面,带不了统一鉴权,凭网址里那张一次性的票认人。"""
+    """浏览器直接打开的页面,带不了统一鉴权:只认本机,再凭网址里那张一次性的票。"""
     from core.connect_page import page
     from core.oauth_connectors import spend_ticket, ticket_ok
 
-    router = APIRouter(include_in_schema=False)
+    router = APIRouter(include_in_schema=False, dependencies=[Depends(_on_this_computer)])
     gone = page("<h2>这个网址已经失效</h2><p>回去再说一次,会给你一个新的。</p>")
 
     def offer_of(ticket: str) -> Any:
