@@ -431,8 +431,8 @@ def phone(monkeypatch):
     monkeypatch.setattr(phone_bridge, "_bridges", {})
     phone_bridge._bridge("phone-1").installed = True
 
-    async def says(text):
-        env = types.SimpleNamespace(msg_id=text, task_id="", trace_id="", body={"text": text})
+    async def says(text, **more):
+        env = types.SimpleNamespace(msg_id=text, task_id="", trace_id="", body={"text": text, **more})
         await phone_bridge._converse("phone-1", env, text)
 
     async def stops(text):
@@ -441,6 +441,59 @@ def phone(monkeypatch):
     out.says, out.stops = says, stops
     out.heard = lambda: [b["text"] for _, b in out.got]
     return out
+
+
+async def test_photos_and_files_come_along_with_the_sentence(runtime, phone, monkeypatch, tmp_path):
+    """手机上跟着一句话发的照片:大脑真看得到(摆正了的),文件知道在哪;别的设备的、没交完的不算。"""
+    import io
+
+    from PIL import Image
+
+    from core import file_passing
+
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(file_passing, "inbox", lambda: tmp_path / "inbox")
+    file_passing.reset_file_passing()
+    passing, folder = file_passing.get_file_passing(), tmp_path / "inbox"
+    folder.mkdir()
+
+    def came(name, data, device="phone-1", outcome="done"):
+        t = passing.open(device, to_device=False, name=name, size=len(data), tell=False)
+        (folder / name).write_bytes(data)
+        t.saved_as, t.outcome = str(folder / name), outcome
+        return t.id
+
+    exif = Image.Exif()
+    exif[0x0112] = 6  # 竖着拍的:像素是横的,靠这一格转过来
+    shot = io.BytesIO()
+    Image.new("RGB", (4000, 3000), "red").save(shot, "JPEG", exif=exif)
+    ids = [
+        came("照片.jpg", shot.getvalue()),
+        came("合同.pdf", b"%PDF-1.4"),
+        came("别人的.jpg", shot.getvalue(), device="phone-2"),
+        came("没传完.jpg", b"", outcome=""),
+    ]
+    asked = []
+
+    async def dispatch(**kw):
+        asked.append(kw)
+        return {"success": True, "response": "看到了"}
+
+    monkeypatch.setattr(runtime, "_dispatch", dispatch)
+    await phone.says("这是什么", files=ids)
+    await phone.says("", files=ids[1:2])
+    file_passing.reset_file_passing()
+
+    first, second = asked
+    said = first["message"]
+    assert said.startswith("这是什么\n") and "照片.jpg" in said and "合同.pdf" in said
+    assert "别人的" not in said and "没传完" not in said and "2 份没收到" in said
+    (seen,) = first["multimodal_context"].images
+    import base64
+
+    w, h = Image.open(io.BytesIO(base64.b64decode(seen.data))).size
+    assert h > w and h <= 2048, "没摆正,或者没缩小"
+    assert "合同.pdf" in second["message"] and second["multimodal_context"] is None
 
 
 async def test_the_phone_is_told_to_wait_only_when_it_has_to(runtime, judged, phone):

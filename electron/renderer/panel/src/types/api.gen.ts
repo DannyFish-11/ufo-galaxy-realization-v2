@@ -1328,6 +1328,7 @@ export interface NewTransfer {
   "device_id": string;
   "name"?: string;
   "size"?: number;
+  "with_words"?: boolean;
 }
 
 export interface NodeCallRequest {

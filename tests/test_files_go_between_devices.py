@@ -254,3 +254,14 @@ async def test_a_device_can_start_it_itself_and_you_are_told(pc, tmp_path, said)
             assert (await c.post(f"{url}/state", json=done)).json()["outcome"] == "done"
     (saved,) = (tmp_path / "inbox").iterdir()
     assert saved.read_bytes() == b"hello" and len(said) == 1 and str(saved) in said[0][0]
+
+
+async def test_what_comes_with_a_sentence_is_not_announced_on_its_own(pc, said):
+    """跟着一句话交过来的照片:那句话自己会提到它,不另外说「收到了」。"""
+    mine, url = {"Authorization": f"Bearer {token()}"}, f"{pc}/api/v1/files/transfer"
+    async with httpx.AsyncClient(trust_env=False, headers=mine) as c:
+        tid = (await c.post(url, json={"device_id": ME, "name": "a.jpg", "size": 5, "with_words": True})).json()["id"]
+        await c.put(url, params={"id": tid, "offset": 0}, content=b"hello")
+        done = {"id": tid, "sha256": hashlib.sha256(b"hello").hexdigest()}
+        assert (await c.post(f"{url}/state", json=done)).json()["outcome"] == "done"
+    assert not said and file_passing.get_file_passing().get(tid).outcome == "done"

@@ -32,7 +32,9 @@ Agent 载体(阶段 5:别的电脑、Linux 服务器、云主机上的 ``python 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import io
 import json
 import logging
 import time
@@ -351,14 +353,58 @@ def _has_to_wait(conversation: str) -> bool:
     return bool(lane and lane.get("locked")) and not busy_acting(conversation)
 
 
+#: 只发了照片、文件,没写话
+JUST_FILES = "(只发来了东西,没写话)"
+
+
+def _picture(path: str) -> Any:
+    """手机发来的一张照片,摆正、缩到模型真正会看的大小;不是图、读不出来的返回 None。"""
+    from PIL import Image, ImageOps
+
+    from core.agent.multimodal_messages import MODEL_IMAGE_EDGE
+    from core.schemas.multimodal import MultiModalImage
+
+    try:
+        with Image.open(path) as img:
+            img.draft("RGB", (MODEL_IMAGE_EDGE * 2, MODEL_IMAGE_EDGE * 2))
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((MODEL_IMAGE_EDGE, MODEL_IMAGE_EDGE))
+            out = io.BytesIO()
+            img.convert("RGB").save(out, "JPEG", quality=80)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+    return MultiModalImage(mime="image/jpeg", data=base64.b64encode(out.getvalue()).decode(), source="upload")
+
+
+async def _with_files(device_id: str, text: str, ids: Any) -> tuple:
+    """跟着这句话交过来的照片、文件(core/file_passing.py 的单号):``(说的话, 模型看的图)``。
+
+    图直接给模型看;每一份都写明存在哪,要改、要转、要再用时找得到。
+    """
+    from core.file_passing import get_file_passing
+    from core.schemas.multimodal import MultiModalContext
+
+    sent = [get_file_passing().get(str(i)) for i in (ids if isinstance(ids, list) else [])]
+    here = [t for t in sent if t and t.device_id == device_id and not t.to_device and t.outcome == "done"]
+    if not sent:
+        return text, None
+    lines = [f"附件:{t.saved_as}" for t in here]
+    if len(here) < len(sent):
+        lines.append(f"(另有 {len(sent) - len(here)} 份没收到)")
+    seen = [p for p in [await asyncio.to_thread(_picture, t.saved_as) for t in here] if p is not None]
+    return "\n".join([text or JUST_FILES, *lines]), MultiModalContext(images=seen) if seen else None
+
+
 async def _converse(device_id: str, env: a2a.Envelope, text: str) -> None:
     from core.side_talk import from_message
 
     b = _bridge(device_id)
     b.talking[env.msg_id] = text
     try:
+        text, seen = await _with_files(device_id, text, env.body.get("files"))
+        b.talking[env.msg_id] = text
         with from_message(env.msg_id):
-            await _answer(b, env, text)
+            await _answer(b, env, text, seen)
     finally:
         b.talking.pop(env.msg_id, None)
 
@@ -393,7 +439,7 @@ async def _let_go(b: _Bridge, message: str) -> None:
         )
 
 
-async def _answer(b: _Bridge, env: a2a.Envelope, text: str) -> None:
+async def _answer(b: _Bridge, env: a2a.Envelope, text: str, seen: Any = None) -> None:
     device_id = b.device_id
     reply, ok = "", False
     conversation = _conversation()
@@ -407,6 +453,7 @@ async def _answer(b: _Bridge, env: a2a.Envelope, text: str) -> None:
             source=BRIDGE_CHAT_SOURCE,
             device_id=device_id,
             session_id=conversation,
+            multimodal_context=seen,
         )
         if result.get("stop_reason") == CALLED_OFF:
             return
@@ -476,7 +523,7 @@ async def _on_conversation(device_id: str, env: a2a.Envelope) -> None:
     ``stop`` 是手机上按了停止:停掉它编号的那一句,别的照做。``take`` 是它编号的那一句手机自己做。
     """
     text, stop, take = (str(env.body.get(k) or "").strip() for k in ("text", "stop", "take"))
-    if not (text or stop or take):
+    if not (text or stop or take or env.body.get("files")):
         return
     b = _bridge(device_id)
     todo = _call_off(b, stop) if stop else _let_go(b, take) if take else _converse(device_id, env, text)

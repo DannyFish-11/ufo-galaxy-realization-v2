@@ -2,7 +2,7 @@
 
 GET   /api/v1/files/transfer?id=&offset=        电脑 → 设备:从 offset 往下取
 PUT   /api/v1/files/transfer?id=&offset=        设备 → 电脑:从 offset 往下交
-POST  /api/v1/files/transfer                    设备自己发起一次({device_id, name, size})
+POST  /api/v1/files/transfer                    设备自己发起一次({device_id, name, size, with_words})
 GET   /api/v1/files/transfer/state?id=          电脑已经收到多少
 POST  /api/v1/files/transfer/state              传完了 / 传不了({id, sha256 | saved_as | error})
 """
@@ -23,6 +23,8 @@ class NewTransfer(BaseModel):
     device_id: str
     name: str = ""
     size: int = 0
+    #: 跟着一句话来的(core/phone_bridge.py):那句话自己会提到它,不另外说「收到了」
+    with_words: bool = False
 
 
 class Finished(BaseModel):
@@ -83,7 +85,7 @@ def create_router() -> APIRouter:
     async def begin(request: Request, body: NewTransfer):
         _known(request, body.device_id)
         t = get_file_passing().open(
-            body.device_id, to_device=False, name=body.name[:200], size=max(0, body.size), tell=True
+            body.device_id, to_device=False, name=body.name[:200], size=max(0, body.size), tell=not body.with_words
         )
         return {"id": t.id}
 
