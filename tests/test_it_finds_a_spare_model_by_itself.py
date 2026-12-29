@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from core import multi_llm_router, spare_model, user_providers
+from core.config_store import reset_config_store
+from core.credential_vault import reset_vault
 from core.llm_adapters import OpenAIAdapter
 from core.multi_llm_router import MultiLLMRouter, ProviderCircuitBreaker, ProviderConfig
 from core.schedule import get_schedule, reset_schedule
@@ -61,17 +63,14 @@ def vendors(monkeypatch, tmp_path):
     monkeypatch.setattr(spare_model, "_desk", spare_model._Desk())
     monkeypatch.setattr(spare_model, "_EXCHANGE", f"{server.root}/login")
     monkeypatch.setattr(spare_model.OPENROUTER, "base_url", f"{server.root}/spare")
-    keys = {}
-
-    class Vault:
-        set_credential = staticmethod(keys.__setitem__)
-        get_credential = staticmethod(lambda k, *_a, **_k: keys.get(k))
-        delete_credential = staticmethod(lambda k: keys.pop(k, None))
-
-    monkeypatch.setattr("core.credential_vault.get_vault", lambda: Vault)
+    monkeypatch.delenv("GALAXY_SECRET_BACKEND", raising=False)
+    reset_vault()
+    reset_config_store()
     reset_schedule()
     yield server
     reset_schedule()
+    reset_vault()
+    reset_config_store()
     server.shutdown()
     server.server_close()
 

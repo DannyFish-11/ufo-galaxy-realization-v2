@@ -534,3 +534,30 @@ class TestTheResponsesProtocolIsAThirdRealOption:
 
         assert "r-gw" in r.adapters, "验过的端点没进候选池"
         assert isinstance(r.adapters["r-gw"], ResponsesAdapter), "给了它 chat/completions 那条传输 —— 真对话时会 404"
+
+
+def test_the_key_is_still_there_after_a_restart(store, monkeypatch, tmp_path):
+    """密钥库默认只在内存里:条目还在、密钥没了,重启后这家就一直报 401。"""
+    from core import user_providers as up
+    from core.config_store import reset_config_store
+    from core.credential_vault import reset_vault
+
+    monkeypatch.delenv("GALAXY_SECRET_BACKEND", raising=False)
+    monkeypatch.setenv("GALAXY_DATA_DIR", str(tmp_path))
+
+    def restart():
+        reset_vault()
+        reset_config_store()
+
+    restart()
+    try:
+        for pid, key in (("my-gw", "k-one"), ("my_gw", "k-two")):
+            up.upsert_provider(pid=pid, label=pid, base_url="https://e.com/v1", declared_models=["m"], api_key=key)
+        restart()
+        assert (up.api_key_for("My-GW"), up.api_key_for("my_gw")) == ("k-one", "k-two")
+
+        up.delete_provider("my-gw")
+        restart()
+        assert (up.api_key_for("my-gw"), up.api_key_for("my_gw")) == ("", "k-two")
+    finally:
+        restart()

@@ -173,6 +173,22 @@ def vault_key_for(pid: str) -> str:
     return f"user_provider_{pid}"
 
 
+def _disk_key_for(pid: str) -> str:
+    """在 ``secrets.env`` 里叫什么。id 只有小写,``-`` 换成大写 ``D``,不会和别的 id 撞。"""
+    return f"GALAXY_USER_PROVIDER_{pid.replace('-', 'D')}_API_KEY"
+
+
+def _save_key(pid: str, api_key: str) -> None:
+    """vault 默认只在内存里,重启就没了:没接外部密钥库时,和面板填的 Key 一样落进 ``secrets.env``。"""
+    from core.config_store import get_config_store
+    from core.credential_vault import get_vault
+
+    vault = get_vault()
+    vault.set_credential(vault_key_for(pid), api_key)
+    if vault.backend_name != "vault":
+        get_config_store().write_secret(_disk_key_for(pid), api_key)
+
+
 # ---------------------------------------------------------------------------
 # 存储
 # ---------------------------------------------------------------------------
@@ -254,9 +270,7 @@ def upsert_provider(
         raise ProviderIdRejected("地址要以 http:// 或 https:// 开头")
 
     if api_key is not None and api_key.strip():
-        from core.credential_vault import get_vault
-
-        get_vault().set_credential(vault_key_for(pid), api_key.strip())
+        _save_key(pid, api_key.strip())
 
     existing = get_provider(pid)
     row = UserProvider(
@@ -287,9 +301,11 @@ def delete_provider(pid: str) -> bool:
         return False
     _write_raw(rows)
     try:
+        from core.config_store import get_config_store
         from core.credential_vault import get_vault
 
         get_vault().delete_credential(vault_key_for(pid))
+        get_config_store().delete_secret(_disk_key_for(pid))
     except Exception as exc:  # pragma: no cover - 删条目已成功,密钥残留不该反悔
         logger.warning("端点 %s 已删除，但它的密钥没能从 vault 里清掉(%s)", pid, type(exc).__name__)
     return True
@@ -298,7 +314,13 @@ def delete_provider(pid: str) -> bool:
 def api_key_for(pid: str) -> str:
     from core.credential_vault import get_vault
 
-    return get_vault().get_credential(vault_key_for(normalize_id(pid))) or ""
+    pid = normalize_id(pid)
+    known = get_vault().get_credential(vault_key_for(pid))
+    if known:
+        return known
+    from core.config_store import get_config_store
+
+    return get_config_store().read_secrets().get(_disk_key_for(pid), "")
 
 
 # ---------------------------------------------------------------------------
