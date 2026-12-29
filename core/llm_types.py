@@ -83,6 +83,7 @@ class ProviderConfig:
     error_count: int = 0
     success_count: int = 0
     last_error: Optional[str] = None
+    trouble: str = ""  # 最近一次没成是哪一类毛病,给人看的话(core/llm_trouble.SAY)
     last_used: float = 0.0
     down_since: float = 0.0  # 标记为 DOWN 的时刻(见 is_available())
 

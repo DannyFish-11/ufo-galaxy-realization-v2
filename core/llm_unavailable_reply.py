@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Sequence
+from typing import Mapping, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +43,22 @@ NOTHING_CONFIGURED_REPLY = (
 )
 
 
-def unavailable_reply(tried_providers: Sequence[str]) -> str:
+def unavailable_reply(tried_providers: Sequence[str], troubles: Mapping[str, str] | None = None) -> str:
     """给用户看的降级说明；试过却都失败时记一条错误日志（原先由调用方记）。"""
     if not tried_providers:
         note_nothing_configured()
         return NOTHING_CONFIGURED_REPLY
     logger.error("所有提供商调用失败: %s", list(tried_providers))
-    return f"所有 AI 服务暂时不可用（已尝试: {', '.join(tried_providers)}），请检查 API Key 配置后重试。"
+    said = [f"{p} {(troubles or {}).get(p, '')}".strip() for p in dict.fromkeys(tried_providers)]
+    return f"所有 AI 服务暂时不可用（已尝试: {', '.join(said)}）。{_what_to_do(' '.join(said))}"
+
+
+def _what_to_do(said: str) -> str:
+    if "额度" in said:
+        return "可以充值，或者在面板「全部设置」里再加一家。"
+    if "钥匙" in said:
+        return "请在面板「全部设置」里检查 API Key。"
+    return "多半是一时的，过一会儿再试；一直这样就在面板「全部设置」里检查 API Key 和网络。"
 
 
 __all__ = ["NOTHING_CONFIGURED_REPLY", "note_nothing_configured", "unavailable_reply"]

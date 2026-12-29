@@ -108,6 +108,7 @@ def _chat_events(tool):
     else:
         for piece in ("好", "了"):
             yield {"choices": [{"delta": {"content": piece}}]}
+    yield {"choices": [{"delta": {}, "finish_reason": "tool_calls" if tool else "stop"}]}
     yield {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 3}}
 
 

@@ -27,6 +27,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
+from core import llm_trouble
 from core.llm_types import LLMResponse, ProviderConfig
 from core.local_llm_policy import LOCAL_SOURCE_TYPES, local_timeout
 from core.provider_registry import quirks_for
@@ -47,9 +48,6 @@ class BaseProviderAdapter:
     MAX_RETRIES = 2  # 最大重试次数
     RETRY_BASE_DELAY = 1.0  # 重试基础延迟
     LOCAL = False  # 本机模型:慢不是故障,重发只会从头再算一遍(core/local_llm_policy.py)
-
-    # HTTP status codes that are safe to retry (transient errors)
-    _RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
     def __init__(self, config: ProviderConfig):
         self.config = config
@@ -77,11 +75,7 @@ class BaseProviderAdapter:
         headers: Dict[str, str],
         body: Dict[str, Any],
     ) -> httpx.Response:
-        """POST request with automatic retry on transient failures (timeout, 5xx, 429).
-
-        Uses exponential backoff: RETRY_BASE_DELAY * 2^attempt seconds between retries.
-        Falls through to raise on non-retryable errors immediately.
-        """
+        """POST;一时的毛病自己再试,规矩在 ``core/llm_trouble.py``。"""
         # 出口闸:这是所有云端 provider POST 的收口点,所以判据放在这里就覆盖了
         # 全部厂商 —— 在每个适配器里各写一遍必然漏掉一家,而漏的表现是"某家突然
         # 连不上",没人会想到是这道闸。判据见 core/egress_guard.py。
@@ -91,40 +85,20 @@ class BaseProviderAdapter:
         check_egress(url, purpose=f"llm:{self.config.name}")
 
         client = await self._get_client()
-        last_exc: Optional[Exception] = None
-        for attempt in range(self.MAX_RETRIES + 1):
-            try:
-                resp = await client.post(url, headers=headers, json=body)
-                if resp.status_code in self._RETRYABLE_STATUS_CODES and attempt < self.MAX_RETRIES:
-                    delay = self.RETRY_BASE_DELAY * (2**attempt)
-                    logger.warning(
-                        "Retryable HTTP %d from %s (attempt %d/%d), retrying in %.1fs",
-                        resp.status_code,
-                        self.config.name,
-                        attempt + 1,
-                        self.MAX_RETRIES + 1,
-                        delay,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                resp.raise_for_status()
-                return resp
-            except httpx.TimeoutException as e:
-                last_exc = e
-                still_thinking = self.thinks and isinstance(e, httpx.ReadTimeout)  # 重发只会从头再想、再收一遍钱
-                if attempt < self.MAX_RETRIES and not self.local and not still_thinking:
-                    delay = self.RETRY_BASE_DELAY * (2**attempt)
-                    logger.warning(
-                        "Timeout from %s (attempt %d/%d), retrying in %.1fs",
-                        self.config.name,
-                        attempt + 1,
-                        self.MAX_RETRIES + 1,
-                        delay,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                raise
-        raise last_exc if last_exc else RuntimeError(f"Exhausted retries for {self.config.name}")
+
+        def once(exc: Exception) -> bool:  # 本机模型还在算、云上的还在想:重发只会从头再来、再收一遍钱
+            if self.local:  # 正在装模型的会回 503,那个等得来
+                return not isinstance(exc, httpx.HTTPStatusError)
+            return self.thinks and isinstance(exc, httpx.ReadTimeout)
+
+        return await llm_trouble.insist(
+            lambda: client.post(url, headers=headers, json=body),
+            name=self.config.name,
+            tries=self.MAX_RETRIES,
+            base=self.RETRY_BASE_DELAY,
+            once=once,
+            log=logger,
+        )
 
     async def _sse(self, url: str, headers: Dict[str, str], body: Dict[str, Any]) -> AsyncIterator[Dict[str, Any]]:
         """POST 一个流式请求,逐条给出 SSE 里的 JSON。三条云端协议共用。"""
@@ -132,16 +106,22 @@ class BaseProviderAdapter:
 
         check_egress(url, purpose=f"llm:{self.config.name}")
         client = await self._get_client()
-        async with client.stream("POST", url, headers=headers, json=body) as resp:
+        limit = {} if self.local or self.thinks else llm_trouble.silence_limit(self.config.timeout)
+        async with client.stream("POST", url, headers=headers, json=body, **limit) as resp:
+            if getattr(resp, "status_code", 200) >= 400:
+                await resp.aread()  # 出了什么毛病写在正文里
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 line = (line or "").strip()
                 if not line.startswith("data:"):
                     continue
+                if line[5:].strip() == "[DONE]":
+                    yield {"done": True}
+                    continue
                 try:
                     chunk = json.loads(line[5:].strip())
                 except (ValueError, TypeError):
-                    continue  # [DONE] 与空行
+                    continue
                 if isinstance(chunk, dict):
                     yield chunk
 
@@ -159,6 +139,7 @@ class BaseProviderAdapter:
                 sink.reset()
             except Exception:  # noqa: BLE001
                 pass
+            await llm_trouble.before_asking_whole(exc)
             return None
 
     @staticmethod
@@ -330,17 +311,23 @@ class OpenAIAdapter(BaseProviderAdapter):
         reasoning: List[str] = []
         tool_acc: Dict[int, Dict[str, Any]] = {}
         usage: Dict[str, Any] = {}
+        whole = False
         async for chunk in self._sse(f"{self.config.base_url}/chat/completions", headers, stream_body):
             if isinstance(chunk.get("usage"), dict):
                 usage = chunk["usage"]
-            delta = ((chunk.get("choices") or [{}])[0] or {}).get("delta") or {}
+            choice = (chunk.get("choices") or [{}])[0] or {}
+            whole = whole or bool(choice.get("finish_reason") or chunk.get("done"))
+            delta = choice.get("delta") or {}
             if delta.get("reasoning_content"):
                 reasoning.append(delta["reasoning_content"])
             if delta.get("content") and not self._feed(sink, parts, delta["content"]):
+                whole = True  # 是我们让它停的
                 break
             for delta_tc in delta.get("tool_calls") or []:
                 if isinstance(delta_tc, dict):
                     self._merge_tool_call_delta(tool_acc, delta_tc)
+        if not whole:
+            raise llm_trouble.NotWhole(f"{self.config.name} 的流没有正常收尾")
         return LLMResponse(
             content="".join(parts),
             provider=self.config.name,
@@ -1076,10 +1063,12 @@ class OllamaAdapter(BaseProviderAdapter):
                 piece = _cmsg.get("content", "")
                 if piece:
                     if sink.ready_to_stop():  # 核对线要它停、已停在句界上:断开流,Ollama 随之停止生成
+                        final = {"done": True}
                         break
                     content_parts.append(piece)
                     sink.feed(piece)
                     if sink.ready_to_stop():  # 到句界收住:断开流,Ollama 随之停止生成
+                        final = {"done": True}
                         break
                 # 工具调用块:Ollama 流式在(通常是末尾的)块上整只给出
                 # message.tool_calls,不是 OpenAI 式碎片增量——直接收集,
@@ -1088,6 +1077,8 @@ class OllamaAdapter(BaseProviderAdapter):
                     raw_tool_calls.extend(_cmsg["tool_calls"])
                 if chunk.get("done"):
                     final = chunk
+        if not final:
+            raise llm_trouble.NotWhole("Ollama 的流没有正常收尾")
         latency = (time.monotonic() - t0) * 1000
         return LLMResponse(
             content="".join(content_parts),

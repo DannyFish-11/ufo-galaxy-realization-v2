@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from core import llm_trouble
 from core.credential_vault import PLACEHOLDER_PREFIXES
+from core.llm_trouble import ProviderCircuitBreaker  # noqa: E402,F401  —— 重新导出
 from core.llm_unavailable_reply import note_nothing_configured
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
@@ -605,80 +607,6 @@ PROVIDER_MODEL_MAP: Dict[str, Dict[TaskType, str]] = {
 
 
 # ───────────────────── 提供商适配器 ─────────────────────
-
-
-class ProviderCircuitBreaker:
-    """
-    提供商级别断路器
-
-    状态：CLOSED → OPEN → HALF_OPEN → CLOSED
-    - CLOSED: 正常调用
-    - OPEN: 连续失败达到阈值，拒绝调用，等待恢复
-    - HALF_OPEN: 恢复期，允许少量试探性调用
-    """
-
-    def __init__(
-        self, name: str, failure_threshold: int = 5, recovery_timeout: float = 60.0, half_open_max_calls: int = 2
-    ):
-        self.name = name
-        self.failure_threshold = failure_threshold
-        self.recovery_timeout = recovery_timeout
-        self.half_open_max_calls = half_open_max_calls
-
-        self._consecutive_failures = 0
-        self._state = "closed"  # closed, open, half_open
-        self._last_failure_time = 0.0
-        self._half_open_calls = 0
-
-    @property
-    def state(self) -> str:
-        if self._state == "open":
-            # 检查是否应该进入半开状态
-            if time.time() - self._last_failure_time >= self.recovery_timeout:
-                self._state = "half_open"
-                self._half_open_calls = 0
-                logger.info(f"断路器 [{self.name}] OPEN → HALF_OPEN (尝试恢复)")
-        return self._state
-
-    def allow_request(self) -> bool:
-        """是否允许请求通过"""
-        s = self.state
-        if s == "closed":
-            return True
-        if s == "half_open":
-            return self._half_open_calls < self.half_open_max_calls
-        return False  # open
-
-    def record_success(self):
-        """记录成功调用"""
-        if self._state == "half_open":
-            self._consecutive_failures = 0
-            self._state = "closed"
-            logger.info(f"断路器 [{self.name}] HALF_OPEN → CLOSED (恢复成功)")
-        else:
-            self._consecutive_failures = 0
-
-    def record_failure(self):
-        """记录失败调用"""
-        self._consecutive_failures += 1
-        self._last_failure_time = time.time()
-
-        if self._state == "half_open":
-            self._half_open_calls += 1
-            if self._half_open_calls >= self.half_open_max_calls:
-                self._state = "open"
-                logger.warning(f"断路器 [{self.name}] HALF_OPEN → OPEN (恢复失败)")
-        elif self._consecutive_failures >= self.failure_threshold:
-            self._state = "open"
-            logger.warning(f"断路器 [{self.name}] CLOSED → OPEN " f"(连续 {self._consecutive_failures} 次失败)")
-
-    def to_dict(self) -> Dict:
-        return {
-            "state": self.state,
-            "consecutive_failures": self._consecutive_failures,
-            "failure_threshold": self.failure_threshold,
-            "recovery_timeout": self.recovery_timeout,
-        }
 
 
 # 四条传输的适配器在 core/llm_adapters.py。同样原样再导出。
@@ -3214,6 +3142,7 @@ class MultiLLMRouter:
             candidates = right_seat(self, seeing_first(self, candidates, messages), messages, classified)
         # 真流式:failover 换 provider 前作废已流出的半截内容(消费端清屏重来)。
         _sink = kwargs.get("stream")
+        troubles: Dict[str, str] = {}
 
         for position, candidate in enumerate(candidates):
             prov_name, mdl = candidate.split(":", 1) if ":" in candidate else (candidate, None)
@@ -3229,9 +3158,12 @@ class MultiLLMRouter:
 
             # 断路器检查
             cb = self.circuit_breakers.get(prov_name)
-            if cb and not cb.allow_request():
+            others = auto_failover and llm_trouble.someone_ready(self, candidates[position + 1 :], prov_name)
+            if cb and (not cb.allow_request() or (others and time.time() < cb.rests_until)):
                 logger.info(f"断路器拒绝: {prov_name} (状态: {cb.state})")
+                troubles.setdefault(prov_name, self.providers[prov_name].trouble)
                 continue
+            llm_trouble.backed.set(others)
 
             try:
                 response = await adapter.chat(
@@ -3244,6 +3176,7 @@ class MultiLLMRouter:
                     quick=classified is TaskType.FAST_RESPONSE and not tools,
                     **kwargs,
                 )
+                llm_trouble.must_say_something(response)
 
                 # 更新状态 + 断路器
                 self.providers[prov_name].success_count += 1
@@ -3329,10 +3262,14 @@ class MultiLLMRouter:
                     candidates.insert(position + 1, f"{prov_name}:{mdl}")
                     tried_providers.pop()
                     continue
-                self.providers[prov_name].error_count += 1
+                kind = llm_trouble.kind_of(e)
+                troubles[prov_name] = self.providers[prov_name].trouble = llm_trouble.SAY[kind]
                 self.providers[prov_name].last_error = str(e)
-                if cb:
-                    cb.record_failure()
+                if kind != llm_trouble.BLANK:  # 答了一句空的,不等于它坏了
+                    self.providers[prov_name].error_count += 1
+                    if cb:
+                        cb.record_failure()
+                        cb.rests_until = time.time() + llm_trouble.rest_for(e)
                 if self.providers[prov_name].error_count >= 5:
                     self.providers[prov_name].status = ProviderStatus.DOWN
                     self.providers[prov_name].down_since = time.time()
@@ -3360,7 +3297,7 @@ class MultiLLMRouter:
         from core.llm_unavailable_reply import unavailable_reply  # 优雅降级：回说明而不崩
 
         return LLMResponse(
-            content=unavailable_reply(tried_providers),
+            content=unavailable_reply(tried_providers, troubles),
             provider="none",
             model="none",
             input_tokens=0,
