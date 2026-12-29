@@ -2443,6 +2443,7 @@ python -m pytest -q -p no:cacheprovider --timeout=300 tests/
 - `RENDER_CONTRACT_DIRECTION.md`、`PANEL_SURFACE_CONVERGENCE.md`：前端契约与面板
 - `architecture/DEVICE_ONBOARDING_PLANE_V1.md`：设备接入
 - `CROSS_DEVICE_OVERALL_PLAN.md`：跨设备整体方案（阶段 0–6，已做完）
+- `AGENT_MOVES_HOUSE_PLAN.md`：智能体搬家的方案（**只是方案，还没开始做**；所有者定在手表弄完、整套跑通之后）
 - `DEVICE_SELF_DESCRIPTION_DESIGN.md`：设备自述与边界（设备怎么描述自己、代码守哪些边界、怎么评测）
 - `REAL_DEVICE_CHECKLIST.md`：手机 + 手表 + 电脑的真机验收清单（装哪个包、逐项怎么做、应该看到什么）
 - `eval/`：评测怎么跑与每一轮的结果（`device_choice.md` 挑设备与守边界，`phone_gui.md` 手机端测）
