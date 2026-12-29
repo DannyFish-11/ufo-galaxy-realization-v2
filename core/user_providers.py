@@ -117,6 +117,8 @@ class UserProvider:
     declared_models: List[str] = field(default_factory=list)
     #: 上一次从网关问到的型号。空 = **没问出来**,不是"网关是空的"。
     discovered_models: List[str] = field(default_factory=list)
+    #: 只用上面列的那几个(说好的免费型号),不去用它家别的;接的时候带着工具试(core/spare_model.py)
+    only_declared: bool = False
     added_by: str = "user"
     added_at: float = 0.0
     state: str = STATE_UNVERIFIED
@@ -236,6 +238,7 @@ def upsert_provider(
     declared_models: Optional[List[str]] = None,
     api_key: Optional[str] = None,
     added_by: str = "user",
+    only_declared: bool = False,
 ) -> UserProvider:
     """新增或改一条。``api_key`` 给了就写进 vault;不给就保留原来的。
 
@@ -263,6 +266,7 @@ def upsert_provider(
         protocol=protocol,
         declared_models=[m.strip() for m in (declared_models or []) if m.strip()],
         discovered_models=[],
+        only_declared=only_declared or bool(existing and existing.only_declared),
         added_by=added_by if existing is None else existing.added_by,
         added_at=existing.added_at if existing else time.time(),
         state=STATE_UNVERIFIED,
@@ -300,6 +304,15 @@ def api_key_for(pid: str) -> str:
 # ---------------------------------------------------------------------------
 # 两步自证
 # ---------------------------------------------------------------------------
+_NOTHING = {"type": "object", "properties": {}}
+#: 试「收不收工具」用的一件空工具,三种协议各自的写法
+_TOOL: Dict[str, Dict[str, Any]] = {
+    "openai": {"type": "function", "function": {"name": "ok", "description": "say ok", "parameters": _NOTHING}},
+    "responses": {"type": "function", "name": "ok", "description": "say ok", "parameters": _NOTHING},
+    "anthropic": {"name": "ok", "description": "say ok", "input_schema": _NOTHING},
+}
+
+
 def _headers(protocol: str, api_key: str) -> Dict[str, str]:
     h = {"Content-Type": "application/json"}
     if not api_key:
@@ -339,7 +352,7 @@ def _discover(p: UserProvider, api_key: str) -> Tuple[List[str], str]:
     return ids, ""
 
 
-def _probe(p: UserProvider, api_key: str, model: str) -> str:
+def _probe(p: UserProvider, api_key: str, model: str, with_tool: bool = False) -> str:
     """第二步:拿这个型号发一次 1-token 试调。返回空串代表过了。
 
     只列不试是不够的 —— 一堆网关的 /models 是静态清单,Key 过期照样列得出来。
@@ -355,6 +368,8 @@ def _probe(p: UserProvider, api_key: str, model: str) -> str:
     else:
         url = f"{p.base_url}/chat/completions"
         body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}
+    if with_tool:
+        body["tools"] = [_TOOL[p.protocol]]
     try:
         with httpx.Client(timeout=_PROBE_TIMEOUT_S) as client:
             resp = client.post(url, headers=_headers(p.protocol, api_key), json=body)
@@ -373,6 +388,8 @@ def verify(pid: str) -> UserProvider:
         raise ProviderIdRejected(f"没有叫「{pid}」的端点")
 
     api_key = api_key_for(pid)
+    if p.only_declared:
+        return _verify_declared(p, api_key)
     discovered, why = _discover(p, api_key)
 
     candidates = discovered or p.declared_models
@@ -396,6 +413,18 @@ def verify(pid: str) -> UserProvider:
     else:
         p.state = STATE_LIVE if discovered else STATE_DECLARED
         p.state_reason = ""
+    _persist_one(p)
+    return p
+
+
+def _verify_declared(p: UserProvider, api_key: str) -> UserProvider:
+    """只用列出来的那几个:逐个带着工具试,答得上的才留;一个都不行就是没过(列的那几个原样留着,下次再试)。"""
+    failures = {m: _probe(p, api_key, m, with_tool=True) for m in p.declared_models}
+    good = [m for m, why in failures.items() if not why]
+    p.declared_models = good or p.declared_models
+    p.state = STATE_DECLARED if good else STATE_UNVERIFIED
+    p.state_reason = "" if good else next(iter(failures.values()), "没有列出型号")
+    p.verified_at = time.time()
     _persist_one(p)
     return p
 

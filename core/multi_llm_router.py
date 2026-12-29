@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from core import llm_trouble
+from core import llm_trouble, spare_model
 from core.credential_vault import PLACEHOLDER_PREFIXES
 from core.llm_trouble import ProviderCircuitBreaker  # noqa: E402,F401  —— 重新导出
 from core.llm_unavailable_reply import note_nothing_configured
@@ -1466,6 +1466,7 @@ class MultiLLMRouter:
                 default_model=models[0],
                 env_key="",  # 密钥在 vault 里，没有对应的环境变量名
                 source_type="user",
+                spare=up.only_declared,
             )
             self.providers[up.id] = cfg
             if up.protocol == "anthropic":
@@ -2134,6 +2135,7 @@ class MultiLLMRouter:
         candidates = [
             name for name, cfg in self.providers.items() if cfg.is_available() and self.adapters.get(name) is not None
         ]
+        candidates = [n for n in candidates if not self.providers[n].spare] or candidates  # 备用的只在没有别家时用
         # 把候选面收窄到调用方指定的那一批（把关角色用它只在云端里选）。
         # 收窄到空时**不**悄悄放开 —— 交回 provider="none"，由调用方决定怎么回落；
         # 在这里自作主张放开，等于把"只在云端选"变成一句没有效力的话。
@@ -2164,15 +2166,17 @@ class MultiLLMRouter:
         """本地厂商排在云端前面吗。判据只在 core/local_brain_policy.py。"""
         from core.local_brain_policy import local_brain_wanted
 
-        has_cloud = any(not is_local_provider(n, c) for n, c in self.providers.items())
+        has_cloud = any(not is_local_provider(n, c) and not c.spare for n, c in self.providers.items())
         return local_brain_wanted(has_cloud=has_cloud)[0]
 
     def cloud_provider_names(self) -> List[str]:
-        """当前可用的云端厂商（非本地、已填 key、健康、有 adapter）。"""
+        """当前可用的云端厂商（非本地、已填 key、健康、有 adapter；临时找来的备用不算）。"""
         return [
             name
             for name, cfg in self.providers.items()
-            if not is_local_provider(name, cfg) and cfg.is_available() and self.adapters.get(name) is not None
+            if not (is_local_provider(name, cfg) or cfg.spare)
+            and cfg.is_available()
+            and self.adapters.get(name) is not None
         ]
 
     def rank_brains_for_task(
@@ -2785,6 +2789,7 @@ class MultiLLMRouter:
             avail = _pool(1)  # 达不到能力下限 → 降级兜底,不返回空
             if avail:
                 logger.info("级联路由:无提供商达能力档 %d,降级用全量可用集合兜底", min_tier)
+        avail = [c for c in avail if not c.spare] or avail
         avail.sort(key=lambda c: (c.cost_per_1k_output, c.cost_per_1k_input))
         ladder: List[Tuple[str, str]] = []
         for cfg in avail[: max(1, max_stages)]:
@@ -3265,6 +3270,8 @@ class MultiLLMRouter:
                 kind = llm_trouble.kind_of(e)
                 troubles[prov_name] = self.providers[prov_name].trouble = llm_trouble.SAY[kind]
                 self.providers[prov_name].last_error = str(e)
+                if kind == llm_trouble.QUOTA:
+                    spare_model.running_out(prov_name, "的额度用完了", others_work=others)
                 if kind != llm_trouble.BLANK:  # 答了一句空的,不等于它坏了
                     self.providers[prov_name].error_count += 1
                     if cb:

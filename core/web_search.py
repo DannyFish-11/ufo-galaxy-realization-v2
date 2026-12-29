@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
+from core.spare_model import OFFER_TOOL, make_offer
+
 logger = logging.getLogger("Galaxy.WebSearch")
 
 BRAVE_URL = "https://api.search.brave.com/res/v1"
@@ -175,6 +177,7 @@ WEB_TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    OFFER_TOOL,
 ]
 
 
@@ -195,9 +198,11 @@ async def dispatch_web_tool(action: str, arguments: Dict[str, Any]) -> Dict[str,
             more = {"next_offset": end} if end < len(text) else {}
             result = {"title": title, "url": url, "text": text[start:end], "total_chars": len(text), **more}
             return {"success": True, "result": result}
+        if action == "offer_model":
+            return {"success": True, "result": {"url": await make_offer(args)}}
     except (SearchFailed, ValueError) as exc:
         return {"success": False, "error": str(exc)}
-    return {"success": False, "error": f"Unknown web action: '{action}'. Valid actions: search, read."}
+    return {"success": False, "error": f"Unknown web action: '{action}'. Valid actions: search, read, offer_model."}
 
 
 __all__ = ["KINDS", "SearchFailed", "WEB_TOOLS", "dispatch_web_tool", "read_page", "search"]

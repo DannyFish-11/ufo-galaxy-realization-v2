@@ -231,10 +231,12 @@ def _token_page(name: str, base: str) -> str:
 
 def create_router() -> APIRouter:
     """这些路径自己认令牌(见 core.auth.SELF_AUTHENTICATING_ENDPOINTS),挂在不带统一鉴权的那一组。"""
+    from core import spare_model
     from core.connect_page import page
     from core.oauth_connectors import spend_ticket, ticket_ok
 
     router = APIRouter()
+    router.include_router(spare_model.create_router())  # 接备用模型的那一页:也是浏览器直接打开,凭一次性的票
     router.routes.append(Route(MCP_PATH, _Door(_mcp_app), methods=["GET", "POST", "DELETE"]))
     router.routes.append(Route(A2A_PATH, _Door(_a2a_app), methods=["POST"]))
     router.add_api_route(CARD_PATH, _agent_card, methods=["GET"], include_in_schema=False)

@@ -50,7 +50,10 @@ def unavailable_reply(tried_providers: Sequence[str], troubles: Mapping[str, str
         return NOTHING_CONFIGURED_REPLY
     logger.error("所有提供商调用失败: %s", list(tried_providers))
     said = [f"{p} {(troubles or {}).get(p, '')}".strip() for p in dict.fromkeys(tried_providers)]
-    return f"所有 AI 服务暂时不可用（已尝试: {', '.join(said)}）。{_what_to_do(' '.join(said))}"
+    from core.spare_model import way_out
+
+    told = f"所有 AI 服务暂时不可用（已尝试: {', '.join(said)}）。{_what_to_do(' '.join(said))}"
+    return told + way_out(troubles or {})
 
 
 def _what_to_do(said: str) -> str:
