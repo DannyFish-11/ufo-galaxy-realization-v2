@@ -98,6 +98,7 @@ class Turn:
         if before:
             carry_on.get_unfinished().follow(entry["id"], before.entry)
         self.why = ""  # 这一趟没做完就停下的原因
+        self.given = False  # 让给设备自己做了:说过的话由让的那边记
         self._new = 0
 
     # ── 做的时候 ─────────────────────────────────────────────────────
@@ -363,6 +364,8 @@ def let_go(message: str) -> Optional[bool]:
     mine = [t for t in _alive() if t.message == message]
     if any(t.acting or t.done_for for t in mine):
         return False
+    for t in mine:
+        t.given = True
     return call_off(message) or None
 
 
@@ -391,11 +394,13 @@ def not_finished(why: str) -> None:
 
 
 def keeps(role: str) -> bool:
-    """这一趟的话要不要记进对话:接着做的那几趟,他的原话已经记过一次,中间的交代也不必每趟都留。"""
+    """这一趟的话要不要记进对话:让给设备做的已经记了;接着做的那几趟,他的原话记过一次,中间的交代也不必每趟都留。"""
     me = _turn.get()
-    if me is None or me.stretch == 1:
+    if me is None:
         return True
-    return role == "assistant" and not me.goes_on
+    if me.given:
+        return False
+    return me.stretch == 1 or role == "assistant" and not me.goes_on
 
 
 # ── 前台等着的那一格 ─────────────────────────────────────────────────────

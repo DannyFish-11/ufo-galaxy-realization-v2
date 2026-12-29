@@ -370,17 +370,19 @@ def test_turning_cross_device_off_on_the_phone_returns_the_context(gateway, phon
         phone.install()
 
         async def _answer():
-            await record_session_turn(
-                conversation_session_id=mainline_session_id(create=True),
-                role="assistant",
-                content="车订好了,明早七点楼下",
-                device_id=phone_id,
-            )
+            for role, content in (("system", "(写给中心自己看的备注)"), ("assistant", "车订好了,明早七点楼下")):
+                await record_session_turn(
+                    conversation_session_id=mainline_session_id(create=True),
+                    role=role,
+                    content=content,
+                    device_id=phone_id,
+                )
 
         gateway.portal.call(_answer)
         phone.say(a2a.Kind.CONTEXT_RETURN, {"request": True})
         back = phone.take(a2a.Kind.CONTEXT_RETURN)
     assert back.body["summary"] == "车订好了,明早七点楼下"
+    assert not [t for t in back.body["turns"] if t["role"] == "system" or "备注" in t["text"]], "人不用看到"
     assert back.body["open_items"] == []
     assert phone_bridge.bridge_state(phone_id)["installed"] is False
 

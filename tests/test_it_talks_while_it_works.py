@@ -589,6 +589,25 @@ async def test_what_the_phone_can_do_alone_is_left_to_it_before_the_center_acts(
     assert written[0] == ("user", "打开手电") and "手机自己在做" in written[1][1], "中心知道说过什么、谁在做"
 
 
+async def test_the_words_left_to_the_phone_are_written_down_once(runtime, judged, phone, written):
+    """被停下的那一轮自己也会记下原话(core/agent/kernel.py),让出去的由让的那边记。"""
+    from core.agent.kernel import AgentKernel
+
+    async def thinking(message, notes):
+        try:
+            await asyncio.sleep(30)
+        finally:
+            await AgentKernel._record_session(None, "s", message, "")
+
+    runtime.brain = thinking
+    said = asyncio.create_task(phone.says("打开手电"))
+    await settle()
+    await takes("打开手电")
+    await asyncio.wait_for(said, 3)
+    await settle()
+    assert [w for w in written if w[0] == "user"] == [("user", "打开手电")]
+
+
 async def test_the_phone_does_not_wait_behind_what_the_center_is_thinking_about(runtime, judged, phone, written):
     async def thinking(message, notes):
         await asyncio.sleep(30)

@@ -507,7 +507,7 @@ async def _on_context_return(device_id: str, env: a2a.Envelope) -> None:
         from core.session_memory_facade import get_session_context
 
         for t in get_session_context(_conversation(), max_turns=MAX_RETURN_TURNS) or []:
-            if isinstance(t, dict):
+            if isinstance(t, dict) and t.get("role") != "system":  # 写给中心自己看的备注,人不用看到
                 turns.append({"role": str(t.get("role") or ""), "text": str(t.get("content") or "")[:500]})
     except Exception as exc:  # noqa: BLE001
         logger.debug("phone bridge: session context unavailable: %s", exc)
