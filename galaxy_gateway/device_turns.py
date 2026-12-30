@@ -18,8 +18,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-#: 交给智能体跑一整轮的设备命令（可能要等人点头、跑很久）
-AGENT_TURN_COMMANDS = frozenset({"voice_query"})
+#: 交给智能体跑一整轮的设备命令（可能要等人点头、跑很久）；转写录音也要几秒，同样不占着读循环
+AGENT_TURN_COMMANDS = frozenset({"voice_query", "transcribe"})
 
 #: 同样要跑一整轮的帧(手机上打的字、目标、截图理解):留在读循环里,这一轮里手机的批准和心跳都读不到
 AGENT_TURN_FRAMES = frozenset({"task_submit", "goal_execution", "parallel_subtask", "vision_request"})

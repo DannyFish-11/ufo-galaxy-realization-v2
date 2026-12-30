@@ -125,7 +125,7 @@ class VoiceCallRoute:
 
     async def _start(self, payload: Dict[str, Any]) -> None:
         if not voice_calls_enabled():
-            await self._reject("语音通话已被运维关闭(GALAXY_VOICE_CALL=0)")
+            await self._reject("电脑上把语音通话关了(GALAXY_VOICE_CALL=0)")
             return
 
         from core.voice_call_bridge import VoiceCall, get_call_registry, webrtc_available
@@ -142,7 +142,7 @@ class VoiceCallRoute:
 
         session = await self._open_session()
         if session is None:
-            await self._reject("没有可用的实时语音后端(未配置 provider key,或建连失败)")
+            await self._reject("电脑的实时语音没开起来,去电脑面板看「全双工语音由谁来说」")
             return
 
         from aiortc import RTCPeerConnection, RTCSessionDescription

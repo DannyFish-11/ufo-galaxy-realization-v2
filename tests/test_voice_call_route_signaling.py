@@ -229,7 +229,8 @@ async def test_reject_when_no_provider_says_so(monkeypatch: Any):
 
     end = ws.last("voice_call_end")
     assert end is not None and ws.last("voice_call_accepted") is None
-    assert "provider" in end["reason"] or "后端" in end["reason"], end["reason"]
+    # 这句话直接显示在手表上:要说清是哪一样没开起来、去哪儿看
+    assert "实时语音" in end["reason"] and "全双工语音由谁来说" in end["reason"], end["reason"]
     await close_voice_route("conn_np")
 
 

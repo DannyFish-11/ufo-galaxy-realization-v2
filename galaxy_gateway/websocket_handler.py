@@ -672,6 +672,18 @@ async def handle_heartbeat(connection_id: str, aip_msg):
         logger.error(f"❌ 处理心跳失败: {e}")
 
 
+async def _transcribe(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """设备自己没有听写(国行手表没有谷歌服务的那些):录下来的一句话在这台电脑上转成文字,只转不答。"""
+    from core.modality_bridge import asr_state, can_listen_now, transcribe_b64
+
+    if not can_listen_now():  # 引擎第一次要下载模型:马上说,不让人对着手表干等
+        why = "电脑的听写没起来,先打字" if asr_state() == "failed" else "电脑的听写还没准备好,过几分钟再试"
+        return {"success": False, "error": why}
+    audio, mime = str(payload.get("audio_b64") or ""), str(payload.get("mime") or "audio/mp4")
+    text = await asyncio.to_thread(transcribe_b64, audio, mime=mime)
+    return {"success": True, "text": text} if text else {"success": False, "error": "没听清"}
+
+
 async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
     """处理命令（设备发起的命令，接受 AIPMessage 对象）
 
@@ -688,51 +700,29 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
         if send is not None:
             await send(response)
         else:
-            await _send(response)
+            await connection_manager.send_message(connection_id, response)
 
     try:
         command_text = aip_msg.payload.get("command", "")
         _payload = aip_msg.payload.get("payload", {})
         device_id = aip_msg.device_id
 
-        # PR-DEVICE-LIST-QUERY: Short-circuit for device status queries
-        # ("query_devices" is the WearOS AIPClient variant of the same query.)
-        if command_text in ("query_device_list", "query_devices"):
+        if command_text in ("query_device_list", "query_devices"):  # 后者是手表的叫法
             try:
-                result = device_router.get_device_status()
+                result = {"success": True, **device_router.get_device_status()}
             except Exception as _dev_err:
                 logger.error("query_device_list failed: %s", _dev_err)
-                result = {"error": "failed to retrieve device list"}
-            # Build and send response directly
-            response = {
-                "version": "3.0",
-                "message_id": str(uuid.uuid4()),
-                "correlation_id": reply_id(aip_msg),
-                "type": MessageType.COMMAND_RESULT.value,
-                "device_id": aip_msg.device_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "payload": result,
-            }
-            await _send(response)
+                result = {"success": False, "error": "failed to retrieve device list"}
+            await _send(_command_result(aip_msg, result))
             return
         elif command_text == "query_device_status":
             try:
-                target_id = _payload.get("device_id", device_id)
-                dev = device_router.get_device(target_id)
-                result = dev.to_dict() if dev else {"error": "device not found"}
+                dev = device_router.get_device(_payload.get("device_id", device_id))
+                result = {"success": True, **dev.to_dict()} if dev else {"success": False, "error": "device not found"}
             except Exception as _dev_err:
                 logger.error("query_device_status failed: %s", _dev_err)
-                result = {"error": "failed to retrieve device status"}
-            response = {
-                "version": "3.0",
-                "message_id": str(uuid.uuid4()),
-                "correlation_id": reply_id(aip_msg),
-                "type": MessageType.COMMAND_RESULT.value,
-                "device_id": aip_msg.device_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "payload": result,
-            }
-            await _send(response)
+                result = {"success": False, "error": "failed to retrieve device status"}
+            await _send(_command_result(aip_msg, result))
             return
         elif command_text == "voice_query":
             # 手表语音是自然语言查询，进智能体主链（而非被当成设备命令路由）。经
@@ -764,6 +754,9 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                     logger.error("voice_query routing failed: %s", _vq_err)
                     result = {"success": False, "error": "voice query routing failed"}
             await _send(_command_result(aip_msg, result))
+            return
+        elif command_text == "transcribe":
+            await _send(_command_result(aip_msg, await _transcribe(_payload)))
             return
         elif command_text == "conversation_recent":
             from core.conversation_mainline import recent_lines  # 设备屏幕上的对话就是那一份上下文

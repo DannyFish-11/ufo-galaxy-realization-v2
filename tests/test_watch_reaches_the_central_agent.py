@@ -429,6 +429,37 @@ def test_the_watch_can_ask_which_devices_exist(gateway, watch_id):
         r = _recv(ws)
     assert r.get("type") == "command_result", r
     assert r.get("correlation_id") == "cmd_3"
+    # 手表读 ``data``。名单以前只放在 ``payload`` 里,它的设备页就一直是「没有回应」。
+    assert r["success"] is True and watch_id in [d["device_id"] for d in r["data"]["devices"]], r
+
+
+@pytest.mark.parametrize(
+    "state,heard,expected",
+    [
+        ("ready", "明早几点出门", {"success": True, "text": "明早几点出门"}),
+        ("ready", None, {"success": False, "error": "没听清"}),
+        ("warming", "用不到", {"success": False, "error": "电脑的听写还没准备好,过几分钟再试"}),
+        ("failed", "用不到", {"success": False, "error": "电脑的听写没起来,先打字"}),
+    ],
+)
+def test_a_watch_without_its_own_dictation_gets_its_recording_as_text(
+    gateway, watch_id, agent, monkeypatch, state, heard, expected
+):
+    """只转成文字还给手表,不当成一句话交给智能体 —— 手表自己决定这句话用来提问还是回答决定。"""
+    from core import modality_bridge
+
+    got = []
+    monkeypatch.setattr(modality_bridge, "asr_state", lambda: state)
+    monkeypatch.setattr(modality_bridge, "can_listen_now", lambda: state == "ready")
+    monkeypatch.setattr(modality_bridge, "transcribe_b64", lambda b, mime="": got.append((b, mime)) or heard)
+    with _connect(gateway, watch_id) as ws:
+        _register(ws, watch_id)
+        ws.send_json(_watch_command_frame(watch_id, "transcribe", {"audio_b64": "AAAA", "mime": "audio/mp4"}, "asr_1"))
+        r = _recv(ws)
+    assert r["type"] == "command_result" and r["correlation_id"] == "asr_1", r
+    assert expected.items() <= r["data"].items(), r
+    assert got == ([("AAAA", "audio/mp4")] if state == "ready" else [])
+    assert agent.calls == []
 
 
 def test_interruptibility_reports_reach_the_agents_attention(gateway, watch_id):
