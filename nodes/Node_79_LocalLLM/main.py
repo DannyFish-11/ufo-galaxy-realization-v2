@@ -38,6 +38,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from core.local_window import ollama_options
 from core.node_peer import peer_client
 from core.port_config import get_node_port
 from nodes.common.cors_config import get_cors_origins
@@ -257,10 +258,7 @@ class OllamaClient:
                 "model": model,
                 "prompt": prompt,
                 "stream": False,
-                "options": {
-                    "temperature": temperature,
-                    "num_predict": max_tokens
-                }
+                "options": ollama_options(model, temperature, max_tokens)
             }
             
             if system:
@@ -331,10 +329,7 @@ class OllamaClient:
                 "model": model,
                 "prompt": prompt,
                 "stream": True,
-                "options": {
-                    "temperature": temperature,
-                    "num_predict": max_tokens
-                }
+                "options": ollama_options(model, temperature, max_tokens)
             }
             
             if system:
@@ -375,10 +370,7 @@ class OllamaClient:
                 "model": model,
                 "messages": [msg.dict() for msg in messages],
                 "stream": False,
-                "options": {
-                    "temperature": temperature,
-                    "num_predict": max_tokens
-                }
+                "options": ollama_options(model, temperature, max_tokens)
             }
             
             if tools:

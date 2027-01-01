@@ -48,6 +48,7 @@ from core.agent.execution_planner import (
 from core.agent.intent_router import IntentMode, IntentResult, IntentRouter
 from core.agent.policy_loader import get_agents, get_soul, get_user
 from core.human_wait import run_within
+from core.local_window import read_ahead_soon
 from core.presence_line import background_turn
 
 logger = logging.getLogger("Galaxy.Agent.Kernel")
@@ -440,6 +441,7 @@ class AgentKernel:
         answered = resp.success or resp.intent.is_execution()
         if answered or not background_turn():
             await record(resp.reply if answered else "")
+        read_ahead_soon()  # 这一轮记住了新东西、连上了新工具的话,趁没人说话先让本地模型读好
         return resp
 
     async def _process(

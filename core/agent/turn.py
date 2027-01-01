@@ -27,6 +27,17 @@ def system_text(*, soul: str = "", agents_policy: str = "", user_policy: str = "
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
+def standing_head() -> Dict[str, Any]:
+    """下一轮的系统提示:不等人开口也知道它长什么样(:func:`core.local_window.read_ahead` 用)。"""
+    from core.agent.policy_loader import get_agents, get_soul, get_user
+    from core.cognitive.long_term_memory import get_long_term_memory
+    from core.session_memory_facade import NOTES_HEADING
+
+    notes = get_long_term_memory().as_prompt()
+    context = [{"role": "system", "content": f"{NOTES_HEADING}\n{notes}"}] if notes else []
+    return build_turn("", context, soul=get_soul(), agents_policy=get_agents(), user_policy=get_user())[0]
+
+
 def _split(context: Optional[List[Dict[str, Any]]]) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     """把上下文分成:长期笔记、说过的话、这一轮附带的别的说明。"""
     from core.agent.multimodal_messages import build_user_message_content
@@ -133,4 +144,4 @@ def build_turn(
     ]
 
 
-__all__ = ["CONVERSATION_KEY", "build_turn", "right_now", "system_text"]
+__all__ = ["CONVERSATION_KEY", "build_turn", "right_now", "standing_head", "system_text"]

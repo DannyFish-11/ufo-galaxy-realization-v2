@@ -121,6 +121,20 @@ def test_modules_first_used_on_the_loop_are_imported_beside_it_first():
         importlib.import_module(name)  # 名字写错了,预热就一声不响地什么都没做
 
 
+def test_what_a_first_sentence_imports_is_read_from_the_files_it_goes_through():
+    """手写名单漏了六十来个;这几个是真跑里第一句话在循环上载、把循环卡住的。"""
+    from launcher.first_use_imports import on_the_way
+
+    names = on_the_way()
+    for name in (
+        "core.hardware_aware_multimodal_router",
+        "core.critical_path_harness",
+        "core.android_v2_canonical_default_runtime_path",
+        "core.agent.react_loop",
+    ):
+        assert name in names, name
+
+
 def test_the_first_use_sites_still_import_what_is_warmed():
     """预热的名单对着真在循环上 import 的那几处:那几处改了名字,这里要跟着改。"""
     import pathlib

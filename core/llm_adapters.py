@@ -831,39 +831,17 @@ class OllamaAdapter(BaseProviderAdapter):
     async def chat(
         self, messages, model, tools=None, temperature=0.7, max_tokens=4096, response_format=None, **kwargs
     ) -> LLMResponse:
-        # 模型常驻不卸载(-1):Ollama 默认几分钟不用就卸出内存,下次请求整段
-        # 冷加载——真机"等待窗口未响应/像冷启动"的来源。按请求带上,即使
-        # ollama serve 是安装器自启的(拿不到我们 spawn 时的环境变量)也生效。
-        # 纯数字须转 int(JSON number;裸 "-1" 字符串无时长单位会解析失败),
-        # "10m" 之类的时长字符串原样透传。
-        _keep_alive: Any = os.environ.get("GALAXY_OLLAMA_KEEP_ALIVE", "-1")
-        try:
-            _keep_alive = int(_keep_alive)
-        except (TypeError, ValueError):
-            pass
-        _options: Dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens}
-        # num_ctx 显式设置:系统提示+工具定义+记忆+历史很容易超过模型默认上下文
-        # (常为 4096),一旦溢出 Ollama 滑窗截断 → 前缀 KV 缓存每轮全废 → 每轮
-        # ReAct 全量重预填,CPU 机上就是"越聊越慢"。设 0/空 则不传(回到模型默认)。
-        #
-        # 默认值**不再是写死的 8192**。那个数是拍的:本仓库按自己配的预算
-        # (GALAXY_TOOLS_MAX 个工具定义 + GALAXY_TOOL_PRUNE_KEEP_ROUNDS 轮工具结果
-        # + 系统提示)一次能装配到一万一千多 token —— 8192 同样不够,只是比 llama.cpp
-        # 那条路的 4096 好一点。两条加载路径各拍一个数、都没算过实际装配量,正是
-        # "同一判据两处各写各的"。现在两边都问 ComputeScheduler.context_budget_for。
-        try:
-            _env_num_ctx = os.environ.get("GALAXY_OLLAMA_NUM_CTX", "").strip()
-            if _env_num_ctx:
-                _num_ctx = int(_env_num_ctx)  # 显式指定一律尊重(含 0 = 不传)
-            else:
-                from core.compute_scheduler import get_compute_scheduler
+        # 窗口开多大、装不下怎么收、常驻多久:都在 core/local_window.py(数一变,Ollama 就把整个模型重装一遍)
+        from core import local_window
 
-                _num_ctx, _ctx_why = get_compute_scheduler().context_budget_for(model)
-                logger.debug("Ollama 上下文预算: %s → num_ctx=%s(%s)", model, _num_ctx, _ctx_why)
-            if _num_ctx > 0:
-                _options["num_ctx"] = _num_ctx
-        except (TypeError, ValueError, Exception):  # noqa: BLE001 — 算不出来退回原来的保守默认
-            _options["num_ctx"] = 8192
+        _keep_alive = local_window.keep_alive()
+        _num_ctx = local_window.size_for(model)
+        messages, _room = local_window.fit(model, messages, tools, _num_ctx)
+        _options: Dict[str, Any] = {"temperature": temperature, "num_predict": max_tokens}
+        if _num_ctx > 0:
+            _options["num_ctx"] = _num_ctx
+            # 写过窗口的边,Ollama 会丢掉前半段接着写:读过的全作废
+            _options["num_predict"] = min(max_tokens, max(256, _room))
         body = {
             "model": model,
             "messages": self._to_ollama_messages(messages, model),
@@ -966,6 +944,7 @@ class OllamaAdapter(BaseProviderAdapter):
         data = resp.json()
 
         _msg = data.get("message", {}) or {}
+        local_window.learn(model, body["messages"], body.get("tools"), data.get("prompt_eval_count"))
         return LLMResponse(
             content=_msg.get("content", ""),
             provider=self.config.name,
@@ -1035,6 +1014,8 @@ class OllamaAdapter(BaseProviderAdapter):
     async def _chat_streaming(self, *, base, body, model, sink) -> LLMResponse:
         """Ollama /api/chat NDJSON 真流式:每行一个 JSON 块,message.content 是增量;
         末块 done=true 携带 prompt_eval_count/eval_count(token 统计不丢)。"""
+        from core.local_window import learn
+
         stream_body = {**body, "stream": True}
         client = await self._get_client()
         t0 = time.monotonic()
@@ -1080,6 +1061,7 @@ class OllamaAdapter(BaseProviderAdapter):
         if not final:
             raise llm_trouble.NotWhole("Ollama 的流没有正常收尾")
         latency = (time.monotonic() - t0) * 1000
+        learn(model, body["messages"], body.get("tools"), final.get("prompt_eval_count"))
         return LLMResponse(
             content="".join(content_parts),
             provider=self.config.name,

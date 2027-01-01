@@ -191,12 +191,13 @@ class TestBothLoadPathsAskTheSameAuthority:
         保护的性质(Ollama 仍然问调度器要预算),而是它**顺手编码进去的一个前提**:
         "那段代码在那个文件里"。
 
-        搬家不该让判据失效。所以改成直接问那个类。
+        搬家不该让判据失效。所以改成直接问那个类;类里的数又取自 ``core.local_window.size_for``,两处一起看。
         """
+        from core.local_window import size_for
         from core.multi_llm_router import OllamaAdapter
 
-        src = inspect.getsource(OllamaAdapter)
-        assert "context_budget_for" in src, "Ollama 那条路还在自己拍数"
+        assert "local_window.size_for(model)" in inspect.getsource(OllamaAdapter), "Ollama 那条路还在自己拍数"
+        assert "context_budget_for" in inspect.getsource(size_for), "窗口没有问调度器"
 
     def test_the_repo_demand_exceeds_both_old_constants(self):
         """这两个常数当初都是拍的 —— 拿真实装配量一比就知道。"""

@@ -22,6 +22,7 @@ from nodes.common.cors_config import get_cors_origins
 # Configuration
 # =============================================================================
 
+from core.local_window import ollama_options
 from core.port_config import get_service_port, get_node_port
 
 NODE_ID = os.getenv("NODE_ID", "58")
@@ -920,10 +921,7 @@ class ModelRouter:
                     "model": real_model,
                     "messages": [{"role": "user", "content": request.prompt}],
                     "stream": False,
-                    "options": {
-                        "temperature": request.temperature,
-                        "num_predict": request.max_tokens
-                    }
+                    "options": ollama_options(real_model, request.temperature, request.max_tokens)
                 }
             )
             

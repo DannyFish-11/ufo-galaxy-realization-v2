@@ -297,7 +297,7 @@ class LocalBrainManager:
         """
         from core.local_model_backends import list_available_backends
 
-        available = list_available_backends()
+        available = await asyncio.to_thread(list_available_backends)  # 要翻 PATH,Windows 上慢
         logger.debug("可用的推理后端: %s", available)
 
         # Detect GPU
@@ -373,8 +373,9 @@ class LocalBrainManager:
         真机反馈:serve 起来了、模型也 pull 了,面板却一直「模型未就绪」——因为
         Ollama 是【惰性加载】:serve 启动不预载任何模型,直到第一次推理请求才把权重
         读进内存。所以只 ping 通 serve 不等于「模型可用」。这里在后台发一个最小
-        generate 请求(keep_alive=30m 常驻),主动触发加载;加载成功即把状态标为
-        真正就绪。纯 CPU 上大模型加载慢,故放后台,完成再更新状态,不卡启动。
+        generate 请求,主动触发加载;加载成功即把状态标为真正就绪,再把每句话都带着的
+        那段固定开头读好(core/local_window.py)。纯 CPU 上大模型加载慢,故放后台,不卡启动。
+        窗口大小和常驻时长必须与说话时一样:不一样的话 Ollama 会把刚装好的整个卸掉重装。
         """
         model = (self.brain_model or "").strip()
         if not model:
@@ -382,17 +383,28 @@ class LocalBrainManager:
         try:
             import httpx
 
+            from core import local_window
+            from core.model_selection import pulling
+
             base = (self.ollama_url or "http://localhost:11434").rstrip("/")
+            body: Dict[str, Any] = {"model": model, "prompt": "", "stream": False}
+            body["keep_alive"] = local_window.keep_alive()
+            size = await asyncio.to_thread(local_window.size_for, model)
+            if size > 0:
+                body["options"] = {"num_ctx": size}
             async with httpx.AsyncClient(timeout=600.0) as client:
                 # prompt 留空 + keep_alive:Ollama 只加载模型、常驻内存,不真正生成。
-                resp = await client.post(
-                    f"{base}/api/generate",
-                    json={"model": model, "prompt": "", "stream": False, "keep_alive": "30m"},
-                )
+                resp = await client.post(f"{base}/api/generate", json=body)
+                while resp.status_code == 404:  # 还没下载:下好了再装
+                    await asyncio.sleep(10)
+                    if not pulling():
+                        resp = await client.post(f"{base}/api/generate", json=body)
+                        break
                 if resp.status_code == 200:
                     self._status = LocalBrainStatus.HEALTHY
                     self._healthy = True
                     logger.info("本地模型已加载进内存并常驻 [ollama]: %s", model)
+                    local_window.read_ahead_soon()
                 else:
                     logger.info("模型预载返回 %s(%s);首次对话时会自动加载。", resp.status_code, model)
         except Exception as exc:  # noqa: BLE001
@@ -823,6 +835,12 @@ class LocalBrainManager:
             _serve_env.setdefault("OLLAMA_KEEP_ALIVE", "-1")
             _serve_env.setdefault("OLLAMA_FLASH_ATTENTION", "1")
             _serve_env.setdefault("OLLAMA_KV_CACHE_TYPE", "q8_0")
+            # 不能带窗口大小的那几条路(/v1,听声音走的)也用同一个数,不然一来一回各重装一遍
+            from core.local_window import size_for
+
+            _size = await asyncio.to_thread(size_for, self.brain_model)
+            if _size > 0:
+                _serve_env.setdefault("OLLAMA_CONTEXT_LENGTH", str(_size))
             _popen_kwargs["env"] = _serve_env
 
             self._ollama_proc = subprocess.Popen([ollama_cmd, "serve"], **_popen_kwargs)

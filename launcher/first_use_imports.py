@@ -7,8 +7,11 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import logging
+from pathlib import Path
+from typing import List
 
 logger = logging.getLogger(__name__)
 
@@ -22,9 +25,41 @@ FIRST_USE_MODULES = (
 )
 
 
+#: 说一句话会走到的文件。它们把很多 import 写在函数里,第一句话就在循环上一个个载 —— 磁盘慢的机器上卡好几秒。
+#: 手写名单每加一处就漏一处(这一轮量到漏了六十来个),所以从文件里读。
+TALK_PATH = (
+    "core/routes/chat.py",
+    "core/desktop_presence_runtime.py",
+    "core/openclawd.py",
+    "core/agent/kernel.py",
+    "core/agent/execution_planner.py",
+    "core/agent_factory.py",
+    "core/multi_llm_router.py",
+    "core/unified/llm_router.py",
+)
+
+
+def on_the_way() -> List[str]:
+    """:data:`TALK_PATH` 里写到的 ``core.*`` 模块,按出现的先后。"""
+    root = Path(__file__).resolve().parent.parent
+    names: List[str] = []
+    for path in TALK_PATH:
+        for node in ast.walk(ast.parse((root / path).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                names.append(node.module or "")
+            elif isinstance(node, ast.Import):
+                names.extend(a.name for a in node.names)
+    return [n for n in dict.fromkeys(names) if n.startswith("core.")]
+
+
 def warm_first_use() -> None:
-    """把 :data:`FIRST_USE_MODULES` 先 import 一遍,节点目录先读一遍,记忆的向量模型先载好。永不抛出。"""
-    for name in FIRST_USE_MODULES:
+    """把 :data:`FIRST_USE_MODULES` 和 :func:`on_the_way` 先 import 一遍,节点目录先读一遍,记忆的向量模型先载好。永不抛出。"""
+    try:
+        talk = on_the_way()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("说话要用的模块没读出来: %s", exc)
+        talk = []
+    for name in (*FIRST_USE_MODULES, *talk):
         try:
             importlib.import_module(name)
         except Exception as exc:  # noqa: BLE001
@@ -45,4 +80,4 @@ def warm_first_use() -> None:
         logger.debug("记忆预热没做成: %s", exc)
 
 
-__all__ = ["FIRST_USE_MODULES", "warm_first_use"]
+__all__ = ["FIRST_USE_MODULES", "TALK_PATH", "on_the_way", "warm_first_use"]

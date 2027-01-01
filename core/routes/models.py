@@ -857,6 +857,10 @@ async def latency_probe() -> Dict[str, Any]:
         except Exception:
             out["stages"]["model_resident"] = None
 
+        from core.local_window import size_for
+
+        size = await _asyncio.to_thread(size_for, model)  # 与说话时同一个窗口:换个数,一量就把装着的模型卸了重装
+
         async def _gen(prompt: str, predict: int) -> Dict[str, Any]:
             r = await client.post(
                 f"{base}/api/generate",
@@ -865,7 +869,7 @@ async def latency_probe() -> Dict[str, Any]:
                     "prompt": prompt,
                     "stream": False,
                     "keep_alive": -1,
-                    "options": {"num_predict": predict, "temperature": 0.0},
+                    "options": {"num_predict": predict, "temperature": 0.0, **({"num_ctx": size} if size else {})},
                 },
             )
             r.raise_for_status()

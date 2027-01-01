@@ -110,15 +110,14 @@ class OllamaBackend(LocalModelBackend):
     ):
         import httpx
 
+        from core.local_window import ollama_options
+
         url = f"{self.base_url}/api/chat"
         payload = {
             "model": model,
             "messages": messages,
             "stream": False,
-            "options": {
-                "temperature": temperature,
-                "num_predict": max_tokens,
-            },
+            "options": ollama_options(model, temperature, max_tokens),
         }
         async with httpx.AsyncClient() as client:
             resp = await client.post(url, json=payload, timeout=120.0)

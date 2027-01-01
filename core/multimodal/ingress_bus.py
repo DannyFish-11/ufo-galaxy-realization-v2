@@ -74,7 +74,7 @@ class MultimodalIngressBus:
     """
 
     # PR-ACTIVE-PERCEPTION: scan toolchain every N ticks (not every tick)
-    _TOOLCHAIN_SCAN_INTERVAL = 30  # ~30 ticks × 200 ms = 6 s
+    _TOOLCHAIN_SCAN_INTERVAL = 3000  # 200 ms × 3000 = 10 分钟:装了什么软件不会几秒一变,Windows 上翻一遍 PATH 很慢
     _OPPORTUNITY_SCAN_INTERVAL = 150  # ~150 ticks × 200 ms = 30 s
 
     def __init__(self, tick_ms: int = 200) -> None:
@@ -384,9 +384,9 @@ class MultimodalIngressBus:
                 self._tick_count += 1
 
                 # --- periodic toolchain refresh --------------------------------
-                if self._tick_count % self._TOOLCHAIN_SCAN_INTERVAL == 0:
+                if self._tick_count % self._TOOLCHAIN_SCAN_INTERVAL == 1:  # 刚起来先看一次
                     try:
-                        self._cached_toolchain = self._scan_toolchain()
+                        self._cached_toolchain = await asyncio.to_thread(self._scan_toolchain)
                     except Exception as exc:
                         logger.debug("Tool-chain scan error: %s", exc)
 
