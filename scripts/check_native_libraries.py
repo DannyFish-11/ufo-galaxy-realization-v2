@@ -1,15 +1,17 @@
 """带原生代码的那几个库放进同一个进程真跑一遍:会不会把后端整个带崩。
 
 它们崩的时候没有 Python 异常可接,进程直接没了;谁跟谁放在一起会崩,只有在真的系统上跑过才知道。每一组单独
-起一个进程,崩了看退出码和 faulthandler 留下的栈。
+起一个进程,崩了看退出码和 faulthandler 留下的栈。模型缓存放在带中文的目录里:Windows 用户名是中文时就是这样。
 
 用法: python scripts/check_native_libraries.py
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -130,6 +132,7 @@ def _program(names: list) -> str:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    os.environ["HF_HOME"] = str(Path(tempfile.mkdtemp()) / "李四" / "huggingface")
     bad = []
     for names in GROUPS:
         print(f"―― {' + '.join(names)}", flush=True)

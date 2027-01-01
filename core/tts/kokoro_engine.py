@@ -24,6 +24,7 @@ import ctypes
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -163,6 +164,9 @@ def _espeak_data() -> Optional[str]:
         return None
 
     def opens(path: Path) -> bool:
+        # 光试不够:它初始化过一次就把进程切成 UTF-8,再试中文路径像是能开,列语言表时照样找不到
+        if sys.platform == "win32" and not str(path).isascii():
+            return False
         library.espeak_ng_InitializePath(str(path).encode("utf-8"))
         return library.espeak_ng_Initialize(None) == 0
 

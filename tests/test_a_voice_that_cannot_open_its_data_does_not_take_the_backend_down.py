@@ -52,6 +52,14 @@ def test_data_it_cannot_open_is_copied_to_where_it_can(espeak):
     assert (Path(ours) / "phontab").read_bytes() == b"x"
 
 
+def test_on_windows_a_chinese_path_is_not_trusted_even_if_it_seems_to_open(espeak, monkeypatch, tmp_path):
+    _library, _data, _ours = espeak
+    monkeypatch.setattr(kokoro_engine.sys, "platform", "win32")
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "ProgramData"))
+    monkeypatch.setenv("GALAXY_KOKORO_DIR", str(tmp_path / "张三" / "kokoro"))
+    assert kokoro_engine._espeak_data() == str(tmp_path / "ProgramData" / "lumiv" / "espeak-ng-data")
+
+
 def test_a_clone_in_a_chinese_folder_falls_back_to_programdata(espeak, monkeypatch, tmp_path):
     library, _data, _ours = espeak
     library.opens = staticmethod(lambda path: "张三" not in path)
