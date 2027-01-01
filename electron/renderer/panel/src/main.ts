@@ -1466,7 +1466,7 @@ function seedDemo(store: Store): void {
     },
   ];
 
-  // 演示用的四档。**形状与后端 /api/config/bundles 一致**,但值是编的 ——
+  // 演示用的五档。**形状与后端 /api/config/bundles 一致**,但值是编的 ——
   // 真实的一份由 fetchBundles() 拉,见 mount() 里那段。
   const bundles: Bundle[] = [
     { key: 'omnimodal', name: '全模态', note: '屏 摄 麦 系统声', primary: 'GALAXY_AMBIENT_LOOP',
@@ -1478,7 +1478,9 @@ function seedDemo(store: Store): void {
     { key: 'autonomy', name: '自主', note: '问过再做', primary: 'GALAXY_AUTONOMY',
       value: 'guided', type: 'select', options: ['safe', 'guided', 'autonomous'],
       overrides: 0, unwired: false },
-  ];;
+    { key: 'local_only', name: '只用本地模型', note: '关=自动分工(本地管交互、云端做事) · 开=说话做事都用本地模型', primary: 'GALAXY_LOCAL_ONLY',
+      value: 'false', type: 'boolean', overrides: 0, unwired: false },
+  ];
 
   store.patch({
     cards, bundles, devices, works, turns,

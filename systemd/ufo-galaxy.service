@@ -15,7 +15,6 @@ Environment="PYTHONPATH=/opt/ufo-galaxy"
 Environment="GALAXY_HOME=/opt/ufo-galaxy"
 Environment="GALAXY_LOG_LEVEL=INFO"
 Environment="GALAXY_MODE=production"
-Environment="USE_LOCAL_BRAIN_FIRST=true"
 
 # Main executable
 # 注意:main.py 的 argparse 不认识 --gpu-opt / --persistent-models(旧参数)。

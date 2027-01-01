@@ -43,6 +43,7 @@ from core.agent_handover import (
     split_facts,
 )
 from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains, with_eyes
+from core.local_brain_policy import who_answers
 from core.tool_result_text import tool_result_text
 
 logger = logging.getLogger("Galaxy.AgentTeam")
@@ -1085,7 +1086,10 @@ class TeamManager:
                 )
             ]
 
-        providers = list(self._router.providers.items())
+        # 团队是做事的:配了云端就都用云端,没配或开了「只用本地模型」就都用本地(临时找来的备用不进团队)
+        names = who_answers(self._router.providers, self._router.providers, talk=False)
+        names = [n for n in names if not getattr(self._router.providers[n], "spare", False)] or names
+        providers = [(n, self._router.providers[n]) for n in names or self._router.providers]
 
         # 预计算任务类型 (用于复杂度选模型)
         _task_type = None
@@ -1183,7 +1187,7 @@ class TeamManager:
                 )
 
         elif strategy == TeamStrategy.CRITIC:
-            # 做/审分离：executor(本地小模型) + critic(开源大模型)
+            # 做/审分离：一个做、一个审
             critic_roles = [
                 ("executor", "code_executor", "执行者"),
                 ("critic", "coordinator", "审核者"),
@@ -1226,14 +1230,10 @@ class TeamManager:
         return members
 
     def _create_moa_members(self, providers: list, complexity_score: float, task_type, pick_model) -> List[TeamMember]:
-        """MoA 成员池:本地 proposer(免费扇出) + 最强云端 aggregator(一次花钱)。
+        """MoA 成员池:几个视角不同的 proposer + 一个最强的 aggregator。
 
-        成本结构是 MoA 落地的关键——proposer/精炼层的扇出全部绑定【本地】
-        provider(ollama/hf_local,source_type=local/hf_local,零 token 成本),
-        多样性靠 persona 差异(同一个本地模型也能通过不同视角产出不同候选);
-        本地不可用时才用最便宜的云端补足。aggregator 独立一个成员,绑定可用的
-        【最强云端】模型(偏好序 anthropic>openai>deepseek>google>qwen),
-        没有云端时退回本地——整次 MoA 云端只花这一次调用。
+        ``providers`` 已经按分工收窄过(配了云端就都是云端,没配或开了「只用本地模型」就都是本地)。
+        proposer 轮流分给这几家,只有一家时靠视角(persona)拉开差别;aggregator 取偏好序里最强的。
         """
         moa_members: List[TeamMember] = []
         import os as _os
@@ -1243,17 +1243,8 @@ class TeamManager:
         except (TypeError, ValueError):
             n_proposers = 3
 
-        def _usable(prov_name: str) -> bool:
-            return self._router.adapters.get(prov_name) is not None
+        pool = [(n, c) for n, c in providers if self._router.adapters.get(n) is not None]
 
-        local = [
-            (n, c) for n, c in providers if getattr(c, "source_type", "api") in ("local", "hf_local") and _usable(n)
-        ]
-        cloud = [
-            (n, c) for n, c in providers if getattr(c, "source_type", "api") not in ("local", "hf_local") and _usable(n)
-        ]
-
-        # proposer 池:本地优先,persona 差异保多样性;本地为空才用云端补
         personas = [
             ("严谨分析者", "从严谨、系统、注重事实与逻辑的角度作答"),
             ("创造性思考者", "从发散、创新、寻找非常规切入点的角度作答"),
@@ -1261,7 +1252,6 @@ class TeamManager:
             ("务实执行者", "从可落地、可操作、成本效率的角度作答"),
             ("领域研究员", "从领域最佳实践与已知先例的角度作答"),
         ]
-        pool = local or cloud
         for i in range(n_proposers):
             if not pool:
                 break
@@ -1285,18 +1275,10 @@ class TeamManager:
                 )
             )
 
-        # aggregator:最强云端优先(偏好序),无云端退回本地
         _agg_pref = ["anthropic", "openai", "deepseek", "google", "qwen", "moonshot", "zhipu"]
-        agg_pair = None
-        cloud_by_name = dict(cloud)
-        for name in _agg_pref:
-            if name in cloud_by_name:
-                agg_pair = (name, cloud_by_name[name])
-                break
-        if agg_pair is None and cloud:
-            agg_pair = cloud[0]
-        if agg_pair is None and local:
-            agg_pair = local[0]
+        by_name = dict(pool)
+        best = next((n for n in _agg_pref if n in by_name), pool[0][0] if pool else None)
+        agg_pair = (best, by_name[best]) if best is not None else None
         if agg_pair is not None:
             prov_name, prov_cfg = agg_pair
             agent_id = f"agent_{uuid.uuid4().hex[:8]}"

@@ -11,8 +11,11 @@
 还只是在想、没动手的不算,照旧排队:两句闲聊连着发,不必多问一次模型。
 
 **一趟做不完。** 轮数或时间用完而事情没完,带着进度接着做下一趟,直到做完、你叫停,或者卡住(一整趟没有一步是新的)。
-断电了也接得上,步骤记在 :mod:`core.carry_on` 的同一笔里;模型断一会儿也等得起。前台没法一直等的(手表、手机上问的),先把这一趟说给他,
+断电了也接得上,步骤记在 :mod:`core.carry_on` 的同一笔里。前台没法一直等的(手表、手机上问的),先把这一趟说给他,
 剩下的转后台,做完告诉他。
+
+**模型断了。** 配了云端而云端此刻全断(或者开着「只用本地模型」而本地的还没起来):当场照实说,他说的留着,通了自动接着办。
+隔一会儿试一次;设置里换了 key、扳了总闸,马上就试(:func:`model_may_be_back`)。
 """
 
 from __future__ import annotations
@@ -34,7 +37,8 @@ logger = logging.getLogger("Galaxy.SideTalk")
 MAX_STRETCHES = 40
 #: 改口以后这么久(秒)还没听进去(正卡在一个长步骤里),就停掉、带着改口重新做
 HEAR_WITHIN_S = 10.0
-#: 做到一半模型连不上(断网、厂商抖一下、本地模型重启):隔这么久(秒)再接着试;连着这么多次都不行才算了
+#: 模型连不上(断网、厂商抖一下、本地模型重启):隔这么久(秒)再接着试,他交代的事按最后那个间隔一直等下去;
+#: 一个模型都没配、或到点自己来做的事,连着这么多次都不行就算了
 OUTAGE_WAITS_S = (5.0, 30.0, 120.0, 300.0, 600.0)
 MODEL_GONE = "模型连不上"
 #: 前台等够了但回答正在往外流:最近这么久(秒)内还出过字就让它说完
@@ -47,6 +51,8 @@ _STOPPED = (
     "你同时在后台做着的事:\n{doing}\n他这句是叫停,已经替他停下了"
     "(停的那一刻正在做的那一步可能已经做了)。告诉他停了就行,别接着做。"
 )
+
+_KEPT = "(你说的我留着,通了就接着办,办完告诉你。)"
 
 _turn: "contextvars.ContextVar[Optional[Turn]]" = contextvars.ContextVar("galaxy_side_talk_turn", default=None)
 _front: "contextvars.ContextVar[Optional[Front]]" = contextvars.ContextVar("galaxy_side_talk_front", default=None)
@@ -80,6 +86,7 @@ class Turn:
         self.by_itself = entry["source"] in AGENT_AUTONOMOUS_SOURCES
         outer = change_of_mind.current()
         self.managed = outer is not None  # 实时语音交来的:改口、回报都由那边管
+        self.his = self.spoken or entry["source"] == carry_on.SOURCE  # 他交代的,不是到点自己来做的
         self.course = outer or change_of_mind.Course()
         self.front = _front.get()
         self.handle = presence_stop.current_request()
@@ -92,11 +99,15 @@ class Turn:
         self.message: str = before.message if before else _message.get()
         self.pause: float = before.pause if before else 0.0  # 下一趟开始前先等多久
         self.outages: int = before.outages if before else 0  # 模型连着断了几次
+        self.waiting: bool = before.waiting if before else False  # 正等模型通
+        self._back = asyncio.Event()
+        self.only_stop = self.words.strip("。.!！~ ,，").lower() in _STOP_WORDS
         self.acting = bool(before)
         self.notes: List[str] = [told] if told else []
         self._seen: Set[str] = before._seen if before else set()
         if before:
-            carry_on.get_unfinished().follow(entry["id"], before.entry)
+            carry_on.get_unfinished().follow(entry["id"], before.entry, before.seen)
+        self.seen = carry_on.seen_now()
         self.why = ""  # 这一趟没做完就停下的原因
         self.given = False  # 让给设备自己做了:说过的话由让的那边记
         self._new = 0
@@ -118,6 +129,7 @@ class Turn:
         steps = self.entry["steps"]
         minutes = int((time.time() - self.started) // 60)
         how = f"最近几步:{'、'.join(s['name'] + ' ' + s['how'] for s in steps[-3:])}" if steps else "刚开始"
+        how += f";{MODEL_GONE},正等它通,通了自己接着做" if self.waiting else ""
         return f"「{self.words}」(交代了 {minutes} 分钟,已经走了 {len(steps)} 步;{how})"
 
     @property
@@ -134,6 +146,8 @@ class Turn:
     @property
     def goes_on(self) -> bool:
         """这一趟没做完,还会接着做。"""
+        if self.why == MODEL_GONE and self.his and not self.only_stop and _worth_waiting():
+            return True
         if not self.why or self.stretch >= MAX_STRETCHES or not (self.spoken or self.by_itself):
             return False
         if self.why == MODEL_GONE:
@@ -145,23 +159,53 @@ class Turn:
 
         async def until_done(**request: Any) -> Dict[str, Any]:
             while True:
-                await asyncio.sleep(self.pause)
-                self.why, self._new, self.pause = "", 0, 0.0
+                await self._wait()
+                if self.waiting:  # 等的时候他可能又说了
+                    self.notes = [self._so_far()]
+                self.why, self._new, self.pause, self.waiting = "", 0, 0.0, False
+                heard = self.course.told
                 result = await dispatch(**request)
+                if self.why == MODEL_GONE and not self.managed:  # 这一趟里听进去的话没有模型照着做:留给下一趟
+                    for said in self.course.words[heard:]:
+                        self.also(said)
+                    self.course.heard = self.course.told = len(self.course.words)
                 more = self._next(result) if isinstance(result, dict) and not result.get("stopped") else ""
                 if not more:
                     return result
                 self.stretch += 1
-                if not (self.front or self.managed or self.by_itself):  # 那头等不了那么久:这一趟先说给他
-                    self._move_to_background(more)
+                not_begun = self.waiting and not self.entry["steps"] and not self.by_itself
+                if not_begun or not (self.front or self.managed or self.by_itself):  # 那头等不了那么久:先说给他
                     said = str(result.get("response") or "") if result.get("success") else ""  # 掐断时那句报错不必给他
-                    result["response"] = f"{said}\n\n(还没做完,我接着在后台做,做完告诉你。)".strip()
+                    kept = [t for t in _alive() if t is not self and t.waiting and self._knows(t)]
+                    if not_begun and kept:  # 前面已经有一件在等了:跟它一起等,别攒成一串
+                        kept[-1].also(self.said)
+                    else:
+                        self._move_to_background(more)
+                    goes_on = _KEPT if not_begun else "(还没做完,我接着在后台做,做完告诉你。)"
+                    result["response"] = f"{said}\n\n{goes_on}".strip()
                     result["success"] = True
                     return result
                 self.notes = [more]
                 logger.info("「%s」接着做第 %d 趟", self.words[:40], self.stretch)
 
         return until_done
+
+    async def _wait(self) -> None:
+        """下一趟开始前等一会儿;在等模型的,一说可能通了就不等了。"""
+        if not self.pause:
+            return
+        self._back.clear()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._back.wait(), self.pause)
+
+    def also(self, said: str) -> None:
+        """等模型的时候他又说的:跟这件一起留着。"""
+        carry_on.get_unfinished().also(self.entry["id"], said)
+
+    def _so_far(self) -> str:
+        if self.waiting and not self.entry["steps"]:
+            return carry_on.not_begun(self.entry, MODEL_GONE)
+        return carry_on.so_far(self.entry, f"这件事一趟做不完,你已经连着做了 {self.stretch} 趟,现在接着做")
 
     def _next(self, result: Dict[str, Any]) -> str:
         """这一趟之后还要不要接着做;要的话,交代给下一趟的话。"""
@@ -173,13 +217,16 @@ class Turn:
             )
         if self.why != MODEL_GONE or self._new:
             self.outages = 0
+        if self.why == MODEL_GONE and self.only_stop and self.notes:
+            result.update(response="停下了。", success=True)  # 已经替他停了,没有模型也说得出这一句
+        self.waiting = self.why == MODEL_GONE and self.goes_on
         if self.goes_on:
-            if self.why == MODEL_GONE:
-                self.pause = OUTAGE_WAITS_S[self.outages]
+            if self.waiting:
+                self.pause = OUTAGE_WAITS_S[min(self.outages, len(OUTAGE_WAITS_S) - 1)]
                 self.outages += 1
             account = str(result.get("response") or "").strip() if result.get("success") else self.why
-            carry_on.get_unfinished().note(self.entry["id"], account)
-            return carry_on.so_far(self.entry, f"这件事一趟做不完,你已经连着做了 {self.stretch} 趟,现在接着做")
+            carry_on.get_unfinished().note(self.entry["id"], self.entry.get("account", "") if self.waiting else account)
+            return self._so_far()
         if self.why and self.acting and (self.spoken or self.by_itself):
             stuck = "这一趟没有一步是新的,像是卡住了" if not self._new else f"已经连着做了 {self.stretch} 趟"
             stuck = "模型一直连不上" if self.why == MODEL_GONE else stuck
@@ -198,6 +245,7 @@ class Turn:
                 device_id=self.entry["device_id"],
                 session_id=self.session_id,
                 about=self.words,
+                seen=self.seen,
             )
 
         _spawn(later())
@@ -206,7 +254,7 @@ class Turn:
 
     def just_stop(self) -> None:
         """他只说了「停下」:当场停,不用先问模型,也不用等那件做到能插话的地方。"""
-        if self.managed or self.words.strip("。.!！~ ,，").lower() not in _STOP_WORDS:
+        if self.managed or not self.only_stop:
             return
         busy = [t for t in _alive() if t is not self and not t.over and self._knows(t)]
         for t in busy:
@@ -263,6 +311,9 @@ class Turn:
                 t.stop()
             self.notes.append(_STOPPED.format(doing=doing))
             return
+        elif verdict == "change" and busy[-1].waiting:
+            busy[-1].also(self.said)
+            now = "他这句是对它说的,已经一起记下了,通了会照着办。答应一声就行,别自己去做。"
         elif verdict == "change":
             busy[-1].course.say(self.said)
             _spawn(_or_start_over(busy[-1]))
@@ -285,12 +336,26 @@ class Turn:
 async def _or_start_over(turn: Turn) -> None:
     """正在做的那一步太长,听不进话:停掉,带着改口重新做。"""
     await asyncio.sleep(HEAR_WITHIN_S)
-    if turn.managed or turn.over or not turn.course.unheard:
+    if turn.managed or turn.over or turn.waiting or not turn.course.unheard:
         return
     said = ";".join(turn.course.unheard)
     turn.stop(presence_stop.START_OVER)
     turn.stretch += 1
     turn._move_to_background(carry_on.so_far(turn.entry, f"这件事做到一半他又说:{said}。以这句为准,重新来过"))
+
+
+def _worth_waiting() -> bool:
+    """等得来吗:配了云端(此刻断着),或者开着「只用本地模型」(本地的还没起来)。一个模型都没配的不等。"""
+    from core.local_brain_policy import has_cloud, local_only
+    from core.multi_llm_router import get_llm_router
+
+    return local_only() or has_cloud(get_llm_router().providers)
+
+
+def model_may_be_back() -> None:
+    """路由重新认了一遍模型(换了 key、扳了总闸、本地模型起来了):等着的马上再试。"""
+    for t in _alive():
+        t._back.set()
 
 
 def _alive() -> List[Turn]:
@@ -484,6 +549,7 @@ __all__ = [
     "keeps",
     "let_go",
     "message_now",
+    "model_may_be_back",
     "not_finished",
     "notes_now",
     "turn",

@@ -180,7 +180,6 @@ if _HAVE_PYWIN32:
             env = os.environ.copy()
             env["PYTHONPATH"] = project_root + os.pathsep + env.get("PYTHONPATH", "")
             env["GALAXY_SERVICE_MODE"] = "true"
-            env["USE_LOCAL_BRAIN_FIRST"] = "true"
             env["ENABLE_MULTIMODAL"] = "true"
             # 统一日志根(所有者要求"日志集中一处"):此前这里给子进程注入
             # ~/.galaxy/logs,而启动器/覆盖层/节点写的是项目内 logs/ —— 同一次

@@ -1594,6 +1594,12 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "advanced",
         "description": "自动拉起容器（auto=配置用到哪个起哪个 / 1=四个库全起 / 0=从不 · 默认 auto）",
     },
+    "GALAXY_LOCAL_ONLY": {
+        "default": "false",
+        "type": "boolean",
+        "category": "agent",
+        "description": "只用本地模型（云端断了或自动分工失灵时手动打开：说话、做事都由本地模型来）",
+    },
     "GALAXY_LOCAL_BRAIN": {
         "default": "auto",
         "type": "string",

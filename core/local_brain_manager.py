@@ -1097,6 +1097,21 @@ async def start_local_brain(backend: str = "auto") -> bool:
     return result
 
 
+async def bring_up_now() -> None:
+    """设置里刚打开「只用本地模型」：选好型号 → 把 Ollama 拉起来 → 没下的去下 → 路由重新认一遍。与开机同一套步骤。"""
+    from core import model_selection as ms
+    from core.multi_llm_router import schedule_llm_router_refresh
+
+    try:
+        chosen = await asyncio.to_thread(ms.resolve_main_brain, False)
+        await get_local_brain_manager().ensure_running()
+        if chosen:
+            ms.background_pull(chosen)
+    except Exception as exc:  # noqa: BLE001 — 拉不起来:说话时会照实说没有本地模型可用
+        logger.warning("本地模型没拉起来: %s", exc)
+    schedule_llm_router_refresh()
+
+
 # ── 与 model_catalog 收口(尺寸/默认主脑的 SSOT 是目录)────────────────────────────
 # 目录内 curated 模型(Gemma 4 系 / MiniCPM-o)的尺寸与"默认主脑"以 core.model_catalog
 # 为唯一真相源;此处把它们回填进本类的表,避免两处重复维护(目录赢)。非目录的通用

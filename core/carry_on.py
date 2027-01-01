@@ -125,13 +125,15 @@ class Unfinished:
         with self._lock:
             return self._now.get(entry_id or "")
 
-    def follow(self, entry_id: str, before: Dict[str, Any]) -> None:
-        """转到后台接着做的同一件事:前面做过的步骤、交代的时间跟过来。"""
+    def follow(self, entry_id: str, before: Dict[str, Any], seen: Any = None) -> None:
+        """转到后台接着做的同一件事:前面做过的步骤、交代的时间、随话发来的图跟过来。"""
         with self._lock:
             if entry_id in self._now:
                 self._now[entry_id].update(
-                    {k: before[k] for k in ("steps", "at", "last", "account", "stretch") if k in before}
+                    {k: before[k] for k in ("steps", "at", "last", "account", "stretch", "also") if k in before}
                 )
+                if seen is not None:
+                    self._seen[entry_id] = seen
                 self._save()
 
     def note(self, entry_id: str, account: str) -> None:
@@ -139,6 +141,13 @@ class Unfinished:
         with self._lock:
             if entry_id in self._now:
                 self._now[entry_id].update(account=account[:_ACCOUNT_CHARS], stretch=True)
+                self._save()
+
+    def also(self, entry_id: str, said: str) -> None:
+        """还没轮到做的时候他又说的:记在同一笔里。"""
+        with self._lock:
+            if entry_id in self._now:
+                self._now[entry_id].update(also=[*self._now[entry_id].get("also", []), said], stretch=True)
                 self._save()
 
     def take_left(self) -> List[Dict[str, Any]]:
@@ -302,9 +311,21 @@ def asked(entry: Dict[str, Any]) -> str:
     return words.split(_AGAIN, 1)[1].split("\n")[0] if _AGAIN in words else words
 
 
+def _also(entry: Dict[str, Any]) -> List[str]:
+    return [f"他后来又说:{';'.join(entry['also'])}(和前面对不上的,以后说的为准)"] if entry.get("also") else []
+
+
+def not_begun(entry: Dict[str, Any], why: str) -> str:
+    """他说的时候没能办成、一步都还没动手的:回头办时交代的话。"""
+    when = time.strftime("%m-%d %H:%M", time.localtime(entry["at"]))
+    lines = [f"这句是他 {when} 说的,当时{why},没能答他;现在通了。", *_also(entry)]
+    lines.append("该做的做完再告诉他;隔得久了、现在做已经不合适的,先问他一声。")
+    return "\n".join(lines)
+
+
 def so_far(entry: Dict[str, Any], *why: str) -> str:
     """一件没做完的事做到哪了:交还给智能体接着做时说的话。"""
-    lines = list(why)
+    lines = [*why, *_also(entry)]
     if entry.get("account"):
         lines.append(f"上一趟停下时你自己交代的:{entry['account']}")
     steps = entry.get("steps") or []

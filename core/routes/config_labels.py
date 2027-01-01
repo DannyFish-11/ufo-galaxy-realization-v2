@@ -255,6 +255,7 @@ LABELS: Dict[str, str] = {
     # ── advanced ──
     "GALAXY_DESKTOP_SHELL": "桌面外壳",
     "GALAXY_AUTO_DOCKER": "自动拉起容器",
+    "GALAXY_LOCAL_ONLY": "只用本地模型",
     "GALAXY_LOCAL_BRAIN": "开机拉起本地模型",
     "GALAXY_CONTAINER_RUNTIME": "指定容器运行时",
     "GALAXY_AUTO_DOCKER_DAEMON_WAIT": "等容器守护进程起来的超时",
@@ -507,6 +508,7 @@ HINTS: Dict[str, str] = {
         "只记账不提供保护，只提供可见性 —— 别把它当成已防护。"
     ),
     "GALAXY_AUTO_DOCKER": "用到才起＝只起配置点了名的容器，都用不到就不碰 Docker；全起；关闭。默认用到才起。",
+    "GALAXY_LOCAL_ONLY": "平时自动分工：本地管交互，云端做事。打开后说话、做事都由本地模型来（联网搜索这类工具照常能用）；本地模型没在跑会当场拉起来。",
     "GALAXY_LOCAL_BRAIN": "自动＝配了云端 API、又没有够用的独立显卡时不拉起（省内存，回答走云端）；总是；从不。",
     "GALAXY_TOOLS_SLIM": "自动＝按上下文压力自动裁；总是裁；从不裁。默认自动。",
     "GALAXY_TOOLS_JIT": "全部预载＝一次发全；用到才载＝省上下文，但多一次往返。默认全部预载。",

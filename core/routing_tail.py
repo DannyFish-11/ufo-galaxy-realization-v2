@@ -64,7 +64,8 @@ def quick_stays_here(router: Any, order: List[str], task_type: Any) -> List[str]
     return here + [n for n in order if n not in here]
 
 
-#: 此刻是「一边在做事、一边陪人说话」的那一句(core/side_talk.py 设):做事的那台正忙着,说话走能看能听的那台
+#: 此刻是交互,不是做事:一边在做事、一边陪人说的那一句(core/side_talk.py),自己看一眼要不要开口(core/ambient_decider.py)。
+#: 说话走能看能听的那台,做事的那台忙它的
 talking_aside: "ContextVar[bool]" = ContextVar("galaxy_talking_aside", default=False)
 
 #: 两台本地服务各自的位子(见 ``multi_llm_router._LOCAL_OPENAI_LANES``)
@@ -85,6 +86,11 @@ def _seated(router: Any, seat: str) -> str:
     return ""
 
 
+def is_talk(task_type: Any) -> bool:
+    """这一次是交互(说话、快答、自己看一眼),不是做事。"""
+    return getattr(task_type, "value", task_type) == "fast_response" or talking_aside.get()
+
+
 def right_seat(router: Any, candidates: List[str], messages: List[Any], task_type: Any) -> List[str]:
     """本机有两个模型时各干各的:说话、看图、听声音归感知位,其余的活归推理位(它是纯文本的)。
 
@@ -92,7 +98,7 @@ def right_seat(router: Any, candidates: List[str], messages: List[Any], task_typ
     此前只有快答分了座,别的活按打分落到同一台上,推理位那台一次都轮不到。
     """
     from core.modality import TEXT, modalities_in
-    from core.multi_llm_router import TaskType, is_local_provider
+    from core.multi_llm_router import is_local_provider
 
     def local(candidate: str) -> bool:
         name = candidate.partition(":")[0]
@@ -101,7 +107,7 @@ def right_seat(router: Any, candidates: List[str], messages: List[Any], task_typ
     first = next((i for i, c in enumerate(candidates) if local(c)), None)
     if first is None:
         return candidates
-    talk = task_type is TaskType.FAST_RESPONSE or talking_aside.get() or set(modalities_in(messages)) != {TEXT}
+    talk = is_talk(task_type) or set(modalities_in(messages)) != {TEXT}
     own = _seated(router, SLOT_PERCEPTION if talk else SLOT_REASONING)
     return candidates[:first] + [own] + [c for c in candidates[first:] if c != own] if own else candidates
 

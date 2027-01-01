@@ -255,6 +255,79 @@ async def test_a_job_waits_out_a_model_that_went_away(runtime, told, down, answe
     assert answer in told[0]
 
 
+@pytest.fixture
+def cloud(monkeypatch):
+    """配了云端;``cloud.up`` 说它此刻通不通。断着的时候谁问都是「模型连不上」。"""
+    from core import multi_llm_router
+
+    there = types.SimpleNamespace(up=False)
+    deepseek = types.SimpleNamespace(source_type="api", spare=False)
+    router = types.SimpleNamespace(providers={"deepseek": deepseek})
+    monkeypatch.setattr(multi_llm_router, "get_llm_router", lambda: router)
+    monkeypatch.setattr(side_talk, "OUTAGE_WAITS_S", (30.0,))
+
+    async def brain(message, notes):
+        if not there.up:
+            side_talk.not_finished(side_talk.MODEL_GONE)
+            return {"success": True, "response": "云端这会儿连不上"}
+        return {"success": True, "response": f"答:{message}"}
+
+    there.brain = brain
+    return there
+
+
+async def test_what_he_asked_while_the_cloud_was_down_is_kept_and_done_later(runtime, told, judged, cloud, fresh):
+    runtime.brain = cloud.brain
+    out = await ask(runtime, "订周六的票")
+    assert out["response"].startswith("云端这会儿连不上") and "通了就接着办" in out["response"], "当场照实说,并且说留着"
+    await settle()
+    carry_on.get_unfinished().saved()
+    kept = json.loads(fresh.read_text(encoding="utf-8"))["items"]
+    assert [e["message"] for e in kept] == ["订周六的票"], "写在盘上:这时重启也丢不了"
+
+    await ask(runtime, "要靠窗的")
+    await settle()
+    assert len(carry_on.get_unfinished().in_hand()) == 1, "断着的时候说的几句一起留着,不攒成一串"
+
+    cloud.up = True
+    side_talk.model_may_be_back()
+    await settle()
+    assert told == ["答:订周六的票"]
+    assert "没能答他" in runtime.turns[-1][1] and "要靠窗的" in runtime.turns[-1][1]
+    assert carry_on.get_unfinished().in_hand() == []
+
+
+async def test_a_job_cut_off_half_way_waits_as_long_as_it_takes(runtime, told, cloud, monkeypatch):
+    monkeypatch.setattr(side_talk, "OUTAGE_WAITS_S", (0.0, 0.01))
+
+    async def brain(message, notes):
+        if not any("step" in n for _, n in runtime.turns):
+            await Hands().use("step", {"n": 1})
+        return await cloud.brain(message, notes)
+
+    runtime.brain = brain
+    await ask(runtime, "半路断的事")
+    while len(runtime.turns) < 8:
+        await asyncio.sleep(0.01)
+    assert told == [], "试了好多次也没算了"
+    cloud.up = True
+    await settle()
+    assert told == ["答:半路断的事"] and "step" in runtime.turns[-1][1]
+
+
+async def test_saying_stop_while_the_cloud_is_down_still_stops_it(runtime, told, judged, cloud):
+    runtime.brain = cloud.brain
+    await ask(runtime, "订周六的票")
+    await settle()
+    out = await ask(runtime, "停下")
+    await settle()
+    assert out["response"] == "停下了。" and carry_on.get_unfinished().in_hand() == []
+    cloud.up = True
+    side_talk.model_may_be_back()
+    await settle()
+    assert told == []
+
+
 async def test_no_model_at_all_is_said_at_once(runtime, told):
     async def brain(message, notes):
         side_talk.not_finished(side_talk.MODEL_GONE)

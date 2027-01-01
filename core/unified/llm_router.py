@@ -430,6 +430,11 @@ class _CompatResponse:
         self.usage: _CompatUsage = _CompatUsage(usage)
 
 
+def _is_soft_failure(res: Any) -> bool:
+    """执行层没答出来时不抛异常，而是回一条说明、厂商写 ``none``：该换下一家，不能当成答好了。"""
+    return res is None or str(getattr(res, "provider", None) or "none").lower() == "none"
+
+
 class UnifiedLLMRouter:
     """
     统一 LLM 路由器门面（进程级单例）。
@@ -736,6 +741,30 @@ class UnifiedLLMRouter:
             tool_capable=self._tool_capable(),
         )
 
+    def _already_tried(self, name: Optional[str]) -> bool:
+        """上一个候选没答出来时，执行层自己已经把别家都问过一圈：问过的（记着 ``trouble``）、没登记的不再问。
+
+        少了这一条，云端全断时每家要被问五遍才肯说「都断了」。
+        """
+        providers = getattr(self._backend, "providers", None)
+        if not isinstance(providers, dict):
+            return False
+        return name not in providers or bool(getattr(providers[name], "trouble", ""))
+
+    def _who_answers(self, order: List[str], task_type_str: str, asked: Optional[str]) -> List[str]:
+        """策略表只管谁有资格、谁先谁后；这一次轮到本地还是云端归 ``core/local_brain_policy.py``。
+
+        ``asked`` 是调用方点名的那一家：点名的照办，除非开着「只用本地模型」。
+        """
+        from core.local_brain_policy import local_only, who_answers
+        from core.routing_tail import is_talk
+
+        providers = getattr(self._backend, "providers", None)
+        if not isinstance(providers, dict):
+            return order
+        turn = who_answers(providers, order, talk=is_talk(task_type_str))
+        return [asked, *turn] if asked in order and asked not in turn and not local_only() else turn
+
     def _tool_capable(self) -> Dict[str, bool]:
         """``provider → 是否支持工具调用``,取自执行层 registry 的 ``supports_tools``。"""
         caps: Dict[str, bool] = {}
@@ -861,6 +890,7 @@ class UnifiedLLMRouter:
 
         # 策略：获取提供商优先顺序（保留既有 SLO / fallback 语义）
         provider_order, slo = self._get_provider_order(task_type_str, effective_preferred)
+        provider_order = self._who_answers(provider_order, task_type_str, request.preferred_provider)
         _session_id = str((request.metadata or {}).get("session_id") or "")
         _budget_key = _session_id or f"request:{request.request_id}"
         _budget_provider = await self._budget_gate(_budget_key)
@@ -1191,6 +1221,7 @@ class UnifiedLLMRouter:
             task_type_str,
             preferred_provider=effective_provider,
         )
+        _provider_order = self._who_answers(_provider_order, task_type_str, provider)
         # 【故障转移修复】此前只取 _provider_order[0] 强制成单一 provider,导致执行层
         # route() 返回它时 alternatives 为空、无从兜底 —— 工具路径中途失败即降级。
         # 现改为【沿策略顺序逐个尝试】:某候选抛异常或软降级(provider=="none")就换
@@ -1205,15 +1236,11 @@ class UnifiedLLMRouter:
         if _budget_provider:
             _candidates = [_budget_provider]
 
-        def _is_soft_failure(res: Any) -> bool:
-            if res is None:
-                return True
-            p = getattr(res, "provider", None)
-            return p is None or str(p).lower() in ("none", "")
-
         last_result: Any = None
         last_exc: Optional[Exception] = None
         for _idx, _cand in enumerate(_candidates):
+            if last_result is not None and self._already_tried(_cand):
+                continue
             start = time.monotonic()
             try:
                 result = await self._backend.chat(

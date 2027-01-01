@@ -174,6 +174,16 @@ CONFIG_BUNDLES: Tuple[Dict[str, Any], ...] = (
             "GALAXY_CU_*",
         ),
     },
+    {
+        "key": "local_only",
+        # 所有者要的手动总闸:平时自动分工(本地管交互、云端做事),自动的那套失灵、云端断了,人手一扳就只用本地。
+        # 规则在 core/local_brain_policy.py;双本地模型的档位同样归它管。
+        "name": "只用本地模型",
+        "note": "关=自动分工(本地管交互、云端做事) · 开=说话做事都用本地模型",
+        "category": "agent",
+        "primary": "GALAXY_LOCAL_ONLY",
+        "owns": ("GALAXY_LOCAL_ONLY",),
+    },
 )
 
 

@@ -1,31 +1,8 @@
-"""角色派活：产出按能力选，把关换脑子看，派活就近。
+"""角色派活:做事的角色配了云端就都走云端,没配就都由本地做(所有者 2026-12-27 定的分工,2027-01-01 重申)。
 
-改了什么
-========
-原来只有两类：轻角色**硬**优先本地、重角色"质量优先"。两处都有问题：
-
-1. ``coder`` / ``writer`` 被归进轻角色 —— 产出质量直接是交付物本身，
-   "就近"不是它该优化的东西。
-2. 本地的能力档写死成 1（``PROVIDER_QUALITY_TIER`` 里三行 ``"ollama": 1``，
-   注释是"本地轻量(无 GPU 笔电主脑)"）。C 档推理位是 35B-A3B、D 档是 9B 稠密，
-   一律判 1 档的后果是**走质量优先必然输给任何云端** —— 于是"优先强模型"这句话
-   在本地放着 35B 时也只会把活派到云端。
-
-两处一起改，"不管本地云端都优先强模型"才成立。
-
-改的过程中撞出来的第三件事（C 组）
-==================================
-本地按实际装的东西算成 3 档之后，``critic`` / ``reviewer`` 立刻**全落回本地** ——
-因为质量打平时本地零成本 + 开源加分会赢。那等于同一个脑子既做又审，
-把仓库明写的「本地做、云端审」当场作废。所以把关角色补了显式的 ``prefer_remote``。
-
-覆盖矩阵
-========
-A. 本地能力档由推理位上真正选中的型号决定
-B. 产出角色按能力选：本地强则留、本地弱则出
-C. 把关角色常驻云端 —— 即便本地也是 3 档
-D. 纯本地方案照跑：没有云端时一切回落本地
-E. 派活角色不受影响：始终本地硬优先
+* 本地能力档由推理位上真正选中的型号决定(只剩本地时,型号强弱仍影响怎么选);
+* 有云端:派活、产出、把关都在云端,不看本地放着多大的模型;
+* 没云端 / 开了「只用本地模型」:都由本地做。
 """
 
 from __future__ import annotations
@@ -33,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 import core.model_catalog as mc
-from core.multi_llm_router import ROLE_BRAIN_HINTS, MultiLLMRouter, ProviderConfig, is_local_provider
+from core.multi_llm_router import MultiLLMRouter, ProviderConfig, is_local_provider
 
 LOCAL_ROLES = ("executor", "worker", "researcher")
 OUTPUT_ROLES = ("coder", "writer")
@@ -129,62 +106,16 @@ class TestGroupALocalTierIsDerived:
 
 
 # ---------------------------------------------------------------------------
-# B. 产出角色按能力选
+# B. 有云端:做事都走云端
 # ---------------------------------------------------------------------------
 
 
-class TestGroupBOutputRolesFollowCapability:
-    @pytest.mark.parametrize("role", OUTPUT_ROLES)
-    def test_b01_weak_local_sends_it_out(self, role: str) -> None:
-        mc.save_tier("A")
+class TestGroupBWorkGoesToTheCloud:
+    @pytest.mark.parametrize("role", LOCAL_ROLES + OUTPUT_ROLES + GATEKEEPER_ROLES + ("no_such_role",))
+    @pytest.mark.parametrize("tier", ["A", "C"])
+    def test_b01_every_role_goes_cloud_however_strong_the_local_one_is(self, role: str, tier: str) -> None:
+        mc.save_tier(tier)
         assert _side(_router(with_cloud=True), role) == "cloud"
-
-    @pytest.mark.parametrize("role", OUTPUT_ROLES)
-    def test_b02_strong_local_keeps_it(self, role: str) -> None:
-        """**这一条是整改的目的。** 本地放着 35B 还把写代码派到云端，是在浪费它。"""
-        mc.save_tier("C")
-        assert _side(_router(with_cloud=True), role) == "local"
-
-    @pytest.mark.parametrize("role", OUTPUT_ROLES)
-    def test_b03_output_roles_are_no_longer_hard_local(self, role: str) -> None:
-        """防回归：它们要是又被归回"硬优先本地"，B01 会静默变成本地也算过。"""
-        assert ROLE_BRAIN_HINTS[role]["prefer_local"] is False
-
-    @pytest.mark.parametrize("role", OUTPUT_ROLES)
-    def test_b04_output_roles_are_not_pinned_remote_either(self, role: str) -> None:
-        """按能力选 = 两边都不钉死。钉在云端就成了另一种写死。"""
-        assert ROLE_BRAIN_HINTS[role].get("prefer_remote", False) is False
-
-
-# ---------------------------------------------------------------------------
-# C. 把关角色换一个脑子看
-# ---------------------------------------------------------------------------
-
-
-class TestGroupCGatekeepersStayRemote:
-    @pytest.mark.parametrize("role", GATEKEEPER_ROLES)
-    def test_c01_gatekeepers_go_cloud_even_when_local_is_tier_3(self, role: str) -> None:
-        """**这一条钉的是本次改动撞出来的回归。**
-
-        本地按实际装的东西算成 3 档之后，质量打平时本地零成本 + 开源加分会赢，
-        于是 critic/reviewer 全落回本地 —— 同一个脑子既做又审，
-        「本地做、云端审」当场作废。
-        """
-        mc.save_tier("C")
-        assert _side(_router(with_cloud=True), role) == "cloud"
-
-    @pytest.mark.parametrize("role", GATEKEEPER_ROLES)
-    def test_c02_declared_explicitly_not_inferred(self, role: str) -> None:
-        """它必须是**写下来的**意图。只写 prefer_local=False 等于"走质量优先"，
-        而质量优先在本地够强时会把审核也交给本地 —— 那正是 C01 抓到的洞。"""
-        assert ROLE_BRAIN_HINTS[role].get("prefer_remote", False) is True
-
-    def test_c03_the_doer_and_the_reviewer_are_different_sides(self) -> None:
-        """分工本身：同一份配置下，做的和审的不在同一侧。"""
-        mc.save_tier("C")
-        r = _router(with_cloud=True)
-        assert _side(r, "coder") == "local"
-        assert _side(r, "reviewer") == "cloud"
 
 
 # ---------------------------------------------------------------------------
@@ -195,7 +126,7 @@ class TestGroupCGatekeepersStayRemote:
 class TestGroupDLocalOnlyStillWorks:
     @pytest.mark.parametrize("role", OUTPUT_ROLES + GATEKEEPER_ROLES + LOCAL_ROLES)
     def test_d01_everything_falls_back_to_local(self, role: str) -> None:
-        """``prefer_remote`` 是偏好不是硬性要求 —— 一个云端都没配时必须照跑。"""
+        """一个云端都没配时必须照跑。"""
         mc.save_tier("C")
         assert _side(_router(with_cloud=False), role) == "local"
 
@@ -210,20 +141,9 @@ class TestGroupDLocalOnlyStillWorks:
         d = r.select_brain_for_task(TaskType.REASONING, only_providers=["anthropic"])
         assert d.provider == "none"
 
-
-# ---------------------------------------------------------------------------
-# E. 派活角色不受影响
-# ---------------------------------------------------------------------------
-
-
-class TestGroupEDispatchRolesUnchanged:
-    @pytest.mark.parametrize("role", LOCAL_ROLES)
-    @pytest.mark.parametrize("tier", ["A", "C"])
-    def test_e01_always_local(self, role: str, tier: str) -> None:
-        """设计意图原话：「本地做，云端审；不让云端强模型抢走 executor」。"""
-        mc.save_tier(tier)
+    @pytest.mark.parametrize("role", OUTPUT_ROLES + GATEKEEPER_ROLES + LOCAL_ROLES)
+    def test_d03_the_hand_switch_keeps_all_of_it_here(self, role: str, monkeypatch) -> None:
+        """「只用本地模型」开着:有云端也不用。"""
+        monkeypatch.setenv("GALAXY_LOCAL_ONLY", "true")
+        mc.save_tier("C")
         assert _side(_router(with_cloud=True), role) == "local"
-
-    @pytest.mark.parametrize("role", LOCAL_ROLES)
-    def test_e02_still_declared_hard_local(self, role: str) -> None:
-        assert ROLE_BRAIN_HINTS[role]["prefer_local"] is True

@@ -29,7 +29,7 @@
 │ 主体        core/desktop_presence_runtime.py  桌面三态运行时（唯一主体核心）                        │
 │ 入口分流    core/presence_line.py  只有电脑发起的请求进三态；别的设备、智能体自主工作直接交给智能体  │
 │ 智能体      core/openclawd.py（执行）· core/agent/execution_planner.py（策略选择唯一决策点）        │
-│ 模型路由    core/multi_llm_router.py  本地优先 → 按任务类型的云端候选 → 都不可用时明确告知          │
+│ 模型路由    core/multi_llm_router.py  说话归本地、做事归云端 → 一家断了换下一家 → 全断时留着等通    │
 │ 对象层      core/canonical_task.py · canonical_task_store.py · ontology/links.py（决策走确定性查询）│
 │ 设备        galaxy_gateway/（安卓规范入口 /ws/device/{id}）· participant_admission.py（非安卓通用接入）│
 │             device_onboarding/（设备接入平面：候选 → 成员）                                        │
@@ -108,9 +108,10 @@
 
 ### 2. 模型路由与降级
 
-`core/multi_llm_router.py`：本地模型可用时优先走本地，同时按任务类型带上云端候选（例如推理类依次
-ollama → anthropic → openai → meta → deepseek → …，偏好表 `TASK_ROUTING_PREFERENCES`）；
-失败自动切下一个，断路器拦住连续失败的提供商。一个都不可用时**不崩**，明确告诉用户缺什么：
+`core/multi_llm_router.py`：配了云端时**说话归本地、做事归云端**（判据在 `core/local_brain_policy.py`），云端按任务类型
+依次试（例如推理类 anthropic → openai → meta → deepseek → …，偏好表 `TASK_ROUTING_PREFERENCES`）；
+失败自动切下一个，断路器拦住连续失败的提供商。云端临时全断时照实说，把这件事留着，通了自己接着做。
+没配云端时全归本地。设置里的「只用本地模型」是手动总闸：打开后说话、做事都用本地模型。一个都不可用时**不崩**，明确告诉用户缺什么：
 没配 Key、也没本地模型时回「还没有可用的 AI 服务……」，试过但都失败时列出试过哪些（`core/llm_unavailable_reply.py`）。
 
 ### 3. 入口分流：谁发起的请求进桌面三态

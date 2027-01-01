@@ -6,7 +6,7 @@
 
 本地侧原来的样子
 ================
-``MultiLLMRouter.select_brain_for_role`` 命中 ``prefer_local`` 之后是这样的：
+``MultiLLMRouter.select_brain_for_role`` 派给本地时是这样的：
 
 .. code-block:: python
 
@@ -21,13 +21,10 @@
 provider，用它的默认模型。配了两个本地模型（感知位 + 推理位）之后，两个角色会
 解析到同一个 default_model，``ROLE_BRAIN_HINTS`` 里的角色区分在本地这边落不了地。
 
-云端侧一个字不动
-================
-``ROLE_BRAIN_HINTS`` 里 critic / reviewer / reasoner / coordinator / planner /
-analyst 是 ``prefer_local: False`` 的**常驻归属** —— 审核、推理、协调本来就派给
-云端，与本地装不装得下无关（该模块原话：「本地做，云端审；不让云端强模型抢走
-executor」）。它不是"本地不够用才降级"的兜底档。这些角色压根走不到槽位那一步，
-本文件也照此断言。
+配了云端时
+==========
+做事的角色都走云端（``core/local_brain_policy.who_answers``），压根走不到槽位那一步，
+本文件也照此断言。只剩本地时，才轮到这里说的「哪个模型」。
 """
 
 from __future__ import annotations
@@ -36,7 +33,7 @@ import pytest
 
 import core.model_catalog as mc
 from core.model_catalog import SLOT_PERCEPTION, SLOT_REASONING
-from core.multi_llm_router import ROLE_BRAIN_HINTS, MultiLLMRouter, ProviderConfig, TaskType
+from core.multi_llm_router import MultiLLMRouter, ProviderConfig, TaskType
 
 PERCEPTION = "openbmb/minicpm-o4.5"
 REASONING = "qwen3.6:35b-a3b"
@@ -110,31 +107,19 @@ class TestTwoModelsAreToldApart:
         assert perception.provider != reasoning.provider, "两个槽位落到了同一个 provider —— 没分开"
 
     def test_dispatch_roles_land_on_the_reasoning_slot(self, two_local_models, monkeypatch):
-        """派活角色干的是文本/工具的活 → 推理位，不该被派给常驻感知位。
-
-        ``coder`` / ``writer`` **不在这个名单里了**：它们已改成产出角色（按能力选，
-        不按位置选），不再"硬优先本地"。它们落到本地时仍然该落在推理位上 ——
-        那由下面 :meth:`test_output_roles_also_land_on_the_reasoning_slot` 单独钉。
-        """
+        """派活角色干的是文本/工具的活 → 推理位，不该被派给常驻感知位。"""
         monkeypatch.setenv("GALAXY_MODEL_TIER", "C")
         for role in ("executor", "worker", "researcher"):
-            assert ROLE_BRAIN_HINTS[role]["prefer_local"] is True, "前提变了：这条测试假设它们硬优先本地"
             decision = two_local_models.select_brain_for_role(role)
             assert decision.model == REASONING, f"角色 {role} 被派给了 {decision.model}"
 
     def test_output_roles_also_land_on_the_reasoning_slot(self, two_local_models, monkeypatch):
         """产出角色落到本地时，同样该落在推理位上。
 
-        它们走的是另一条路（质量优先，而非硬优先本地），但"两个本地槽位分得开"
-        这件事对它们一样成立 —— 一个只有本地 provider 的桌面上，写代码不该被派给
-        那个负责看/听的感知位。
-
-        这条与上面那条覆盖的是**不同的代码路径**，不是重复：上面走
-        ``_local_by_slot`` 的硬优先分支，这条走质量优先回落。
+        一个只有本地 provider 的桌面上，写代码不该被派给那个负责看/听的感知位。
         """
         monkeypatch.setenv("GALAXY_MODEL_TIER", "C")
         for role in ("coder", "writer"):
-            assert ROLE_BRAIN_HINTS[role]["prefer_local"] is False, "前提变了：它们该是产出角色"
             decision = two_local_models.select_brain_for_role(role)
             assert decision.model == REASONING, f"角色 {role} 被派给了 {decision.model}"
 
@@ -181,18 +166,10 @@ class TestOneModelBehavesExactlyAsBefore:
 
 
 class TestCloudSideIsUntouched:
-    def test_heavy_roles_are_still_cloud_bound(self):
-        """这几个角色是常驻归属云端的，不是"本地装不下才上云"。"""
-        for role in ("critic", "reviewer", "reasoner", "coordinator", "planner", "analyst"):
-            assert ROLE_BRAIN_HINTS[role]["prefer_local"] is False, f"{role} 的云端归属被改动了"
-
     def test_heavy_role_never_reaches_the_slot_resolver_when_cloud_exists(self, two_local_models, monkeypatch):
         """有云端时，把关角色不该被引到本地槽位上去。
 
-        原来这条不带云端 provider 就断言"永远不会调到槽位解析"。那个前提已经变了：
-        把关角色现在是 ``prefer_remote``（常驻云端），而一个云端都没配时**会**回落
-        本地 —— 纯本地方案必须能跑。回落之后落在推理位而不是感知位，是对的，
-        不是"云端那一侧被动了"。所以这条改成在**它真正描述的那个条件下**断言。
+        一个云端都没配时会由本地做，落在推理位而不是感知位 —— 那是下一条。
         """
         monkeypatch.setenv("GALAXY_MODEL_TIER", "C")
         two_local_models.providers["anthropic"] = _cloud_cfg("anthropic", ["claude-sonnet-5"])

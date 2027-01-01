@@ -54,6 +54,7 @@ _EVENT_QUEUE_MAX = 8192
 # 其中一个真 bug(空值把开关打开)因此要修 5 遍。详见该模块 docstring。
 from core.config_flags import flag as _flag  # noqa: E402  (保留 _flag 名字以免动全部调用点)
 from core.config_flags import num as _num  # noqa: E402
+from core.local_brain_policy import local_only  # noqa: E402
 
 #: 本地全模态 server 上 realtime 端点的路径。默认取 OpenAI 兼容的惯例 ``/v1/realtime``
 #: —— 本仓库接的本地服务(ollama、oneapi、hf_local)清一色是 OpenAI 兼容的 ``/v1``,
@@ -429,6 +430,8 @@ class DuplexSessionConfig:
         configured_url = (os.getenv("GALAXY_REALTIME_URL") or "").strip()
         own_key = resolve_secret("GALAXY_REALTIME_API_KEY")
         chosen = (os.getenv("GALAXY_REALTIME_PROVIDER") or "").strip()
+        if local_only() and not (configured_url and is_local_endpoint(configured_url)):
+            return cls._free(omni=omni and chosen != "local_talk", say=_say, warn=_warn)
         if chosen and chosen not in _CLOUDS:
             get_adapter(chosen)  # 不认识的名字照旧明说,不悄悄换成别家
         if chosen == "local_talk" or not (chosen or own_key or configured_url):
@@ -976,7 +979,7 @@ async def open_realtime(prepare: Callable[[DuplexSessionConfig], Any]) -> Option
     session = await open_duplex_session(cfg)
     if session is not None or cfg.provider == "local_talk":
         return session
-    if any(os.getenv(k) for k in ("GALAXY_REALTIME_PROVIDER", "GALAXY_REALTIME_URL")):
+    if not local_only() and any(os.getenv(k) for k in ("GALAXY_REALTIME_PROVIDER", "GALAXY_REALTIME_URL")):
         return None  # 指定了就不悄悄换
     cfg = DuplexSessionConfig.from_env(omni=False)
     if cfg is None or cfg.provider != "local_talk":

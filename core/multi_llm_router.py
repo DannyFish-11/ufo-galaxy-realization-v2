@@ -12,7 +12,7 @@ import logging
 import math
 import os
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 
@@ -22,7 +22,8 @@ from core.llm_trouble import ProviderCircuitBreaker  # noqa: E402,F401  —— �
 from core.llm_unavailable_reply import note_nothing_configured
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
-from core.routing_tail import last_resort, quick_stays_here, right_seat, seeing_first, unlisted_available
+from core.local_brain_policy import has_cloud, local_brain_wanted, local_only, who_answers
+from core.routing_tail import is_talk, last_resort, quick_stays_here, right_seat, seeing_first, unlisted_available
 
 logger = logging.getLogger("Galaxy.LLMRouter")
 
@@ -108,11 +109,9 @@ _PROVIDER_ENV_KEY_MAP: Dict[str, str] = {
 }
 
 # 任务类型 → 提供商优先级
-# LOCAL-BRAIN-FIRST: Ollama 被移到第一位作为本地主脑优先策略。
-# 只有本地模型不可用或能力不足时才回退到云端 API。
-# 云端结果会回流到本地主脑进行整合。
+# 这里只管「同一边里谁先谁后」。归本地还是归云端由 core/local_brain_policy.who_answers 定:
+# 配了云端时说话归本地、做事归云端,ollama 打头的那些行在做事时会先把本地去掉。
 TASK_ROUTING_PREFERENCES: Dict[TaskType, List[str]] = {
-    # 本地主脑优先，API 专科后备
     # 2026-07-15: 移除 "hf_local"——其内部适配器从未被实现过,故永远不会注册,
     #   却曾占据每个列表的第 2 位,污染自动选择顺序。发现/注册代码保留在别处,
     #   仅从偏好列表里剔除。每个列表仍以本地 ollama 主脑打头。
@@ -231,51 +230,23 @@ def reorder_open_source_first(provider_order: List[str]) -> List[str]:
 # ───────────────────────────────────────────────────────────────────────────
 # 角色 → 脑 绑定（大小模型配合的执行层映射）
 # ───────────────────────────────────────────────────────────────────────────
-# Octo 式多 Agent 协作里，每个角色绑定"最便宜够用"的脑：
-#   - 执行/感知类角色 → 本地小模型优先（便宜、私密、够用）
-#   - 审核/推理/协调类角色 → 开源大模型 API 优先（更强、攻坚/把关）
+# 角色都是做事的：本地还是云端先按分工定(core/local_brain_policy.who_answers —— 配了云端就走云端，
+# 没配或开了「只用本地模型」就都由本地做)，这里只说各个角色在轮得到的那几家里怎么选。
 # 返回值由 select_brain_for_role() 解析为具体 (provider, model)。
+#
+# kind:gatekeep 把关(换个脑子看、要强的) / dispatch 派活(把事做掉) / produce 产出(写代码、写东西,按能力选)。
 ROLE_BRAIN_HINTS: Dict[str, Dict[str, Any]] = {
-    # 把关角色：审核 / 推理 / 协调 → **常驻云端**，而不是"本地不够用才降级"。
-    #
-    # ``prefer_remote`` 为什么必须显式写出来
-    # --------------------------------------
-    # 这一类的价值在于**换一个脑子看**，不只是"找个强的看"。原来它只写了
-    # ``prefer_local: False``，实现上等于"走质量优先"，而质量优先在平局时会因为
-    # 本地零成本 + 开源加分而选本地 —— 本地能力档还写死成 1 时这个洞看不出来，
-    # 一旦按实际装的东西算(35B → 3 档)，critic/reviewer 立刻全落回本地，
-    # 于是**同一个脑子既做又审**，「本地做、云端审」当场作废。实测见
-    # tests/test_role_routing_prefers_capability.py 的 C 组。
-    #
-    # 它是偏好不是硬性要求：一个云端 provider 都没配时照样回落本地(纯本地方案
-    # 必须能跑)。只是有云端时不让本地把审核也抢走。
-    "critic": {"prefer_local": False, "prefer_remote": True, "task_type": TaskType.REASONING, "min_complexity": 0.7},
-    "reviewer": {"prefer_local": False, "prefer_remote": True, "task_type": TaskType.REASONING, "min_complexity": 0.7},
-    "reasoner": {"prefer_local": False, "prefer_remote": True, "task_type": TaskType.REASONING, "min_complexity": 0.7},
-    "coordinator": {
-        "prefer_local": False,
-        "prefer_remote": True,
-        "task_type": TaskType.PLANNING,
-        "min_complexity": 0.6,
-    },
-    "planner": {"prefer_local": False, "prefer_remote": True, "task_type": TaskType.PLANNING, "min_complexity": 0.6},
-    "analyst": {"prefer_local": False, "prefer_remote": True, "task_type": TaskType.ANALYSIS, "min_complexity": 0.6},
-    # 派活角色：动作分发/取数 → 本地【硬】优先(设计意图:本地做、云端审,
-    # 不让云端强模型抢走 executor)。这一类干的是"把事做掉"，不是"做得多好"。
-    "executor": {"prefer_local": True, "task_type": TaskType.FAST_RESPONSE, "min_complexity": 0.0},
-    "worker": {"prefer_local": True, "task_type": TaskType.GENERAL, "min_complexity": 0.0},
-    "researcher": {"prefer_local": True, "task_type": TaskType.GENERAL, "min_complexity": 0.0},
-    # 产出角色：写代码 / 写东西 → **按能力选，不按位置选**。
-    #
-    # 这两个原来在上面那一类里(prefer_local=True，硬优先本地)。那是错的分类：
-    # 产出质量直接是交付物本身，"就近"不是它该优化的东西。本地放着 35B 就该本地
-    # 出，放着 e2b 就该云端出 —— 判据是**谁更强**，不是谁更近。
-    #
-    # 光改这一行还不够：本地的能力档此前写死成 1(见 PROVIDER_QUALITY_TIER 上方的
-    # 说明)，于是走质量优先必然输给任何云端，"优先强模型"在本地放着 35B 时也只会
-    # 派到云端去。两处一起改，这条分类才真的成立。
-    "coder": {"prefer_local": False, "task_type": TaskType.CODING, "min_complexity": 0.5},
-    "writer": {"prefer_local": False, "task_type": TaskType.CREATIVE, "min_complexity": 0.4},
+    "critic": {"kind": "gatekeep", "task_type": TaskType.REASONING, "min_complexity": 0.7},
+    "reviewer": {"kind": "gatekeep", "task_type": TaskType.REASONING, "min_complexity": 0.7},
+    "reasoner": {"kind": "gatekeep", "task_type": TaskType.REASONING, "min_complexity": 0.7},
+    "coordinator": {"kind": "gatekeep", "task_type": TaskType.PLANNING, "min_complexity": 0.6},
+    "planner": {"kind": "gatekeep", "task_type": TaskType.PLANNING, "min_complexity": 0.6},
+    "analyst": {"kind": "gatekeep", "task_type": TaskType.ANALYSIS, "min_complexity": 0.6},
+    "executor": {"kind": "dispatch", "task_type": TaskType.AGENT_CONTROL, "min_complexity": 0.0},
+    "worker": {"kind": "dispatch", "task_type": TaskType.GENERAL, "min_complexity": 0.0},
+    "researcher": {"kind": "dispatch", "task_type": TaskType.GENERAL, "min_complexity": 0.0},
+    "coder": {"kind": "produce", "task_type": TaskType.CODING, "min_complexity": 0.5},
+    "writer": {"kind": "produce", "task_type": TaskType.CREATIVE, "min_complexity": 0.4},
 }
 
 # ───────────────────────────────────────────────────────────────────────────
@@ -330,7 +301,7 @@ def is_local_provider(name: str, cfg: Optional["ProviderConfig"] = None) -> bool
     有 ``cfg`` 就看 ``source_type``(唯一权威，且是配出来的)；只有名字时退回词根匹配。
     """
     if cfg is not None:
-        return cfg.source_type in LOCAL_SOURCE_TYPES
+        return getattr(cfg, "source_type", "api") in LOCAL_SOURCE_TYPES
     return name in _LOCAL_NAME_HINTS
 
 
@@ -1916,51 +1887,10 @@ class MultiLLMRouter:
         purpose: 这次选脑为了什么（对话推理 / Agent 生成）。云端厂商按智能路由的打分排序，
             本地厂商仍排在最前；用途只调打分里的延迟与成本权重，见 ``RoutingPurpose``。
 
-        LOCAL-BRAIN-FIRST: 当环境变量 USE_LOCAL_BRAIN_FIRST=true 时，
-        优先检查本地 Ollama 是否可用，若可用则路由到本地主脑。
+        本地还是云端先按分工定（``core/local_brain_policy.who_answers``），再在轮得到的那几家里选。
         """
-        # ── 本地主脑优先检查 ───────────────────────────────────────────────
-        # 若未强制指定提供商且启用了本地主脑优先策略
-        if not preferred_provider and os.environ.get("USE_LOCAL_BRAIN_FIRST", "").lower() == "true":
-            # 检查 Ollama 是否健康可用
-            if "ollama" in self.providers:
-                ollama_prov = self.providers["ollama"]
-                if ollama_prov.is_available():
-                    model = self.select_model_by_complexity("ollama", task_type, complexity_score)
-                    return RoutingDecision(
-                        provider="ollama",
-                        model=model,
-                        reason=f"本地主脑优先: Ollama 可用，任务类型 [{task_type.value}] 复杂度 {complexity_score:.2f}",
-                        alternatives=[
-                            f"{name}:{self.select_model_by_complexity(name, task_type, complexity_score)}"
-                            for name in self._order_cloud_by_fit(
-                                TASK_ROUTING_PREFERENCES.get(task_type, []), task_type, complexity_score, purpose
-                            )
-                            if name in self.providers and name != "ollama" and self.providers[name].is_available()
-                        ],
-                    )
-            # 检查 HF 本地模型是否可用
-            if "hf_local" in self.providers:
-                hf_prov = self.providers["hf_local"]
-                if hf_prov.is_available() and hf_prov.models:
-                    model = self.select_model_by_complexity("hf_local", task_type, complexity_score)
-                    if not model or model not in hf_prov.models:
-                        model = hf_prov.default_model or hf_prov.models[0]
-                    return RoutingDecision(
-                        provider="hf_local",
-                        model=model,
-                        reason=f"本地主脑优先: HuggingFace 本地模型 [{model}] 可用，"
-                        f"任务类型 [{task_type.value}] 复杂度 {complexity_score:.2f}",
-                        alternatives=[
-                            f"{name}:{self.select_model_by_complexity(name, task_type, complexity_score)}"
-                            for name in self._order_cloud_by_fit(
-                                TASK_ROUTING_PREFERENCES.get(task_type, []), task_type, complexity_score, purpose
-                            )
-                            if name in self.providers and name != "hf_local" and self.providers[name].is_available()
-                        ],
-                    )
-
-        if preferred_provider and preferred_provider in self.providers:
+        turn = set(self._who_answers(self.providers, task_type))
+        if preferred_provider in self.providers and (preferred_provider in turn or not local_only()):
             prov = self.providers[preferred_provider]
             if prov.is_available():
                 model = self.select_model_by_complexity(preferred_provider, task_type, complexity_score)
@@ -1979,7 +1909,7 @@ class MultiLLMRouter:
         preferred_order = self._bandit_reorder(list(preferred_order), task_type)
         # 云端谁先谁后按智能路由打分（质量×复杂度、成本、延迟、实测），不照偏好表写死顺序；本地仍在最前。
         preferred_order = self._order_cloud_by_fit(preferred_order, task_type, complexity_score, purpose)
-        preferred_order = quick_stays_here(self, preferred_order, task_type)
+        preferred_order = [n for n in quick_stays_here(self, preferred_order, task_type) if n in turn]
         alternatives = []
         for provider_name in preferred_order:
             if provider_name not in self.providers:
@@ -1998,14 +1928,14 @@ class MultiLLMRouter:
             alternatives.append(f"{provider_name}:{model}")
 
         # 偏好表没列、但已配好可用的(用户端点 / OneAPI 等)接在后面作失败转移,见 core/routing_tail.py
-        tail = unlisted_available(self, preferred_order, task_type, complexity_score, purpose)
+        tail = [n for n in unlisted_available(self, preferred_order, task_type, complexity_score, purpose) if n in turn]
         pool = [f"{n}:{self.select_model_by_complexity(n, task_type, complexity_score)}" for n in tail]
         if alternatives:
             selected.alternatives = alternatives[1:] + pool  # 排除已选的第一个
             return selected
 
         # fallback: 列出来的都不可用 —— 没列的在前,有意不自动参与的(编码套餐)垫底
-        pool += [f"{n}:{self.providers[n].default_model}" for n in last_resort(self, preferred_order)]
+        pool += [f"{n}:{self.providers[n].default_model}" for n in last_resort(self, preferred_order) if n in turn]
         if pool:
             first, _, model = pool[0].partition(":")
             return RoutingDecision(
@@ -2142,9 +2072,7 @@ class MultiLLMRouter:
         if only_providers is not None:
             allow = set(only_providers)
             candidates = [n for n in candidates if n in allow]
-        # 不要本地模型的机器(core/local_brain_policy.py):有云端可用就不把 CPU 上的本地型号当候选
-        if not self._local_first():
-            candidates = [n for n in candidates if not is_local_provider(n, self.providers[n])] or candidates
+        candidates = self._who_answers(candidates, task_type)
         # ── 模态硬过滤:按**这一轮会选中的那个型号**判,不按厂商判 ──
         #
         # 以前这里读的是 provider 级的 multimodal 旗标。"这家有能看图的型号"
@@ -2162,19 +2090,20 @@ class MultiLLMRouter:
                 )
         return candidates
 
-    def _local_first(self) -> bool:
-        """本地厂商排在云端前面吗。判据只在 core/local_brain_policy.py。"""
-        from core.local_brain_policy import local_brain_wanted
+    def _who_answers(self, names: Iterable[str], task_type: TaskType) -> List[str]:
+        """本地还是云端：交互和做事的分工，判据只在 core/local_brain_policy.py。"""
+        return who_answers(self.providers, names, talk=is_talk(task_type))
 
-        has_cloud = any(not is_local_provider(n, c) and not c.spare for n, c in self.providers.items())
-        return local_brain_wanted(has_cloud=has_cloud)[0]
+    def _local_first(self) -> bool:
+        """轮得到本地也轮得到云端时（交互），本地排在前面吗。"""
+        return local_brain_wanted(has_cloud=has_cloud(self.providers))[0]
 
     def cloud_provider_names(self) -> List[str]:
-        """当前可用的云端厂商（非本地、已填 key、健康、有 adapter；临时找来的备用不算）。"""
+        """此刻能派活的云端厂商（已填 key、健康、有 adapter；临时找来的备用不算）。开了「只用本地模型」就一家也没有。"""
         return [
             name
             for name, cfg in self.providers.items()
-            if not (is_local_provider(name, cfg) or cfg.spare)
+            if not (local_only() or is_local_provider(name, cfg) or cfg.spare)
             and cfg.is_available()
             and self.adapters.get(name) is not None
         ]
@@ -2390,8 +2319,7 @@ class MultiLLMRouter:
         配了两个本地模型(感知位 + 推理位)时,两个角色会解析到同一个 default_model,
         ``ROLE_BRAIN_HINTS`` 里的角色区分在本地这边落不了地。
 
-        云端那半边一个字不动:重角色(critic/reviewer/reasoner/coordinator/planner/
-        analyst)是 ``prefer_local: False`` 的**常驻归属**,压根走不到这里。
+        配了云端时做事的都走云端,压根走不到这里(见 :meth:`_who_answers`)。
         """
         try:
             from core.model_catalog import model_for_role  # noqa: PLC0415
@@ -2463,7 +2391,7 @@ class MultiLLMRouter:
         回执的用处见 :mod:`core.thinking_locus`：渲染契约的 ``thinking_locus``
         与模态协商的第四维 ``negotiate(locus=...)`` 都读它。
         """
-        hint = ROLE_BRAIN_HINTS.get(role, {"prefer_local": True, "task_type": TaskType.GENERAL, "min_complexity": 0.0})
+        hint = ROLE_BRAIN_HINTS.get(role, ROLE_BRAIN_HINTS["worker"])
         decision = self._select_brain_for_role_impl(role, complexity_score, task_type)
         try:
             self._record_thinking_locus(role, hint, decision)
@@ -2480,27 +2408,16 @@ class MultiLLMRouter:
         """
         from core.thinking_locus import record  # noqa: PLC0415
 
-        prefer_local = bool(hint.get("prefer_local", False))
-        prefer_remote = bool(hint.get("prefer_remote", False))
-        if prefer_local:
-            route_type = "dispatch"
-        elif prefer_remote:
-            route_type = "gatekeep"
-        else:
-            route_type = "produce"
-
         cfg = self.providers.get(decision.provider)
         local = is_local_provider(decision.provider, cfg) if cfg is not None else False
-        # 产出角色没有位置偏好（"按能力选，不按位置选"），所以它落在哪边都不是回落。
-        is_fallback = (prefer_local and not local) or (prefer_remote and local)
         record(
             provider=decision.provider,
             model=decision.model,
             role=role,
             is_local=local,
-            route_type=route_type,
+            route_type=hint["kind"],
             reason=decision.reason,
-            is_fallback=is_fallback,
+            is_fallback=hint["kind"] == "gatekeep" and local,  # 该换个脑子看的,落回了本地同一个
         )
 
     def _select_brain_for_role_impl(
@@ -2511,72 +2428,24 @@ class MultiLLMRouter:
     ) -> RoutingDecision:
         """为一个协作角色选择"最便宜够用"的脑（provider + model）。
 
-        实现"大小模型配合"的执行层：
-          - 轻角色(executor/worker/researcher...) → 本地小模型优先；
-          - 重角色(critic/reviewer/reasoner/coordinator...) → 开源大模型 API 优先。
+        本地还是云端由 :meth:`_who_answers` 定；这里在轮得到的那几家里按任务类型和复杂度选。
 
         Args:
-            role: 角色名（见 ROLE_BRAIN_HINTS），未知角色按 GENERAL/本地优先处理。
+            role: 角色名（见 ROLE_BRAIN_HINTS），未知角色按 worker 处理。
             complexity_score: 任务复杂度，影响同一 provider 内的模型大小选择。
             task_type: 显式任务类型；为 None 时用角色提示里的默认 task_type。
 
         Returns:
             RoutingDecision(provider, model, reason)；无可用提供商时 provider="none"。
         """
-        hint = ROLE_BRAIN_HINTS.get(role, {"prefer_local": True, "task_type": TaskType.GENERAL, "min_complexity": 0.0})
+        hint = ROLE_BRAIN_HINTS.get(role, ROLE_BRAIN_HINTS["worker"])
         eff_task = task_type or hint["task_type"]
         # 重角色用 max(任务复杂度, 角色最低复杂度) 确保选到足够强的模型
         eff_complexity = max(complexity_score, hint.get("min_complexity", 0.0))
 
-        # 大小模型配合：
-        #   - 轻角色(executor/worker...) → 本地小模型【硬】优先（这是设计意图：本地做，
-        #     云端审；不让云端强模型抢走 executor），无本地时才 fit-based。
-        #   - 重角色(critic/reviewer...) → fit-based 质量优先。
-        def _avail(name: str) -> bool:
-            return (
-                name in self.providers and self.providers[name].is_available() and self.adapters.get(name) is not None
-            )
-
-        if hint["prefer_local"]:
-            # 先按**槽位**要人:agent 角色干的是文本/工具的活 → 推理位。
-            # 单模型档时推理位就是那个唯一的模型,解析结果与下面的旧路径一致。
-            slotted = self._local_by_slot(SLOT_REASONING, role=role, task=eff_task)
-            if slotted is not None:
-                return slotted
-            for local in ("ollama", "hf_local"):
-                if _avail(local):
-                    model = self.select_model_by_complexity(local, eff_task, eff_complexity)
-                    if local == "hf_local" and (not model or model not in self.providers[local].models):
-                        model = self.providers[local].default_model or (
-                            self.providers[local].models[0] if self.providers[local].models else model
-                        )
-                    return RoutingDecision(
-                        provider=local,
-                        model=model,
-                        reason=f"角色[{role}] 轻角色(本地小模型优先): {local}:{model} task={eff_task.value}",
-                    )
-
-        # 把关角色：先在**云端**里按质量选 —— 换一个脑子看，才是审核的意义。
-        # 一个云端 provider 都没有时自然落空，继续往下走通用质量优先(纯本地方案照跑)。
-        if hint.get("prefer_remote", False):
-            remote_only = [n for n, c in self.providers.items() if not is_local_provider(n, c)]
-            if remote_only:
-                decision = self.select_brain_for_task(
-                    eff_task, complexity_score=eff_complexity, only_providers=remote_only
-                )
-                if decision.provider != "none":
-                    decision.reason = f"角色[{role}] 把关角色(常驻云端) → {decision.reason}"
-                    return decision
-
         decision = self.select_brain_for_task(eff_task, complexity_score=eff_complexity)
         if decision.provider != "none":
-            if hint["prefer_local"]:
-                role_kind = "派活角色(无本地→fit)"
-            elif hint.get("prefer_remote", False):
-                role_kind = "把关角色(无云端→回落本地)"
-            else:
-                role_kind = "产出角色(按能力选)"
-            decision.reason = f"角色[{role}] {role_kind} → {decision.reason}"
+            decision.reason = f"角色[{role}] {hint['kind']} → {decision.reason}"
             return decision
 
         # 无候选 → 退回通用 route()（这是给 Agent 角色选脑，用途按 Agent 算）
@@ -2627,7 +2496,8 @@ class MultiLLMRouter:
 
         # ── Tier 1: native multimodal-capable providers ──────────────────────
         mm_candidates: List[RoutingDecision] = []
-        for name, prov in self.providers.items():
+        for name in self._who_answers(self.providers, task_type):
+            prov = self.providers[name]
             if not prov.is_available():
                 continue
             if not prov.multimodal:
@@ -3137,7 +3007,7 @@ class MultiLLMRouter:
         logger.info(f"路由决策: {decision.provider}:{decision.model} ({decision.reason})")
 
         # 如果用户强制指定了 model，覆盖
-        if model:
+        if model and provider in (None, "", decision.provider):  # 换了别家的,型号名对不上
             decision.model = model
 
         # 3. 尝试调用（带故障转移）
@@ -3185,6 +3055,7 @@ class MultiLLMRouter:
 
                 # 更新状态 + 断路器
                 self.providers[prov_name].success_count += 1
+                self.providers[prov_name].trouble = ""
                 self.providers[prov_name].last_used = time.time()
                 self.providers[prov_name].latency_avg_ms = (
                     self.providers[prov_name].latency_avg_ms * 0.8 + response.latency_ms * 0.2
@@ -3303,8 +3174,11 @@ class MultiLLMRouter:
 
         from core.llm_unavailable_reply import unavailable_reply  # 优雅降级：回说明而不崩
 
+        for name in self._who_answers(self.providers, classified):  # 正歇着的、刚才那一圈里试过的,也说上
+            if self.providers[name].trouble and not self.providers[name].spare:
+                troubles.setdefault(name, self.providers[name].trouble)
         return LLMResponse(
-            content=unavailable_reply(tried_providers, troubles),
+            content=unavailable_reply([*tried_providers, *(n for n in troubles if n not in tried_providers)], troubles),
             provider="none",
             model="none",
             input_tokens=0,
@@ -3651,11 +3525,15 @@ def schedule_llm_router_refresh() -> "asyncio.Task":
         return _refresh_task
 
     async def _run():
+        from core.side_talk import model_may_be_back
+
         try:
             return await refresh_llm_router()
         except Exception as exc:  # noqa: BLE001 — 后台任务,异常只记日志不上抛
             logger.warning("LLM 路由后台刷新失败(下次保存/探测会重试): %s", exc)
             return None
+        finally:
+            model_may_be_back()
 
     _refresh_task = asyncio.get_running_loop().create_task(_run())
     return _refresh_task

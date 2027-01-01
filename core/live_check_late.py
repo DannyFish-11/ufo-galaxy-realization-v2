@@ -98,12 +98,14 @@ def _providers_used_since(router: Any, started_at: float) -> Set[str]:
 
 def judge_candidates(exclude: Set[str]) -> List[str]:
     """能当裁判的厂商:可用、有适配器、这一轮没用过。"""
+    from core.local_brain_policy import who_answers
+
     try:
         router = _router()
         return [
             name
-            for name, cfg in router.providers.items()
-            if name not in exclude and cfg.is_available() and router.adapters.get(name) is not None
+            for name in who_answers(router.providers, router.providers, talk=False)
+            if name not in exclude and router.providers[name].is_available() and router.adapters.get(name) is not None
         ]
     except Exception:  # noqa: BLE001
         return []

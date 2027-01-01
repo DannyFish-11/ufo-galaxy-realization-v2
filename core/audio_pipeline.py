@@ -160,6 +160,10 @@ class AudioPipeline:
             out = await self._call_ollama_audio(audio_base64, mime, prompt)
             if out is not None:
                 return {"success": True, "text": out, "engine": f"ollama-{self._ollama_audio_model or 'local'}"}
+        from core.local_brain_policy import local_only
+
+        if local_only():
+            return {"success": False, "error": "只用本地模型,而本地没有能听声音的模型", "text": ""}
         # 回退：Gemini（inline_data 原生音频），再 OpenAI input_audio
         if self.gemini_api_key:
             out = await self._call_gemini(audio_base64, mime, prompt)

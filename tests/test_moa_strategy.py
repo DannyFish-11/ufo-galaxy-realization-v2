@@ -3,8 +3,8 @@
 MoA(Mixture of Agents)多层协作策略 + 分级升级策略。
 
 验证四件事:
- 1. 成员构建:proposer 绑定【本地】provider(persona 差异),aggregator 绑定
-    【最强云端】(偏好序 anthropic 优先);无云端时退回本地。
+ 1. 成员构建:有云端时 proposer 轮流分给各家云端(persona 差异),aggregator 绑定
+    【最强云端】(偏好序 anthropic 优先);无云端时都由本地做。
  2. 多层执行:第 2 层成员的输入携带【上一层全部候选产出】(MoA 与单层并行的
     本质区别);aggregator 收到候选并出终稿。
  3. 韧性:aggregator 失败退回既有综合逻辑;第一层全灭如实报错不抛异常。
@@ -73,16 +73,16 @@ def _router_with(local: bool = True, cloud: bool = True, fail: set = ()) -> _Fak
 # ───────────────────── 1. 成员构建 ─────────────────────
 
 
-def test_moa_members_local_proposers_cloud_aggregator():
+def test_moa_members_work_in_the_cloud_when_there_is_one():
     mgr = TeamManager(agent_factory=None, llm_router=_router_with())
     team = asyncio.run(mgr.create_team(strategy="moa", task_hint="深入研究一下"))
     proposers = [m for m in team.members if m.role_in_team.startswith("proposer")]
     aggs = [m for m in team.members if m.role_in_team == "aggregator"]
     assert len(proposers) >= 2
-    assert all(m.provider == "ollama" for m in proposers)  # 本地免费扇出
+    assert {m.provider for m in proposers} == {"deepseek", "anthropic"}  # 做事走云端,轮流分给这几家
     assert len(aggs) == 1
     assert aggs[0].provider == "anthropic"  # 云端偏好序第一位
-    # persona 差异(多样性不靠不同模型,靠不同视角)
+    # persona 差异
     assert len({m.agent_name for m in proposers}) == len(proposers)
 
 

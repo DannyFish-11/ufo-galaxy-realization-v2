@@ -171,3 +171,26 @@ def test_the_real_tool_dispatch_is_the_one_that_keeps_steps():
     from core.openclawd import OpenClawd
 
     assert OpenClawd._dispatch_tool_call.__wrapped__.__name__ == "_dispatch_tool_call"
+
+
+@pytest.mark.parametrize("already", [True, False])
+async def test_the_conversation_keeps_his_words_not_the_wrapping(monkeypatch, already):
+    """接着做时交给智能体的那段话外面包着交代;进对话、上面板的只该是他的原话,而且只有一遍。"""
+    from core import session_memory_facade as facade
+
+    history = [{"role": "user", "content": "订票"}, {"role": "assistant", "content": "连不上"}] if already else []
+
+    class Sessions:
+        def get_full_history(self, _sid):
+            return history
+
+        async def ensure_session(self, *_a, **_kw):
+            return None
+
+        async def add_message(self, _sid, role, content, **_kw):
+            history.append({"role": role, "content": content})
+
+    monkeypatch.setattr(facade, "get_session_manager", lambda: Sessions())
+    again = carry_on._asked_again({"message": "订票", "at": 0.0, "steps": []})
+    await facade.record_session_turn(conversation_session_id="s1", role="user", content=again)
+    assert [t["content"] for t in history if t["role"] == "user"] == ["订票"]

@@ -1,28 +1,37 @@
-"""这一次启动要不要把本地模型拉起来、路由要不要先走本地 —— 判据只此一处。
+"""本地模型的两件事，判据只此一处：谁来答（:func:`who_answers`），开机要不要把它拉起来（:func:`local_brain_wanted`）。
 
-只调云端 API 的笔记本上，以前每次开机照样会：选一个本地主脑 → 拉起 Ollama → 后台下载几个 GB → 用 CPU
-把它常驻在内存里；路由又是「本地永远排最前」，于是每一句先问那个跑在 CPU 上的小模型。配了云端 API 的
-机器用不到它，而这是整套系统在笔记本上最重的一块。
+**谁来答（所有者定的分工）**：本地管交互，云端做事。
 
-规则（自上而下，先命中先用）：
+* 说话、快答、自己看一眼要不要开口 —— 本地先答，不在就云端；
+* 做事（智能体、团队、操作电脑、写东西）—— 配了云端就只走云端。云端临时全断时**不**悄悄换成本地小模型：
+  照实说，做到一半的留着、通了接着做（``core/side_talk.py``）；
+* 没配云端 —— 都由本地来；
+* 设置里的总闸「只用本地模型」（``GALAXY_LOCAL_ONLY``）打开 —— 都由本地模型来，不问云端的模型。自动分工失灵、
+  云端断了、或者就是不想出网时，人手一扳就行。双本地模型的档位同样归它管：说话一台、做事一台。
 
-1. ``GALAXY_LOCAL_BRAIN=1`` / ``0`` —— 人明说的，照办；
-2. 环境里写了 ``OLLAMA_MODEL``（不是进程自己从记录里推出来的）→ 要本地；
-3. 显卡给了 MiniCPM-o 5.5（它只管实时对话，答不了文字）、又配了云端 API → 不拉起，别和它抢显存；
-   人在面板「模型」页选过别的本地档位 / 型号 → 要本地；
-4. 没配任何云端 API → 要本地（不然没有模型可用）；
-5. 配了云端 API：有独立显卡（显存 ≥ 6 GB）→ 要本地；没有 → 不拉起，云端先走。
+**要不要拉起来**：只调云端 API 的笔记本上，以前每次开机照样会选一个本地主脑 → 拉起 Ollama → 后台下载几个 GB
+→ 用 CPU 把它常驻在内存里，而这是整套系统在笔记本上最重的一块。规则自上而下，先命中先用：
 
-「不拉起」不是「不能用」：Ollama 本来就在跑、里面也有模型时，它仍在候选里，排在云端之后兜底。
+1. 总闸「只用本地模型」开着 → 要；
+2. ``GALAXY_LOCAL_BRAIN=1`` / ``0`` —— 人明说的，照办；
+3. 环境里写了 ``OLLAMA_MODEL``（不是进程自己从记录里推出来的）→ 要；
+4. 显卡给了 MiniCPM-o 5.5（它只管实时对话，答不了文字）、又配了云端 API → 不拉起，别和它抢显存；
+   人在面板「模型」页选过别的本地档位 / 型号 → 要；
+5. 没配任何云端 API → 要（不然没有模型可用）；
+6. 配了云端 API：有独立显卡（显存 ≥ 6 GB）→ 要；没有 → 不拉起，说话也走云端。
+
+「不拉起」不是「不能用」：Ollama 本来就在跑、里面也有模型时，交互照样可以用它。
 """
 
 from __future__ import annotations
 
 import os
 from functools import lru_cache
-from typing import Callable, Mapping, Optional, Tuple
+from typing import Any, Callable, Iterable, List, Mapping, Optional, Tuple
 
 ENV = "GALAXY_LOCAL_BRAIN"
+#: 总闸「只用本地模型」
+ENV_ONLY = "GALAXY_LOCAL_ONLY"
 
 #: 任一有值 = 配了云端 API。启动横幅的「能不能对话」也用这一份（launcher/services.py）。
 CLOUD_KEY_ENV_VARS = (
@@ -71,10 +80,44 @@ def _has_gpu() -> bool:
         return False
 
 
+def local_only() -> bool:
+    """总闸「只用本地模型」开着吗。"""
+    return os.environ.get(ENV_ONLY, "").strip().lower() in _ON
+
+
+def _stays_home(name: str, cfg: Any) -> bool:
+    """问它的话不出家门：本地模型，或者人自己在本机 / 局域网里起的服务。"""
+    from core.multi_llm_router import is_local_provider
+    from core.voice_duplex_session import is_local_endpoint
+
+    return is_local_provider(name, cfg) or is_local_endpoint(str(getattr(cfg, "base_url", "") or ""))
+
+
+def who_answers(providers: Mapping[str, Any], names: Iterable[str], *, talk: bool) -> List[str]:
+    """*names* 里这一次轮得到谁（次序不变）。``providers``：路由登记着的那些厂商；``talk``：是交互，不是做事。"""
+    from core.multi_llm_router import is_local_provider
+
+    names = list(names)
+    if local_only():
+        return [n for n in names if n in providers and _stays_home(n, providers[n])]
+    if talk or not has_cloud(providers):
+        return names
+    return [n for n in names if n not in providers or not is_local_provider(n, providers[n])]
+
+
+def has_cloud(providers: Mapping[str, Any]) -> bool:
+    """配了云端没有（此刻通不通不管；临时找来的备用不算）。"""
+    from core.multi_llm_router import is_local_provider
+
+    return any(not is_local_provider(n, c) and not getattr(c, "spare", False) for n, c in providers.items())
+
+
 def local_brain_wanted(
     *, has_cloud: Optional[bool] = None, has_gpu: Optional[Callable[[], bool]] = None
 ) -> Tuple[bool, str]:
     """返回 ``(要不要, 为什么)``。``has_cloud`` 由路由传它真实登记到的云端厂商；不传就看环境里的 key。"""
+    if local_only():
+        return True, "打开了「只用本地模型」"
     raw = os.environ.get(ENV, "").strip().lower()
     if raw in _ON:
         return True, f"{ENV}=1"
@@ -99,4 +142,13 @@ def local_brain_wanted(
     return False, "配了云端 API、这台没有够用的独立显卡"
 
 
-__all__ = ["CLOUD_KEY_ENV_VARS", "ENV", "cloud_key_configured", "local_brain_wanted"]
+__all__ = [
+    "CLOUD_KEY_ENV_VARS",
+    "ENV",
+    "ENV_ONLY",
+    "cloud_key_configured",
+    "has_cloud",
+    "local_brain_wanted",
+    "local_only",
+    "who_answers",
+]

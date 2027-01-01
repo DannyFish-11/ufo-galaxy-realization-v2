@@ -3,6 +3,7 @@ Galaxy Configuration API
 提供系统配置的全量读取和批量更新，持久化到 .env 文件。
 """
 
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -43,6 +44,9 @@ from core.tuning import knob_keys  # noqa: E402
 # 上面的 CONFIG_SCHEMA 就是 re-export,既有的 `from core.routes.config import CONFIG_SCHEMA` 不受影响。
 
 __all__ = ["CONFIG_BUNDLES", "CONFIG_SCHEMA", "PANEL_HIDDEN_KEYS"]
+
+#: 正在后台拉起本地模型的任务(留引用,免得被回收到一半)
+_bringing_up: list = []
 
 #: 登记在 CONFIG_SCHEMA 里、但**不列在面板上**的键。
 #:
@@ -372,6 +376,19 @@ async def update_config(req: ConfigUpdateRequest):
                 await _loop.stop()
         except Exception as exc:  # noqa: BLE001
             logger.debug("ambient 循环即时开关失败(非致命): %s", exc)
+
+    # 「只用本地模型」刚打开 → 本地模型没在跑就当场拉起来(放后台,保存不等它);关掉 → 分工每次现问,只叫醒在等模型的事。
+    if "GALAXY_LOCAL_ONLY" in final:
+        from core.local_brain_policy import local_only
+        from core.side_talk import model_may_be_back
+
+        model_may_be_back()
+
+        if local_only():
+            from core.local_brain_manager import bring_up_now
+
+            _bringing_up.append(asyncio.create_task(bring_up_now()))
+            _bringing_up[:] = [t for t in _bringing_up if not t.done()]
 
     # Home Assistant 地址/令牌/开关改动 → 设备镜像与事件流立刻按新配置重连,不必重启。
     if set(final) & {"HOME_ASSISTANT_URL", "HOME_ASSISTANT_TOKEN", "GALAXY_HA_BRIDGE"}:

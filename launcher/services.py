@@ -2023,7 +2023,7 @@ class GalaxyUnified(VoiceStartup):
                 "AI 大脑",
                 "云端 API",
                 "ok",
-                details=[("本地模型", f"没启动({self._brain_reason});要用设 GALAXY_LOCAL_BRAIN=1", "info")],
+                details=[("本地模型", f"没启动({self._brain_reason});要用就在设置里打开「只用本地模型」", "info")],
             )
         except Exception as exc:
             ai_brain_phase_idx = len(phases_state)

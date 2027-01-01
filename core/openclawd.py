@@ -8268,6 +8268,7 @@ class OpenClawd:
             _token_sink = None
         from core import change_of_mind
         from core.live_check import full_answer, take_correction
+        from core.side_talk import MODEL_GONE, not_finished
 
         async def _inner_loop():
             nonlocal last_response, total_tokens
@@ -8330,6 +8331,8 @@ class OpenClawd:
                     if _token_sink is not None and _token_sink.chars:
                         _token_sink.reset()
                     continue
+                if response.provider == "none":
+                    not_finished(MODEL_GONE)
                 if not response.tool_calls:
                     _fix = take_correction(_token_sink, response.content)  # 核对线中途驳倒一句:带着更正接着说
                     if _fix is not None:
@@ -8556,7 +8559,6 @@ class OpenClawd:
         timed_out = last_response is None  # 如果整个循环超时还没拿到 response
         if (_ran_out or hit_max_iterations) and last_response is not None and last_response.tool_calls:
             from core.react_wrap_up import wrap_up  # 停在「还想调工具」上:那条正文多半是空的,不能原样返回
-            from core.side_talk import not_finished
 
             not_finished("这一趟的时间用完了" if _ran_out else "这一趟的步数用完了")
             final_text, _tokens = await wrap_up(

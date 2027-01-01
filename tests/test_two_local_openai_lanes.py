@@ -197,7 +197,8 @@ class TestBothAtOnceIsTheRealShape:
 
 
 class TestTheTwoLanesShareTheWork:
-    """两台本机模型都在:说话、看听归感知位,干活归推理位;真走路由,看请求落到谁那里。"""
+    """两台本机模型都在、做事也归本地时(没配云端,或像这里开着「只用本地模型」):说话、看听归感知位,干活归推理位;
+    真走路由,看请求落到谁那里。配了云端时干活走云端,见 tests/test_local_talks_cloud_works.py。"""
 
     @pytest.mark.parametrize(
         "task,talking,to_reasoning",
@@ -213,6 +214,8 @@ class TestTheTwoLanesShareTheWork:
         from core.routing_tail import talking_aside
 
         (pa, phits), (ra, rhits) = perception, reasoning
+        monkeypatch.setenv("GALAXY_LOCAL_ONLY", "true")
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-real-one")
         monkeypatch.setenv("GALAXY_MODEL_TIER", "D")
         monkeypatch.setenv("GALAXY_LOCAL_OPENAI_URL", pa)
         monkeypatch.setenv("GALAXY_REASONING_OPENAI_URL", ra)

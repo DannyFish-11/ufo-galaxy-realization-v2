@@ -5,7 +5,7 @@
  *
  * 旧的 React 面板被这一版 HUD 整个替换掉了。旧面板里有两处手写的键清单:
  *
- * - `SettingsTab.tsx` 的 `KEY_ORDER_HINT` —— 每一类里的显示顺序(63 个键,10 类)。
+ * - `SettingsTab.tsx` 的 `KEY_ORDER_HINT` —— 每一类里的显示顺序(64 个键,10 类)。
  *   搬过来那天是 303 个、9 类 —— 中间进过一个又挪去了 llm 类,而 llm 不在这份
  *   顺序提示里(那一类按字母序排),所以数目又回到了原点;2026-09-25 加了
  *   「自我改进」一类,只有自我改进循环一个开关(同组其余四个键默认即生效,
@@ -78,7 +78,7 @@ export const KEY_ORDER_HINT: Record<string, string[]> = {
     'GALAXY_ACTIVE_PERCEPTION',
   ],
   agent: [
-    'GALAXY_AUTONOMY', 'GALAXY_REALTIME_PROVIDER',
+    'GALAXY_AUTONOMY', 'GALAXY_LOCAL_ONLY', 'GALAXY_REALTIME_PROVIDER',
     'GALAXY_MINICPM_SERVER_URL',
     'GALAXY_MCP_PIN_MODE', 'GALAXY_LOCAL_OPENAI_URL',
     'GALAXY_LOCAL_OPENAI_KEY',

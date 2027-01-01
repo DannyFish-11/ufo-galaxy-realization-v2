@@ -187,12 +187,7 @@ def _brain_selector(router: Any) -> Any:
 
 
 def _route_type(hint: Dict[str, Any]) -> str:
-    # 与 MultiLLMRouter._record_thinking_locus 同一条划分：偏本地＝派活，偏远端＝把关，其余＝产出。
-    if hint.get("prefer_local"):
-        return "dispatch"
-    if hint.get("prefer_remote"):
-        return "gatekeep"
-    return "produce"
+    return hint.get("kind", "produce")
 
 
 def _admission_provisional(model: str, is_local: bool) -> Tuple[bool, str]:

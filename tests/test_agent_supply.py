@@ -135,7 +135,7 @@ def test_declared_preference_steers_the_call_in_on_mode(monkeypatch):
     agent.config.model_preference = "dispatch"
     agent.supply = sup.supply_for_config(agent.id, agent.config, router)
     _run(factory, agent)
-    assert router.calls[-1] == {"task_type": "fast_response", "provider": "ollama", "model": "qwen-local"}
+    assert router.calls[-1] == {"task_type": "agent_control", "provider": "ollama", "model": "qwen-local"}
     assert agent.to_dict()["supply"]["route_type"] == "dispatch"
 
 

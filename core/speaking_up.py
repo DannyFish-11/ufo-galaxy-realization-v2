@@ -70,11 +70,11 @@ async def tell_person(
 
 
 async def do_and_tell(
-    message: str, *, source: str, device_id: str = "", session_id: str = "", about: str = ""
+    message: str, *, source: str, device_id: str = "", session_id: str = "", about: str = "", seen: Any = None
 ) -> Tuple[bool, str]:
     """替你去做一件此刻没人等着的事,做完把结果告诉你;没做成也要说,不能悄悄没了。返回(成没成,原因或回答)。
 
-    走的是和说话同一条路、同一条对话主线:能用的工具一样,危险动作照样先问。
+    走的是和说话同一条路、同一条对话主线:能用的工具一样,危险动作照样先问。``seen``:随这件事发来的图片 / 声音。
     """
     from core.conversation_mainline import mainline_session_id
     from core.desktop_presence_runtime import get_desktop_presence_runtime
@@ -85,6 +85,7 @@ async def do_and_tell(
             source=source,
             device_id=device_id or None,
             session_id=session_id or mainline_session_id(create=True) or None,
+            multimodal_context=seen,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("%s: 「%s」没做成: %s", source, about, exc)

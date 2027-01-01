@@ -23,6 +23,7 @@ from core.ambient_types import (
     AmbientDecision,
     AmbientObservation,
 )
+from core.routing_tail import talking_aside
 
 logger = logging.getLogger("Galaxy.Ambient")
 
@@ -174,6 +175,13 @@ class LLMRouterDecider:
             return True
 
     async def decide(self, obs: AmbientObservation) -> AmbientDecision:
+        aside = talking_aside.set(True)  # 看一眼要不要开口是交互,不是做事:本地管
+        try:
+            return await self._decide(obs)
+        finally:
+            talking_aside.reset(aside)
+
+    async def _decide(self, obs: AmbientObservation) -> AmbientDecision:
         router = self._get_router()
         messages = await asyncio.to_thread(self._build_messages, obs)  # 里面要缩图,别占住事件循环
         try:

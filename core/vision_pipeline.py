@@ -688,7 +688,12 @@ If not found, return: {{"found": false, "reason": "why not found"}}"""
                 call=lambda p, img, prompt: p._call_tesseract_fallback(img),
             ),
         }
-        return ordered_backends(registry)
+        ready = ordered_backends(registry)
+        from core.local_brain_policy import local_only
+
+        if local_only():  # 画面也不出这台电脑
+            ready = [b for b in ready if b.local or (b.name == BACKEND_DEEPSEEK and self.local_vllm_url)]
+        return ready
 
     async def _call_local_gui(self, image_base64: str, prompt: str) -> Optional[Dict]:
         """调用**本机**的 GUI grounding 视觉模型(OpenAI 兼容 /chat/completions)。

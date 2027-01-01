@@ -171,6 +171,15 @@ async def record_session_turn(
         if background_turn():
             # 注意力循环 / 主动感知派给自己的活走的也是请求正门。不是人说的:不当他的原话进记忆,也不算他在做的事
             role, content = "system", f"{SELF_STARTED}{content}"
+        else:
+            from core.carry_on import asked
+
+            words = asked({"message": content})
+            if words != content:  # 断了以后接着做的那一趟:记他的原话,不记包在外面的交代;当时已经记下的不再记一遍
+                content = words
+                said = get_session_manager().get_full_history(conversation_session_id) or []
+                if any(t.get("role") == "user" and t.get("content") == words for t in said):
+                    return
 
     if _is_adjacent_duplicate(
         conversation_session_id,
