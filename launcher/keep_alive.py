@@ -11,19 +11,25 @@
 
 from __future__ import annotations
 
+import faulthandler
 import os
+import re
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import IO, Any, List, Optional
 
 from launcher.record import EXIT_AGAIN
 
 ROOT = Path(__file__).resolve().parent.parent
 PID_FILE = ROOT / ".backend.pid"
+#: 这一次的,每次启动重写;历次的在 CRASHES
+NATIVE_LOG = ROOT / "logs" / "native_crash.txt"
+CRASHES = ROOT / "logs" / "crashes" / "backend.log"
+_native: Optional[IO[str]] = None
 
 _PARENT = "GALAXY_KEEP_ALIVE_PARENT"
 
@@ -33,13 +39,58 @@ STARTED_S = 60.0
 STEADY_S = 600.0
 #: 第几次拉之前等多久;用完就不再拉
 WAITS_S = (1.0, 3.0, 10.0, 30.0, 60.0)
-#: 正常结束、参数 / 依赖 / 端口 / 环境不对(launcher/record.py)、被 Ctrl+C 停下
-_ON_PURPOSE = frozenset({0, 2, 3, 4, 5, 130, 143, -signal.SIGINT, -signal.SIGTERM, 0xC000013A})
+#: 正常结束、参数 / 端口 / 环境不对(launcher/record.py)、被 Ctrl+C 停下。没有 3:缺依赖在外面就停了,走不到里面;
+#: 里面以 3 退出的是原生库 abort() —— Windows 上它的退出码就是 3,以前被当成「自己要退的」,一声不响整个没了
+_ON_PURPOSE = frozenset({0, 2, 4, 5, 130, 143, -signal.SIGINT, -signal.SIGTERM, 0xC000013A})
 
 
 def crashed(code: int, up_s: float) -> bool:
     """这次退出是不是意外。"""
     return code not in _ON_PURPOSE and not (code == 1 and up_s < STARTED_S)
+
+
+#: 没有 Python 异常可看的那几种死法
+_MEANS = {
+    0xC0000005: "原生代码访问了不该访问的内存",
+    0xC0000374: "原生代码把内存写坏了",
+    0xC0000409: "原生代码自己中止",
+    0xC00000FD: "栈溢出",
+    0xC0000017: "内存不够",
+    3: "原生代码自己中止",
+    -signal.SIGABRT: "原生代码自己中止",
+    -signal.SIGSEGV: "原生代码访问了不该访问的内存",
+    -9: "被系统或别人强行结束(多半是内存不够)",
+}
+
+
+def _catch_native_crashes() -> None:
+    """原生库里崩掉没有 Python 异常,日志里一个字都没有:让 faulthandler 在死前把每个线程停在哪写下来。"""
+    global _native
+    try:
+        NATIVE_LOG.parent.mkdir(exist_ok=True)
+        _native = open(NATIVE_LOG, "w", encoding="utf-8")  # noqa: SIM115 —— 进程活着就得开着
+        faulthandler.enable(_native, all_threads=True)
+    except OSError:
+        pass
+
+
+def what_happened(code: int, up_s: float) -> str:
+    """这次怎么死的:一句话给屏幕,连同当时的栈记进 ``logs/crashes/backend.log``。"""
+    try:
+        trace = NATIVE_LOG.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        trace = ""
+    said = _MEANS.get(code, "没接住的异常,见 logs/lumiv.log" if code == 1 else "")
+    at = re.search(r'File "([^"]+)", line (\d+) in (\S+)', trace[max(0, trace.find("Current thread")) :])
+    if at:
+        said += f",停在 {Path(at[1]).name}:{at[2]} {at[3]}"
+    try:
+        CRASHES.parent.mkdir(parents=True, exist_ok=True)
+        with open(CRASHES, "a", encoding="utf-8") as book:
+            book.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} 退出码 {code} 运行了 {int(up_s)} 秒 {said}\n{trace}\n\n")
+    except OSError:
+        pass
+    return said.strip(",")
 
 
 def _command() -> List[str]:
@@ -58,6 +109,7 @@ def is_the_backend() -> bool:
     parent = os.environ.pop(_PARENT, "")  # 拿走:它启动的别的进程(桌面外壳再拉的后端)不该当自己也有人看着
     if not parent:
         return False
+    _catch_native_crashes()
     os.environ["GALAXY_BACKEND_PID"] = parent  # 桌面窗口比网关先起来:看这个号还在,就等着,不自己再拉一套后端
     threading.Thread(target=_leave_with, args=(int(parent),), name="keep-alive-parent", daemon=True).start()
     return True
@@ -120,10 +172,11 @@ def watch(say: Any = print) -> int:
             if asked_to_stop or not crashed(code, up_s):
                 return code if code >= 0 else 128 - code
             tries = 1 if up_s >= STEADY_S else tries + 1
+            why = what_happened(code, up_s)
             if tries > len(WAITS_S):
-                say(f"后端连着崩了 {tries} 次(最后一次退出码 {code}),不再自动拉起;看 logs/ 里的日志")
+                say(f"后端连着崩了 {tries} 次(最后一次退出码 {code}:{why}),不再自动拉起;看 logs/crashes/backend.log")
                 return code if code >= 0 else 128 - code
-            say(f"后端意外退出(退出码 {code},运行了 {int(up_s)} 秒),{WAITS_S[tries - 1]:.0f} 秒后重新拉起")
+            say(f"后端意外退出(退出码 {code},运行了 {int(up_s)} 秒){why},{WAITS_S[tries - 1]:.0f} 秒后重新拉起")
             again_at = time.monotonic() + WAITS_S[tries - 1]
             while time.monotonic() < again_at:
                 if asked_to_stop:

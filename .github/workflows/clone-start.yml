@@ -15,10 +15,15 @@ on:
       - stop.*
       - electron/**
       - scripts/check_clone_start.py
+      - scripts/check_native_libraries.py
       - .github/workflows/clone-start.yml
   pull_request:
     paths: *start
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: 起来以后放着跑几分钟,看会不会自己崩
+        default: "1"
   schedule:
     - cron: "23 3 * * 1" # 仓库没动,装的包也会变
 
@@ -55,7 +60,24 @@ jobs:
         # 936:中文 Windows 的命令行就是这个代码页
         run: |
           chcp 936 >nul
-          python source\scripts\check_clone_start.py "%RUNNER_TEMP%\我的 电脑\Galaxy"
+          python source\scripts\check_clone_start.py "%RUNNER_TEMP%\我的 电脑\Galaxy" ${{ inputs.minutes || 1 }}
       - name: Walk through it (path with a space and Chinese in it)
         if: runner.os == 'Linux'
-        run: xvfb-run -a /usr/bin/python3 source/scripts/check_clone_start.py "$RUNNER_TEMP/我的 电脑/Galaxy"
+        run: xvfb-run -a /usr/bin/python3 source/scripts/check_clone_start.py "$RUNNER_TEMP/我的 电脑/Galaxy" ${{ inputs.minutes || 1 }}
+
+  # 带原生代码的库(听写、念出来、录音、读控件)放进一个进程会不会崩:崩了没有异常可接,后端整个没了
+  native:
+    name: native libraries, Windows, Python ${{ matrix.python }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -q --prefer-binary -r requirements.txt
+      - run: python -X utf8 scripts/check_native_libraries.py

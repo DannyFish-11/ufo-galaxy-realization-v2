@@ -1,6 +1,7 @@
 """``python main.py`` 自带的看护:真起进程、真杀,只把「整套系统」换成一个小脚本。"""
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,12 +18,12 @@ REPO = Path(__file__).resolve().parent.parent
 posix_only = pytest.mark.skipif(os.name == "nt", reason="用 POSIX 信号模拟崩溃 / 停机")
 
 
-@pytest.mark.parametrize("code", [0, 2, 3, 4, 5, 130, 143, -2, -15])
+@pytest.mark.parametrize("code", [0, 2, 4, 5, 130, 143, -2, -15])
 def test_stopping_on_purpose_is_not_a_crash(code):
     assert not keep_alive.crashed(code, 3600)
 
 
-@pytest.mark.parametrize("code", [-9, -11, 134, 0xC0000005, 1])
+@pytest.mark.parametrize("code", [-9, -11, 3, 134, 0xC0000005, 1])
 def test_dying_is_a_crash(code):
     assert keep_alive.crashed(code, 3600)
 
@@ -39,9 +40,8 @@ def system(tmp_path):
     def make(work: str, env=None):
         (tmp_path / "launcher").mkdir(exist_ok=True)
         (tmp_path / "launcher" / "__init__.py").write_text("")
-        (tmp_path / "launcher" / "keep_alive.py").write_text(
-            (REPO / "launcher" / "keep_alive.py").read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        for name in ("keep_alive.py", "record.py"):
+            shutil.copy(REPO / "launcher" / name, tmp_path / "launcher" / name)
         (tmp_path / "main.py").write_text(
             "import os, sys, time, signal\nfrom launcher import keep_alive as k\n"
             "k.WAITS_S = (0.05, 0.05)\n"

@@ -78,7 +78,23 @@ def still_running(clone: Path) -> dict:
     return json.loads(done.stdout)
 
 
-def walk(clone: Path, out: Path) -> list:
+def leave_it_running(minutes: float) -> None:
+    """放着,同时把没有参数的查询接口一遍遍地问:会不会自己崩。崩了外面那个进程会在屏幕上说。"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(
+        urllib.request.Request(URL + "/openapi.json", headers={"Authorization": f"Bearer {TOKEN}"})
+    ) as got:
+        paths = json.load(got)["paths"]
+    ask = [path for path, how in paths.items() if "get" in how and "{" not in path and "stream" not in path]
+    until, answered = time.monotonic() + minutes * 60, 0
+    while time.monotonic() < until:
+        for path in ask:
+            answered += get(path, TOKEN) != 0
+            time.sleep(0.05)
+    say(f"放了 {minutes:g} 分钟,{len(ask)} 个接口一共答了 {answered} 次")
+
+
+def walk(clone: Path, out: Path, minutes: float = 1) -> list:
     """走一遍,返回不对的地方。"""
     wrong = []
     subprocess.run(["git", "clone", "-q", "--depth", "1", HERE.as_uri(), str(clone)], check=True)
@@ -116,6 +132,9 @@ def walk(clone: Path, out: Path) -> list:
     time.sleep(30)  # 窗口和后台那些还在起
     if not_installed(clone):
         wrong.append(f"没装齐: {not_installed(clone)}")
+    leave_it_running(minutes)
+    if "意外退出" in shown(out) or get("/health") != 200:
+        wrong.append("放着的时候崩了")
     seen = still_running(clone)
     say("在跑的:\n  " + "\n  ".join(f"{pid} {what}" for pid, what in seen.items()))
     if not any("electron" in what.lower() for what in seen.values()):
@@ -154,12 +173,15 @@ def main() -> int:
     clone = Path(sys.argv[1]).resolve()
     clone.parent.mkdir(parents=True, exist_ok=True)
     out = clone.parent / "start-output.txt"
-    wrong = walk(clone, out)
+    wrong = walk(clone, out, *map(float, sys.argv[2:3]))
     say("―― 启动时屏幕上的 ――\n" + shown(out)[-12000:])
     log = clone / "logs" / "lumiv.log"
     if log.exists():
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         say("―― 日志里的错误 ――\n" + "\n".join([line[:300] for line in lines if "ERROR" in line][:40]))
+    log = clone / "logs" / "crashes" / "backend.log"
+    if log.exists():
+        say("―― 崩的时候 ――\n" + log.read_text(encoding="utf-8", errors="replace")[-8000:])
     log = clone / "logs" / "install.log"
     if wrong and log.exists():
         say("―― 安装日志的最后 ――\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:])
