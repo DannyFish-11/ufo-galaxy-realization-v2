@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -284,8 +283,6 @@ class GalaxyTray:
             said += " · 感知已暂停 / Perception paused"
         elif pet.get("sensing") == "true":
             said += " · 正在感知 / Sensing"
-        if pystray.Icon.__module__.endswith("_xorg"):  # Linux 的老式托盘只收西文,给中文就整个起不来
-            said = re.sub(r"[^\x00-\xff]+ / ", "", said)
         return said
 
     def _redraw(self) -> None:

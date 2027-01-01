@@ -2218,12 +2218,15 @@ class GalaxyUnified:
         # 托盘原先仅由 Electron 进程 spawn；Electron 在部分机器上崩溃/重启会让右下角
         # 托盘图标随之消失。改由 Python 启动器在自身进程的后台线程启动，与 Electron
         # 解耦 —— 后端在，托盘就在。
-        tray_ok = await self.start_system_tray()
-        _emit(
-            "系统托盘",
-            "右下角常驻" if tray_ok else (getattr(self, "_tray_unavailable_reason", "") or "不可用"),
-            "ok" if tray_ok else "warn",
-        )
+        if os.name != "nt":
+            _emit("系统托盘", "只有 Windows 有", "info")  # Linux 各家桌面收不收说不准,收不了也不报错
+        else:
+            tray_ok = await self.start_system_tray()
+            _emit(
+                "系统托盘",
+                "右下角常驻" if tray_ok else (getattr(self, "_tray_unavailable_reason", "") or "不可用"),
+                "ok" if tray_ok else "warn",
+            )
 
         # ── 远程桌面兜底(VNC)：默认关；GALAXY_REMOTE_DESKTOP=1 才自动开（仅 Tailscale 私网内）──
         try:

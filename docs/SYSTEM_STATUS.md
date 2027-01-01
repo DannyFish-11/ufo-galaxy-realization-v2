@@ -2379,6 +2379,7 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 | 刚 `git pull` 完马上启动，再点一次会被当成旧的重启 | 系统报的进程启动时间会早到一秒，比较时留 2 秒 |
 | 中文 Windows 默认按 GBK 读写，配置和子程序输出没写明编码 | 写明 UTF-8；两个批处理只用英文字符 |
 | Ubuntu 默认不让 Chromium 建沙箱，窗口反复崩，被当成显卡问题 | 认出来，补 `--no-sandbox` 再起 |
+| Linux 各家桌面收不收托盘图标说不准，收不了也不报错 | 托盘只在 Windows 上起，Linux 如实写「只有 Windows 有」 |
 
 `.github/workflows/clone-start.yml` 长期看着：改到启动相关的文件时、每周一次，在两个系统上从克隆走到停止
 （路径带空格和中文，Windows 用 936 代码页，机器上没有 Node.js）。
