@@ -27,7 +27,9 @@ home, found = sys.argv[1].lower(), {}
 for p in psutil.process_iter(["pid", "name", "cmdline"]):
     try:
         said = " ".join(p.info["cmdline"] or [])
-        if p.pid != os.getpid() and p.pid != os.getppid() and (home in said.lower() or home in (p.cwd() or "").lower()):
+        if p.pid == os.getpid() or "check_clone_start" in said:
+            continue
+        if home in said.lower() or home in (p.cwd() or "").lower():
             found[p.pid] = p.info["name"] + "  " + said[:160]
     except (psutil.Error, OSError):
         pass

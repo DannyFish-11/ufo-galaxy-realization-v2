@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -125,6 +126,25 @@ def test_the_quickest_index_goes_first_and_a_dead_one_last(monkeypatch):
     monkeypatch.setattr(deps, "_pip_has_its_own_index", lambda: False)
     monkeypatch.setattr(deps, "_ask_each", lambda candidates: {None: 2.0, "https://b": 0.1})
     assert deps.quickest_first([None, "https://a", "https://b"]) == ["https://b", None, "https://a"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 那份由 clone-start 真跑")
+def test_node_installed_by_pip_brings_a_working_npm(monkeypatch, tmp_path):
+    """pip 那份 Node.js 自带的 npm 入口跑不起来:换成自己写的,路径里有空格和中文也要行。"""
+    home = tmp_path / "我的 电脑" / "nodejs_wheel"
+    (home / "bin").mkdir(parents=True)
+    (home / "__init__.py").write_text("")
+    (home / "bin" / "node").write_text('#!/bin/sh\necho "$@"\n')
+    (home / "bin" / "node").chmod(0o755)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "我的 电脑"))
+    monkeypatch.setattr(
+        first_run.importlib.util, "find_spec", lambda name: SimpleNamespace(origin=str(home / "__init__.py"))
+    )
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(first_run.shutil, "which", lambda name: None)
+    first_run._find_node()
+    said = subprocess.run("npm install x", shell=True, capture_output=True, text=True).stdout
+    assert said.strip().endswith("npm/bin/npm-cli.js install x")
 
 
 def test_first_run_needs_nothing_installed():

@@ -293,16 +293,19 @@ def _find_node() -> None:
     if spec is None or not spec.origin:
         return
     home = Path(spec.origin).parent
-    paths = [home / "bin"]
-    if os.name == "nt":  # Windows 的那份只带 node.exe,npm 要自己给个入口
-        shims = Path(sys.prefix) / "galaxy-node"
-        shims.mkdir(exist_ok=True)
-        for tool in ("npm", "npx"):
-            node = os.path.relpath(home / "node.exe", shims)  # 写相对路径:批处理按系统代码页读,绝对路径里有中文会读坏
-            script = os.path.relpath(home / "lib" / "node_modules" / "npm" / "bin" / f"{tool}-cli.js", shims)
-            (shims / f"{tool}.cmd").write_text(f'@"%~dp0{node}" "%~dp0{script}" %*\n', encoding="utf-8")
-        paths = [home, shims]
-    os.environ["PATH"] = os.pathsep.join([*map(str, paths), os.environ.get("PATH", "")])
+    node = home / "node.exe" if os.name == "nt" else home / "bin" / "node"
+    shims = Path(sys.prefix) / "galaxy-node"  # 它自带的 npm 入口用不了(Windows 上没有,Linux 上找不到自己的文件)
+    shims.mkdir(exist_ok=True)
+    for tool in ("npm", "npx"):
+        # 写相对路径:批处理按系统代码页读,绝对路径里有中文会读坏
+        run = os.path.relpath(node, shims)
+        script = os.path.relpath(home / "lib" / "node_modules" / "npm" / "bin" / f"{tool}-cli.js", shims)
+        if os.name == "nt":
+            (shims / f"{tool}.cmd").write_text(f'@"%~dp0{run}" "%~dp0{script}" %*\n', encoding="utf-8")
+        else:
+            (shims / tool).write_text(f'#!/bin/sh\nd="$(dirname "$0")"\nexec "$d/{run}" "$d/{script}" "$@"\n')
+            (shims / tool).chmod(0o755)
+    os.environ["PATH"] = os.pathsep.join([str(shims), str(node.parent), os.environ.get("PATH", "")])
 
 
 # ── 屏幕上的那几行 ────────────────────────────────────────────────────────────

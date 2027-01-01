@@ -45,7 +45,7 @@ anthropic>=0.7.0
 pynput>=1.8.0
 pywin32>=306; sys_platform == 'win32'
 comtypes>=1.2.0; sys_platform == 'win32'        # 读窗口里的控件(windows_client)
-pystray>=0.19.5; sys_platform == 'win32'        # 右下角托盘图标
+pystray>=0.19.5                                # 托盘图标
 
 # ============================================================================
 # Device Control

@@ -28,9 +28,7 @@ windows_service.tray_icon — Galaxy 系统托盘 / Galaxy System Tray
 对用户可见的文字一律**中英双写**(tooltip、通知),因为托盘是系统级表层,
 读它的人不一定和跑它的人是同一个。
 
-依赖 / Requires::
-
-    pip install pystray Pillow
+依赖 / Requires: pystray, Pillow(requirements.txt 里有,启动时自动装)
 
 用法 / Usage::
 
