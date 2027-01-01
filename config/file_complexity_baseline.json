@@ -95,7 +95,7 @@
     "galaxy_gateway/orchestrator/galaxy_orchestrator.py": 1370,
     "galaxy_gateway/websocket_handler.py": 1174,
     "launcher/node_startup.py": 1029,
-    "launcher/services.py": 2519,
+    "launcher/services.py": 2436,
     "main.py": 1991,
     "nodes/Node_112_SelfHealing/main.py": 1207,
     "nodes/Node_58_ModelRouter/main.py": 1116

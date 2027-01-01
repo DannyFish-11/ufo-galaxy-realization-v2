@@ -107,7 +107,7 @@ PRESERVED_ELEMENTS: Dict[str, Dict[str, Any]] = {
     "服务：Tailscale": {"module": "launcher.services", "needs": "start_tailscale"},
     "服务：本地大脑": {"module": "launcher.services", "needs": "start_local_brain"},
     "服务：主脑选择与后台拉取": {"module": "launcher.services", "needs": "select_and_start_brain"},
-    "服务：语音交互": {"module": "launcher.services", "needs": "start_voice_interaction"},
+    "服务：语音交互": {"module": "launcher.voice_startup", "needs": "VoiceStartup"},
     "服务：系统托盘": {"module": "launcher.services", "needs": "start_system_tray"},
     "服务：进程看守（保活）": {"module": "launcher.services", "needs": "watch_processes"},
     "服务：entrypoint.json 写出": {"module": "launcher.services", "needs": "_write_entrypoint_json"},

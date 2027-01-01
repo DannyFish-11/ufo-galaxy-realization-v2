@@ -74,6 +74,6 @@ def test_only_one_retry_runs_at_a_time(monkeypatch):
 def test_the_download_failure_branch_schedules_it():
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parents[1] / "launcher" / "services.py").read_text(encoding="utf-8")
+    src = (Path(__file__).resolve().parents[1] / "launcher" / "voice_startup.py").read_text(encoding="utf-8")
     branch = src[src.index('"snapshot folder", "internet"') :][:500]
     assert "self._retry_voice_later()" in branch

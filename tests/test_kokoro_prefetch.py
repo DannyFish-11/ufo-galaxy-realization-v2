@@ -29,9 +29,9 @@ _LAUNCHER = pathlib.Path(__file__).resolve().parents[1] / "launcher" / "services
 def test_launcher_calls_kokoro_prefetch_unconditionally_before_voice_interaction():
     src = _LAUNCHER.read_text(encoding="utf-8")
     prefetch_idx = src.find("kick_background_fetch")
-    voice_idx = src.find("create_task(self.start_voice_interaction())")
+    voice_idx = src.find("await self.begin_voice()")
     assert prefetch_idx != -1, "launcher/services.py 必须主动调用 kokoro kick_background_fetch"
-    assert voice_idx != -1, "start_voice_interaction() 调用点消失,测试基准失效"
+    assert voice_idx != -1, "begin_voice() 调用点消失,测试基准失效"
     assert prefetch_idx < voice_idx, (
         "Kokoro 预取必须在语音交互启动之前触发,且不能依赖其结果——" "回归了'被动懒加载,3 分钟下载来不及'的 bug"
     )
