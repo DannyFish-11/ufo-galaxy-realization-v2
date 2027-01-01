@@ -361,7 +361,8 @@ def _make_win32() -> Tuple[Optional[Runner], str]:
         return None, "不是 Windows,或 Win32 接口不可用"
 
     async def run(action: str, params: Dict[str, Any], device_id: str) -> Dict[str, Any]:
-        resp = facade.dispatch(action, params, device_id=device_id)
+        # 打开东西要等系统去找、去起,可能一两秒:不在事件循环里等
+        resp = await asyncio.to_thread(facade.dispatch, action, params, device_id=device_id)
         if not resp.handled:
             return {
                 "success": False,

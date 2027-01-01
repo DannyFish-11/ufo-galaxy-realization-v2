@@ -8,6 +8,7 @@ from core.island_cards import post_card
 
 #: 岛上那一句里动作怎么说(没列的照原名写)
 _ACTION_WORD = {
+    "open": "打开",
     "click": "点击",
     "double_click": "双击",
     "right_click": "右键",
@@ -21,15 +22,17 @@ _ACTION_WORD = {
 }
 
 
-def island_step(card_id: str, step: int, limit: int, last_action: str) -> None:
-    """灵动岛:走到第几步(带进度)。进行中的卡不过期,岛上画「停下」。"""
-    last = _ACTION_WORD.get(last_action, last_action)
+def action_word(action: str) -> str:
+    return _ACTION_WORD.get(action, action)
+
+
+def island_step(card_id: str, step: int, doing: str) -> None:
+    """灵动岛:第几步、此刻正在做什么。一共多少步事先不知道,不画进度。进行中的卡不过期,岛上画「停下」。"""
     post_card(
         card_id,
         kind="computer_use",
         title="正在操作电脑",
-        subtitle=f"第 {step}/{limit} 步" + (f" · 刚{last}" if last else ""),
-        progress=(step - 1) / max(1, limit),
+        subtitle=f"第 {step} 步" + (f" · {doing}" if doing else ""),
         priority="high",
         ttl_s=None,
         action="stop",

@@ -623,10 +623,6 @@ _COMPUTER_USE_BUILTIN_TOOLS: List[Dict] = [
                         "type": "string",
                         "description": "要完成的桌面操作任务(自然语言,越具体越好)",
                     },
-                    "max_steps": {
-                        "type": "integer",
-                        "description": "步数上限(默认 15,最大 50)",
-                    },
                 },
                 "required": ["instruction"],
             },
@@ -7801,13 +7797,11 @@ class OpenClawd:
         if not instruction:
             return {"success": False, "error": "computer_use__run requires 'instruction'"}
         try:
-            max_steps = int(arguments.get("max_steps") or 0) or None
-        except (TypeError, ValueError):
-            max_steps = None
-        try:
             from core.computer_use_loop import run_computer_use_task
+            from core.human_wait import waiting_on_screen
 
-            result = await run_computer_use_task(instruction, max_steps=max_steps)
+            async with waiting_on_screen():
+                result = await run_computer_use_task(instruction)
             return {"success": bool(result.get("success")), "result": result}
         except Exception as exc:  # noqa: BLE001
             logger.warning("_dispatch_computer_use_tool failed: %s", exc)

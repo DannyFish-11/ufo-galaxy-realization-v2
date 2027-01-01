@@ -112,8 +112,6 @@ _NUMERIC: List[Tuple[str, str, float, float, str, str]] = [
     ("GALAXY_REHEARSAL_COMPLEXITY_FLOOR", "模型与规划", 0, 1, "f", ""),
     ("GALAXY_OLLAMA_NUM_CTX", "模型与规划", 512, 262144, "i", ""),
     ("GALAXY_LLAMA_CTX", "模型与规划", 512, 262144, "i", ""),
-    ("GALAXY_CU_MAX_STEPS", "模型与规划", 3, 60, "i", "up"),
-    ("GALAXY_CU_SETTLE_S", "模型与规划", 0.2, 5, "f", ""),
     # 等待与超时
     ("GALAXY_CHAT_TIMEOUT_S", "等待与超时", 20, 600, "f", ""),
     ("GALAXY_LOCAL_GUI_VLM_TIMEOUT_S", "等待与超时", 10, 600, "f", ""),

@@ -1009,20 +1009,23 @@ _SYNC_DISPATCH_HEADROOM = 1.2
 _SYNC_DISPATCH_FALLBACK_S = 60.0
 
 
-def _sync_dispatch_budget_s() -> float:
-    """``route_command`` 该等多久 —— 从**被等的那个东西**的预算派生。
+def _sync_dispatch_budget_s() -> Optional[float]:
+    """``route_command`` 该等多久 —— 从**被等的那个东西**的预算派生;None = 等到它自己停。
 
-    原来写死 30 秒，而第 4 级委托的 ``run_computer_use_task`` 上界是
-    ``max_steps × (规划超时 + 静置)`` ≈ 915 秒，差一个数量级。改成从
-    computer_use_loop 的常量算，``GALAXY_CU_*`` 一调这边自动跟着走。跑完还有一次独立核对
-    （:mod:`core.computer_use_verdict`，期限与一次规划相同），按多一步算。
+    原来写死 30 秒，而第 4 级委托的 ``run_computer_use_task`` 做多久看事情大小：人定了步数上限
+    (``GALAXY_CU_MAX_STEPS``)就按它算，跑完还有一次独立核对（:mod:`core.computer_use_verdict`，期限与一次规划
+    相同），按多一步算；没定就没有上限，它卡住了自己会停。
     """
     try:
         from core.computer_use_loop import _max_steps, _settle_s  # noqa: PLC0415
         from core.computer_use_verdict import CHECK_TIMEOUT_S  # noqa: PLC0415
+        from core.perception.screen_now import _pace  # noqa: PLC0415
 
-        per_step_s = 60.0 + _settle_s()  # 60.0 = 规划调用的 wait_for 超时
-        return (_max_steps() * per_step_s + CHECK_TIMEOUT_S) * _SYNC_DISPATCH_HEADROOM
+        steps, settle = _max_steps(), _settle_s()
+        if steps is None:
+            return None
+        per_step_s = 60.0 + (_pace.longest() if settle is None else settle)  # 60.0 = 规划调用的 wait_for 超时
+        return (steps * per_step_s + CHECK_TIMEOUT_S) * _SYNC_DISPATCH_HEADROOM
     except Exception:  # noqa: BLE001 — computer_use 不可用时第 4 级本就跑不起来
         return _SYNC_DISPATCH_FALLBACK_S
 

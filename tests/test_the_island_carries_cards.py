@@ -182,13 +182,13 @@ def test_computer_use_steps_then_verdict_on_one_card(fresh_island, monkeypatch):
     import core.computer_use_verdict as verdict
     from core.computer_use_island import island_finished, island_step
 
-    island_step("cu:1", 1, 5, "")
-    island_step("cu:1", 3, 5, "click")
+    island_step("cu:1", 1, "看屏幕")
+    island_step("cu:1", 3, "点开设置")
     [c] = fresh_island.active()
     assert (c["title"], c["subtitle"], c["progress"], c["action"], c["expires_in_s"]) == (
         "正在操作电脑",
-        "第 3/5 步 · 刚点击",
-        0.4,
+        "第 3 步 · 点开设置",
+        None,
         "stop",
         None,
     )
@@ -209,9 +209,9 @@ def test_computer_use_steps_then_verdict_on_one_card(fresh_island, monkeypatch):
 def test_a_run_the_model_gave_up_on_says_so(fresh_island):
     from core.computer_use_island import island_finished
 
-    island_finished("cu:2", {"stop_reason": "max_steps", "message": "15 步用完了"})
+    island_finished("cu:2", {"stop_reason": "max_steps", "message": "卡住了,先停在这里"})
     [c] = fresh_island.active()
-    assert (c["title"], c["tone"], c["subtitle"]) == ("没做成", "error", "15 步用完了")
+    assert (c["title"], c["tone"], c["subtitle"]) == ("没做成", "error", "卡住了,先停在这里")
 
 
 def test_the_loop_puts_its_progress_on_the_island(fresh_island, monkeypatch):
@@ -220,9 +220,9 @@ def test_the_loop_puts_its_progress_on_the_island(fresh_island, monkeypatch):
     seen: List[str] = []
     real = cul.island_step
 
-    def spy(card_id, step, limit, last):
-        seen.append(f"{step}/{limit}")
-        real(card_id, step, limit, last)
+    def spy(card_id, step, doing):
+        seen.append(f"{step} {doing}")
+        real(card_id, step, doing)
 
     monkeypatch.setattr(cul, "island_step", spy)
     monkeypatch.setattr(cul, "computer_use_enabled", lambda: True)
@@ -232,7 +232,7 @@ def test_the_loop_puts_its_progress_on_the_island(fresh_island, monkeypatch):
 
     loop = cul.ComputerUseLoop(perceive_fn=no_screen, memory=_NoMemory())
     out = asyncio.run(loop.run("开记事本", max_steps=3))
-    assert seen == ["1/3"] and out["stop_reason"] == "no_perception"
+    assert seen == ["1 看屏幕"] and out["stop_reason"] == "no_perception"
     assert out["run_id"].startswith("cu:")
     [c] = fresh_island.active()
     assert c["id"] == out["run_id"] and c["title"] == "没做成"

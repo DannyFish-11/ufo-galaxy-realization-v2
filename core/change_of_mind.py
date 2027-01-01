@@ -4,7 +4,8 @@
 (智能体主循环、操作电脑)各自来听:
 
 * :meth:`Course.say` —— 他改口了。模型正在想的那一步作废,没动手的不动了,带着新的话重新想;
-* :meth:`Course.hold` / :meth:`Course.go` —— 他刚开口,还不知道说什么:手先停在半空,最多停 ``_HOLD_S``。
+* :meth:`Course.hold` / :meth:`Course.go` —— 他刚开口,还不知道说什么:手先停在半空,最多停 ``_HOLD_S``;
+* :meth:`Course.doing` —— 反过来,做的一方每动一下手就说一声正在做什么,说话的一方嘴上说的才跟屏幕上对得上。
 
 没人开过 ``Course`` 的任务里,这些都什么也不做。面板打字、定时任务的由 :mod:`core.side_talk` 开。
 """
@@ -15,7 +16,7 @@ import asyncio
 import contextlib
 import time
 from contextvars import ContextVar
-from typing import Any, Awaitable, Dict, Iterator, List, Optional
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional
 
 #: 他一开口,手最多停这么久(秒):背景里的说话声不能把事情一直按住。
 _HOLD_S = 8.0
@@ -30,9 +31,17 @@ class Course:
         self.words: List[str] = []
         #: 主循环听到第几句 / 任何一层听到第几句
         self.told = self.heard = 0
+        #: 此刻正在做什么(只留最新的);``on_doing`` 每动一下叫一次
+        self.now = ""
+        self.on_doing: Optional[Callable[[str], None]] = None
         self._came = asyncio.Event()
         self._free_at = 0.0
         self._go = asyncio.Event()
+
+    def doing(self, what: str) -> None:
+        self.now = what
+        if self.on_doing is not None:
+            self.on_doing(what)
 
     def say(self, text: str) -> None:
         self.words.append(text)
@@ -91,6 +100,11 @@ class Ear:
         self._course.heard = max(self._course.heard, self._at)
         self._course._came.clear()
         return new
+
+    def doing(self, what: str) -> None:
+        """正在做什么,告诉说话的那一边。"""
+        if self._course is not None:
+            self._course.doing(what)
 
     async def clear_to_act(self) -> bool:
         """要动手了:他正开口就先停住。返回 False = 他改口了,这一步别做。"""

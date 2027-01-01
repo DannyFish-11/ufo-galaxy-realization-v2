@@ -1312,16 +1312,16 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "description": "桌面操作闭环（让 AI 看屏幕、自己点鼠标敲键盘完成任务 · 默认开）",
     },
     "GALAXY_CU_MAX_STEPS": {
-        "default": "15",
+        "default": "",
         "type": "number",
         "category": "agent",
-        "description": "桌面操作单次任务的步数上限（1~50,防止无限点下去 · 默认 15）",
+        "description": "桌面操作单次任务最多做几步（留空 = 不限：有进展就一直做,卡住了自己停）",
     },
     "GALAXY_CU_SETTLE_S": {
-        "default": "1.0",
+        "default": "",
         "type": "number",
         "category": "agent",
-        "description": "每步操作后等界面反应的静置时长(秒,0~10 · 默认 1)",
+        "description": "每步操作后最多等界面反应多久(秒,0~10 · 留空 = 按这台电脑平时的反应)",
     },
     # core/stop_key.py:它在动手时,只认真人按下的 Esc(它自己注入的不算、也不吞键)。
     "GALAXY_STOP_KEY": {

@@ -1008,10 +1008,10 @@ Comp AI CRM *"只认客观物理证据"*——**没有一个是打分**。
 | | 模块 | 何时起 |
 |---|---|---|
 | **跨设备执行** | `core/cross_device_execution_chain.py`：OpenClawd → CommandRouter → TaskEnvelope → Gateway → Worker/Device | NATS 只在 `desktop-cross-device` 模式下启用（`core/system_mode.py:327`），**默认模式是 `DESKTOP_LOCAL`**（`:262`） |
-| **本地执行** | `core/local_execution_chain.py`：OpenClawd → CommandRouter[LOCAL] → 本地执行器 → `LocalExecutionResult`；真正点击按键的是 `core/computer_use_loop.py` | 任务驱动，**有界**：步数上限 `GALAXY_CU_MAX_STEPS` 默认 15，另有 done/fail 与循环检测 |
+| **本地执行** | `core/local_execution_chain.py`：OpenClawd → CommandRouter[LOCAL] → 本地执行器 → `LocalExecutionResult`；真正点击按键的是 `core/computer_use_loop.py` | 任务驱动，**有界**：看进展，连着几次动手都没有新画面就停，另有 done/fail 与人叫停；`GALAXY_CU_MAX_STEPS` 填了才有步数上限 |
 
 **所有者的两点判断都与代码一致**：跨设备才起 NATS/mesh；本地执行是间歇的点击按键，
-不是常驻循环（"不可能让电脑无时无刻都在点击"——`computer_use_loop` 15 步封顶）。
+不是常驻循环（"不可能让电脑无时无刻都在点击"——`computer_use_loop` 卡住就停、随时能叫停）。
 
 ### 但这里有一个结构性问题
 
@@ -1033,7 +1033,7 @@ Comp AI CRM *"只认客观物理证据"*——**没有一个是打分**。
   │
   └─ 本地显现线 ——— 需要进入电脑
                      走进入协议（三态）：SILENT → LIMINAL → MANIFEST → SILENT
-                     computer_use 点击按键，15 步封顶，做完退回 SILENT
+                     computer_use 点击按键，没进展就停，做完退回 SILENT
                      ↓ 涉及其他设备时
                      经 NATS / mesh 协调（此时才起）
 ```

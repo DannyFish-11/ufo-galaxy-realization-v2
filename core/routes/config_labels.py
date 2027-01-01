@@ -215,7 +215,7 @@ LABELS: Dict[str, str] = {
     # ── agent ──
     "GALAXY_REALTIME_API_KEY": "全双工语音的密钥",
     "GALAXY_CU_MAX_STEPS": "桌面操作步数上限",
-    "GALAXY_CU_SETTLE_S": "每步操作后的静置时长",
+    "GALAXY_CU_SETTLE_S": "每步操作后最多等多久",
     # ── perception ──
     "GALAXY_DESKTOP_PERCEPTION_TTL": "桌面感知帧的保鲜时长",
     "GALAXY_PERCEPTION_KEYFRAMES": "屏幕保留最近几帧",

@@ -32,6 +32,10 @@ server)—— 它负责**说**。**做**由中心智能体负责(``DesktopPresen
 做到一半人又开口:手先停住(``core.change_of_mind``),听清了再说 —— 是改口,正在做的那一趟当场改过来,不另起
 一件;卡在一个长步骤里听不进去的,停掉、带着新的话重做;不相干的话就接着做。
 
+操作电脑时嘴上说的跟屏幕上发生的是同一件事:做的那一边每动一下手就说一声正在做什么(``Course.doing``),
+通话界面上跟着换;安静了一会儿,就拿**此刻**正在做的那一步说半句(不攒着,说的永远是最新的),他一直没接话就
+越说越稀;他问「做到哪了」,答的也是此刻这一步。
+
 智能体做事的途中要问人(高风险操作要批准、``ask_human`` 要人选一个)时,问题也进通话
 (【智能体在问】),人在电话里答:
 
@@ -77,6 +81,11 @@ MAX_REPORT_CHARS = 600
 HEAR_WITHIN_S = 10.0
 #: 插了一条消息之后,最多等这么久的回复;等不到(provider 没回)就不再挡着后面的回报。
 NOTE_REPLY_WAIT_S = 15.0
+
+#: 一边操作电脑一边说:安静这么久(秒)才说半句,每说一次翻一倍,最多隔这么久;他开口就从头算。
+_NARRATE_S, _NARRATE_MOST_S = 4.0, 60.0
+#: 说一个字大约多久(秒):声音收完了,喇叭里还在放。
+_PER_CHAR_S = 0.22
 
 #: 旁听时判一句话的说明。只回一个字。
 LISTEN_PROMPT = (
@@ -299,6 +308,10 @@ class CallAgent:
         self._responding = False
         self._note_sent_at = 0.0
         self._user_speaking = False
+        #: 估计到什么时候才算安静下来(正说着的那句放完)
+        self._quiet_from = time.time()
+        self._narrating: Optional["asyncio.Task[None]"] = None
+        self._gap = _NARRATE_S
         #: 待插进通话的消息:(文字, 属于哪个提问 / "")
         self._notes: List[tuple] = []
         #: 智能体在问的事:decision_id → {options, high, state: queued/asking/asked, heard: [...]}
@@ -316,13 +329,13 @@ class CallAgent:
             await self._on_tool_call(ev)
             return True
         if name == "user_speech_started":
-            self._user_speaking = True
+            self._user_speaking, self._gap = True, _NARRATE_S
             for t in self._running():  # 还不知道他要说什么:手先停住
                 t.course.hold()
         elif name == "user_speech_stopped":
-            self._user_speaking = False
+            self._user_speaking, self._quiet_from = False, time.time()
         elif name == "final_transcript" and ev.text:
-            self._user_speaking = False
+            self._user_speaking, self._quiet_from = False, time.time()
             self._remember("user", ev.text)
             answering = False
             for ask in self._asks.values():
@@ -332,10 +345,13 @@ class CallAgent:
             if self.listening and not answering:
                 self._track(self._hear(ev.text, list(self.transcript[:-1])))
         elif name in ("assistant_text_delta", "assistant_audio_delta"):
+            if not self._reply:
+                self._quiet_from = time.time()
             self._responding = True
             self._reply += getattr(ev, "text", "") or ""
         elif name == "response_done":
             self._responding, self._note_sent_at = False, 0.0
+            self._quiet_from = max(time.time(), self._quiet_from + len(self._reply) * _PER_CHAR_S)
             if self._reply.strip():
                 self._remember("assistant", self._reply.strip())
             self._reply = ""
@@ -400,7 +416,11 @@ class CallAgent:
         elif verdict == "stop":
             self._stop("")
         elif verdict == "status" and self.tasks:
-            lines = [f"「{t['what']}」{_STATE_WORDS.get(t['state'], t['state'])}" for t in self._status()["tasks"]]
+            lines = [
+                f"「{t['what']}」{_STATE_WORDS.get(t['state'], t['state'])}"
+                + (f",此刻正在{t['now']}" if t["now"] else "")
+                for t in self._status()["tasks"]
+            ]
             self._notes.append(("【进展】" + ";".join(lines), ""))
             await self._flush_notes()
 
@@ -426,6 +446,7 @@ class CallAgent:
             return {"ok": False, "error": "要做什么没说清楚"}
         task = _Task(task_id=uuid.uuid4().hex[:8], what=what, started=time.time())
         self.tasks[task.task_id] = task
+        task.course.on_doing = lambda doing: self._on_doing(task, doing)
         task.future = asyncio.get_running_loop().create_task(self._run(task, list(self.transcript)))
         logger.info("call=%s 交给智能体 task=%s: %s", self.call_id, task.task_id, what[:120])
         self._tell_device(f"在做:{what}")
@@ -498,6 +519,26 @@ class CallAgent:
             task.state, task.result = "failed", f"出错了:{exc}"
         await self._report(task)
 
+    # ── 说的跟做的对上 ───────────────────────────────────────────────────
+
+    def _on_doing(self, task: _Task, doing: str) -> None:
+        self._tell_device(f"正在{doing}")
+        if not self.closed and (self._narrating is None or self._narrating.done()):
+            self._track(self._narrate(task))
+
+    async def _narrate(self, task: _Task) -> None:
+        """安静下来一会儿,就说一句此刻正在做的。说之前才去拿那一步,所以不会说过时的。"""
+        self._narrating, told = asyncio.current_task(), ""
+        while task.state == "running" and not self.closed:
+            quiet = time.time() - self._quiet_from
+            if self._responding or self._user_speaking or self._notes or task.course.now == told or quiet < self._gap:
+                await asyncio.sleep(0.3)
+                continue
+            told = task.course.now
+            self._notes.append((f"【进展】你此刻正在{told}。用半句话顺口说一声,别说做完了。", ""))
+            await self._flush_notes()
+            self._quiet_from, self._gap = time.time(), min(self._gap * 2, _NARRATE_MOST_S)
+
     def _status(self) -> Dict[str, Any]:
         now = time.time()
         return {
@@ -507,6 +548,7 @@ class CallAgent:
                     "task_id": t.task_id,
                     "what": t.what,
                     "state": t.state,
+                    "now": t.course.now if t.state == "running" else "",
                     "seconds": round(now - t.started),
                     "result": t.result[:200],
                 }

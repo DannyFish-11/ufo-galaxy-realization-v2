@@ -129,6 +129,7 @@ class Turn:
         steps = self.entry["steps"]
         minutes = int((time.time() - self.started) // 60)
         how = f"最近几步:{'、'.join(s['name'] + ' ' + s['how'] for s in steps[-3:])}" if steps else "刚开始"
+        how += f";此刻正在{self.course.now}" if self.course.now and not self.waiting else ""
         how += f";{MODEL_GONE},正等它通,通了自己接着做" if self.waiting else ""
         return f"「{self.words}」(交代了 {minutes} 分钟,已经走了 {len(steps)} 步;{how})"
 

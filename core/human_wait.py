@@ -10,6 +10,8 @@
 时限叠在一起,第 60 秒整轮就被掐掉:手表上那条确认还挂着,人在第 70 秒点了「批准」,已经没有人在等这个答案了,
 人听到的却是「任务执行超时」;交给手机的一整段事还在做,这一轮已经报超时(第 18 轮真跑查到)。
 
+操作电脑也是:做多久看事情大小,有进展就一直做,卡住了它自己会停。
+
 这里把两件事分开算:
 
 * 等别人的那一段(:func:`waiting_for_human` / :func:`waiting_on_device` 包住的 await)不消耗这一轮的执行时限 ——
@@ -99,6 +101,11 @@ def waiting_on_device():
     return _waiting_elsewhere()
 
 
+def waiting_on_screen():
+    """包住「操作电脑」的那一段 await:做多久看事情大小,停不停由它自己看有没有进展(core/computer_use_loop.py)。"""
+    return _waiting_elsewhere()
+
+
 def waiting_on_team():
     """包住「等叫来的那一队做完」的那一段 await:那一队有自己的期限(core/team_tool.py)。"""
     return _waiting_elsewhere()
@@ -145,4 +152,4 @@ async def run_within(aw: Awaitable[T], timeout: float) -> T:
         raise
 
 
-__all__ = ["run_within", "time_left", "waiting_for_human", "waiting_on_device", "waiting_on_team"]
+__all__ = ["run_within", "time_left", "waiting_for_human", "waiting_on_device", "waiting_on_screen", "waiting_on_team"]

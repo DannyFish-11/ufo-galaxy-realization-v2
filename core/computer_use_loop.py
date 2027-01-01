@@ -11,16 +11,19 @@
 循环形状(每步):
   1. 感知:取 DesktopPerceptionStore 里【新鲜】的屏幕帧(桌面覆盖层持续采集);
   2. 规划:把「任务 + 已执行步骤史 + 当前屏幕截图」交给视觉模型(经
-     multi_llm_router,本地 Ollama VLM / 云端多模态均可);同一眼里连着能做的几步可以一次给全,
-     先动手、后核对 —— 每接着做一步之前,自己比一比要点的地方还是不是模型看到的样子,变了就停下重看;
-  3. 安全门:动作必须在白名单内;连续 3 次重复同一动作视为死循环,中止;
+     multi_llm_router,本地 Ollama VLM / 云端多模态均可);它的回答是一点点流出来的,写完整一个动作就先做一个
+     (core.computer_use_thought)。每做一步之前,自己比一比要点的地方还是不是模型看到的样子,变了就停下重看;
+     它在想的时候本机一直盯着,那一页已经换掉就不等它想完,直接重看;
+  3. 安全门:动作必须在白名单内;
   4. 执行:交给桌面自动化整体(core.desktop_automation,经 Windows 执行仲裁器)——按现场挑方式:
      系统接口 → 控件(本仓 UIA)→ 坐标(桌面自动化节点 Node_45、桌面操作节点 Node_36);
      别的节点(如安卓)经 invoke_node 直接派,动作别名复用 core.routes.ui_act 的 _ACTION_ALIAS;
-  5. 静置:等画面反应完、静下来(最多 GALAXY_CU_SETTLE_S,默认 1s),回到 1。
+  5. 静置:等画面反应完、静下来,回到 1。等多久按这台电脑平时的反应(core.perception.screen_now.Pace),
+     GALAXY_CU_SETTLE_S 填了就最多等那么久。
+每一步都告诉说话的那一边正在做什么(core.change_of_mind.Course.doing),嘴上说的跟屏幕上发生的对得上。
 人中途开口:手先停住;是改口就当场作废正在想的和没做的,带着新的话重看(core.change_of_mind)。
-终止:模型宣布 done/fail、步数达 GALAXY_CU_MAX_STEPS(默认 15)、循环检测命中、
-或感知不可用(如实报错,绝不闭眼乱点)。
+终止:模型宣布 done/fail、连着几次动手都没有新画面(卡住了)、人叫停,或感知不可用(如实报错,绝不闭眼乱点)。
+不数步数:有进展就一直做下去;GALAXY_CU_MAX_STEPS 填了才有上限。
 
 安全边界:
   - GALAXY_COMPUTER_USE=0 可整体关闭(默认开;本循环只能被显式调用——REST 端点
@@ -40,20 +43,24 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from core.change_of_mind import Ear
 from core.computer_use_dialects import map_action_to_screen, measure_screenshot
-from core.computer_use_island import island_finished, island_step
+from core.computer_use_island import action_word, island_finished, island_step
 from core.computer_use_memory import ComputerUseEpisodicMemory
+from core.computer_use_thought import Headway, Thought
 from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS
-from core.perception.screen_now import ScreenNow
+from core.llm_stream import TokenStream
+from core.perception.screen_now import ScreenNow, news
 
 logger = logging.getLogger("Galaxy.ComputerUse")
 
 # 动作白名单:模型可用的全部动作(与 Node_36/45 真实能力对齐)。
 # done/fail/wait 是循环控制动作,不派发到节点。
 ALLOWED_ACTIONS = {
+    "open",
     "click",
     "double_click",
     "right_click",
@@ -84,6 +91,9 @@ _N36_ACTION = NODE_ACTIONS
 
 _DEFAULT_NODE = DESKTOP_NODE
 
+#: 模型想的时候画面已经换了:它想的这些不算,重新看一眼。
+_LOOK_AGAIN: Dict[str, Any] = {}
+
 
 def _script_system_prompt() -> str:
     """脚本模式的系统提示词。
@@ -106,25 +116,37 @@ def _script_system_prompt() -> str:
 
 _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤和当前屏幕截图,决定接下来的动作。
 
-只返回一个 JSON 数组,按顺序放接下来的 1 到 5 个动作,不要任何其它文字:
-[{"action": "<动作>", "reason": "<几个字的理由>", ...动作参数}, ...]
+只返回一个 JSON 数组,按顺序放接下来的动作,不要任何其它文字(写完一个就会先做一个):
+[{"action": "<动作>", ...动作参数, "reason": "<正在做什么,几个字,如「打开设置」>"}, ...]
 
 可用动作与参数:
-  click / double_click / right_click: {"x": <int>, "y": <int>}
+%(open)s  click / double_click / right_click: {"x": <int>, "y": <int>}
   type: {"text": "<要输入的文字>"}          (先 click 目标输入框再 type)
   press_key: {"key": "<enter|tab|esc|...>"}
   hotkey: {"keys": ["ctrl","s"]}
   scroll: {"clicks": <int,负数向下>, "x": <int>, "y": <int>}
   move: {"x": <int>, "y": <int>}
   drag: {"start_x":..,"start_y":..,"end_x":..,"end_y":..}
-  wait: {"seconds": <float≤5>}               (界面还在加载时)
+  wait: {"seconds": <float>}                 (界面还在加载、程序还在跑时;画面一变就会提前回来)
   done: {"result": "<任务完成的结果说明>"}    (任务已完成)
   fail: {"result": "<无法完成的原因>"}        (确认无法完成,如实说明)
 
-规则:这张截图上看得到、不用再看一眼就能接着做的,一次给全(如:点输入框 → 输入 → 点旁边的按钮);
-会换页、弹窗、要加载的动作放在最后一个;done / fail 单独给 —— 看过做完之后的截图才能说做完了。
+规则:看得见的就直接点,走最短的路,不用解释;这张截图上看得到、不用再看一眼就能接着做的,一次给全
+(如:点输入框 → 输入 → 点旁边的按钮);会换页、弹窗、要加载的动作放在最后一个;
+done / fail 单独给 —— 看过做完之后的截图才能说做完了。
 坐标以截图像素为准;看不清/没把握就先 wait 或宣布 fail,
 绝不猜坐标乱点;任务完成立即 done,不做多余动作。"""
+
+_OPEN_LINE = """  open: {"target": "<程序名 / 网址 / 本机文件或文件夹的完整路径>"}   (要打开什么就直接用它,不用去找图标)
+"""
+
+
+def _planner_system(node_id: str) -> str:
+    """能直接打开东西的地方(本机、系统接口可用)才告诉模型有这一招。"""
+    from core.system_api import get_system_api  # noqa: PLC0415
+
+    can_open = node_id == _DEFAULT_NODE and get_system_api().is_available
+    return _PLANNER_SYSTEM % {"open": _OPEN_LINE if can_open else ""}
 
 
 def computer_use_enabled() -> bool:
@@ -135,26 +157,31 @@ def computer_use_enabled() -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
-def _max_steps() -> int:
+def _max_steps() -> Optional[int]:
+    """人定了步数上限就照着来;没定(或填 0)就没有上限,看有没有进展。"""
     try:
-        return max(1, min(50, int(os.environ.get("GALAXY_CU_MAX_STEPS", "15"))))
-    except (TypeError, ValueError):
-        return 15
+        return max(0, int(os.environ.get("GALAXY_CU_MAX_STEPS") or 0)) or None
+    except ValueError:
+        return None
 
 
-def _settle_s() -> float:
+def _settle_s() -> Optional[float]:
+    """人定了动手后最多等多久就照着来;没定就按这台电脑平时的反应。"""
     try:
-        return max(0.0, min(10.0, float(os.environ.get("GALAXY_CU_SETTLE_S", "1.0"))))
+        raw = os.environ.get("GALAXY_CU_SETTLE_S", "").strip()
+        return max(0.0, min(10.0, float(raw))) if raw else None
     except (TypeError, ValueError):
-        return 1.0
+        return None
 
 
 #: 开始操作时,最多等覆盖层收光影多久(秒)。
 _CLEAR_THE_STAGE_S = 1.5
-#: 连着「等一下」这么多次还没等到,才算等不来。
-_WAITS_IN_A_ROW = 6
-#: 看一眼之后,最多接着做几步。
-_ON_ONE_LOOK = 5
+#: 「等一下」一次最多等这么久(秒):画面一变就提前回来,一直没变就一次比一次等得久。
+_LONGEST_WAIT_S = 60.0
+#: 模型没答上来(断了一下、写坏了),隔这么久(秒)再问;都不行才停。
+_ASK_AGAIN_S = (0.5, 2.0)
+#: 给模型看的步骤史:最近几步写全,更早的只写做了什么。
+_RECENT, _EARLIER = 8, 60
 
 
 @dataclass
@@ -171,6 +198,8 @@ class StepRecord:
     #: 模型自己说的参数(坐标属于它看的那张图)。``params`` 里的已经换成屏幕坐标,
     #: 拿去当「你刚才点了哪儿」给模型看,跟它眼前的图对不上。
     said: Optional[Dict[str, Any]] = None
+    #: 做完再看时发现的:画面没变 / 又回到之前的样子(空 = 有了新画面,或还没看)
+    after: str = ""
 
     def in_its_words(self) -> Dict[str, Any]:
         return self.params if self.said is None else self.said
@@ -184,7 +213,41 @@ class StepRecord:
             "dispatched": self.dispatched,
             "success": self.success,
             "error": self.error,
+            "after": self.after,
         }
+
+
+def _so_far(history: List[StepRecord]) -> str:
+    """走到现在做过什么。"""
+    if not history:
+        return "(尚未执行任何步骤)"
+    lines = [
+        f"步骤{r.index}: {r.action}({json.dumps(r.in_its_words(), ensure_ascii=False)})"
+        f" → {'成功' if r.success else '失败:' + r.error}{f'({r.after})' if r.after else ''} | {r.reason}"
+        for r in history[-_RECENT:]
+    ]
+    earlier = history[:-_RECENT]
+    if earlier:
+        brief = " → ".join((r.reason or r.action)[:20] for r in earlier[-_EARLIER:])
+        lines.insert(0, f"更早的(共 {len(earlier)} 步):{'… → ' if len(earlier) > _EARLIER else ''}{brief}")
+    return "\n".join(lines)
+
+
+def _sketch(screen_b64: str) -> Any:
+    """没有自己的眼睛时,拿送来的这张画面缩小了比;打不开就拿原文比。"""
+    import base64  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    try:
+        from PIL import Image  # noqa: PLC0415
+
+        return Image.open(io.BytesIO(base64.b64decode(screen_b64))).convert("L").reduce(4)
+    except Exception:  # noqa: BLE001
+        return screen_b64
+
+
+def _news(a: Any, b: Any) -> int:
+    return (0 if a == b else 2) if isinstance(a, str) or isinstance(b, str) else news(a, b)
 
 
 def _parse_action_json(text: str) -> Optional[Dict[str, Any]]:
@@ -396,6 +459,15 @@ async def _default_act(action: str, params: Dict[str, Any], node_id: str) -> Dic
     """派发一步动作:本机桌面交给桌面自动化整体;别的节点(如安卓)经规范执行器直接派。"""
     from core.node_invocation import InvocationSource, invoke_node
 
+    if action == "open":
+        from core.system_api.opening import what_to_open
+
+        target, why = await asyncio.to_thread(what_to_open, str(params.get("target") or ""))
+        if why or node_id != _DEFAULT_NODE:
+            return {"success": False, "error": why or "这台设备上不能直接打开"}
+        done = await _act_on_this_desktop("launch_app", {"target": target})
+        return done or {"success": False, "error": "桌面自动化用不了,没打开"}
+
     if node_id == _DEFAULT_NODE:
         # 只对本机桌面走整体:它的降级链是本机专用的,派到别的节点(如安卓)上没有意义。
         done = await _act_on_this_desktop(action, params)
@@ -448,6 +520,8 @@ class ComputerUseLoop:
         self._act = act_fn or _default_act
         self._node_id = node_id
         self._ear = Ear()
+        self._thought: Optional[Thought] = None
+        self._looked_again = False  # 因为画面变了刚重看过一次,还没动手
         self._island_id = ""  # 这一轮在灵动岛上那张卡的 id(run() 里起名,dry_run 不上岛)
         # 情景记忆:失败的步骤(带截图)与任务结局写进跨模态记忆,开跑前召回一次。
         # 没配记忆后端时整体是 no-op —— 见 core/computer_use_memory 的说明。
@@ -469,7 +543,8 @@ class ComputerUseLoop:
         if self._eyes is not None:
             await self._eyes.settle(_settle_s())
         else:
-            await asyncio.sleep(_settle_s())
+            longest = _settle_s()
+            await asyncio.sleep(1.0 if longest is None else longest)
 
     async def _plan_step(
         self,
@@ -478,6 +553,8 @@ class ComputerUseLoop:
         screen_b64: str,
         experience: str = "",
         experience_media: Optional[List[Dict[str, Any]]] = None,
+        advice: str = "",
+        stream: Optional[TokenStream] = None,
     ) -> List[Dict[str, Any]]:
         """看一眼:任务 + 步骤史 + 截图 (+ 过往经验) → 接下来的几个动作。拿不到是空。
 
@@ -486,18 +563,12 @@ class ComputerUseLoop:
         此时**整段都不出现在提示词里**,而不是塞一句「过往经验:(无)」。后者会让
         模型以为系统查过且确实没有,而实际可能是记忆层根本没配。
         """
-        hist_lines = [
-            f"步骤{r.index}: {r.action}({json.dumps(r.in_its_words(), ensure_ascii=False)})"
-            f" → {'成功' if r.success else '失败:' + r.error} | {r.reason}"
-            for r in history[-8:]  # 只带最近 8 步,防上下文膨胀
-        ]
-        hist_text = "\n".join(hist_lines) if hist_lines else "(尚未执行任何步骤)"
         exp_text = f"\n\n过往经验(来自记忆,可能来自别的运行):\n{experience}" if experience else ""
         user_content = [
             {
                 "type": "text",
                 "text": (
-                    f"任务:{instruction}{exp_text}\n\n已执行步骤:\n{hist_text}"
+                    f"任务:{instruction}{exp_text}\n\n已执行步骤:\n{_so_far(history)}{advice}"
                     "\n\n当前屏幕见截图。请给出接下来的动作。"
                 ),
             },
@@ -512,7 +583,7 @@ class ComputerUseLoop:
             user_content.append({"type": "text", "text": "下面是记忆里与此相关的过往画面/声音(供参照,不是现状):"})
             user_content.extend(experience_media)
         messages = [
-            {"role": "system", "content": _PLANNER_SYSTEM},
+            {"role": "system", "content": _planner_system(self._node_id)},
             {"role": "user", "content": user_content},
         ]
         # 厂商原生 computer 工具:默认**关**。开了才声明。
@@ -536,7 +607,9 @@ class ComputerUseLoop:
 
         try:
             resp = await asyncio.wait_for(
-                self._get_router().chat(messages=messages, task_type="agent_control", max_tokens=1024, tools=tools),
+                self._get_router().chat(
+                    messages=messages, task_type="agent_control", max_tokens=1024, tools=tools, stream=stream
+                ),
                 timeout=60.0,
             )
         except Exception as exc:  # noqa: BLE001
@@ -548,13 +621,30 @@ class ComputerUseLoop:
             getattr(resp, "tool_calls", None)
         )
 
-    async def _still_there(self, action: str, params: Dict[str, Any]) -> bool:
-        """看完那一眼已经动过手了:接下来这一步还能不能照着那一眼做。看不了现场就不能。"""
-        if self._eyes is None or action in ("done", "fail"):
-            return False
+    async def _not_as_seen(self, action: str, params: Dict[str, Any], *, first: bool) -> bool:
+        """这一步还能不能照着模型看的那一眼做。
+
+        那一眼之后还没动过手(``first``):明摆着变了才算变。已经动过手了:说不准、看不了现场,都得重看。
+        """
+        if not first and (self._eyes is None or action in ("done", "fail")):
+            return True
+        if self._eyes is None or (first and self._looked_again):
+            return False  # 刚为这个重看过一次了:要点的东西就是一直在动,照做
         x, y = params.get("x", params.get("start_x")), params.get("y", params.get("start_y"))
         spot = (x, y) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None
-        return await self._eyes.still_as_seen(spot)
+        return await self._eyes.moved_on(spot) if first else not await self._eyes.still_as_seen(spot)
+
+    async def _next_from(self, thought: Thought) -> Optional[Dict[str, Any]]:
+        """模型写出的下一个动作;没有了是 None。它看的那一页在它想的时候已经换掉,给 :data:`_LOOK_AGAIN`。"""
+        if thought.taken or self._eyes is None:
+            return await thought.next()
+        first, turned = asyncio.ensure_future(thought.next()), asyncio.ensure_future(self._eyes.page_turned())
+        try:
+            await asyncio.wait({first, turned}, return_when=asyncio.FIRST_COMPLETED)
+            return await first if first.done() or self._looked_again else _LOOK_AGAIN
+        finally:
+            first.cancel()
+            turned.cancel()
 
     async def _ask_for_script(
         self,
@@ -615,6 +705,39 @@ class ComputerUseLoop:
             if not out.get("success"):
                 entry.outcome, entry.error = OUTCOME_FAILED, str(out.get("error", ""))
             return out
+
+    async def _ask(
+        self,
+        instruction: str,
+        steps: List[StepRecord],
+        screen: str,
+        experience: str,
+        experience_media: Optional[List[Dict[str, Any]]],
+        advice: str,
+        sink: TokenStream,
+    ) -> List[Dict[str, Any]]:
+        return await self._plan_step(
+            instruction, steps, screen, experience, experience_media, advice=advice, stream=sink
+        )
+
+    def _say_what(self, index: int, action: str, reason: str) -> None:
+        """此刻正在做什么:灵动岛和说话的那一边同时知道。"""
+        what = reason.removeprefix("正在") or action_word(action)
+        if self._island_id:
+            island_step(self._island_id, index, what)
+        self._ear.doing(what)
+
+    async def _wait_for_it(self, seconds: Any, idle: int) -> None:
+        """「等一下」:画面变了就提前回来;连着等了几次都没变,一次比一次等得久。"""
+        try:
+            asked = max(0.1, float(seconds))
+        except (TypeError, ValueError):
+            asked = 1.0
+        longest = min(_LONGEST_WAIT_S, asked * 2**idle)
+        if self._eyes is not None:
+            await self._eyes.wait_for_change(longest)
+        else:
+            await asyncio.sleep(longest)
 
     async def _run_one_script(
         self,
@@ -717,7 +840,7 @@ class ComputerUseLoop:
         from core.approval_gate import part_of
         from core.liminal_activity import acting as _acting
 
-        # 灵动岛上那张「桌面操作 第 k/N 步」的卡(core.island_cards):每一步原地更新,跑完由结论那张接替。
+        # 灵动岛上那张「桌面操作 第 k 步」的卡(core.island_cards):每一步原地更新,跑完由结论那张接替。
         # dry_run 不上岛:它没动这台机器。
         self._island_id = "" if dry_run else f"cu:{uuid.uuid4().hex[:12]}"
         try:
@@ -728,6 +851,9 @@ class ComputerUseLoop:
             ):
                 result = await self._run_guarded(instruction, max_steps=max_steps, dry_run=dry_run)
         finally:
+            if self._thought is not None:  # 做完了、被叫停了:还在写的别再写
+                self._thought.drop()
+                self._thought = None
             if _guard_token is not None:
                 from core.windows_execution_arbiter import _in_computer_use_loop as _cv
 
@@ -736,9 +862,9 @@ class ComputerUseLoop:
             result["run_id"] = self._island_id
             island_finished(self._island_id, result)
 
-        # 结局写在这一层,而不是 _run_guarded 里:那个函数有六个 return 点
+        # 结局写在这一层,而不是 _run_guarded 里:那个函数有好几个 return 点
         # (disabled / bad_request / no_perception / plan_failed / action_rejected /
-        # loop_detected / done|fail / max_steps),逐个补写必然漏掉一个,而漏掉的
+        # loop_detected / stuck / done|fail / max_steps),逐个补写必然漏掉一个,而漏掉的
         # 多半是最少见、也最值得记的那条退出路径。这里收成一处。
         #
         # dry_run 不写:它没有真的操作任何东西,记进去只会污染召回。
@@ -781,10 +907,9 @@ class ComputerUseLoop:
         if not (instruction or "").strip():
             return {"success": False, "stop_reason": "bad_request", "message": "instruction 不能为空", "steps": []}
 
-        limit = max_steps if max_steps else _max_steps()
+        limit = max_steps or _max_steps()
         self._ear = Ear()
         steps: List[StepRecord] = []
-        recent_sig: List[str] = []  # 循环检测:最近动作签名
         t0 = time.monotonic()
 
         # 开跑前召回一次,整轮复用。不每步召回:那会把提示词撑大,也会把一次运行的
@@ -812,19 +937,22 @@ class ComputerUseLoop:
         if self._eyes is not None:  # 覆盖层的光影从屏幕上收干净了再看第一眼
             await self._eyes.settle(_CLEAR_THE_STAGE_S)
 
-        plan: List[Dict[str, Any]] = []  # 看完那一眼、还没做的
+        headway = Headway(self._eyes.news if self._eyes else _news)
+        acted = blank = 0  # 上次看屏幕时做到第几步;模型连着几次没答上来
+        thought: Optional[Thought] = None  # 看完那一眼模型在想的这一段
         screen: Optional[str] = None
-        while len(steps) < limit:
+        while not limit or len(steps) < limit:
             i = len(steps) + 1
-            if self._island_id:
-                island_step(self._island_id, i, limit, steps[-1].action if steps else "")
             if self._ear.news:
-                plan = []
+                if thought is not None:
+                    thought.drop()
+                thought = None
                 instruction += "".join(f"\n(做到一半他又说,以这句为准:{w})" for w in self._ear.take())
-                recent_sig.clear()
-            fresh = not plan
-            if fresh:
+                headway.reset()
+            if thought is None:
                 # ── 1. 感知 ────────────────────────────────────────────────
+                if self._island_id and not steps:
+                    island_step(self._island_id, i, "看屏幕")
                 screen = await self._perceive()
                 if not screen:
                     return {
@@ -835,6 +963,19 @@ class ComputerUseLoop:
                             "请在 Electron 弹窗允许屏幕采集(或设 GALAXY_DESKTOP_PERCEPTION=1)后重试。"
                         ),
                         "steps": [s.to_dict() for s in steps],
+                    }
+                picture = self._eyes.seen if self._eyes else None
+                headway.look(picture if picture is not None else _sketch(screen), len(steps) > acted)
+                if steps:
+                    steps[-1].after = headway.after
+                acted = len(steps)
+                if headway.stuck:
+                    return {
+                        "success": False,
+                        "stop_reason": "stuck",
+                        "message": f"连着 {headway.idle} 次动手都没有新的画面({headway.after}),像是卡住了,先停在这里",
+                        "steps": [s.to_dict() for s in steps],
+                        "duration_s": round(time.monotonic() - t0, 1),
                     }
 
                 # ── 2'. 脚本模式 ───────────────────────────────────────────
@@ -854,18 +995,32 @@ class ComputerUseLoop:
                     continue
 
                 # ── 2. 规划 ────────────────────────────────────────────────
-                thinking = self._plan_step(instruction, steps, screen, experience, experience_media)
-                plan = (await self._ear.unless_changed(thinking) or [])[:_ON_ONE_LOOK]
-                if self._ear.news:
-                    continue
-                if not plan:
-                    return {
-                        "success": False,
-                        "stop_reason": "plan_failed",
-                        "message": "规划模型未返回可解析的动作 JSON",
-                        "steps": [s.to_dict() for s in steps],
-                    }
-            planned = plan.pop(0)
+                thought = Thought(
+                    partial(self._ask, instruction, list(steps), screen, experience, experience_media, headway.advice())
+                )
+                self._thought = thought
+            planned = await self._ear.unless_changed(self._next_from(thought))
+            if self._ear.news:
+                continue
+            first = thought.taken == 1
+            if not planned:
+                thought.drop()
+                done_with_it, thought = thought.taken > 0, None
+                if planned is _LOOK_AGAIN:
+                    logger.info("computer_use:模型还在想,画面已经换了,重看一眼")
+                    self._looked_again = True
+                elif not done_with_it:
+                    if blank == len(_ASK_AGAIN_S):
+                        return {
+                            "success": False,
+                            "stop_reason": "plan_failed",
+                            "message": "规划模型未返回可解析的动作 JSON",
+                            "steps": [s.to_dict() for s in steps],
+                        }
+                    await asyncio.sleep(_ASK_AGAIN_S[blank])
+                    blank += 1
+                continue
+            blank = 0
             # ── 2.5 坐标归位 ───────────────────────────────────────────
             # 模型给的坐标属于**它看到的那张截图**;手最终点在**真实屏幕**上。
             # 两边尺寸一旦不同(DPI 缩放、采集端压缩),每一次点击都按同一个比例偏,
@@ -883,9 +1038,10 @@ class ComputerUseLoop:
             action = str(planned.get("action", "")).strip().lower()
             reason = str(planned.get("reason", ""))
             params = {k: v for k, v in planned.items() if k not in ("action", "reason")}
-            if not fresh and not await self._still_there(action, params):
-                logger.info("computer_use:画面跟刚才看的不一样了,后面 %d 步先不做,重看一眼", len(plan) + 1)
-                plan = []
+            if action in ALLOWED_ACTIONS and await self._not_as_seen(action, params, first=first):
+                logger.info("computer_use:画面跟刚才看的不一样了,后面的先不做,重看一眼")
+                thought.drop()
+                thought, self._looked_again = None, first
                 continue
 
             # ── 3. 安全门 ──────────────────────────────────────────────
@@ -910,16 +1066,14 @@ class ComputerUseLoop:
                     "duration_s": round(time.monotonic() - t0, 1),
                 }
 
-            # 循环检测:连续 3 次同一动作+参数 → 判定原地打转
+            # 同一个动作做了两次画面都没变,还要再来一遍 → 判定原地打转
             sig = f"{action}:{json.dumps(params, sort_keys=True, ensure_ascii=False)}"
-            recent_sig.append(sig)
-            same = _WAITS_IN_A_ROW if action == "wait" else 3  # 等着加载不是打转,多给几次
-            if len(recent_sig) >= same and len(set(recent_sig[-same:])) == 1:
+            if first and not headway.starts_with(sig):
                 steps.append(StepRecord(i, action, params, reason, error="重复动作循环"))
                 return {
                     "success": False,
                     "stop_reason": "loop_detected",
-                    "message": f"连续 {same} 次重复同一动作,判定为死循环,已中止",
+                    "message": "同一个动作做了两次都没有反应,还要再做一遍,判定为死循环,已中止",
                     "steps": [s.to_dict() for s in steps],
                 }
 
@@ -938,12 +1092,10 @@ class ComputerUseLoop:
                     "steps": [s.to_dict() for s in steps],
                 }
 
+            self._looked_again = False
+            self._say_what(i, action, reason)
             if action == "wait":
-                try:
-                    secs = min(5.0, max(0.1, float(params.get("seconds", 1.0))))
-                except (TypeError, ValueError):
-                    secs = 1.0
-                await asyncio.sleep(secs)
+                await self._wait_for_it(params.get("seconds"), headway.idle)
                 rec.dispatched = True
                 rec.success = True
             else:
@@ -964,7 +1116,8 @@ class ComputerUseLoop:
             # 需要知道的。带上**当时那张截图** —— 让下次能凭「这个界面」召回,
             # 而不只是凭任务描述的字面相似。
             if not rec.success:
-                plan = []  # 后面的是照着「这一步成了」想的
+                thought.drop()  # 后面的是照着「这一步成了」想的
+                thought = None
                 try:
                     await self._memory.remember_failure(
                         instruction,
@@ -1014,8 +1167,8 @@ async def run_computer_use_task(
 
 COMPUTER_USE_LOOP_AUTHORITY: str = (
     "COMPUTER_USE_LOOP_V1: core/computer_use_loop.py | "
-    "感知(DesktopPerceptionStore 屏幕帧)→规划(视觉模型经统一路由器)→安全门(动作白名单+"
-    "循环检测)→执行(本机经桌面执行仲裁器按现场挑后端,core.desktop_automation;仲裁器不可用才派节点)"
+    "感知(DesktopPerceptionStore 屏幕帧)→规划(视觉模型经统一路由器,写出一个做一个)→安全门(动作白名单+"
+    "有没有进展)→执行(本机经桌面执行仲裁器按现场挑后端,core.desktop_automation;仲裁器不可用才派节点)"
     "→静置再感知 的自主闭环;模型说做完了只是自报,裁决由 core.computer_use_verdict 独立核对后给. "
     "入口: run_computer_use_task() / POST /api/v1/computer-use/task / computer_use__run 工具."
 )

@@ -423,8 +423,6 @@ def test_tool_budgets_leave_room_for_a_person_and_for_long_tasks(monkeypatch):
     # 节点工具本身不要确认,但它落到的敏感节点写操作要人点头
     assert tool_call_timeout_s("node__36__click", {"x": 1}) >= _timeout_s()
     assert tool_call_timeout_s("node__36__screenshot", {}) == DEFAULT_TOOL_TIMEOUT_S
-    # 多步桌面任务:每步规划就可能要 60 秒
-    assert tool_call_timeout_s("computer_use__run", {"instruction": "x", "max_steps": 10}) >= 10 * 60
     # 带验证的补丁:harness 当场跑验证
     assert tool_call_timeout_s("engineer__apply", {"proposal_id": "p", "verify_command": "pytest"}) >= 600
     assert tool_call_timeout_s("engineer__apply", {"proposal_id": "p"}) == DEFAULT_TOOL_TIMEOUT_S

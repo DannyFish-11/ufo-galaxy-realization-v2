@@ -4,7 +4,7 @@
   POST /api/v1/computer-use/task
     body: {
       "instruction": "打开记事本并输入你好",   # 必填:自然语言任务
-      "max_steps": 15,                          # 可选:步数上限(默认 GALAXY_CU_MAX_STEPS)
+      "max_steps": 15,                          # 可选:最多做几步(不给 = 不限,有进展就一直做,卡住了自己停)
       "dry_run": false,                         # 可选:true=只规划第一步不执行
       "node_id": "Node_36_UIAWindows"           # 可选:桌面操作节点(白名单校验)
     }
@@ -37,7 +37,7 @@ _NODE_ID_RE = re.compile(r"^Node_[A-Za-z0-9_]{1,64}$")
 
 class ComputerUseTaskRequest(BaseModel):
     instruction: str = Field(..., description="自然语言任务")
-    max_steps: Optional[int] = Field(default=None, ge=1, le=50)
+    max_steps: Optional[int] = Field(default=None, ge=1)
     dry_run: bool = False
     node_id: str = ""
 
