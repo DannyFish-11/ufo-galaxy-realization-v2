@@ -22,7 +22,9 @@ def hand(env, monkeypatch):  # noqa: F811
 
     book = carry_on.Unfinished()
     monkeypatch.setattr(carry_on, "get_unfinished", lambda: book)
-    monkeypatch.setattr(tailnet_node, "get_tailnet_node", lambda: types.SimpleNamespace(ip="", running=False, peers=None))
+    monkeypatch.setattr(
+        tailnet_node, "get_tailnet_node", lambda: types.SimpleNamespace(ip="", running=False, peers=None)
+    )
     return book
 
 
@@ -80,7 +82,6 @@ def test_each_piece_of_work_says_which_devices_it_uses(hand):
 
 def test_work_stopped_at_a_question_says_it_is_waiting_for_you(hand):
     from core import carry_on
-
     from core.human_wait import waiting_for_human
 
     async def asks():

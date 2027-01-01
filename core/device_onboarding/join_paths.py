@@ -432,7 +432,8 @@ class RunItTherePath(JoinPath):
                 HumanStep.RUN_COMMAND,
                 f"在「{cand.name}」上的本仓库目录里执行下面这条(要有 Python,10 分钟内有效),再在这台电脑上点「接入」",
                 commands=[
-                    f"python -m device_client --pair {code} --gateway {gateway_http_base(card, 'tailscale')} --install-autostart"
+                    f"python -m device_client --pair {code}"
+                    f" --gateway {gateway_http_base(card, 'tailscale')} --install-autostart"
                 ],
             )
         return JoinOutcome.ask(
