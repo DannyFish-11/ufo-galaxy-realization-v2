@@ -15,6 +15,7 @@ import importlib
 import io
 import logging
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Awaitable, Callable, List, Optional, Sequence
@@ -55,6 +56,13 @@ def begin(argv: Sequence[str]) -> None:
 
 def installing() -> bool:
     return _installer is not None and _installer.poll() is None
+
+
+def on_its_way(pip_name: str) -> bool:
+    """这个包正在后台装:现在用不了不是坏了,是还没到。"""
+    return installing() and any(
+        re.split(r"[^\w.-]", need, maxsplit=1)[0].lower() == pip_name.lower() for need in _before
+    )
 
 
 def _stop_installing() -> None:
@@ -170,5 +178,5 @@ def release_the_screen(show: bool = False) -> None:
 
 __all__ = [
     *("begin", "hold_the_screen", "installing", "pick_up", "picking_up"),
-    *("open_window", "release_the_screen", "window_needs_a_download"),
+    *("on_its_way", "open_window", "release_the_screen", "window_needs_a_download"),
 ]

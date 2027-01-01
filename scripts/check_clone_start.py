@@ -189,6 +189,8 @@ def main() -> int:
     out = clone.parent / "start-output.txt"
     wrong = walk(clone, out, *map(float, sys.argv[2:3]))
     wrong += [f"启动画面不齐: {line}" for line in crooked(shown(out))]
+    # 还在后台装的不是坏的;新电脑上唯一真缺的是模型
+    wrong += [f"说成坏了: {line.strip()}" for line in shown(out).splitlines() if "✗ " in line and "AI 大脑" not in line]
     if not (clone / "logs" / "startup.txt").exists():
         wrong.append("没写 logs/startup.txt")
     say("―― 启动时屏幕上的 ――\n" + shown(out)[-12000:])

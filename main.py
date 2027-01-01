@@ -699,7 +699,7 @@ def phase2_ensure_deps(env_status: dict) -> bool:
     from launcher import ui as _ui
 
     # 2.1 Python 依赖:真 import 一遍。装了却用不了的(少系统库、装坏了),装的时候看不出来
-    broken = _deps.probe_missing(_deps.platform_core_modules())
+    broken = [name for name in _deps.probe_missing(_deps.platform_core_modules()) if not _later.on_its_way(name)]
     # 2.6 语音这条路。import sounddevice 会一并加载 PortAudio 原生库,所以「少系统库」也认得出来
     voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
     if _later.installing():

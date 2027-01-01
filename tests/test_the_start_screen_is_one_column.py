@@ -106,3 +106,25 @@ def test_a_gateway_that_stops_by_itself_does_not_leave_a_dead_backend(monkeypatc
 
     with pytest.raises(RuntimeError, match="接口服务"):
         asyncio.run(run())
+
+
+def test_what_is_still_being_installed_is_not_called_broken(monkeypatch):
+    """真 Windows 第一次启动:后台正装着的包被说成「✗ 依赖用不了 … 重装一遍」。"""
+    import main
+    from launcher import deps, later, ui
+
+    said = []
+    monkeypatch.setattr(ui, "step", lambda name, status="ok", *a, **k: said.append((name, status, *a)))
+    monkeypatch.setattr(later, "installing", lambda: True)
+    monkeypatch.setattr(later, "_before", ["edge-tts>=6.1", "sherpa-onnx>=1.10"])
+    monkeypatch.setattr(main, "_settle_ollama_presence", lambda _env: False)
+    monkeypatch.setattr(deps, "probe_missing", lambda modules: [n for n in modules.values() if n in gone])
+
+    gone = ["edge-tts", "sherpa-onnx"]
+    assert main.phase2_ensure_deps({"env_exists": True}) is True
+    assert not [row for row in said if row[1] == "error"]
+    assert ("依赖", "doing") in [row[:2] for row in said]
+
+    gone = ["edge-tts", "cryptography"]  # 这个装了却坏着,要说
+    assert main.phase2_ensure_deps({"env_exists": True}) is False
+    assert [row[2] for row in said if row[1] == "error"] == ["cryptography"]
