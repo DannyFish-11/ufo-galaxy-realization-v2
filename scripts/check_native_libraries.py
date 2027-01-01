@@ -44,6 +44,18 @@ PIECES = {
         for _ in range(2):
             asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
     """,
+    # 同上,但 Python 的包装在带中文的目录里(Windows 用户名是中文时就是这样)
+    "kokoro_cn": """
+        import asyncio, importlib.util, pathlib, shutil, tempfile
+        from core.tts import kokoro_engine as k
+        home = pathlib.Path(tempfile.mkdtemp()) / "张三"
+        shutil.copytree(pathlib.Path(importlib.util.find_spec("espeakng_loader").origin).parent, home / "espeakng_loader")
+        sys.path.insert(0, str(home))
+        import espeakng_loader
+        assert "张三" in espeakng_loader.get_data_path()
+        print("  espeak 的数据目录", espeakng_loader.get_data_path(), "→", k._espeak_data())
+        asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
+    """,
     # 录音、断句
     "audio": """
         import sounddevice, webrtcvad
@@ -97,7 +109,8 @@ PIECES = {
 }
 
 ALONE = [[name] for name in PIECES]
-GROUPS = [*ALONE, ["desktop", "desktop", "desktop"], list(PIECES), list(reversed(PIECES))]
+TOGETHER = [name for name in PIECES if name != "kokoro_cn"]  # 它和 kokoro 是同一个库换了个地方,一个进程里只会有一个
+GROUPS = [*ALONE, ["desktop", "desktop", "desktop"], TOGETHER, TOGETHER[::-1]]
 
 
 def _program(names: list) -> str:

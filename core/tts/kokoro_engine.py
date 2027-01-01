@@ -20,8 +20,11 @@ GALAXY_KOKORO_AUTOFETCH=0 关闭);下载完成后下次引擎选择/进程重启
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import logging
 import os
+import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -38,6 +41,7 @@ _MODEL_FILE_DEFAULT = "kokoro-v1.0.onnx"
 _VOICES_FILE = "voices-v1.0.bin"
 
 _fetch_lock = threading.Lock()
+_load_lock = threading.Lock()
 _fetch_started = False
 
 
@@ -121,8 +125,6 @@ def kick_background_fetch() -> None:
                 logger.info("Kokoro 模型文件后台拉取中: %s", fname)
                 got = hf_hub_download(repo_id=_HF_REPO, filename=fname)
                 # 落到目标目录(hf 缓存 → 稳定路径,拷贝而非软链,便于用户迁移)
-                import shutil
-
                 shutil.copyfile(got, d / fname)
             logger.info("Kokoro 模型就绪(%s)——下次语音引擎选择/重启后启用", _model_dir())
         except Exception as exc:  # noqa: BLE001
@@ -147,6 +149,43 @@ def _has_cjk(text: str) -> bool:
     return any("一" <= ch <= "鿿" for ch in text)
 
 
+def _short_path(path: str) -> str:
+    """Windows 给每个目录留的纯英文短名(``C:\\Users\\1234~1``);没有就原样还回去。"""
+    if sys.platform != "win32":
+        return path
+    buffer = ctypes.create_unicode_buffer(32768)
+    return buffer.value if ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer)) else path
+
+
+def _espeak_data() -> Optional[str]:
+    """espeak(把字变成音标的那一步)真能打开的数据目录;没有就抛错。自带那份用不了时还 None,由系统里的 espeak 自理。
+
+    它打不开数据目录时不报错,而是 ``exit(1)`` 把整个后端带走,外面接不住。Windows 上它按系统编码认路径,
+    Python 装在带中文的目录里就打不开。所以先用它那个只返回错误码的入口试过,再交给 kokoro。
+    """
+    try:
+        import espeakng_loader
+
+        library = ctypes.CDLL(espeakng_loader.get_library_path())
+    except (ImportError, OSError):
+        return None
+
+    def opens(path: str) -> bool:
+        library.espeak_ng_InitializePath(path.encode("utf-8"))
+        return library.espeak_ng_Initialize(None) == 0
+
+    bundled = espeakng_loader.get_data_path()
+    for path in (bundled, _short_path(bundled)):
+        if opens(path):
+            return path
+    ours = _model_dir().resolve() / "espeak-ng-data"
+    shutil.copytree(bundled, ours, dirs_exist_ok=True)
+    for path in (str(ours), _short_path(str(ours))):
+        if opens(path):
+            return path
+    raise RuntimeError(f"espeak 打不开它的数据目录:{bundled}(抄到 {ours} 也不行)")
+
+
 class KokoroTTSEngine(EdgeTTSEngine):
     """Kokoro-82M ONNX 离线合成引擎(播放/打断继承 EdgeTTSEngine)。"""
 
@@ -167,17 +206,19 @@ class KokoroTTSEngine(EdgeTTSEngine):
         return True
 
     def _ensure_loaded(self) -> Any:
-        if self._kokoro is None:
-            from kokoro_onnx import Kokoro
+        with _load_lock:
+            if self._kokoro is None:
+                from kokoro_onnx import EspeakConfig, Kokoro
 
-            d = _model_dir()
-            self._kokoro = Kokoro(str(d / _model_file()), str(d / _VOICES_FILE))
-            try:
-                self._voices = sorted(self._kokoro.get_voices())
-            except Exception:  # noqa: BLE001
-                self._voices = []
-            logger.info("Kokoro 引擎已加载(%d 个音色)", len(self._voices or []))
-        return self._kokoro
+                d = _model_dir()
+                espeak = EspeakConfig(data_path=_espeak_data())
+                self._kokoro = Kokoro(str(d / _model_file()), str(d / _VOICES_FILE), espeak_config=espeak)
+                try:
+                    self._voices = sorted(self._kokoro.get_voices())
+                except Exception:  # noqa: BLE001
+                    self._voices = []
+                logger.info("Kokoro 引擎已加载(%d 个音色)", len(self._voices or []))
+            return self._kokoro
 
     def _pick_voice(self, text: str) -> str:
         env_voice = os.environ.get("GALAXY_KOKORO_VOICE", "").strip()

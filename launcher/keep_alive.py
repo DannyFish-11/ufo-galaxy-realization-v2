@@ -81,7 +81,7 @@ def what_happened(code: int, up_s: float) -> str:
         trace = NATIVE_LOG.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
         trace = ""
-    said = _MEANS.get(code, "没接住的异常,见 logs/lumiv.log" if code == 1 else "")
+    said = _MEANS.get(code, "没接住的异常,或某个组件自己退出了;原因在上面几行和 logs/lumiv.log" if code == 1 else "")
     at = re.search(r'File "([^"]+)", line (\d+) in (\S+)', trace[max(0, trace.find("Current thread")) :])
     if at:
         said += f",停在 {Path(at[1]).name}:{at[2]} {at[3]}"
