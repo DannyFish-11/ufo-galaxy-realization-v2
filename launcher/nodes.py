@@ -406,7 +406,7 @@ class SystemManager:
         log_file = self.log_dir / f"node_{config.id}_{config.name}.log"
 
         try:
-            with open(log_file, "w") as f:
+            with open(log_file, "w", encoding="utf-8") as f:
                 env = os.environ.copy()
                 env["NODE_ID"] = config.id
                 env["NODE_NAME"] = config.name

@@ -382,7 +382,9 @@ def join_tailnet(
         }
     if not grant or not grant.get("auth_key") or not grant.get("control_url"):
         return {"state": "no_grant"}
-    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))  # noqa: S603
+    run = run or (
+        lambda cmd: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    )  # noqa: S603
     exe = which("tailscale")
     # 进网钥匙是秘密:不进任何提示、日志或屏幕输出。自动加入失败时,让人换一个配对码重来,
     # 配对时会签一把新钥匙 —— 而不是把这一把抄给人去手敲。

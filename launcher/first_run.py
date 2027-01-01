@@ -303,7 +303,9 @@ def _find_node() -> None:
         if os.name == "nt":
             (shims / f"{tool}.cmd").write_text(f'@"%~dp0{run}" "%~dp0{script}" %*\n', encoding="utf-8")
         else:
-            (shims / tool).write_text(f'#!/bin/sh\nd="$(dirname "$0")"\nexec "$d/{run}" "$d/{script}" "$@"\n')
+            (shims / tool).write_text(
+                f'#!/bin/sh\nd="$(dirname "$0")"\nexec "$d/{run}" "$d/{script}" "$@"\n', encoding="utf-8"
+            )
             (shims / tool).chmod(0o755)
     os.environ["PATH"] = os.pathsep.join([str(shims), str(node.parent), os.environ.get("PATH", "")])
 

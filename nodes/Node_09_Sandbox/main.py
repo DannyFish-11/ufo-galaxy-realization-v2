@@ -129,7 +129,14 @@ def _prepare_run_command(config, entry_file, tmpdir, args, timeout, env=None, so
             _wf.write(source_content)
         compile_cmd = [tok.format(src=fixed_src, out=out_bin) for tok in config["compile"]]
         comp = subprocess.run(
-            compile_cmd, capture_output=True, text=True, timeout=timeout, cwd=tmpdir, env=env
+            compile_cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            cwd=tmpdir,
+            env=env,
         )
         if comp.returncode != 0:
             return None, {
@@ -145,6 +152,7 @@ def _prepare_run_command(config, entry_file, tmpdir, args, timeout, env=None, so
     if args:
         run_cmd = run_cmd + list(args)
     return run_cmd, None
+
 
 # 危险命令黑名单
 DANGEROUS_PATTERNS = [
@@ -406,13 +414,16 @@ async def execute_files(request: FileExecuteRequest):
         _entry_content = request.files.get(request.entry_point)
         if _entry_content is None:
             _bn = os.path.basename(request.entry_point or "")
-            _entry_content = next(
-                (c for n, c in request.files.items() if os.path.basename(n) == _bn), None
-            )
+            _entry_content = next((c for n, c in request.files.items() if os.path.basename(n) == _bn), None)
 
         try:
             cmd, compile_err = _prepare_run_command(
-                config, entry_file, tmpdir, None, request.timeout, _run_env(),
+                config,
+                entry_file,
+                tmpdir,
+                None,
+                request.timeout,
+                _run_env(),
                 source_content=_entry_content,
             )
             if compile_err is not None:
@@ -421,8 +432,14 @@ async def execute_files(request: FileExecuteRequest):
 
             result = await asyncio.to_thread(
                 subprocess.run,
-                cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=request.timeout,
-                input=request.stdin, cwd=tmpdir, env=_run_env()
+                cmd,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=request.timeout,
+                input=request.stdin,
+                cwd=tmpdir,
+                env=_run_env(),
             )
 
             return {
@@ -501,7 +518,13 @@ async def list_languages():
     for lang, config in LANGUAGE_CONFIG.items():
         try:
             result = await asyncio.to_thread(
-                subprocess.run, config["version_check"], capture_output=True, text=True, timeout=5
+                subprocess.run,
+                config["version_check"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
             )
             version = result.stdout.strip() if result.returncode == 0 else "unknown"
             available = result.returncode == 0

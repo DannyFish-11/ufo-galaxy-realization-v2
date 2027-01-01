@@ -3,6 +3,7 @@ Node 14: FFmpeg - 视频处理节点
 =================================
 提供视频转码、剪辑、合并、截图、格式转换功能
 """
+
 import os
 import json
 import asyncio
@@ -21,7 +22,9 @@ from nodes.common.cors_config import get_cors_origins
 from nodes.common.node_auth import install_node_auth
 
 app = FastAPI(title="Node 14 - FFmpeg", version="2.0.0")
-app.add_middleware(CORSMiddleware, allow_origins=get_cors_origins(), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware, allow_origins=get_cors_origins(), allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
+)
 
 # HTTP 面的身份认证。此前这个节点的 HTTP 面没有任何认证,且绑 0.0.0.0。
 # 实现在 nodes.common.node_auth,判定复用 core.auth(网关与 launcher 早就在用)。
@@ -30,6 +33,7 @@ install_node_auth(app, "Node_14_FFmpeg")
 # 配置
 WORK_DIR = os.getenv("FFMPEG_WORK_DIR", "/tmp/ffmpeg")
 os.makedirs(WORK_DIR, exist_ok=True)
+
 
 class ConvertRequest(BaseModel):
     input_path: str
@@ -40,20 +44,24 @@ class ConvertRequest(BaseModel):
     resolution: Optional[str] = None
     bitrate: Optional[str] = None
 
+
 class ClipRequest(BaseModel):
     input_path: str
     output_path: str
     start_time: str  # HH:MM:SS or seconds
     duration: str
 
+
 class MergeRequest(BaseModel):
     input_paths: List[str]
     output_path: str
+
 
 class ExtractAudioRequest(BaseModel):
     input_path: str
     output_path: str
     audio_format: str = "mp3"
+
 
 class FFmpegManager:
     def __init__(self):
@@ -63,7 +71,9 @@ class FFmpegManager:
     def _check_ffmpeg(self):
         """检查FFmpeg是否可用"""
         try:
-            result = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True)
+            result = subprocess.run(
+                ["ffmpeg", "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace"
+            )
             self.ffmpeg_available = result.returncode == 0
         except FileNotFoundError:
             self.ffmpeg_available = False
@@ -74,7 +84,7 @@ class FFmpegManager:
             raise RuntimeError("FFmpeg not found. Please install FFmpeg.")
 
         cmd = ["ffmpeg", "-y"] + args
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
         if result.returncode != 0:
             raise RuntimeError(f"FFmpeg error: {result.stderr}")
@@ -86,9 +96,8 @@ class FFmpegManager:
         if not self.ffmpeg_available:
             raise RuntimeError("FFmpeg not found")
 
-        cmd = ["ffprobe", "-v", "quiet", "-print_format", "json", 
-               "-show_format", "-show_streams", input_path]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        cmd = ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", input_path]
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
         if result.returncode != 0:
             raise RuntimeError(f"FFprobe error: {result.stderr}")
@@ -113,34 +122,24 @@ class FFmpegManager:
 
     def clip(self, input_path: str, output_path: str, start_time: str, duration: str) -> Dict:
         """剪辑视频"""
-        args = [
-            "-ss", start_time,
-            "-t", duration,
-            "-i", input_path,
-            "-c", "copy",
-            output_path
-        ]
+        args = ["-ss", start_time, "-t", duration, "-i", input_path, "-c", "copy", output_path]
         return self._run_ffmpeg(args)
 
     def extract_audio(self, input_path: str, output_path: str, audio_format: str = "mp3") -> Dict:
         """提取音频"""
         args = [
-            "-i", input_path,
+            "-i",
+            input_path,
             "-vn",  # 无视频
-            "-c:a", "libmp3lame" if audio_format == "mp3" else "copy",
-            output_path
+            "-c:a",
+            "libmp3lame" if audio_format == "mp3" else "copy",
+            output_path,
         ]
         return self._run_ffmpeg(args)
 
     def screenshot(self, input_path: str, output_path: str, timestamp: str = "00:00:01") -> Dict:
         """视频截图"""
-        args = [
-            "-ss", timestamp,
-            "-i", input_path,
-            "-vframes", "1",
-            "-q:v", "2",
-            output_path
-        ]
+        args = ["-ss", timestamp, "-i", input_path, "-vframes", "1", "-q:v", "2", output_path]
         return self._run_ffmpeg(args)
 
     def merge_videos(self, input_paths: List[str], output_path: str) -> Dict:
@@ -150,27 +149,23 @@ class FFmpegManager:
         import uuid
 
         list_file = self.work_dir / f"merge_list_{uuid.uuid4().hex}.txt"
-        with open(list_file, 'w', encoding='utf-8') as f:
+        with open(list_file, "w", encoding="utf-8") as f:
             for path in input_paths:
                 escaped = str(path).replace("'", "'\\''")
                 f.write(f"file '{escaped}'\n")
 
-        args = [
-            "-f", "concat",
-            "-safe", "0",
-            "-i", str(list_file),
-            "-c", "copy",
-            output_path
-        ]
+        args = ["-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", output_path]
         try:
             return self._run_ffmpeg(args)
         finally:
             list_file.unlink(missing_ok=True)
 
+
 # 全局FFmpeg管理器
 ffmpeg_manager = FFmpegManager()
 
 # ============ API 端点 ============
+
 
 @app.get("/health")
 async def health():
@@ -180,8 +175,9 @@ async def health():
         "name": "FFmpeg",
         "ffmpeg_available": ffmpeg_manager.ffmpeg_available,
         "work_dir": str(ffmpeg_manager.work_dir),
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     }
+
 
 @app.get("/status")
 async def node_status():
@@ -191,8 +187,9 @@ async def node_status():
         "name": "FFmpeg",
         "port": 8014,
         "ffmpeg_available": ffmpeg_manager.ffmpeg_available,
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     }
+
 
 @app.post("/convert")
 async def convert_video(request: ConvertRequest):
@@ -214,6 +211,7 @@ async def convert_video(request: ConvertRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/clip")
 async def clip_video(request: ClipRequest):
     """剪辑视频"""
@@ -229,6 +227,7 @@ async def clip_video(request: ClipRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/merge")
 async def merge_videos(request: MergeRequest):
     """按顺序拼接多段视频(流拷贝,不重新编码)"""
@@ -238,6 +237,7 @@ async def merge_videos(request: MergeRequest):
         return await asyncio.to_thread(ffmpeg_manager.merge_videos, request.input_paths, request.output_path)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/extract-audio")
 async def extract_audio(request: ExtractAudioRequest):
@@ -253,16 +253,16 @@ async def extract_audio(request: ExtractAudioRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/screenshot")
 async def screenshot(input_path: str, output_path: str, timestamp: str = "00:00:01"):
     """视频截图"""
     try:
-        result = await asyncio.to_thread(
-            ffmpeg_manager.screenshot, input_path, output_path, timestamp
-        )
+        result = await asyncio.to_thread(ffmpeg_manager.screenshot, input_path, output_path, timestamp)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/info")
 async def get_media_info(input_path: str):
@@ -273,15 +273,18 @@ async def get_media_info(input_path: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/upload")
 async def upload_video(file: UploadFile = File(...)):
     """上传视频"""
     file_path = ffmpeg_manager.work_dir / file.filename
-    with open(file_path, 'wb') as f:
+    with open(file_path, "wb") as f:
         content = await file.read()
         f.write(content)
     return {"path": str(file_path), "filename": file.filename}
 
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8014)

@@ -123,7 +123,7 @@ def _write_entrypoint(host: str, port: int) -> None:
         # 异地优先走 Tailscale(加密 mesh + 对等中继加速)。
         payload["preferred"] = f"http://{ts_ip}:{port}"
     entrypoint_file = runtime_dir / "entrypoint.json"
-    entrypoint_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    entrypoint_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def _detect_lan_ip() -> str:

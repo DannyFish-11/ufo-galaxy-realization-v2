@@ -59,6 +59,11 @@ def desk(tmp_path, monkeypatch):
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
 
+        def update(self, later_s=5.0):
+            """现在这份启动以后才更新的代码。"""
+            when = time.time() + later_s
+            os.utime(self.updated, (when, when))
+
         def start(self, answers=200, cwd=tmp_path, prefix=()):
             proc = subprocess.Popen([*prefix, sys.executable, "main.py", str(self.port), str(answers)], cwd=cwd)
             started.append(proc)
@@ -99,6 +104,13 @@ def test_the_same_version_is_brought_up_instead_of_started_twice(desk):
     assert "已经在跑" in desk.said[0]
 
 
+def test_started_right_after_an_update_is_not_an_old_one(desk):
+    """``git pull`` 完马上启动:系统报的启动时间会早到一秒,看起来像更新之前就在跑。"""
+    first = desk.start()
+    desk.update(later_s=psutil.Process(first.pid).create_time() + 0.9 - time.time())
+    assert desk.again() == EXIT_OK and desk.woken == 1
+
+
 def test_its_window_is_gone_so_a_new_one_is_opened(desk, monkeypatch):
     desk.start()
     monkeypatch.setattr(one_copy, "_wake_the_window", lambda: False)
@@ -109,7 +121,7 @@ def test_its_window_is_gone_so_a_new_one_is_opened(desk, monkeypatch):
 def test_a_stale_one_makes_way(desk, why):
     first = desk.start(answers=200 if why == "old code" else 500)
     if why == "old code":
-        os.utime(desk.updated)
+        desk.update()
     assert desk.again() is None
     first.wait(5)
     assert not port_guard.someone_listens(desk.port), "里面那个也得停,端口才空得出来"
@@ -125,7 +137,7 @@ def test_a_wrapper_around_it_is_not_it(desk, tmp_path):
 
 def test_one_that_cannot_be_stopped_is_said_out_loud(desk, monkeypatch):
     first = desk.start()
-    os.utime(desk.updated)
+    desk.update()
     monkeypatch.setattr(keep_alive, "end", lambda *_, **__: None)  # 管理员身份启动的,停不动
     assert desk.again() == EXIT_PORT_IN_USE
     assert str(first.pid) in desk.said[-1]
@@ -164,7 +176,7 @@ def test_someone_elses_program_is_named_and_left_alone(desk, tmp_path):
     other.mkdir()
     (other / "main.py").write_text(GALAXY, encoding="utf-8")
     theirs = desk.start(cwd=other)
-    os.utime(desk.updated)
+    desk.update()
     assert desk.again() == EXIT_PORT_IN_USE
     assert re.search(r"pid \d+", desk.said[0])
     assert theirs.poll() is None

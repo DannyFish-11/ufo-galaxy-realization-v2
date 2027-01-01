@@ -126,3 +126,9 @@ def test_the_guard_can_see_the_pattern_it_forbids() -> None:
     ).is_file(), "仓库根出现了 galaxy_daemon.py —— 上面那条自证就失去意义了，请改用别的样例"
     ok = _executed_py_refs('# python nonexistent_example.py\nWrite-Host "python other.py"')
     assert not ok, f"注释与回显被误判为结构性引用：{ok}"
+
+
+@pytest.mark.parametrize("name", ["start.bat", "stop.bat"])
+def test_batch_files_are_plain_ascii(name: str) -> None:
+    """批处理按系统代码页读:中文 Windows 上 UTF-8 的注释会把后面的行一起读乱。"""
+    assert (_ROOT / name).read_bytes().isascii()

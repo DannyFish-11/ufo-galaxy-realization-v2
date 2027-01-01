@@ -55,8 +55,7 @@ WORKSPACE_ROOT = os.getenv("WORKSPACE_ROOT") or os.path.expanduser("~")
 MAX_FILE_SIZE = int(os.getenv("MAX_FILE_SIZE", str(100 * 1024 * 1024)))  # 100MB
 
 logging.basicConfig(
-    level=getattr(logging, LOG_LEVEL),
-    format=f"[Node {NODE_ID}] %(asctime)s - %(levelname)s - %(message)s"
+    level=getattr(logging, LOG_LEVEL), format=f"[Node {NODE_ID}] %(asctime)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
 
@@ -64,6 +63,7 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 # Data Models
 # =============================================================================
+
 
 class FileOperation(str, Enum):
     READ = "read"
@@ -172,9 +172,10 @@ class FileInfo:
 # File Operations Service
 # =============================================================================
 
+
 class FileService:
     """Core file operations service."""
-    
+
     def __init__(self, workspace_root: str = WORKSPACE_ROOT):
         self.workspace_root = Path(workspace_root)
         self.workspace_root.mkdir(parents=True, exist_ok=True)
@@ -228,7 +229,7 @@ class FileService:
             raise ValueError(f"Path '{path}' is outside the workspace. Access denied.")
 
         return Path(candidate)
-    
+
     async def read_file(self, request: ReadRequest) -> Dict[str, Any]:
         """Read file content."""
         # path 只用来回给调用方看;真正的读走 guard,校验与打开是同一个描述符。
@@ -242,37 +243,36 @@ class FileService:
         try:
             if request.binary:
                 import base64
+
                 content = self.guard.read_bytes(request.path, follow_final=True)
                 return {
                     "success": True,
                     "path": str(path),
-                    "content": base64.b64encode(content).decode('ascii'),
+                    "content": base64.b64encode(content).decode("ascii"),
                     "encoding": "base64",
-                    "size": len(content)
+                    "size": len(content),
                 }
             else:
-                lines = self.guard.read_text(
-                    request.path, encoding=request.encoding, follow_final=True
-                ).splitlines()
-                
+                lines = self.guard.read_text(request.path, encoding=request.encoding, follow_final=True).splitlines()
+
                 if request.start_line is not None or request.end_line is not None:
                     start = (request.start_line or 1) - 1
                     end = request.end_line or len(lines)
                     lines = lines[start:end]
-                
-                content = '\n'.join(lines)
+
+                content = "\n".join(lines)
                 return {
                     "success": True,
                     "path": str(path),
                     "content": content,
                     "encoding": request.encoding,
                     "lines": len(lines),
-                    "size": len(content)
+                    "size": len(content),
                 }
         except Exception as e:
             logger.error(f"Read error: {e}")
             raise
-    
+
     async def write_file(self, request: WriteRequest) -> Dict[str, Any]:
         """Write content to file."""
         path = self._resolve_path(request.path)
@@ -291,16 +291,11 @@ class FileService:
                 encoding=request.encoding,
                 overwrite=request.overwrite,
             )
-            return {
-                "success": True,
-                "path": str(path),
-                "size": len(request.content),
-                "created": not existed
-            }
+            return {"success": True, "path": str(path), "size": len(request.content), "created": not existed}
         except Exception as e:
             logger.error(f"Write error: {e}")
             raise
-    
+
     async def append_file(self, request: AppendRequest) -> Dict[str, Any]:
         """Append content to file."""
         path = self._resolve_path(request.path)
@@ -324,12 +319,12 @@ class FileService:
                 "success": True,
                 "path": str(path),
                 "appended_size": len(request.content),
-                "total_size": self.guard.stat(request.path).st_size
+                "total_size": self.guard.stat(request.path).st_size,
             }
         except Exception as e:
             logger.error(f"Append error: {e}")
             raise
-    
+
     async def delete(self, request: DeleteRequest) -> Dict[str, Any]:
         """Delete file or directory."""
         path = self._resolve_path(request.path)
@@ -347,15 +342,11 @@ class FileService:
             else:
                 self.guard.unlink(request.path)
 
-            return {
-                "success": True,
-                "path": str(path),
-                "deleted": True
-            }
+            return {"success": True, "path": str(path), "deleted": True}
         except Exception as e:
             logger.error(f"Delete error: {e}")
             raise
-    
+
     def _move_destination(self, source: str, destination: str) -> str:
         """还原 ``shutil.move`` 的一条语义:目标是**已存在的目录**时,移进去而不是覆盖它。
 
@@ -381,9 +372,7 @@ class FileService:
         src_fd = self.guard.open_fd(source, os.O_RDONLY, follow_final=True)
         try:
             info = os.fstat(src_fd)
-            dst_fd = self.guard.open_fd(
-                destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666
-            )
+            dst_fd = self.guard.open_fd(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)
             try:
                 with os.fdopen(os.dup(src_fd), "rb") as reader, os.fdopen(os.dup(dst_fd), "wb") as writer:
                     shutil.copyfileobj(reader, writer)
@@ -432,15 +421,11 @@ class FileService:
             else:
                 self._copy_file(request.source, request.destination)
 
-            return {
-                "success": True,
-                "source": str(src),
-                "destination": str(dst)
-            }
+            return {"success": True, "source": str(src), "destination": str(dst)}
         except Exception as e:
             logger.error(f"Copy error: {e}")
             raise
-    
+
     async def move(self, request: CopyMoveRequest) -> Dict[str, Any]:
         """Move file or directory."""
         src = self._resolve_path(request.source)
@@ -474,15 +459,11 @@ class FileService:
                     self.guard.unlink(request.source)
             dst = self._resolve_path(destination)
 
-            return {
-                "success": True,
-                "source": str(src),
-                "destination": str(dst)
-            }
+            return {"success": True, "source": str(src), "destination": str(dst)}
         except Exception as e:
             logger.error(f"Move error: {e}")
             raise
-    
+
     async def list_directory(self, request: ListRequest) -> Dict[str, Any]:
         """List directory contents."""
         path = self._resolve_path(request.path)
@@ -496,37 +477,32 @@ class FileService:
             items = []
 
             if request.recursive:
-                iterator = path.rglob(request.pattern or '*')
+                iterator = path.rglob(request.pattern or "*")
             else:
-                iterator = path.glob(request.pattern or '*')
+                iterator = path.glob(request.pattern or "*")
 
             for item in iterator:
-                if not request.include_hidden and item.name.startswith('.'):
+                if not request.include_hidden and item.name.startswith("."):
                     continue
-                
+
                 info = await self.get_file_info(str(item))
                 items.append(info)
-            
-            return {
-                "success": True,
-                "path": str(path),
-                "count": len(items),
-                "items": items
-            }
+
+            return {"success": True, "path": str(path), "count": len(items), "items": items}
         except Exception as e:
             logger.error(f"List error: {e}")
             raise
-    
+
     async def search(self, request: SearchRequest) -> Dict[str, Any]:
         """Search for files."""
         root = self._resolve_path(request.root_path)
 
         if not self.guard.exists(request.root_path, follow_final=True):
             raise FileNotFoundError(f"Root path not found: {root}")
-        
+
         try:
             results = []
-            
+
             # 用户那边的目录随时在变。裸 rglob 撞上并发删除会抛 FileNotFoundError,
             # 而上面几行"根路径不存在"抛的是同一个异常类型 —— 用户根本分不清是自己
             # 路径写错了,还是扫到一半撞上了并发改动。这里让扫描活下来。
@@ -535,34 +511,34 @@ class FileService:
             iterator = iter_tree_files(
                 root, request.pattern, recursive=request.recursive, include_dirs=True, skip_hidden=True
             )
-            
+
             for item in iterator:
                 if len(results) >= request.max_results:
                     break
-                
+
                 # Content search if specified
                 if request.content_pattern and item.is_file():
                     try:
-                        content = item.read_text(errors='ignore')
+                        content = item.read_text(encoding="utf-8", errors="ignore")
                         if request.content_pattern not in content:
                             continue
                     except OSError:
                         continue
-                
+
                 info = await self.get_file_info(str(item))
                 results.append(info)
-            
+
             return {
                 "success": True,
                 "root": str(root),
                 "pattern": request.pattern,
                 "count": len(results),
-                "results": results
+                "results": results,
             }
         except Exception as e:
             logger.error(f"Search error: {e}")
             raise
-    
+
     async def get_file_info(self, path: str) -> Dict[str, Any]:
         """Get file information."""
         p = self._resolve_path(path)
@@ -589,61 +565,56 @@ class FileService:
             accessed=datetime.fromtimestamp(info_stat.st_atime).isoformat(),
             permissions=oct(info_stat.st_mode)[-3:],
             mime_type=mimetypes.guess_type(str(p))[0] if is_file else None,
-            extension=p.suffix if is_file else None
+            extension=p.suffix if is_file else None,
         )
 
         return asdict(info)
-    
+
     async def create_archive(self, request: ArchiveRequest) -> Dict[str, Any]:
         """Create archive from files."""
         output = self._resolve_path(request.output_path)
         output.parent.mkdir(parents=True, exist_ok=True)
-        
+
         try:
-            if request.format == 'zip':
-                with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as zf:
+            if request.format == "zip":
+                with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as zf:
                     for src_path in request.source_paths:
                         src = self._resolve_path(src_path)
                         if src.is_file():
                             zf.write(src, src.name)
                         elif src.is_dir():
-                            for item in src.rglob('*'):
+                            for item in src.rglob("*"):
                                 if item.is_file():
                                     zf.write(item, item.relative_to(src.parent))
-            
-            elif request.format in ('tar', 'tar.gz'):
-                mode = 'w:gz' if request.format == 'tar.gz' else 'w'
+
+            elif request.format in ("tar", "tar.gz"):
+                mode = "w:gz" if request.format == "tar.gz" else "w"
                 with tarfile.open(output, mode) as tf:
                     for src_path in request.source_paths:
                         src = self._resolve_path(src_path)
                         tf.add(src, arcname=src.name)
-            
+
             else:
                 raise ValueError(f"Unsupported format: {request.format}")
-            
-            return {
-                "success": True,
-                "output": str(output),
-                "format": request.format,
-                "size": output.stat().st_size
-            }
+
+            return {"success": True, "output": str(output), "format": request.format, "size": output.stat().st_size}
         except Exception as e:
             logger.error(f"Archive error: {e}")
             raise
-    
+
     async def extract_archive(self, request: ExtractRequest) -> Dict[str, Any]:
         """Extract archive."""
         archive = self._resolve_path(request.archive_path)
         output_dir = self._resolve_path(request.output_dir)
-        
+
         if not archive.exists():
             raise FileNotFoundError(f"Archive not found: {archive}")
-        
+
         output_dir.mkdir(parents=True, exist_ok=True)
-        
+
         try:
             extracted = []
-            
+
             # 归档成员必须逐个核验落点,不能直接 extractall。
             # 归档里的成员名完全由归档作者控制,可以是 "../../etc/x" 或绝对路径
             # (Zip Slip / Tar Slip);tarfile 还能带符号链接/硬链接成员,指到
@@ -665,19 +636,17 @@ class FileService:
                 target = os.path.realpath(os.path.join(_root_real, member_name))
                 return target == _root_real or target.startswith(_root_prefix)
 
-            if archive.suffix == '.zip':
-                with zipfile.ZipFile(archive, 'r') as zf:
+            if archive.suffix == ".zip":
+                with zipfile.ZipFile(archive, "r") as zf:
                     names = zf.namelist()
                     bad = [n for n in names if not _is_inside(n)]
                     if bad:
-                        raise ValueError(
-                            f"归档包含越界成员(疑似路径穿越),已拒绝解压: {bad[:5]}"
-                        )
+                        raise ValueError(f"归档包含越界成员(疑似路径穿越),已拒绝解压: {bad[:5]}")
                     zf.extractall(output_dir)
                     extracted = names
 
-            elif archive.suffix in ('.tar', '.gz', '.tgz'):
-                with tarfile.open(archive, 'r:*') as tf:
+            elif archive.suffix in (".tar", ".gz", ".tgz"):
+                with tarfile.open(archive, "r:*") as tf:
                     members = tf.getmembers()
                     bad = []
                     for m in members:
@@ -689,32 +658,30 @@ class FileService:
                             # 链接目标指到沙箱外 → 后续写入会顺着链接逃逸
                             bad.append(f"{m.name} -> {m.linkname}")
                     if bad:
-                        raise ValueError(
-                            f"归档包含越界成员(疑似路径穿越),已拒绝解压: {bad[:5]}"
-                        )
+                        raise ValueError(f"归档包含越界成员(疑似路径穿越),已拒绝解压: {bad[:5]}")
                     # filter='data' 是 Python 官方推荐的安全过滤器(3.12+ 默认,
                     # 3.14 起强制);这里显式传,低版本同样生效,与上面的显式
                     # 核验互为双保险。旧版本不认该参数时退回已核验的 extractall。
                     try:
-                        tf.extractall(output_dir, filter='data')
+                        tf.extractall(output_dir, filter="data")
                     except TypeError:
                         tf.extractall(output_dir)
                     extracted = [m.name for m in members]
-            
+
             else:
                 raise ValueError(f"Unsupported archive format: {archive.suffix}")
-            
+
             return {
                 "success": True,
                 "archive": str(archive),
                 "output_dir": str(output_dir),
                 "extracted_count": len(extracted),
-                "files": extracted[:100]  # Limit output
+                "files": extracted[:100],  # Limit output
             }
         except Exception as e:
             logger.error(f"Extract error: {e}")
             raise
-    
+
     async def calculate_hash(self, request: HashRequest) -> Dict[str, Any]:
         """Calculate file hash."""
         path = self._resolve_path(request.path)
@@ -724,29 +691,19 @@ class FileService:
                 raise FileNotFoundError(f"File not found: {path}")
             raise ValueError(f"Not a file: {path}")
 
-        algorithms = {
-            'md5': hashlib.md5,
-            'sha1': hashlib.sha1,
-            'sha256': hashlib.sha256,
-            'sha512': hashlib.sha512
-        }
-        
+        algorithms = {"md5": hashlib.md5, "sha1": hashlib.sha1, "sha256": hashlib.sha256, "sha512": hashlib.sha512}
+
         if request.algorithm not in algorithms:
             raise ValueError(f"Unsupported algorithm: {request.algorithm}")
-        
+
         try:
             hasher = algorithms[request.algorithm]()
-            
-            with self.guard.open(request.path, 'rb', follow_final=True) as f:
-                for chunk in iter(lambda: f.read(8192), b''):
+
+            with self.guard.open(request.path, "rb", follow_final=True) as f:
+                for chunk in iter(lambda: f.read(8192), b""):
                     hasher.update(chunk)
-            
-            return {
-                "success": True,
-                "path": str(path),
-                "algorithm": request.algorithm,
-                "hash": hasher.hexdigest()
-            }
+
+            return {"success": True, "path": str(path), "algorithm": request.algorithm, "hash": hasher.hexdigest()}
         except Exception as e:
             logger.error(f"Hash error: {e}")
             raise
@@ -758,22 +715,14 @@ class FileService:
 
 from nodes.common.node_auth import install_node_auth
 
-app = FastAPI(
-    title=f"Node {NODE_ID}: {NODE_NAME}",
-    description="File operations service for Galaxy",
-    version="5.0.0"
-)
+app = FastAPI(title=f"Node {NODE_ID}: {NODE_NAME}", description="File operations service for Galaxy", version="5.0.0")
 
 # HTTP 面的身份认证。此前这个节点的 HTTP 面没有任何认证,且绑 0.0.0.0。
 # 实现在 nodes.common.node_auth,判定复用 core.auth(网关与 launcher 早就在用)。
 install_node_auth(app, "Node_120_File")
 
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=get_cors_origins(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    CORSMiddleware, allow_origins=get_cors_origins(), allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
 )
 
 file_service = FileService()
@@ -782,12 +731,7 @@ file_service = FileService()
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    return {
-        "status": "healthy",
-        "node_id": NODE_ID,
-        "node_name": NODE_NAME,
-        "timestamp": datetime.now().isoformat()
-    }
+    return {"status": "healthy", "node_id": NODE_ID, "node_name": NODE_NAME, "timestamp": datetime.now().isoformat()}
 
 
 @app.post("/read")

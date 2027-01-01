@@ -37,7 +37,10 @@ jobs:
       - name: Walk through it (path with a space and Chinese in it)
         if: runner.os == 'Windows'
         shell: cmd
-        run: python source\scripts\check_clone_start.py "%RUNNER_TEMP%\我的 电脑\Galaxy"
+        # 936:中文 Windows 的命令行就是这个代码页
+        run: |
+          chcp 936 >nul
+          python source\scripts\check_clone_start.py "%RUNNER_TEMP%\我的 电脑\Galaxy"
       - name: Walk through it (path with a space and Chinese in it)
         if: runner.os == 'Linux'
         run: xvfb-run -a /usr/bin/python3 source/scripts/check_clone_start.py "$RUNNER_TEMP/我的 电脑/Galaxy"

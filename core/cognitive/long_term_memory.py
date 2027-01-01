@@ -408,7 +408,7 @@ class LongTermMemory:
         try:
             import pathlib
 
-            return json.loads((pathlib.Path(__file__).parents[2] / "config.json").read_text())
+            return json.loads((pathlib.Path(__file__).parents[2] / "config.json").read_text(encoding="utf-8"))
         except Exception:
             return {}
 

@@ -77,7 +77,14 @@ def _docker_ok() -> Tuple[bool, str]:
     if not exe:
         return False, "没装 Docker:代码只在沙箱里跑,没有沙箱就不接 run_code。装好 Docker 后重启载体"
     try:
-        r = subprocess.run([exe, "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(
+            [exe, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"Docker 不通:{exc}"
     if r.returncode != 0:
@@ -211,7 +218,9 @@ class CarrierExecutor(DesktopExecutor):
         ]  # fmt: skip
         try:
             # 沙箱里的 timeout 先到;外面多给一截给拉起容器(第一次可能要拉镜像)
-            r = subprocess.run(docker, capture_output=True, text=True, timeout=timeout + 120)
+            r = subprocess.run(
+                docker, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout + 120
+            )
         except subprocess.TimeoutExpired:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
             return {"success": False, "error": f"沙箱里跑了 {timeout} 秒没结束,已停"}

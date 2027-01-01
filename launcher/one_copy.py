@@ -26,7 +26,8 @@ _ASK_S = (2.0, 4.0, 8.0)
 def _code_changed_at() -> float:
     """代码最后一次更新(拉取、切换版本)的时间;不是 git 仓库就是 0。"""
     try:
-        return (keep_alive.ROOT / ".git" / "logs" / "HEAD").stat().st_mtime
+        # 系统报的进程启动时间最多早一秒:刚更新完马上启动的那份,不留余地会被当成更新之前的,再点一次就白白重启
+        return (keep_alive.ROOT / ".git" / "logs" / "HEAD").stat().st_mtime - 2
     except OSError:
         return 0.0
 
