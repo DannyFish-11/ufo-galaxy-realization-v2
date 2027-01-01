@@ -235,16 +235,12 @@ class GatewayWSManager:
     # Internal: lazy UCM accessor (avoids circular import at module load)
     # ------------------------------------------------------------------
 
-    # L4 fixed: module-level cache for UCM instance (avoids repeated import+setup)
-    _ucm_instance = None
-
     @staticmethod
     def _ucm():
-        if GatewayWSManager._ucm_instance is None:
-            from core.unified.connection_manager import get_unified_connection_manager
+        """进程里唯一的那份连接表。这里不另存一份:它本来就是单例,再存就可能和别处拿到的不是同一份。"""
+        from core.unified.connection_manager import get_unified_connection_manager
 
-            GatewayWSManager._ucm_instance = get_unified_connection_manager()
-        return GatewayWSManager._ucm_instance
+        return get_unified_connection_manager()
 
     async def connect(self, websocket: WebSocket, connection_id: str):
         """接受新连接"""
