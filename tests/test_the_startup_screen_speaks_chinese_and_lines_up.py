@@ -57,7 +57,7 @@ class TestEveryPhaseSaysSomethingAHumanCanRead:
         from launcher import ui
 
         printed = []
-        monkeypatch.setattr(ui, "step", lambda name, status="ok", value="", **kw: printed.append(value))
+        monkeypatch.setattr(ui, "note", lambda name, status="ok", value="", **kw: printed.append(value))
 
         ui.print_preflight_phase(
             StartupPhase.ENV_CHECKS,

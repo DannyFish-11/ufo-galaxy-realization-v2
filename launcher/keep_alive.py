@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import faulthandler
+import logging
 import os
 import re
 import signal
@@ -113,6 +114,21 @@ def is_the_backend() -> bool:
     os.environ["GALAXY_BACKEND_PID"] = parent  # 桌面窗口比网关先起来:看这个号还在,就等着,不自己再拉一套后端
     threading.Thread(target=_leave_with, args=(int(parent),), name="keep-alive-parent", daemon=True).start()
     return True
+
+
+def leave(code: int, wait_s: float = 3.0) -> int:
+    """该收的都收完了,要退了:工作线程里还有下到一半的东西(几百 MB 的模型)也不等它,下次接着下。
+
+    以前停在这里:屏幕上说「已停止」,进程却赖着,直到下载完(或者断)才走。
+    """
+
+    def _anyway() -> None:
+        time.sleep(wait_s)
+        logging.shutdown()
+        os._exit(code)
+
+    threading.Thread(target=_anyway, name="leave-anyway", daemon=True).start()
+    return code
 
 
 def _leave_with(parent: int) -> None:
@@ -308,4 +324,16 @@ def end(proc: Any, wait_s: float = 25.0) -> None:
         pass
 
 
-__all__ = ["crashed", "end", "has_a_keeper", "is_the_backend", "lives_in", "running", "stop", "wait", "watch", "whole"]
+__all__ = [
+    "crashed",
+    "end",
+    "has_a_keeper",
+    "is_the_backend",
+    "leave",
+    "lives_in",
+    "running",
+    "stop",
+    "wait",
+    "watch",
+    "whole",
+]

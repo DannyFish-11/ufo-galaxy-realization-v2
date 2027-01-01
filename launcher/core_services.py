@@ -11,7 +11,7 @@ import logging
 import sys
 from typing import Any, Dict, List, Tuple
 
-from .bootstrap import ServiceType, SystemConfig, print_status
+from .bootstrap import ServiceType, SystemConfig
 from .service_manager import ServiceManager
 
 logger = logging.getLogger("Galaxy")
@@ -94,7 +94,7 @@ class CoreServiceLauncher:
         """
         r = results if isinstance(results, dict) else {}
         items = [
-            ("Device Agent 管理器", r.get("device_agent_manager", "failed")),
+            ("设备管理", r.get("device_agent_manager", "failed")),
             ("桌面自动化", r.get("desktop_automation", "failed")),
         ]
         if "device_status_api" in r:  # 默认不起(launcher/bootstrap.py),没起就不列
@@ -108,15 +108,11 @@ class CoreServiceLauncher:
         up = sum(1 for v in scored if v == "running")
         part = sum(1 for v in scored if v not in ("running", "failed"))
         status = "ok" if up == len(scored) else ("warn" if up or part else "fail")
-        summary = f"{up}/{len(scored)} 就绪" + (f" · {part} 个部分可用" if part else "")
-        return summary, status, [(n, *word.get(v, (f"部分可用({v})", "warn"))) for n, v in items]
-
-    #: 三个核心服务的显示名。名字只此一处,调用方不另抄。
-    SERVICE_LABELS = {
-        "device_agent_manager": "Device Agent 管理器",
-        "device_status_api": "设备状态 API",
-        "desktop_automation": "桌面自动化",
-    }
+        details = [(n, *word.get(v, (f"部分可用({v})", "warn"))) for n, v in items]
+        if status == "ok":
+            return "、".join(n for n, said, _ in details if said == "就绪"), status, details
+        bad = "、".join(f"{n}{said}" for n, said, st in details if st == "warn")
+        return f"{up}/{len(scored)} 就绪 · {bad}", status, details
 
     def _recorded_status(self, key: str, started: bool) -> str:
         """这个服务**实际**是什么状态。
@@ -139,9 +135,7 @@ class CoreServiceLauncher:
         返回 ``{服务名: "running" / "partial" / "failed" / "info"}``。
         ``info`` = 不适用(比如桌面自动化在没有 Windows 桌面的机器上),不算降级。
 
-        此前这里是三行 ``print_status("启动 X...", "step")`` **只报开始、不报结果** ——
-        真跑实测,屏幕上就是三行 `▶ 启动 …` 挂在那儿,成没成一个字都没有。
-        改成直接给结论。
+        屏幕上那一行由 :meth:`banner` 定,这里不打。
 
         为什么改成并发(所有者:"整体的速度和节奏有点奇怪")
         ------------------------------------------------
@@ -173,16 +167,5 @@ class CoreServiceLauncher:
                 results[key] = "failed"
                 continue
             results[key] = self._recorded_status(key, bool(outcome))
-
-        for key, status in results.items():
-            label = self.SERVICE_LABELS.get(key, key)
-            if status == "running":
-                print_status(f"{label} 就绪", "success")
-            elif status == "failed":
-                print_status(f"{label} 未起来", "error")
-            elif status == "info":  # 桌面自动化:这台没有 Windows 桌面 —— 不适用,不是降级
-                print_status(f"{label} 不适用(这台没有 Windows 桌面)", "info")
-            else:
-                print_status(f"{label} 部分可用({status})", "warning")
 
         return results

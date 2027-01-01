@@ -61,6 +61,7 @@ class Status(str, Enum):
     DEGRADED = "degraded"  # 能跑，但打了折
     FAILED = "failed"  # 这一项没成
     SKIPPED = "skipped"  # 按配置/平台跳过，不算问题
+    DOING = "doing"  # 正在后台做，好了会再打一行 ✓
 
 
 #: 确定性退出码。此前只有 0/1 两档，且 ``main.py`` 里 8 处 ``return 1`` 混着
@@ -109,6 +110,9 @@ class StepResult:
     """机器可读的原始事实。排障时真正想立刻看到的东西放这里。"""
 
     elapsed_ms: int = 0
+
+    shown: bool = True
+    """打在屏幕上的。只记不打的(过程、别处已经说过的)是 ``False``,不进总结卡的数。"""
 
     def to_dict(self) -> Dict[str, Any]:
         d = dataclasses.asdict(self)

@@ -50,15 +50,18 @@ def _nats_rows(res: dict, cross_device: bool) -> Tuple[str, str, List[Detail], O
         return url, "ok", [("NATS Bus", url, "ok")], None
     if res.get("disabled") and not cross_device:
         return (
-            "进程内总线(没加入设备网络、也没开任务派发,用不到 NATS)",
+            "进程内(本机自己用,不需要 NATS)",
             "ok",
-            [("NATS Bus", f"未启用:{res.get('reason') or '本地模式'}", "info")],
+            [
+                ("NATS Bus", f"未启用:{res.get('reason') or '本地模式'}", "info"),
+                ("什么时候用得到", "电脑加入设备网络,或者开了任务派发", "info"),
+            ],
             None,
         )
     if res.get("disabled"):
         # 跨设备模式下却被显式关掉 —— 那是一个配置意图,但 NATS 上的那部分确实用不了,如实标注影响。
         return (
-            "进程内总线 · 没起 NATS,NATS worker 派发与多机 mesh 不可用",
+            "进程内 · 没起 NATS,多机派发用不了",
             "warn",
             [
                 ("NATS Bus", f"未启用:{res.get('reason') or '按配置关闭'}", "info"),
@@ -73,7 +76,7 @@ def _nats_rows(res: dict, cross_device: bool) -> Tuple[str, str, List[Detail], O
         "单机使用可设 GALAXY_NATS_ENABLED=false 明确关闭此项"
     )
     return (
-        f"进程内总线 · NATS 未启动:{err[:60]},仅 NATS worker 派发与多机 mesh 不可用",
+        "进程内 · NATS 没起来,多机派发用不了",
         "warn",
         [
             ("NATS Bus", f"未启动:{err}", "warn"),

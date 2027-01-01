@@ -48,6 +48,7 @@ import logging
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -372,17 +373,38 @@ def _make_win32() -> Tuple[Optional[Runner], str]:
     return run, ""
 
 
-def _make_windows_uia() -> Tuple[Optional[Runner], str]:
-    try:
+#: 读控件的那一条线程。COM 对象在哪条线程建的,就只能在哪条线程用、在哪条线程放掉:以前每问一次「能不能用」
+#: 就在当时的工作线程里新建一套,回收时落到别的线程上 —— 没做过 COM 初始化的线程里是报错,做过的会把进程带崩。
+_uia_thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="uia")
+_uia_manager: Any = None
+
+
+def _uia_open() -> Any:
+    """(在那条线程里)建一次,以后一直用它。"""
+    global _uia_manager
+    if _uia_manager is None:
+        import comtypes
+
         from windows_client.autonomy.autonomy_manager import WindowsAutonomyManager
 
-        manager = WindowsAutonomyManager()
+        comtypes.CoInitialize()
+        _uia_manager = WindowsAutonomyManager()
+    return _uia_manager
+
+
+def _make_windows_uia() -> Tuple[Optional[Runner], str]:
+    if sys.platform != "win32":
+        return None, "Windows UIA 只在 Windows 上有"
+    try:
+        manager = _uia_thread.submit(_uia_open).result(timeout=30)
     except Exception as exc:  # noqa: BLE001
         return None, f"Windows UIA(comtypes)用不了: {type(exc).__name__}"
 
     async def run(action: str, params: Dict[str, Any], device_id: str) -> Dict[str, Any]:
         try:
-            result = manager.execute_action({"type": action, "params": params})
+            result = await asyncio.get_running_loop().run_in_executor(
+                _uia_thread, manager.execute_action, {"type": action, "params": params}
+            )
             return result if isinstance(result, dict) else {"success": bool(result)}
         except Exception as exc:  # noqa: BLE001
             return {"success": False, "error": str(exc)}

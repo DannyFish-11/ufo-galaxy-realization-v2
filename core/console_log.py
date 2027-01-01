@@ -25,7 +25,7 @@ import logging.handlers
 import os
 import queue
 import sys
-from typing import List
+from typing import List, Optional
 
 __all__ = ["ConsoleGate", "off_the_loop"]
 
@@ -36,11 +36,35 @@ class ConsoleGate(logging.Filter):
     """挂在控制台 handler 上:``ERROR`` 及以上放行;``WARNING`` 只在 ``-v`` 时放行。
 
     每条记录现读 ``GALAXY_VERBOSE`` —— 日志配置在解析命令行之前就装好了,``-v`` 是之后才知道的。
+
+    启动那段时间先攒着(``hold``):一条 ``ERROR`` 插进去,整列 ✓ 就断开了。列完由总结卡说有几条(``release``);
+    没走到总结卡就退出的,退出时原样补打出来。
     """
+
+    _held: Optional[List[str]] = None
+
+    @classmethod
+    def hold(cls) -> None:
+        if cls._held is None and not os.environ.get("GALAXY_VERBOSE"):
+            cls._held = []
+            atexit.register(cls._left_over)
+
+    @classmethod
+    def release(cls) -> List[str]:
+        held, cls._held = cls._held, None
+        return held or []
+
+    @classmethod
+    def _left_over(cls) -> None:
+        for line in cls.release():
+            print(f"  ✗ {line}", file=sys.stderr)
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003 — logging 的接口名
         if record.levelno >= logging.ERROR:
-            return True
+            if self._held is None:
+                return True
+            self._held.append(record.getMessage())
+            return False
         return bool(os.environ.get("GALAXY_VERBOSE"))
 
 

@@ -327,13 +327,16 @@ class SystemOrchestrator:
         """
         logger.info("[启动·环境检查] Running environment / bootstrap checks …")
         issues: List[str] = []
+        unset: List[str] = []
         has_critical_failure = False
         # 先把本机令牌签好、再做预检：预检看到"本机已有令牌"就不会把鉴权开着的正常状态报成阻断
         auth_said, auth_failed = self._ensure_auth_ready()
         try:
             from core.config_preflight import ConfigPreflightError, run_preflight  # noqa: F401
 
-            report = run_preflight(dry_run=True)  # collect findings without raising
+            # 只收结果,不挡。要紧的才上屏;「没填 OpenAI 密钥」这种只记一句:填了别家的、用本机模型都行
+            report = run_preflight(dry_run=True, verbose=False)
+            unset = [f.check.var for f in report.warnings]
             if not report.ok:
                 issues.append(f"preflight: {len(report.criticals)} CRITICAL finding(s)")
                 if self.strict_preflight:
@@ -372,7 +375,7 @@ class SystemOrchestrator:
             phase=StartupPhase.ENV_CHECKS,
             status=PhaseStatus.OK,
             detail="environment checks passed",
-            said=f"环境判据全部通过 · {auth_said}",
+            said=f"环境判据全部通过 · {auth_said}" + (f" · 没填(不挡启动): {'、'.join(unset)}" if unset else ""),
         )
 
     @staticmethod

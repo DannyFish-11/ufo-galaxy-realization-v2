@@ -305,6 +305,29 @@ class EnvReport:
             add("本地模型", Status.OK, "、".join(self.ollama_models[:3]), None, all_models=list(self.ollama_models))
         return steps
 
+    def to_rows(self) -> List[Tuple[str, Status, str, Optional[str]]]:
+        """启动屏幕上的那几行:一样东西一行 ``(名字, 状态, 一句话, 怎么办)``。
+
+        没有 Node.js / Ollama / 密钥不在这里报警:后台会去装,或者根本用不到 —— 由桌面窗口、AI 大脑那两行说。
+        """
+        rows: List[Tuple[str, Status, str, Optional[str]]] = []
+        if not self.python_ok:
+            need = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
+            rows.append(("Python", Status.FAILED, f"{self.python_version} 太旧", f"装 {need} 以上的"))
+        elif not self.pip_ok:
+            rows.append(("Python", Status.FAILED, "没有 pip", f"{sys.executable} -m ensurepip --upgrade"))
+        else:
+            rows.append(("Python", Status.OK, f"{self.python_version} · pip {self.pip_version}", None))
+        if self.node_installed:
+            npm = f" · npm {self.npm_version}" if self.npm_installed else ""
+            rows.append(("Node.js", Status.OK, f"{self.node_version}{npm}", None))
+        if self.env_exists:
+            short = self.env_missing_count
+            said = f"比模板少 {short} 项,按默认值走" if short else f"{self.env_example_total} 项齐全"
+            # 少的那些都有默认值,不用人管;少了哪些在 logs/startup.txt 里
+            rows.append(("配置 .env", Status.OK, said, None))
+        return rows
+
 
 # ── 逐项探测（每个都是纯函数：只读环境，不打印、不改环境） ─────────────
 

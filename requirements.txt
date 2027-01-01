@@ -11,7 +11,7 @@ uvicorn[standard]>=0.27.0
 pydantic>=2.9.0
 email-validator>=2.0.0    # nodes/Node_16_Email 用 pydantic.EmailStr,它要这个额外包;此前没声明 → 干净环境里 Node_16 永远 import 失败(真跑 python main.py --check-only 实测)
 python-dotenv>=1.0.0
-python-multipart>=0.0.6
+python-multipart>=0.0.13
 
 # ============================================================================
 # Network and Communication

@@ -58,17 +58,19 @@ PIECES = {
     # 读窗口里的控件、截屏、动鼠标
     "desktop": """
         import gc
+        from core import desktop_automation as da
         if sys.platform == "win32":
-            from windows_client.autonomy.ui_automation import UIAutomationWrapper
             for _ in range(8):
-                UIAutomationWrapper().get_desktop_tree(2)
-                UIAutomationWrapper().get_foreground_window_tree(3)
+                run, why = da._make_windows_uia()
+                assert run, why
+                ui = da._uia_manager.uia
+                da._uia_thread.submit(ui.get_desktop_tree, 2).result()
+                da._uia_thread.submit(ui.get_foreground_window_tree, 3).result()
                 gc.collect()
             from PIL import ImageGrab
             for _ in range(5):
                 ImageGrab.grab()
-        from core.desktop_automation import summary_line
-        print(summary_line())
+        print(da.summary_line())
     """,
     # 事件循环
     "loop": """

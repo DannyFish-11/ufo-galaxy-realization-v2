@@ -591,7 +591,7 @@ class TestPhaseZeroDoesNotGoDarkWhileItProbes:
         import main
 
         src = inspect.getsource(main.phase0_env_check)
-        assert src.index('print_item("正在探测外部工具"') < src.index(
+        assert src.index("_ui.transient(") < src.index(
             "check_environment("
         ), "入口在开始探测之前没有说一声 —— 屏幕会先空着"
 

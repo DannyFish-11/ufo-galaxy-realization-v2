@@ -150,6 +150,7 @@ def summary_card(
     title: str,
     state_ok: int,
     state_degraded: int,
+    state_doing: int = 0,
     rows: Sequence[Tuple[str, str]],
     degraded: Optional[Sequence[Tuple[str, Optional[str]]]] = None,
     hints: Optional[Sequence[Tuple[str, str]]] = None,
@@ -157,6 +158,7 @@ def summary_card(
     """结尾总结卡：状态 + 关键值 + 降级项 + 下一步。一屏看完。
 
     rows / hints 均为 (label, value) 列表，按显示宽度对齐。
+    屏幕上每一项只有一句短的；要人处理的那几项在这里说全，一项一行。
     degraded 为 (名称, 专属修复建议) 列表——每一项各自的建议独立展示，而不是
     所有降级项共用一句话（"装后重跑即恢复"只对 Docker 这类场景成立；换成
     "模型没拉好"之类的降级，共用同一句会文不对题、误导用户该怎么修）。
@@ -170,17 +172,20 @@ def summary_card(
     key_w = max([display_width(k) for k, _ in list(rows) + list(hints or [])] + [4])
     print()
     rule()
-    head = f"就绪 · {state_ok} 正常"
+    head = f"就绪 · {state_ok} 项正常"
+    if state_doing:
+        head += f" · {state_doing} 项在后台准备"
     if state_degraded:
-        head += f" · {state_degraded} 降级"
-    print(f"{head_indent}{_c('✓', Colors.GREEN)} {_c(head, Colors.BOLD + Colors.GREEN)}   {_c(title, Colors.DIM)}")
+        head += f" · {state_degraded} 项要你处理"
+    mark, color = ("warn", Colors.YELLOW) if state_degraded else ("ok", Colors.GREEN)
+    print(f"{head_indent}{pad_display(glyph(mark), ICON_COL)}{_c(head, Colors.BOLD + color)}   {_c(title, Colors.DIM)}")
     print()
     for k, v in rows:
         print(f"{body_indent}{_c(pad_display(k, key_w), Colors.CYAN)}   {v}")
     if degraded:
-        parts = [f"{name} → {hint}" if hint else name for name, hint in degraded]
-        joined = "  ·  ".join(parts)
-        print(f"{body_indent}{_c(pad_display('降级', key_w), Colors.YELLOW)}   {_c(joined, Colors.DIM)}")
+        print()
+        for name, hint in degraded:
+            print(f"{body_indent}{_c(name, Colors.YELLOW)}" + (f" → {hint}" if hint else ""))
     if hints:
         print()
         for k, v in hints:

@@ -71,6 +71,18 @@ def _get_ascii_safe_cache_dir() -> str:
     return r"C:\galaxy_comtypes_cache"
 
 
+def _look_in(cache_dir: str) -> None:
+    """让 ``import comtypes.gen.XXX`` 也找 ``cache_dir``。
+
+    整个换掉而不是 ``insert``:``comtypes/gen`` 里没有 ``__init__.py`` 的机器上(以前的清理把它一起删了),
+    它是命名空间包,``__path__`` 没有 ``insert`` —— 真机上就停在这里,控件级一直用不了。
+    """
+    import comtypes.gen
+
+    if cache_dir and cache_dir not in comtypes.gen.__path__:
+        comtypes.gen.__path__ = [cache_dir, *comtypes.gen.__path__]
+
+
 def setup_comtypes_gen_dir() -> str:
     """将 comtypes.client.gen_dir 重定向到 ASCII 安全目录。
 
@@ -99,9 +111,7 @@ def setup_comtypes_gen_dir() -> str:
         old = getattr(comtypes.client, "gen_dir", None)
         comtypes.client.gen_dir = cache_dir
 
-        # 同步更新 comtypes.gen.__path__，使 import comtypes.gen.XXX 能找到新目录
-        if cache_dir not in comtypes.gen.__path__:
-            comtypes.gen.__path__.insert(0, cache_dir)
+        _look_in(cache_dir)
 
         if old != cache_dir:
             logger.info("comtypes gen_dir 已重定向: %r -> %r", old, cache_dir)
@@ -116,7 +126,7 @@ def setup_comtypes_gen_dir() -> str:
 # ---------------------------------------------------------------------------
 
 def _clear_cache_dir(cache_dir: str) -> bool:
-    """安全地清理 comtypes 缓存目录中的所有文件和子目录。
+    """安全地清理 comtypes 缓存目录中的所有文件和子目录(包自己的 ``__init__.py`` 留着)。
 
     无权限访问的条目会被静默跳过。
 
@@ -134,6 +144,8 @@ def _clear_cache_dir(cache_dir: str) -> bool:
     deleted = skipped = 0
     try:
         for entry in os.scandir(cache_dir):
+            if entry.name == "__init__.py":
+                continue  # 包本身,不是生成出来的
             try:
                 if entry.is_file(follow_symlinks=False):
                     os.remove(entry.path)
@@ -203,7 +215,7 @@ def _regenerate_uia_module() -> bool:
         logger.info("UIAutomationClient 模块重新生成成功")
         return True
     except Exception as exc:
-        logger.error("重新生成 UIAutomationClient 失败: %s", exc)
+        logger.warning("重新生成 UIAutomationClient 失败: %s", exc)
         return False
 
 
@@ -214,8 +226,7 @@ def ensure_uia_client() -> bool:
 
     1. 将 gen_dir 重定向到 ASCII 安全路径（策略 2）。
     2. 尝试直接导入 UIAutomationClient。
-    3. 若失败，清理所有旧缓存，然后重新生成（策略 1）。
-    4. 再次导入验证。
+    3. 没有就生成（第一次用都是这样）；生成了还不行才清掉所有旧缓存再生成（策略 1）。
 
     在非 Windows 系统上为空操作，返回 False。
 
@@ -238,30 +249,28 @@ def ensure_uia_client() -> bool:
             "UIAutomationClient 不可用: %s，尝试自动修复...", exc
         )
 
-    # 步骤 3：清理所有旧缓存
+    # 步骤 3：生成；不行就清掉旧缓存再来一次
+    if _generate_and_import(cache_dir):
+        return True
     for stale_dir in _collect_stale_cache_dirs(cache_dir):
         logger.info("清理旧 comtypes 缓存: %s", stale_dir)
         _clear_cache_dir(stale_dir)
+    return _generate_and_import(cache_dir)
 
-    # 步骤 4：重新生成
+
+def _generate_and_import(cache_dir: str) -> bool:
     if not _regenerate_uia_module():
         return False
-
-    # 步骤 5：验证
     try:
         import importlib
+
         importlib.invalidate_caches()
-
-        # 确保新 gen_dir 在 comtypes.gen.__path__ 中
-        import comtypes.gen
-        if cache_dir and cache_dir not in comtypes.gen.__path__:
-            comtypes.gen.__path__.insert(0, cache_dir)
-
+        _look_in(cache_dir)
         import comtypes.gen.UIAutomationClient  # noqa: F401
-        logger.info("UIAutomationClient 自动修复成功")
+
         return True
     except Exception as exc:
-        logger.error("UIAutomationClient 修复后仍不可用: %s", exc)
+        logger.warning("UIAutomationClient 生成后仍不可用: %s", exc)
         return False
 
 

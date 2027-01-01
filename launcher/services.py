@@ -54,6 +54,9 @@ from core.proc_text import run_text
 #: 子进程 cwd 会指错、``.env`` 会找不到，而且**全都不报错**。
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+#: 启动时为语音等多久;还没好就往下走,好了再补一行
+_VOICE_WAIT_S = 4.0
+
 #: 这里原本还有一段模块级的
 #: ``try: from nodes.common.cors_config import get_cors_origins / except ImportError:``
 #: 内联兜底函数（随 ``unified_launcher.py`` 一起搬来的）。搬迁时逐行核过：
@@ -452,6 +455,8 @@ async def _recheck_ai_brain_phase(brain, phases_state: list, ai_brain_phase_idx:
         avail2 = list(getattr(brain, "available_models", []) or [])
         st2, model_installed2, label2 = ai_brain_readiness(bm2, avail2, healthy2)
         name0, status0, _hint0 = phases_state[ai_brain_phase_idx]
+        if status0 == "doing" and st2 != "ok":
+            return  # 还在下
         if status0 != "ok" and st2 != status0:
             phases_state[ai_brain_phase_idx] = (name0, st2, (None if model_installed2 else label2))
     except Exception as exc:  # noqa: BLE001
@@ -1511,6 +1516,10 @@ class GalaxyUnified:
             self._electron_no_sandbox = False
         while True:
             await asyncio.sleep(5)
+            serving = getattr(self.web_ui, "_serve_task", None)
+            if serving is not None and serving.done():
+                # 接口没了,剩下的空转着:窗口、手机全都连不上,看着就是「卡死」。退出去,外面那个会重新拉起
+                raise RuntimeError("接口服务自己停了") from (None if serving.cancelled() else serving.exception())
             proc = getattr(self, "electron_proc", None)
             if not proc or proc.poll() is None or gave_up:
                 continue  # 未启动 / 仍在运行 / 已放弃
@@ -1795,6 +1804,21 @@ class GalaxyUnified:
                 logger.warning("语音交互未启动(运行时错误，GALAXY_VOICE=0 可关闭): %s", exc)
             return False
 
+    def _voice_line(self, done: "asyncio.Task[bool]") -> Tuple[str, str, None, Optional[str]]:
+        """语音那一行:(一句话, 状态, 明细, 怎么办)。"""
+        from launcher import later
+
+        reason = repr(done.exception()) if done.exception() else getattr(self, "_voice_input_disabled_reason", None)
+        if not done.exception() and done.result():
+            return "开着,直接对它说话就行", "ok", None, None
+        if later.installing():
+            return "在后台装,装好自动接上", "doing", None, None
+        if getattr(self, "_voice_retry_task", None) is not None:
+            return "听写模型没下下来,隔几分钟自动再试", "doing", None, None
+        if os.environ.get("GALAXY_VOICE", "1").strip().lower() in ("0", "false", "no", "off"):
+            return "关着(GALAXY_VOICE=0)", "info", None, None
+        return "没开起来", "warn", None, reason
+
     def _retry_voice_later(self, every_s: float = 180.0, tries: int = 10) -> None:
         """识别模型没下下来时,后台隔几分钟再试,下好就把语音交互开起来 —— 不用重启。
 
@@ -1815,7 +1839,9 @@ class GalaxyUnified:
                 if not await _aio.to_thread(pick_endpoint, force=True):
                     continue
                 if await start_again():
-                    logger.info("语音交互已开启(识别模型下好了,直接对它说话即可)")
+                    from launcher.ui import step
+
+                    step("语音", "ok", "开着,直接对它说话就行")
                     return
             logger.warning("语音交互:识别模型 %d 次都没下下来,这次运行不再自动重试", tries)
 
@@ -1941,6 +1967,13 @@ class GalaxyUnified:
 
         # ── 启动阶段渲染（clig.dev：默认每阶段折叠一行，-v 展开逐项明细）──
         from core import cli_render as r
+        from core.console_log import ConsoleGate
+        from launcher import ui as _ui
+
+        # 环境那一段里要人处理的,最后一起说
+        before = [(s.name, s.hint or s.value) for s in _ui.current().degraded + _ui.current().failed if s.shown]
+        before_ok = sum(1 for s in _ui.current().steps if s.shown and s.status.value == "ok")
+        ConsoleGate.hold()  # 这段时间的错误不插进列表中间,最后给个数
 
         verbose = bool(getattr(self, "_verbose", False))
         port = self.config.web_ui_port
@@ -1970,15 +2003,14 @@ class GalaxyUnified:
                 _phase_mark(name)
             except Exception:  # noqa: BLE001
                 pass
+            more = "\n".join(f"{label}: {val}" for label, val, _ in details or [])
+            # 用不到的、按配置跳过的不上屏,说明在 logs/startup.txt 里
+            quiet = verbose or status == "info"
+            (_ui.note if quiet else _ui.step)(name, status, value, hint=hint, more=more)
             if verbose:
                 r.section(name)
                 for label, val, st in details or [(name, value, status)]:
                     r.detail(label, val, st)
-            else:
-                r.phase(name, value, status)
-
-        if not verbose:
-            print()  # banner 与折叠阶段行之间留一行呼吸
 
         # 立启动计时基准:此后每个 _emit(阶段收尾)的 mark 就能量出该阶段耗时。
         try:
@@ -2078,9 +2110,9 @@ class GalaxyUnified:
             )
             hp = getattr(brain, "_hardware_profile", None)
             if hp and getattr(hp, "has_gpu", False):
-                hw = f"GPU {getattr(hp, 'gpu_name', '?') or '?'} | 显存 {getattr(hp, 'vram_mb', 0)} MB"
+                hw = f"{getattr(hp, 'gpu_name', '') or '显卡'} {getattr(hp, 'vram_mb', 0) / 1024:.0f} GB"
             else:
-                hw = "CPU 模式（无独显，软件推理）"
+                hw = "用 CPU 跑"
 
             # 关键修复:_healthy 只代表"Ollama 服务本身可达",不代表"选中的这个模型
             # 真的装好了"——真机复现过:服务健康但 gemma4:e2b 从未拉取成功,这里却照样
@@ -2088,18 +2120,36 @@ class GalaxyUnified:
             # 404)。ai_brain_readiness() 额外核实选中模型是否真的在已安装列表里。
             st, model_installed, model_status_label = ai_brain_readiness(bm, avail, healthy)
             ai_brain_phase_idx = len(phases_state)
+            from core.model_selection import pulling
+
+            said = f"{bm} · {hw}"
+            if not model_installed and pulling():
+                st, model_status_label = "doing", "在后台下载,下好自动能用"
+                said = f"在后台下载 {bm}"
+            elif not model_installed:
+                from launcher.env_check import ollama_install_hint
+
+                said = f"用云端模型;本地的 {bm} 没装" if st == "warn" else "还没有能用的模型"
+                if not healthy:
+                    model_status_label = (
+                        f"在面板「模型」里填一个 API Key,或者装 Ollama 用本地的: {ollama_install_hint()}"
+                    )
             _emit(
                 "AI 大脑",
-                f"{bm}  ·  {hw}" + ("" if model_installed else "  ⚠ 模型未就绪"),
+                said,
                 st,
-                hint=(None if model_installed else model_status_label),
+                hint=(None if model_installed or st == "doing" else model_status_label),
                 details=[
                     (
                         "Ollama 推理服务",
                         "就绪" if healthy else "未就绪（检查 ollama 是否运行）",
                         "ok" if healthy else "fail",
                     ),
-                    ("AI 模型", f"{bm} — {model_status_label}", "ok" if model_installed else "warn"),
+                    (
+                        "AI 模型",
+                        f"{bm} — {'装好了' if model_installed else '没装'}",
+                        "ok" if model_installed else "warn",
+                    ),
                     ("已安装模型", shown, "ok" if avail else "warn"),
                     ("硬件", hw, "ok"),
                 ],
@@ -2138,17 +2188,14 @@ class GalaxyUnified:
                     )
                 _first = _catches[0]
                 _emit(
-                    "启动自检 · URL哨兵",
-                    f"⚠ 抓到 {len(_catches)} 条缺协议头请求 · 首条 "
-                    f"url={_first.get('url', '')!r} ← {_short_culprit(_first.get('culprit', ''))}",
+                    "地址写错了",
+                    f"{len(_catches)} 个请求的地址缺 http://",
                     "warn",
                     details=_audit_details,
-                    hint="把「启动自检 · URL哨兵」这行(含 url 与 file:line)复制/截图发回即可精确定位",
+                    hint=f"{_first.get('url', '')!r} ← {_short_culprit(_first.get('culprit', ''))}",
                 )
             else:
-                _emit(
-                    "启动自检 · URL哨兵", f"零告警 · 代码版本 {_ver} · Ollama {_resolved}", "ok", details=_audit_details
-                )
+                _emit("代码版本", _ver, "ok" if _ver != "unknown" else "info", details=_audit_details)
         except Exception as exc:
             logger.debug("URL 哨兵自检展示失败(非致命): %s", exc)
 
@@ -2166,7 +2213,7 @@ class GalaxyUnified:
             # 没就绪的全是「进程活着、只是慢」(后台在等,起来自动登记):那不是降级,只说一句(所有者真机日志 0/13)。
             slow_n = sum(1 for n in (result or {}) if nl._node_failure_reasons.get(n) == "slow_start")
             if slow_n and ready + slow_n == total:
-                st = "info"
+                st = "doing"
             details = (
                 [(n, "就绪" if v else "未就绪", "ok" if v else "warn") for n, v in result.items()]
                 if isinstance(result, dict) and result
@@ -2177,7 +2224,7 @@ class GalaxyUnified:
                 (
                     f"{waiting} 个可用 · 用到哪个起哪个"
                     if waiting
-                    else f"{ready}/{total} 就绪" + (f" · {slow_n} 个还在起来(起来后自动接上)" if st == "info" else "")
+                    else f"{ready}/{total} 就绪" + (f" · {slow_n} 个还在起来" if st == "doing" else "")
                 ),
                 st,
                 details=details,
@@ -2199,8 +2246,8 @@ class GalaxyUnified:
         shell_name = "Tauri（系统 WebView，轻量）" if shell == "tauri" else "Electron"
         if electron_ok:
             _emit(
-                "桌面前端 · 三态覆盖层",
-                f"已启动（紫调边缘氛围光） · {shell_name}",
+                "桌面窗口",
+                "已打开",
                 "ok",
                 details=[
                     ("壳层", shell_name, "ok"),
@@ -2211,11 +2258,16 @@ class GalaxyUnified:
                 ],
             )
         elif window is not None:
-            _emit("桌面前端 · 三态覆盖层", "第一次要下载,在后台下;下好自己打开", "info")
+            _emit("桌面窗口", "在后台下载,下好自己打开", "doing")
         elif getattr(self, "_desktop_shell_skipped", False):
-            _emit("桌面前端 · 三态覆盖层", "按 --backend 跳过(只起后端与 API)", "info")
+            _emit("桌面窗口", "按 --backend 跳过(只起后端与 API)", "info")
         else:
-            _emit("桌面前端 · 三态覆盖层", "未启动 — 后端/API 仍完全可用", "warn")
+            _emit(
+                "桌面窗口",
+                "没开起来,手机和接口照常能用",
+                "warn",
+                hint="看 logs/electron.log;再起一次会重试",
+            )
             logger.warning(
                 "Electron 三态覆盖层未启动（缺 Node.js 或 electron 依赖安装失败）。"
                 "后端与 API 已就绪 http://localhost:%d ；"
@@ -2229,8 +2281,11 @@ class GalaxyUnified:
         # 解耦 —— 后端在，托盘就在。
         if os.name == "nt":
             tray_ok = await self.start_system_tray()
-            said = "右下角常驻" if tray_ok else (self._tray_unavailable_reason or "不可用")
-            _emit("系统托盘", said, "ok" if tray_ok else "warn")
+            said = None if tray_ok else (self._tray_unavailable_reason or "不可用")
+            if not tray_ok and later.installing():
+                _emit("系统托盘", "在后台装,装好自动接上", "doing")
+            else:
+                _emit("系统托盘", "在右下角" if tray_ok else "没起来", "ok" if tray_ok else "warn", hint=said)
         else:  # Linux 各家桌面收不收说不准,收不了也不报错
             _emit("系统托盘", "只有 Windows 有", "info")
 
@@ -2260,17 +2315,21 @@ class GalaxyUnified:
 
         # ── 语音交互闭环：听 → 识别 → 主回路(驱动三态 + 回复) → 朗读 ──
         # 这是"对它说话它会回应、三态随对话变化"的关键(此前 VoiceLoop 从未启动)。
-        voice_ok = await self.start_voice_interaction()
-        _voice_reason = getattr(self, "_voice_input_disabled_reason", None)
-        _emit(
-            "语音交互",
-            (
-                "已开启 · 直接对它说话即可（三态随对话变化）"
-                if voice_ok
-                else "在后台装,装好自动接上" if later.installing() else f"未启用：{_voice_reason or '详见上方日志'}"
-            ),
-            "ok" if voice_ok else "info" if later.installing() else "warn",
-        )
+        # 第一次要下两百多兆的听写模型:不等它,好了再补一行。
+        voice = asyncio.create_task(self.start_voice_interaction())
+        await asyncio.wait([voice], timeout=_VOICE_WAIT_S)
+        if voice.done():
+            _emit("语音", *self._voice_line(voice))
+        else:
+            _emit("语音", "听写模型在后台准备,好了自动开", "doing")
+
+            def _voice_ready(done: "asyncio.Task[bool]") -> None:
+                if not done.cancelled():
+                    said, status, _, todo = self._voice_line(done)
+                    _ui.step("语音", status, said, hint=todo)
+                    _ui.render_explained()
+
+            voice.add_done_callback(_voice_ready)
 
         # ── AI 大脑状态复核（总结卡打印前）──
         # 真机复现过:"AI 大脑"这一行的状态是在 select_and_start_brain() 刚返回
@@ -2286,35 +2345,32 @@ class GalaxyUnified:
         await _recheck_ai_brain_phase(getattr(self, "_brain", None), phases_state, ai_brain_phase_idx)
 
         # ── 总结卡：状态 + 关键入口 + 降级项 + 下一步 ──
-        ok_n = sum(1 for _, s, _h in phases_state if s == "ok")
-        # 每个降级项各带自己的专属修复建议，而不是所有项共用一句"装后重跑即恢复"——
-        # 那句话只对 Docker 这类"装个东西重跑就好"的场景成立;AI 大脑之类的降级
-        # (模型没拉好/没配 Key)配的建议完全不同，共用会文不对题、误导用户。
-        degraded_items = [(n, h) for n, s, h in phases_state if s in ("warn", "fail")]
+        ok_n = before_ok + sum(1 for _, s, _h in phases_state if s == "ok")
+        doing_n = sum(1 for _, s, _h in phases_state if s == "doing")
+        # 每一项各带自己的修复建议:「装后重跑即恢复」只对容器成立,模型没拉好要说的是另一回事
+        todo = before + [(n, h) for n, s, h in phases_state if s in ("warn", "fail")]
+        errors = ConsoleGate.release()
+        if errors:
+            todo.append((f"日志里有 {len(errors)} 条错误", f"{_ui.fits(errors[0], 60)}  全的在 logs/lumiv.log"))
         later.release_the_screen()
         r.summary_card(
             title=f"Galaxy L4 · {_version.GALAXY_VERSION}",
             state_ok=ok_n,
-            state_degraded=len(degraded_items),
+            state_degraded=len(todo),
+            state_doing=doing_n,
             rows=[
-                # 这个地址上**没有网页面板**(GET / 是 404):面板只在桌面窗口里,
-                # 网页表层早已删除(见上文步骤 5)。以前写"面板 http://localhost:9000",
-                # 照着在浏览器里打开的人只会看到 {"detail":"Not Found"}。
-                ("接口", f"http://localhost:{port}(只有 API;面板在桌面窗口里)"),
-                ("文档", f"http://localhost:{port}/docs"),
+                # 这个地址上**没有网页面板**(GET / 是 404):面板只在桌面窗口里。
+                ("接口", f"http://localhost:{port}(面板在桌面窗口里)"),
                 ("唤醒", "Ctrl+Alt+Space    隐藏 Ctrl+Alt+H"),
-                # 指路必须指向**真实存在的东西**。
-                #
-                # 这两行原先写的是「托盘 →「💥 崩溃日志」」和「托盘 →「View Logs」」。
-                # 托盘菜单按所有者要求清空之后,那两个入口不存在了 —— 横幅还照旧指过去,
-                # 用户就会去点一个没有的东西。改成直接给路径:路径来自
-                # core.log_paths(唯一事实来源),不在这里另拼一份。
-                ("崩溃", f"{_crash_hint()}(全仓崩溃已合并去重)"),
-                ("日志", str(_log_root_hint())),
+                ("说明", f"{_ui.EXPLAINED_RELPATH}(上面每一项的完整说明)"),
+                ("日志", f"{_log_root_hint().name}{os.sep}"),
+                ("崩溃", f"{_log_root_hint().name}{os.sep}crashes{os.sep}"),
             ],
-            degraded=degraded_items or None,
-            hints=[("停止", "Ctrl+C"), ("详细", "python main.py -v")],
+            degraded=todo or None,
+            hints=[("停止", "Ctrl+C")],
         )
+        _ui.render_json()
+        _ui.render_explained()
 
         # Write entrypoint.json(线程里写:见上面绑定成功那一次的说明)
         await asyncio.to_thread(self._write_entrypoint_json)

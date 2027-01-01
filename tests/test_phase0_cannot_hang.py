@@ -21,12 +21,14 @@
 
 from __future__ import annotations
 
+import io
 import time
 from unittest.mock import patch
 
 import pytest
 
 import launcher.env_check as ec
+from launcher import ui
 
 
 def _events():
@@ -160,86 +162,38 @@ class TestItSaysWhichOneIsStuck:
         assert report.python_ok is True
 
 
-class TestTheLiveListItself:
-    def test_a_pipe_gets_no_cursor_control(self):
-        """输出被重定向时,光标控制符会变成一堆垃圾。"""
-        import io
+class _Tty(io.StringIO):
+    def isatty(self):
+        return True
 
-        from launcher.live_list import STATE_OK, LiveList
 
-        buf = io.StringIO()
-        lst = LiveList([("a", "甲"), ("b", "乙")], stream=buf)
-        lst.start()
-        lst.update("a", STATE_OK, "好了")
-        lst.finish()
-        assert "\x1b" not in buf.getvalue()
+class TestTheWaitingLine:
+    def test_a_pipe_gets_nothing(self, monkeypatch):
+        """重定向进文件时只留结果,不留进行时。"""
+        out = io.StringIO()
+        monkeypatch.setattr("sys.stdout", out)
+        with ui.transient("正在查") as doing:
+            doing.say("还在查 npm")
+        assert out.getvalue() == ""
 
-    def test_a_pipe_still_shows_what_finished(self):
-        """非 TTY 不是"没有进度",是换一种形态 —— 日志里照样看得出走到哪了。"""
-        import io
+    def test_it_is_gone_once_done(self, monkeypatch):
+        out = _Tty()
+        monkeypatch.setattr("sys.stdout", out)
+        with ui.transient("正在查") as doing:
+            doing.say("还在查 npm、Ollama")
+            doing.say("还在查 npm")
+        last = out.getvalue().split("\r")
+        assert "还在查 npm" in out.getvalue()
+        assert last[-1] == "" and last[-2].strip() == "", "做完那一行要擦掉"
 
-        from launcher.live_list import STATE_OK, LiveList
-
-        buf = io.StringIO()
-        lst = LiveList([("a", "甲")], stream=buf)
-        lst.start()
-        lst.update("a", STATE_OK, "24.0")
-        lst.finish()
-        assert "甲" in buf.getvalue()
-        assert "24.0" in buf.getvalue()
-
-    def test_spinner_frames_are_ascii(self):
-        """盲文点阵那类字符在 Windows 的 cp936 / cp1252 控制台上会直接
-        UnicodeEncodeError,把启动打断。"""
-        from launcher.live_list import SPINNER_FRAMES
-
-        for frame in SPINNER_FRAMES:
-            frame.encode("ascii")  # 编不了就是这条红
-
-    def test_cjk_labels_line_up(self):
-        """中文占两列。不算进去的话标签列会参差不齐。"""
-        from launcher.live_list import _display_width
-
-        assert _display_width("Electron 依赖") == _display_width("Electron ") + 4
-
-    def test_an_unknown_item_is_ignored_not_crashed(self):
-        import io
-
-        from launcher.live_list import STATE_OK, LiveList
-
-        buf = io.StringIO()
-        lst = LiveList([("a", "甲")], stream=buf)
-        lst.update("不存在的", STATE_OK, "x")  # 不许抛
-
-    def test_finish_is_idempotent(self):
-        import io
-
-        from launcher.live_list import LiveList
-
-        lst = LiveList([("a", "甲")], stream=io.StringIO())
-        lst.start()
-        lst.finish()
-        lst.finish()  # 再调一次不许抛
-
-    def test_a_broken_stream_does_not_stop_startup(self):
-        """画不出来不是启动失败。"""
-
-        class Exploding:
-            def isatty(self):
-                return False
-
+    def test_a_broken_stream_does_not_stop_startup(self, monkeypatch):
+        class Exploding(_Tty):
             def write(self, _text):
-                raise OSError("管道断了")
+                raise OSError("控制台没了")
 
-            def flush(self):
-                pass
-
-        from launcher.live_list import STATE_OK, LiveList
-
-        lst = LiveList([("a", "甲")], stream=Exploding())
-        lst.start()
-        lst.update("a", STATE_OK, "x")
-        lst.finish()
+        monkeypatch.setattr("sys.stdout", Exploding())
+        with ui.transient("正在查") as doing:
+            doing.say("还在查 npm")
 
 
 class TestNotProbedIsNotNotInstalled:
@@ -314,216 +268,13 @@ class TestNotProbedIsNotNotInstalled:
         assert ec.OLLAMA_DEFAULT_HOST in ec._ollama_api_base()
 
 
-class TestOneColumnOneColour:
-    """实时列表和正式行必须是**同一套**图标、同一条列、同一种颜色。
-
-    所有者真机反馈:"对勾颜色不统一、行列不统一"。量出来的事实是 ——
-    正式行(cli_render.phase)图标在第 2 列、有色;实时列表在第 4 列、无色。
-    同一屏两条对勾列、两种对勾。
-
-    这一组判据比对的是**画出来的字符串**,不是"两边都 import 了同一个常量"
-    —— 后者能过而屏幕照样错位(比如自己又加了缩进)。
-    """
-
-    _ICONS = "✓⚠✗·◐|/-\\⏱"
-
-    def _rendered(self, colour: bool):
-        """(实时列表的两行, 正式行的两行) —— 都在同一个着色前提下画。"""
-        import contextlib
-        import io as _io
-
-        import core.ascii_art as aa
-        import core.cli_render as cr
-        from launcher.live_list import STATE_OK, STATE_TIMEOUT, LiveList
-
-        old_aa, old_cr = aa.ansi_supported, cr.ansi_supported
-        aa.ansi_supported = lambda: colour
-        cr.ansi_supported = lambda: colour
-        try:
-
-            class _Tty(_io.StringIO):
-                def isatty(self):
-                    return True
-
-            lst = LiveList([("a", "pip"), ("b", "Electron 依赖")], stream=_Tty())
-            lst.update("a", STATE_OK, "24.0")
-            lst.update("b", STATE_TIMEOUT, "10s 没有回应")
-            live = [lst._line("a"), lst._line("b")]
-
-            formal = []
-            for name, value, status in (("Python", "3.11.15", "ok"), (".env 覆盖度", "45/193 项", "warn")):
-                cap = _io.StringIO()
-                with contextlib.redirect_stdout(cap):
-                    cr.phase(name, value, status)
-                formal.append(cap.getvalue().rstrip("\n"))
-            return live, formal
-        finally:
-            aa.ansi_supported, cr.ansi_supported = old_aa, old_cr
-
-    def _icon_column(self, line: str) -> int:
-        import re as _re
-
-        from core.ascii_art import display_width
-
-        plain = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line)
-        idx = next(i for i, ch in enumerate(plain) if ch in self._ICONS)
-        return display_width(plain[:idx])
-
-    def _value_column(self, line: str):
-        import re as _re
-
-        from core.ascii_art import display_width
-
-        plain = _re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", line).rstrip()
-        m = _re.search(r"\S.*?\s{2,}(\S)", plain)
-        return display_width(plain[: m.start(1)]) if m else None
-
-    def test_the_icon_sits_in_the_same_column(self):
-        live, formal = self._rendered(colour=False)
-        cols = {self._icon_column(x) for x in live + formal}
-        assert len(cols) == 1, f"同一屏出现了多条对勾列:{sorted(cols)}"
-
-    def test_the_icon_column_is_the_repo_wide_one(self):
-        """不是"两边碰巧一样",而是**都等于全仓那一份几何**。"""
-        from core.ascii_art import CONTENT_INDENT
-
-        live, formal = self._rendered(colour=False)
-        for line in live + formal:
-            assert self._icon_column(line) == CONTENT_INDENT
-
-    def test_the_value_sits_in_the_same_column(self):
-        from core.ascii_art import VALUE_COL
-
-        live, formal = self._rendered(colour=False)
-        for line in live + formal:
-            assert self._value_column(line) == VALUE_COL, repr(line)
-
-    def test_the_same_state_gets_the_same_colour(self):
-        """✓ 对 ✓、⚠ 对 ⚠:颜色码必须逐个相同。"""
-        import re as _re
-
-        live, formal = self._rendered(colour=True)
-        codes = lambda s: _re.findall(r"\x1b\[([0-9;]*)m", s)  # noqa: E731
-        assert codes(live[0]) == codes(formal[0]), f"✓ 行:{codes(live[0])} vs {codes(formal[0])}"
-        assert codes(live[1]) == codes(formal[1]), f"警告行:{codes(live[1])} vs {codes(formal[1])}"
-
-    def test_no_colour_means_no_colour_on_both(self):
-        """降级也要一起降 —— 不许一半带色一半不带。"""
-        live, formal = self._rendered(colour=False)
-        for line in live + formal:
-            assert "\x1b[" not in line, repr(line)
-
-    def test_the_spinner_is_the_doing_colour(self):
-        """转圈符用的是权威表里 ``doing`` 那一格的颜色,不是自己挑的。"""
-        import io as _io
-        import re as _re
-
-        import core.ascii_art as aa
-        import core.cli_render as cr
-        from core.cli_render import _STATUS  # noqa: PLC2701
-        from launcher.live_list import LiveList
-
-        old_aa, old_cr = aa.ansi_supported, cr.ansi_supported
-        aa.ansi_supported = lambda: True
-        cr.ansi_supported = lambda: True
-        try:
-
-            class _Tty(_io.StringIO):
-                def isatty(self):
-                    return True
-
-            line = LiveList([("a", "pip")], stream=_Tty())._line("a")
-        finally:
-            aa.ansi_supported, cr.ansi_supported = old_aa, old_cr
-        want = _STATUS["doing"][1].lstrip("\x1b[").rstrip("m")
-        assert _re.findall(r"\x1b\[([0-9;]*)m", line)[0] == want
-
-
-class TestNoVerdictDoesNotLookLikeProgress:
-    """收尾时还没有结论的那一行,不许留一个"静止的转圈符"。
-
-    这不是理论分支:``check_environment`` 在 Python 版本不达标时会在任何探测
-    开始**之前**就 early-return —— 五项一个事件都没有;探测中途抛异常也一样
-    (``finish()`` 在 main.py 的 ``finally`` 里)。那时候把最后一帧原样定住,
-    屏幕上留下的是 ``| pip`` ``/ npm`` 这样的东西:看起来"还在跑",实际这一项
-    根本没跑。说的和现实相反,是这个仓库最不许出现的那类缺陷。
-    """
-
-    def _finish_without_any_verdict(self, tty: bool):
-        import io as _io
-
-        from launcher.live_list import LiveList
-
-        class _Stream(_io.StringIO):
-            def isatty(self):
-                return tty
-
-        buf = _Stream()
-        lst = LiveList([("pip", "pip"), ("npm", "npm")], stream=buf)
-        lst.start()
-        lst.finish()
-        return buf.getvalue()
-
-    def test_a_pipe_says_it_has_no_verdict(self):
-        out = self._finish_without_any_verdict(tty=False)
-        # 两项都得被说出来 —— 少的那一项是谁,不能靠数行数去猜。
-        assert out.count("没有结论") == 2, out
-        assert "pip" in out and "npm" in out
-
-    def test_a_tty_does_not_freeze_a_spinner(self):
-        from launcher.live_list import SPINNER_FRAMES
-
-        out = self._finish_without_any_verdict(tty=True)
-        # 只看最后一帧(final 那一次重绘)。前面的动画帧里当然有转圈符。
-        final = out[out.rindex("\x1b[2K") :] if "\x1b[2K" in out else out
-        for frame in SPINNER_FRAMES:
-            assert frame not in final, f"收尾那一帧里还留着转圈符 {frame!r}: {final!r}"
-        assert "没有结论" in final
-
-    def test_no_verdict_is_not_dressed_up_as_a_result(self):
-        """没有结论必须和 ✓ / ⚠ / ⏱ 三种"有结论"彻底分开 —— 空 ≠ 未知。"""
-        from core.cli_render import _STATUS  # noqa: PLC2701 — 图标的唯一权威
-        from launcher.live_list import _TIMEOUT_GLYPH  # noqa: PLC2701
-
-        out = self._finish_without_any_verdict(tty=False)
-        verdict_glyphs = {g for g, _color in _STATUS.values() if g != "·"} | {_TIMEOUT_GLYPH}
-        for glyph in verdict_glyphs:
-            assert glyph not in out, f"没有结论的行画成了 {glyph!r}:{out!r}"
-
-    def test_the_note_survives_an_ascii_only_console(self):
-        """Windows 老控制台编不了圆点。编不出来也绝不能挡启动,而且不许静默变成 ✓。"""
-        import io as _io
-
-        from launcher.live_list import _UNFINISHED_ASCII, LiveList  # noqa: PLC2701
-
-        class _Ascii(_io.StringIO):
-            def isatty(self):
-                return False
-
-            def write(self, text):  # 模拟 cp1252:非 ASCII 直接抛
-                text.encode("ascii")
-                return super().write(text)
-
-        buf = _Ascii()
-        lst = LiveList([("pip", "pip")], stream=buf)
-        lst.start()
-        lst.finish()
-        out = buf.getvalue()
-        assert _UNFINISHED_ASCII in out, out
-        assert "pip" in out
-
-
 class TestItIsActuallyWiredIntoPhase0:
-    def test_main_builds_the_live_list(self):
-        """构造得出来 ≠ 用上了。"""
-        src = open("main.py", encoding="utf-8").read()
-        assert "LiveList" in src
-        assert "on_event=" in src
+    def test_the_screen_names_the_probe_that_is_slow(self, monkeypatch):
+        import main
 
-    def test_main_finishes_it_in_a_finally(self):
-        """探测抛异常时不收尾的话,重绘线程会一直转,把后面的结论行一帧帧冲掉。"""
-        src = open("main.py", encoding="utf-8").read()
-        head = src[src.index("正在探测外部工具") :]
-        block = head[: head.index("for step in report.to_steps()")]
-        assert "finally:" in block
-        assert "finish()" in block
+        out = _Tty()
+        monkeypatch.setattr("sys.stdout", out)
+        monkeypatch.setitem(ec.PROBE_DEADLINE_S, "npm", 1.0)
+        with patch.object(ec, "_probe_npm", lambda: time.sleep(9999)):
+            main.phase0_env_check()
+        assert f"还在查 {ec.PROBE_LABEL['npm']}" in out.getvalue()

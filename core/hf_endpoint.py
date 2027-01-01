@@ -96,7 +96,7 @@ def announce_first_download(what: str) -> None:
     try:
         from core import cli_render
 
-        cli_render.phase(what, "首次下载,只这一次(下完自动接上)", "info")
+        cli_render.phase("首次下载", f"{what},下好自动接上", "doing")
     except Exception:  # noqa: BLE001
         logger.info("%s: 首次下载", what)
 

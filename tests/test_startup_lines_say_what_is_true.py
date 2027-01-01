@@ -42,7 +42,9 @@ class TestOllama:
         import main
 
         lines = []
-        monkeypatch.setattr(main, "print_item", lambda *a, **k: lines.append(" ".join(str(x) for x in a)))
+        monkeypatch.setattr(
+            "launcher.ui.note", lambda *a, hint="", **k: lines.append(" ".join(str(x) for x in (*a, hint)))
+        )
         return main, lines
 
     def test_timed_out_then_found_is_not_called_uninstalled(self, monkeypatch):
@@ -72,29 +74,7 @@ class TestOllama:
             st, reprobe=lambda: called.append(1), install_hint=lambda: "winget install Ollama.Ollama"
         )
         assert ok is False and not called, "查完了的'没装'不需要再查一次"
-        assert lines == ["Ollama 未安装 warn winget install Ollama.Ollama"]
-
-
-# ── Phase 0 的进度行不替结论表态 ───────────────────────────────────────────
-
-
-def test_probe_progress_row_is_neutral_not_a_green_tick():
-    """真机:同一屏先 ``✓ Electron 依赖``,几行后 ``⚠ Electron 依赖  还没装``。"""
-    from launcher.live_list import STATE_DONE, LiveList
-
-    buf = io.StringIO()
-    ll = LiveList([("electron", "Electron 依赖")], stream=buf)
-    ll.update("electron", STATE_DONE, "查完")
-    line = ll._line("electron", final=True)
-    assert "✓" not in line and "+" not in line.split("Electron")[0]
-    assert "查完" in line
-
-    import inspect
-
-    import main
-
-    src = inspect.getsource(main.phase0_env_check)
-    assert "STATE_DONE" in src and "STATE_OK" not in src
+        assert lines == ["Ollama 未安装 info 只用云端模型的话不用装 winget install Ollama.Ollama"]
 
 
 # ── "API Key N 个" 只数大模型密钥 ──────────────────────────────────────────

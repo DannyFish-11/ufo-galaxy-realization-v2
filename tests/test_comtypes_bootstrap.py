@@ -295,5 +295,43 @@ class TestEnsureUiaClientOnWindows(unittest.TestCase):
         self.assertFalse(result)
 
 
+class TestThePackageItselfSurvives(unittest.TestCase):
+    """清理把 ``comtypes/gen/__init__.py`` 也删了 → 它变成命名空间包 → ``__path__`` 没有 ``insert`` → 控件级永远用不了。"""
+
+    def test_cleaning_keeps_the_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("__init__.py", "_generated.py"):
+                open(os.path.join(tmp, name), "w").close()
+            cb._clear_cache_dir(tmp)
+            self.assertEqual(os.listdir(tmp), ["__init__.py"])
+
+    def test_a_machine_already_broken_that_way_works_again(self):
+        """``comtypes.gen`` 已经是命名空间包:真的从新目录里导入得到。"""
+        import importlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site, cache = os.path.join(tmp, "site"), os.path.join(tmp, "cache")
+            os.makedirs(os.path.join(site, "comtypes", "client"))
+            os.makedirs(os.path.join(site, "comtypes", "gen"))  # 没有 __init__.py
+            os.makedirs(cache)
+            for name in ("__init__.py", os.path.join("client", "__init__.py")):
+                open(os.path.join(site, "comtypes", name), "w").close()
+            with open(os.path.join(cache, "UIAutomationClient.py"), "w") as made:
+                made.write("here = True")
+            ours = {k: v for k, v in sys.modules.items() if k.split(".")[0] == "comtypes"}
+            for name in ours:
+                del sys.modules[name]
+            try:
+                with patch.object(sys, "path", [site, *sys.path]), patch.object(sys, "platform", "win32"):
+                    with patch.dict(os.environ, {"GALAXY_COMTYPES_CACHE": cache}):
+                        importlib.invalidate_caches()
+                        self.assertTrue(cb.ensure_uia_client())
+                        self.assertTrue(sys.modules["comtypes.gen.UIAutomationClient"].here)
+            finally:
+                for name in [k for k in sys.modules if k.split(".")[0] == "comtypes"]:
+                    del sys.modules[name]
+                sys.modules.update(ours)
+
+
 if __name__ == "__main__":
     unittest.main()

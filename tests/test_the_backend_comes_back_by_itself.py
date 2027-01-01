@@ -166,3 +166,17 @@ def test_a_second_ctrl_c_in_the_middle_of_the_first_still_stops():
             for child in psutil.Process(p.pid).children():
                 child.kill()
             p.kill()
+
+
+def test_a_half_done_download_does_not_keep_a_stopped_backend_alive():
+    """真跑:听写模型下到一半按了停止,屏幕上说「已停止」,进程却一直赖着,再启动就撞上它。"""
+    code = (
+        "import threading, time\n"
+        "from launcher.keep_alive import leave\n"
+        "threading.Thread(target=time.sleep, args=(60,)).start()\n"
+        "raise SystemExit(leave(130, 0.3))\n"
+    )
+    started = time.monotonic()
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent, timeout=30)
+    assert done.returncode == 130
+    assert time.monotonic() - started < 20

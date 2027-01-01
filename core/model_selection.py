@@ -18,9 +18,11 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from core.ascii_art import display_width, pad_display
 from core.console_prompt import ask, timed_out_notice
 from core.derived_env import export as export_env
 
@@ -158,10 +160,11 @@ def get_compute_summary() -> Tuple[int, bool, str]:
         if has_gpu:
             g = gpus[0]
             summary = (
-                f"GPU {getattr(g, 'name', '?')} " f"(显存 {getattr(g, 'total_vram_mb', 0)} MB) | 可加载 ≤ {max_mb} MB"
+                f"{getattr(g, 'name', '?')} {getattr(g, 'total_vram_mb', 0) / 1024:.0f} GB 显存,"
+                f"能跑 {max_mb / 1024:.0f} GB 以内的"
             )
         else:
-            summary = f"未检测到独立 GPU（CPU 模式）| 可加载 ≤ {max_mb} MB"
+            summary = f"没有独立显卡,能跑 {max_mb / 1024:.0f} GB 以内的"
         return max_mb, has_gpu, summary
     except Exception as exc:  # noqa: BLE001
         return 0, False, f"硬件探测不可用（{exc}）—— 按保守默认推荐"
@@ -534,40 +537,35 @@ def interactive_select() -> str:
     def _c(t, color):
         return f"{color}{t}{Colors.ENDC}" if r._use_color() else t
 
+    def _explain() -> None:
+        for t in tiers:
+            io = mc.tier_effective_io(t.key)
+            print(f"  {_c(t.label, Colors.BOLD)}")
+            print(f"      {t.desc}")
+            print(f"      看:{io.vision} 听:{io.audio_in} 说:{io.audio_out}")
+            print(f"      模型: {', '.join(m.name for m in mc.tier_models(t.key))}")
+
     print()
-    print(
-        "  "
-        + _c("选择 AI 模型档位", Colors.BOLD + Colors.CYAN)
-        + _c(f"  ({len(tiers)} 档 · 本地原生多模态)", Colors.DIM)
-    )
-    r.rule()
-    r.phase("硬件", hw, "info")
-    r.phase("推荐", f"{rec_tier} 档  ←（按你的实际硬件）", "ok")
-    print()
+    print("  " + _c("选本地模型", Colors.BOLD + Colors.CYAN) + _c(f"   这台电脑: {hw}", Colors.DIM))
     keys = [t.key for t in tiers]
+    wide = max(display_width(t.label) for t in tiers)
     for i, t in enumerate(tiers, 1):
-        is_rec = t.key == rec_tier
-        marker = _c("▸", Colors.GREEN) if is_rec else " "
-        num = _c(f"[{i}]", Colors.BOLD if is_rec else Colors.DIM)
         io = mc.tier_effective_io(t.key)
-        io_txt = f"看:{io.vision} 听:{io.audio_in} 说:{io.audio_out}"
-        tail = _c("  ← 推荐", Colors.GREEN) if is_rec else ""
-        print(f"  {marker} {num} {_c(t.label, Colors.BOLD if is_rec else Colors.ENDC)}{tail}")
-        print(f"         {_c(t.desc, Colors.DIM)}")
-        print(
-            f"         {_c(io_txt, Colors.DIM)} · 模型: "
-            + _c(", ".join(m.name for m in mc.tier_models(t.key)), Colors.DIM)
-        )
-    r.rule()
-    print("  " + _c("回车=用推荐档 · 数字=选档 · s=跳过下载", Colors.DIM))
+        need = tier_admission_need_mb(t.key)
+        said = "看、听、说都原生" if io.audio_out == "native" else "看、听原生,说话另配"
+        said += f" · 要 {need / 1024:.0f} GB 显存" if need and t.key != "A" else " · 没有显卡也能跑"
+        is_rec = t.key == rec_tier
+        mark = _c("▸", Colors.GREEN) if is_rec else " "
+        print(f"  {mark} {i}  {pad_display(t.label, wide)}  {_c(said, Colors.DIM)}" + ("  ← 推荐" if is_rec else ""))
+    print("  " + _c("回车=用推荐的 · 数字=选 · s=先不下载 · ?=每一档的详细说明", Colors.DIM))
     while True:
         # 带上界地问(见 core/console_prompt):这个提示排在**系统托盘之前**,
         # 没人按回车的话后面所有步骤都不发生 —— 连托盘都不会出现。
-        answered = ask(f"  请选择档位 [1-{len(tiers)} / 回车 / s]: ")
+        answered = ask(f"  选哪个 [1-{len(tiers)}]: ")
         if answered is None:
             # 没人在。用推荐档继续,并且把"这不是你选的"说出来。
             print()
-            print("  " + _c(timed_out_notice("模型档位", f"{rec_tier} 档(推荐)"), Colors.DIM))
+            print("  " + _c(timed_out_notice("模型", f"{rec_tier} 档(推荐)"), Colors.DIM))
             print("  " + _c("想改:面板里设 GALAXY_MODEL_TIER。", Colors.DIM))
             return _commit(rec_tier)
         choice = answered.strip().lower()
@@ -575,6 +573,9 @@ def interactive_select() -> str:
             return _commit(rec_tier)
         if choice == "s":
             return ""
+        if choice in ("?", "?"):
+            _explain()
+            continue
         if choice.isdigit():
             idx = int(choice) - 1
             if 0 <= idx < len(keys):
@@ -583,28 +584,32 @@ def interactive_select() -> str:
         print("  " + _c("⚠ 无效输入，请重新选择（或直接回车用推荐档）。", Colors.YELLOW))
 
 
+_puller: Optional[threading.Thread] = None
+
+
+def pulling() -> bool:
+    """后台那个下载模型的线程还在跑。"""
+    return _puller is not None and _puller.is_alive()
+
+
+def _say(status: str, value: str, hint: str = "") -> None:
+    """下载的结果在屏幕上占一行;过程只进日志。"""
+    from launcher.ui import step
+
+    step("本地模型", status, value, hint=hint or None)
+
+
 def background_pull(tag: str) -> None:
     """若本地 Ollama 没有该主脑模型，则后台 ollama pull（不阻塞启动）。"""
+    global _puller
     import shutil
     import subprocess
-    import threading
 
     if not tag:
         return
     if not shutil.which("ollama"):
-        # 修复:之前这里直接 return,不打印任何东西——真机复现过用户反馈"看到
-        # [尝试]任何 HuggingFace 下载模型,Ollama 上没找到模型就默认直接跳过了"，
-        # 排查后发现根因就是这个静默 return:找不到 ollama 命令时,不光跳过了
-        # `ollama pull`,连 HuggingFace 回退(download_and_import_to_ollama 需要
-        # `ollama create` 才能把下载的 GGUF 导入成本地模型,同样依赖这个命令)
-        # 也一起被跳过,但控制台【什么提示都没有】,用户只会觉得"什么都没发生"。
-        # 这里改成至少打印一句清楚的原因,不再彻底沉默。
-        print(
-            "     未检测到 ollama 命令,跳过本地模型拉取与 HuggingFace 回退"
-            "(两者都需要 ollama 命令来导入/运行模型)。"
-            "可先在「模型」tab 填一个云端 API Key 作为主力兜底，"
-            "或安装 Ollama: https://ollama.com/download"
-        )
+        # 屏幕上由「AI 大脑」那一行说(连同安装命令),这里不再插一段
+        logger.info("没有 ollama 命令,本地模型和 HuggingFace 回退都跳过(两者都要它来导入、运行模型)")
         return
 
     def _pull() -> None:
@@ -638,13 +643,10 @@ def background_pull(tag: str) -> None:
                     show_r = httpx.post(f"{base}/api/show", json={"name": matched}, timeout=5.0)
                     if show_r.status_code == 200:
                         return  # 确实已装好且可用
-                    print(
-                        f"  ⚠ Ollama 列表里有 {matched}，但 /api/show 核实不可用"
-                        f"(status={show_r.status_code})——当作未安装，重新拉取。"
-                    )
+                    logger.warning("Ollama 列表里有 %s,但打不开(%s),当没装重新下", matched, show_r.status_code)
                 except Exception as exc:
-                    print(f"  ⚠ Ollama 列表里有 {matched}，但核实可用性失败({exc})——当作未安装，重新拉取。")
-            print(f"  ▶ 正在后台拉取本地模型 ollama pull {tag} …(不阻塞启动)")
+                    logger.warning("Ollama 列表里有 %s,但没核实成(%s),当没装重新下", matched, exc)
+            logger.info("后台下载本地模型: ollama pull %s", tag)
             proc = subprocess.run(
                 ["ollama", "pull", tag],
                 capture_output=True,
@@ -654,13 +656,14 @@ def background_pull(tag: str) -> None:
                 timeout=3600,
             )
             if proc.returncode == 0:
-                print(f"  ✓ 本地模型已就绪:{tag}")
+                _say("ok", f"{tag} 下好了,可以用了")
                 return
             # 关键:不要静默吞掉失败。联网核实过(open-webui issue #23471 等多个
             # 独立来源一致印证):gemma4 系列需要较新 Ollama 客户端才能解析其
             # manifest,旧版会在 "pulling manifest" 就失败——这正是最常见根因。
             _err = (proc.stderr or proc.stdout or "").strip()[:300]
-            print(f"  ⚠ 拉取 {tag} 失败 — {_err}")
+            logger.warning("ollama pull %s 失败: %s", tag, _err)
+            todo = f"再试一次: ollama pull {tag};或者在面板「模型」里填一个云端 API Key"
             try:
                 _ver = subprocess.run(
                     ["ollama", "--version"],
@@ -670,23 +673,11 @@ def background_pull(tag: str) -> None:
                     errors="replace",
                     timeout=5,
                 ).stdout.strip()
-                print(f"     当前 Ollama 版本:{_ver or '(未知)'}")
-                _too_old = is_ollama_version_too_old(_ver)
-                if _too_old is True:
-                    print(
-                        f"     ⚠ 你的 Ollama 版本明显低于 {root} 系列所需的最低版本"
-                        f"(经核实需 ≥ {'.'.join(map(str, MIN_OLLAMA_VERSION_FOR_GEMMA4))}，"
-                        f"建议直接升到最新版)。这几乎可以肯定就是拉取失败的原因。"
-                    )
-                    print(
-                        f"     Windows 升级:winget upgrade Ollama.Ollama ,"
-                        f"或从 https://ollama.com/download/windows 下载最新安装包直接覆盖安装"
-                        f"(会保留已下载的模型)。升级后重跑 `ollama pull {tag}` 应该就能成功。"
-                    )
-                elif _too_old is False:
-                    print(
-                        "     Ollama 版本本身不算旧，拉取失败更可能是网络/registry 问题，"
-                        "或该 tag 确实不在库里——继续尝试 HuggingFace 回退。"
+                if is_ollama_version_too_old(_ver) is True:
+                    need = ".".join(map(str, MIN_OLLAMA_VERSION_FOR_GEMMA4))
+                    todo = (
+                        f"Ollama 太旧({_ver},{root} 要 {need} 以上)。升级: winget upgrade Ollama.Ollama,"
+                        "或到 https://ollama.com/download 下最新的直接盖着装(下过的模型还在)"
                     )
             except Exception:
                 pass
@@ -704,16 +695,16 @@ def background_pull(tag: str) -> None:
                     logger.debug("HF 回退导入异常(非致命): %s", exc)
                 if local_tag:
                     save_choice(local_tag)
-                    print(f"  ✓ 本地模型已就绪(HuggingFace 回退导入):{local_tag}")
+                    _say("ok", f"{local_tag} 下好了(HuggingFace),可以用了")
                     return
-                print("     HuggingFace 回退候选也都试过,未能导入成功。")
 
-            print("     可先在「模型」tab 填一个云端 API Key(DeepSeek/通义/Claude…)作为主力兜底,")
-            print(f"     或手动确认版本、升级 Ollama 后重试 `ollama pull {tag}`。")
+            _say("warn", f"{tag} 没下下来", todo)
         except Exception as exc:  # noqa: BLE001
-            print(f"  ⚠ 本地模型拉取异常:{tag} — {exc}")
+            logger.warning("下载 %s 时出错: %s", tag, exc)
+            _say("warn", f"{tag} 没下下来", str(exc))
 
-    threading.Thread(target=_pull, name="GalaxyModelPull", daemon=True).start()
+    _puller = threading.Thread(target=_pull, name="GalaxyModelPull", daemon=True)
+    _puller.start()
 
 
 def resolve_main_brain(interactive: bool = True) -> str:

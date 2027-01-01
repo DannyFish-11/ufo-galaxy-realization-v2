@@ -1,0 +1,108 @@
+"""启动画面:好了的都是 ✓,记号排成一列,一项一行,说得短;完整的在 logs/startup.txt。
+
+所有者:「已经 ok 了,但是前面没有对勾,用了蓝色的点或者其他点,跟其他的就不对齐……右边这些解释有点冗杂,
+既把上面全部搞清楚,又能把完整信息传达出来」。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import pytest
+
+from core.ascii_art import display_width
+from core.console_log import ConsoleGate
+from launcher import services, ui
+from launcher.record import StartupRecord
+
+
+@pytest.fixture(autouse=True)
+def _a_record_of_its_own(monkeypatch):
+    monkeypatch.setattr(ui, "_record", StartupRecord(version="t"))
+
+
+def test_every_state_has_its_mark_in_the_same_column(capsys):
+    for status in ("ok", "doing", "warn", "error"):
+        ui.step("语音", status, "一句话" * 40, hint="长长的说明")
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert [line[2] for line in lines] == ["✓", "◐", "⚠", "✗"]
+    assert all(display_width(line) <= 80 for line in lines), lines
+
+
+def test_what_is_cut_on_screen_is_whole_in_the_file(capsys, tmp_path):
+    said = "这一句话很长," * 12
+    ui.step("消息总线", "ok", said, hint="要这样修", more="第一条\n第二条")
+    ui.note("基础设施", "info", "用不到")
+    assert "基础设施" not in capsys.readouterr().out
+    told = open(ui.render_explained(root=str(tmp_path)), encoding="utf-8").read()
+    for part in (said, "要这样修", "第一条", "第二条", "基础设施"):
+        assert part in told
+
+
+def _record(level, text):
+    return logging.LogRecord("x", level, __file__, 1, text, None, None)
+
+
+def test_errors_wait_until_the_list_is_done(monkeypatch):
+    monkeypatch.delenv("GALAXY_VERBOSE", raising=False)
+    gate = ConsoleGate()
+    ConsoleGate.hold()
+    try:
+        assert gate.filter(_record(logging.ERROR, "坏了")) is False
+    finally:
+        held = ConsoleGate.release()
+    assert held == ["坏了"]
+    assert gate.filter(_record(logging.ERROR, "又坏了")) is True, "启动完了照旧上屏"
+
+
+def test_errors_are_not_swallowed_when_it_never_gets_to_the_card(monkeypatch, capsys):
+    monkeypatch.delenv("GALAXY_VERBOSE", raising=False)
+    ConsoleGate.hold()
+    ConsoleGate().filter(_record(logging.ERROR, "坏了"))
+    ConsoleGate._left_over()
+    assert "坏了" in capsys.readouterr().err
+
+
+def _voice(result, **attrs):
+    async def run():
+        async def started():
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        done = asyncio.create_task(started())
+        await asyncio.wait([done])
+        one = services.GalaxyUnified.__new__(services.GalaxyUnified)
+        for name, value in attrs.items():
+            setattr(one, name, value)
+        return one._voice_line(done)
+
+    return asyncio.run(run())
+
+
+def test_the_voice_row_is_honest(monkeypatch):
+    monkeypatch.delenv("GALAXY_VOICE", raising=False)
+    monkeypatch.setattr("launcher.later.installing", lambda: False)
+    assert _voice(True)[1] == "ok"
+    assert _voice(False, _voice_retry_task=object())[1] == "doing"
+    said, status, _, todo = _voice(False, _voice_input_disabled_reason="没有麦克风")
+    assert status == "warn" and "没有麦克风" in todo
+    assert "炸了" in _voice(RuntimeError("炸了"))[3]
+
+
+def test_a_gateway_that_stops_by_itself_does_not_leave_a_dead_backend(monkeypatch):
+    """接口没了而进程还在:窗口、手机全连不上,看着就是卡死,也没有人来拉它。"""
+
+    async def run():
+        async def over():
+            return None
+
+        one = services.GalaxyUnified.__new__(services.GalaxyUnified)
+        one.web_ui = type("W", (), {"_serve_task": asyncio.create_task(over())})()
+        nap = asyncio.sleep
+        monkeypatch.setattr(asyncio, "sleep", lambda _s: nap(0))
+        await asyncio.wait_for(one.watch_processes(), 5)
+
+    with pytest.raises(RuntimeError, match="接口服务"):
+        asyncio.run(run())

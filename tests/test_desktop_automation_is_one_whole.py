@@ -252,12 +252,12 @@ def test_the_core_services_banner_does_not_count_not_applicable_as_degraded():
     summary, status, details = CoreServiceLauncher.banner(
         {"device_agent_manager": "running", "device_status_api": "running", "desktop_automation": "info"}
     )
-    assert (summary, status) == ("2/2 就绪", "ok")
+    assert (summary, status) == ("设备管理、设备状态 API :8766", "ok")
     assert details[-1] == ("桌面自动化", "不适用(这台没有 Windows 桌面)", "info")
     summary, status, _ = CoreServiceLauncher.banner(
         {"device_agent_manager": "running", "device_status_api": "running", "desktop_automation": "partial"}
     )
-    assert (summary, status) == ("2/3 就绪 · 1 个部分可用", "warn")
+    assert (summary, status) == ("2/3 就绪 · 桌面自动化部分可用(partial)", "warn")
 
 
 def test_the_node_row_says_it_depends_on_the_device(tmp_path, monkeypatch):
@@ -270,3 +270,35 @@ def test_the_node_row_says_it_depends_on_the_device(tmp_path, monkeypatch):
     row = rows["pyautogui"]
     if row["available"]:
         assert "按设备" in row["reason"] and "Node_45" in row["reason"], row
+
+
+def test_reading_the_controls_stays_on_one_thread(monkeypatch):
+    """COM 对象跨线程用会把进程带崩:问几次、从哪条线程问、动手,都是同一条线程,而且只建一套。"""
+    import sys as real_sys
+    import threading
+    import types
+
+    seen = []
+
+    class Manager:
+        def __init__(self):
+            seen.append(("建", threading.get_ident()))
+
+        def execute_action(self, action):
+            seen.append(("动", threading.get_ident()))
+            return {"success": True}
+
+    monkeypatch.setattr(da.sys, "platform", "win32")
+    monkeypatch.setattr(da, "_uia_manager", None)
+    monkeypatch.setitem(real_sys.modules, "comtypes", types.SimpleNamespace(CoInitialize=lambda: None))
+    fake = types.SimpleNamespace(WindowsAutonomyManager=Manager)
+    monkeypatch.setitem(real_sys.modules, "windows_client.autonomy", types.ModuleType("windows_client.autonomy"))
+    monkeypatch.setitem(real_sys.modules, "windows_client.autonomy.autonomy_manager", fake)
+    askers = [threading.Thread(target=da._make_windows_uia) for _ in range(4)]
+    for one in askers:
+        one.start()
+    for one in askers:
+        one.join()
+    runner, why = da._make_windows_uia()
+    assert why == "" and asyncio.run(runner("click", {}, "local"))["success"]
+    assert [what for what, _ in seen] == ["建", "动"] and len({thread for _, thread in seen}) == 1

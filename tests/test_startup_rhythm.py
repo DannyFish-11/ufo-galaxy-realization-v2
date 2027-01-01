@@ -42,52 +42,33 @@ class _Tty(io.StringIO):
 
 
 class TestALongWaitDoesNotLookLikeAFreeze:
-    def test_a_running_row_counts_the_seconds(self):
-        from launcher.live_list import LiveList
+    def _said(self, monkeypatch, waited):
+        from launcher import ui
 
-        lst = LiveList([("npm", "npm install")], stream=_Tty())
-        lst.start()
-        lst._started_at["npm"] -= 14.0
-        line = lst._line("npm")
-        assert "已等 14 秒" in line, line
+        out = _Tty()
+        monkeypatch.setattr("sys.stdout", out)
+        doing = ui.transient("装 npm 依赖")
+        doing.began -= waited
+        doing.say("装 npm 依赖")
+        return out.getvalue()
 
-    def test_the_first_two_seconds_stay_quiet(self):
+    def test_a_running_row_counts_the_seconds(self, monkeypatch):
+        assert "已等 14 秒" in self._said(monkeypatch, 14.0)
+
+    def test_the_first_two_seconds_stay_quiet(self, monkeypatch):
         """秒级就完事的项闪一下"已等 0 秒"反而更乱。"""
-        from launcher.live_list import LiveList
+        assert "已等" not in self._said(monkeypatch, 0)
 
-        lst = LiveList([("npm", "npm install")], stream=_Tty())
-        lst.start()
-        assert "已等" not in lst._line("npm")
+    def test_the_seconds_move_by_themselves(self, monkeypatch):
+        from launcher import ui
 
-    def test_a_finished_row_shows_its_result_not_the_clock(self):
-        """跑完了就该显示结果 —— 秒数是"还在等"的话,不是结论。"""
-        from launcher.live_list import STATE_OK, LiveList
-
-        lst = LiveList([("npm", "npm install")], stream=_Tty())
-        lst.start()
-        lst._started_at["npm"] -= 14.0
-        lst.update("npm", STATE_OK, "10.9.7")
-        line = lst._line("npm")
-        assert "10.9.7" in line
-        assert "已等" not in line, line
-
-    def test_an_explicit_value_wins_over_the_clock(self):
-        """调用方给了话说,就说它的 —— 秒数只是没话说时的填充。"""
-        from launcher.live_list import LiveList
-
-        lst = LiveList([("npm", "npm install")], stream=_Tty())
-        lst.start()
-        lst._started_at["npm"] -= 20.0
-        lst._value["npm"] = "正在拉 1200 个包"
-        assert "正在拉 1200 个包" in lst._line("npm")
-
-    def test_the_clock_can_be_turned_off(self):
-        from launcher.live_list import LiveList
-
-        lst = LiveList([("npm", "npm install")], stream=_Tty(), show_elapsed=False)
-        lst.start()
-        lst._started_at["npm"] -= 30.0
-        assert "已等" not in lst._line("npm")
+        out = _Tty()
+        monkeypatch.setattr("sys.stdout", out)
+        doing = ui.transient("装 npm 依赖")
+        doing.began -= 10
+        with doing:
+            time.sleep(1.3)
+        assert "已等 11 秒" in out.getvalue()
 
 
 class TestCoreServicesDoNotQueueUp:
@@ -135,7 +116,6 @@ class TestCoreServicesDoNotQueueUp:
         monkeypatch.setattr(svc, "start_device_agent_manager", _quick)
         monkeypatch.setattr(svc, "start_device_status_api", _quick)
         monkeypatch.setattr(svc, "start_desktop_automation", _slow)
-        monkeypatch.setattr("launcher.core_services.print_status", lambda *a, **k: None)
 
         t0 = time.monotonic()
         results = await svc.start_all()
@@ -168,14 +148,7 @@ class TestCoreServicesDoNotQueueUp:
         svc.start_device_agent_manager = _ok
         svc.start_device_status_api = _ok
         svc.start_desktop_automation = _boom
-        import launcher.core_services as cs
-
-        _saved = cs.print_status
-        cs.print_status = lambda *a, **k: None
-        try:
-            results = await svc.start_all()
-        finally:
-            cs.print_status = _saved
+        results = await svc.start_all()
 
         assert results["desktop_automation"] == "failed"
         assert results["device_agent_manager"] == "running"

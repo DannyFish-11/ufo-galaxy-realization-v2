@@ -289,8 +289,6 @@ from pathlib import Path
 from core.ascii_art import (
     GALAXY_TAGLINE,
     GALAXY_VERSION,
-    print_banner,
-    print_powershell_hint,
     print_section_header,
 )
 
@@ -568,6 +566,9 @@ def _run_orchestrator_preflight() -> bool:
             _printer = None
         summary = orch.run_startup_sequence(on_phase=_printer)
         logger.info("Orchestrator bring-up complete:\n%s", summary)
+        phases = summary.phase_results
+        if all(one.status.name in ("OK", "SKIPPED") for one in phases):  # 有不对的,上面已经一项一行说了
+            print_item("预检", "ok", f"{len(phases)} 项全过")
         _health_status = "healthy"
         _failed_validations.clear()
         return summary.is_ready()
@@ -627,68 +628,24 @@ def phase0_env_check() -> dict:
     """
     from launcher import env_check as _env_check
 
-    # 先说一声再去探。check_environment 是"跑完全部再返回"的:五个外部探测
-    # (pip / npm / node / electron / ollama)都各自要起子进程,并发之后最坏仍是
-    # 单次超时的量级(15 秒)。这 15 秒里如果一个字都不打,屏幕上就是
-    # 「[Phase 0] 环境检查」底下空着 —— 与 Phase 6 那个 npm install 同一个毛病,
-    # 也正是所有者反馈的「卡在零上、动不了」。
-    print_item("正在探测外部工具", "info", "pip / npm / Node.js / Electron / Ollama —— 装了什么就查什么")
+    from launcher import ui as _ui
 
-    # 每一项单独列一行:在跑的转圈,跑完的打勾。
-    #
-    # 为什么不是一行"正在探测":那一行说不出**卡在哪一个**上。真机上这段
-    # 一动不动的时候,人需要知道是 npm 还是 ollama —— 两者的下一步完全不同。
-    # 探测本身现在有墙钟上界(见 env_check._collect_probe),所以最坏情况是
-    # 某一行转到上界然后变成 ⏱,而不是永远转下去。
-    _live = None
-    try:
-        from launcher.env_check import PROBE_LABEL, PROBE_START, PROBE_TIMEOUT
-        from launcher.live_list import STATE_DONE, STATE_TIMEOUT, LiveList
+    # 五个外部探测各起子进程,慢的机器上要十几秒:这期间屏幕上有一行说还在查谁,查完就擦掉,只留结论。
+    left = dict(_env_check.PROBE_LABEL)
+    with _ui.transient("正在查这台电脑装了什么") as doing:
 
-        _live = LiveList([(k, PROBE_LABEL[k]) for k in ("pip", "npm", "node", "ollama", "electron")])
+        def _on_probe(name: str, state: str, _detail: str) -> None:
+            if state != _env_check.PROBE_START and left.pop(name, None):
+                doing.say("还在查 " + "、".join(left.values()) if left else "查完了")
 
-        def _on_probe(name: str, state: str, detail: str) -> None:
-            # 进度行只说"查完了没有",**不下结论** —— 结论是下面那组行。以前查完一律
-            # 画 ✓,于是同一屏先"✓ Electron 依赖"、几行后"⚠ Electron 依赖 还没装"。
-            if state == PROBE_TIMEOUT:
-                _live.update(name, STATE_TIMEOUT, detail)
-            elif state != PROBE_START:
-                _live.update(name, STATE_DONE, "查完")
-
-        _live.start()
-    except Exception:  # noqa: BLE001 — 画不出进度绝不能挡住环境检查
-        _live = None
-
-        def _on_probe(name: str, state: str, detail: str) -> None:
-            return None
-
-    # 路径由本文件给：ENV_FILE / ELECTRON_DIR 的所有权留在入口，
-    # 检查器不再自己持一份同名常量（也让这两个路径保持可注入）。
-    try:
+        # 路径由本文件给：ENV_FILE / ELECTRON_DIR 的所有权留在入口，
+        # 检查器不再自己持一份同名常量（也让这两个路径保持可注入）。
         report = _env_check.check_environment(env_file=ENV_FILE, electron_dir=ELECTRON_DIR, on_event=_on_probe)
-    finally:
-        if _live is not None:
-            # 收尾必须在 finally 里:探测抛异常时不收的话,重绘线程会一直转,
-            # 而下面的结论行会被它一帧帧冲掉 —— 屏幕上就是结果闪烁不见。
-            _live.finish()
     for step in report.to_steps():
-        # 优先走 _ui.step 而不是 print_item：事实已经是 StepResult 了，再翻译成
-        # ("ok"/"warn", 文本) 又翻回来只会丢掉 hint 与 detail。
-        # 兜底与 print_item 同款（本文件其余 71 处的既有约定）：ui 不可用时也要
-        # 有一行能看的输出，环境检查的结论正是最不该在这种时候消失的东西。
-        try:
-            from launcher import ui as _ui
-
-            _ui.step(
-                step.name,
-                step.status,
-                step.value,
-                column=step.column,
-                hint=step.hint,
-                **step.detail,
-            )
-        except Exception:
-            print_item(step.name, _STEP_STATUS_TO_LEGACY.get(step.status.value, "info"), step.value)
+        # 密钥、模型、窗口后面各有自己的一行(AI 大脑、桌面窗口),到那时才说得准;这里只记下
+        _ui.note(step.name, step.status, step.value, column=step.column, hint=step.hint, **step.detail)
+    for name, status, value, hint in report.to_rows():
+        _ui.step(name, status, value, hint=hint, in_short=True)  # 完整的是上面那几条
     return report.to_status_dict()
 
 
@@ -710,14 +667,13 @@ def _settle_ollama_presence(env_status: dict, *, reprobe=None, install_hint=None
         env_status["ollama_probe_timed_out"] = not finished
     if env_status.get("ollama_installed"):
         return True
+    # 屏幕上不说:有没有模型可用由「AI 大脑」那一行说(没有 Ollama 但填了密钥,就不是毛病)
+    from launcher import ui as _ui
+
     if env_status.get("ollama_probe_timed_out"):
-        print_item(
-            "Ollama 还是没查完",
-            "warn",
-            "不等于没装 —— 装了的话后面 AI 大脑那一步会认出来;没装: " + install_hint(),
-        )
+        _ui.note("Ollama 还是没查完", "info", "不等于没装,装了的话 AI 大脑那一步会认出来", hint=install_hint())
     else:
-        print_item("Ollama 未安装", "warn", install_hint())
+        _ui.note("Ollama 未安装", "info", "只用云端模型的话不用装", hint=install_hint())
     return False
 
 
@@ -740,34 +696,34 @@ def phase2_ensure_deps(env_status: dict) -> bool:
 
     from launcher import deps as _deps
     from launcher import later as _later
+    from launcher import ui as _ui
 
     # 2.1 Python 依赖:真 import 一遍。装了却用不了的(少系统库、装坏了),装的时候看不出来
     broken = _deps.probe_missing(_deps.platform_core_modules())
+    # 2.6 语音这条路。import sounddevice 会一并加载 PortAudio 原生库,所以「少系统库」也认得出来
+    voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
     if _later.installing():
-        print_item("启动必需的依赖", "ok")
-        print_item("其余的依赖", "info", "在后台装,装好自动接上;你先用着")
-    elif not broken:
-        print_item("Python 核心依赖", "ok")
-    else:
-        print_item(f"这些依赖用不了: {', '.join(broken)}", "error", "重装一遍: python main.py install")
+        _ui.step("依赖", "doing", "启动要用的齐了,其余的在后台装", more="装好自动接上,你先用着")
+    elif not broken and not voice_missing:
+        _ui.step("依赖", "ok", "都能用")
+    if broken:
+        _ui.step("依赖用不了", "error", "、".join(broken), hint="重装一遍: python main.py install")
         all_ok = False
 
     # 2.2 .env auto-create
     if not env_status.get("env_exists") and ENV_EXAMPLE.exists():
-        print_item("从 .env.example 创建 .env", "info")
         try:
             shutil.copy(ENV_EXAMPLE, ENV_FILE)
-            print_item(".env 已创建", "ok", "请编辑配置你的 API Key")
+            print_item("配置 .env", "ok", "新建好了,密钥可以在面板里填")
         except Exception as exc:
-            print_item(f".env 创建失败: {exc}", "warn")
+            _ui.step("配置 .env", "warn", "没建成", hint=str(exc))
 
     # 2.3 Node.js:系统里没有的话,后台会用 pip 装一份
     if not shutil.which("npm") and not _later.window_needs_a_download():
-        print_item("没有 Node.js,桌面窗口开不了", "warn", "网页和手机照常能用;要窗口就装一个: https://nodejs.org/")
+        _ui.step("Node.js", "warn", "没有,桌面窗口开不了", hint="装一个: https://nodejs.org/(手机、手表照常能用)")
 
     # 2.5 Ollama install hint + model auto-download
     if _settle_ollama_presence(env_status):
-        print_item("检查 Ollama 模型", "info")
         try:
             rc = sp.run(
                 ["ollama", "list"],
@@ -779,7 +735,7 @@ def phase2_ensure_deps(env_status: dict) -> bool:
             )
             if rc.returncode == 0 and rc.stdout.strip():
                 models = [line.split()[0] for line in rc.stdout.strip().split("\n")[1:] if line.strip()]
-                print_item(f"Ollama 模型: {len(models)} 个", "ok", ", ".join(models[:3]))
+                _ui.note("Ollama 模型", "ok", f"{len(models)} 个", more=", ".join(models))
             else:
                 # 这里【只报告、不下载】。模型拉取由 Phase 5「AI 大脑」统一负责
                 # (launcher.services 的 Phase 5 → core.model_selection.background_pull),
@@ -796,20 +752,16 @@ def phase2_ensure_deps(env_status: dict) -> bool:
                 #     而这里比它还早,ollama serve 往往尚未绑定端口。
                 #   · 缺少 Phase 5 已有的 /api/show 残缺 manifest 核实、HuggingFace
                 #     回退、版本不兼容诊断。
-                print_item("未检测到本地模型", "warn", "将由 Phase 5「AI 大脑」按所选模型后台拉取(不阻塞启动)")
+                _ui.note("Ollama 模型", "info", "一个都没有,AI 大脑那一步按选的模型在后台下")
         except Exception as exc:
-            print_item(f"Ollama 模型检查失败: {exc}", "warn")
+            _ui.note("Ollama 模型", "info", f"没查成: {exc}")
 
-    # 2.6 语音这条路。import sounddevice 会一并加载 PortAudio 原生库,所以「少系统库」也认得出来
-    voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
-    if not voice_missing:
-        print_item("语音依赖", "ok")
-    elif _later.installing():
-        pass  # 也在后台那批里
+    if not voice_missing or _later.installing():
+        pass
     elif "sounddevice" in voice_missing and sys.platform.startswith("linux"):
-        print_item("语音用不了:缺 PortAudio", "warn", "sudo apt install libportaudio2")
+        _ui.step("语音用不了", "warn", "缺 PortAudio", hint="sudo apt install libportaudio2")
     else:
-        print_item(f"语音用不了: {', '.join(voice_missing)}", "warn", "重装一遍: python main.py install")
+        _ui.step("语音用不了", "warn", "、".join(voice_missing), hint="重装一遍: python main.py install")
 
     return all_ok
 
@@ -1493,28 +1445,25 @@ def main() -> int:
             yield
 
     # ── Phase 0: Environment check ───────────────────────
-    print_phase("[Phase 0] 环境检查")
+    print_phase("环境")
     if _ENV_BOOTSTRAPPED:
-        print_item(".env 已从 .env.example 生成", "ok", "首次启动;按需编辑,API Key 也可以在面板里填")
+        print_item("配置 .env", "ok", "第一次启动,新建好了;密钥可以在面板里填")
     with _phase_timer("Phase 0 环境检查"):
         env_status = phase0_env_check()
 
     # ── Phase 1: System pre-flight (original 7-phase) ───
-    print_phase("[Phase 1] 系统预检")
     with _phase_timer("Phase 1 系统预检"):
         ready = _run_orchestrator_preflight()
     if not ready:
-        print_item("系统预检未通过，请先修复上述问题", "error")
+        print_item("预检没过", "error", "先把上面标 ✗ 的修好")
         return 1
 
     # ── Phase 2: Ensure dependencies ─────────────────────
-    print_phase("[Phase 2] 依赖确保")
     with _phase_timer("Phase 2 依赖确保"):
         phase2_ensure_deps(env_status)
 
     # ── Start unified launcher (DIRECT CALL, not subprocess)
-    print_phase("[系统启动]")
-    print_item("启动 Galaxy 后端服务", "info")
+    print_phase("启动")
 
     # 直接指向新家。unified_launcher.py 已随启动器统一删除 —— 它当初只是
     # 服务编排的宿主文件，编排本体（GalaxyUnified）现在住在 launcher/services.py。
@@ -1651,15 +1600,14 @@ def main() -> int:
         elif _signalled["hit"]:
             # 被信号收掉不是"正常跑完"。与 Ctrl+C 同一个退出码,让自动化分得清。
             print()
-            print_phase("[系统停止]")
-            print_item("已停止", "ok", "收到停机信号,所有服务已收")
+            print_item("已停止", "ok", "收到停止(Ctrl+C 或 --stop),都收好了")
             _exit_code = _record.EXIT_INTERRUPTED
+        else:
+            _exit_code = 1  # 没人叫停,它自己跑完了:按意外算,外面那个会重新拉起
     except KeyboardInterrupt:
         print()
-        print_phase("[系统停止]")
-        print_item("正在优雅关闭所有服务", "info")
         lumiv.stop()
-        print_item("所有服务已停止", "ok")
+        print_item("已停止", "ok", "收到停止(Ctrl+C 或 --stop),都收好了")
         # 被中断不是"成功"。沿用 shell 惯例 128+SIGINT(2)=130,让自动化能区分
         # "用户按了 Ctrl+C" 和 "正常退出" —— 此前两者都返回 0。
         _exit_code = _record.EXIT_INTERRUPTED
@@ -1686,4 +1634,6 @@ if __name__ == "__main__":
     # 后果与 core/health_check.py 那个"静默 exit 0"是同一类:
     # ``python main.py && next-step`` 在启动被中断或依赖缺失时照样放行,而
     # launcher/record.py 里那张退出码表读起来像是生效的。
-    raise SystemExit(main())
+    from launcher.keep_alive import leave
+
+    raise SystemExit(leave(main()))

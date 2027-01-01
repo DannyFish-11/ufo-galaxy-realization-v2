@@ -57,7 +57,7 @@ def test_local_mode_without_nats_is_fine_and_does_not_announce_itself(monkeypatc
     svc = _Svc(_OFF)
     value, status, details, hint = asyncio.run(bus_phase(svc))
     assert status == "ok" and hint is None, "本地模式不起 NATS 被当成了降级"
-    assert "进程内总线" in value
+    assert "进程内" in value
     assert svc.calls == ["lan"], "mDNS 广播不分模式;没配 headscale 就不去入 tailnet"
     assert ("局域网发现", "已发布 _galaxy._tcp", "ok") in details
     assert any(d[0] == "Tailscale" and d[2] == "info" for d in details), "没配 headscale 只给一行说明"
@@ -67,7 +67,8 @@ def test_cross_device_mode_still_does_all_three_and_degrades_honestly(monkeypatc
     monkeypatch.setenv("GALAXY_CROSS_DEVICE_ENABLED", "true")
     svc = _Svc({"ok": False, "url": "", "error": "WinError 4551", "hint": "", "disabled": False})
     value, status, details, hint = asyncio.run(bus_phase(svc))
-    assert status == "warn" and "WinError 4551" in value and hint
+    assert status == "warn" and hint
+    assert any("WinError 4551" in said for _, said, _ in details), "原因要在 logs/startup.txt 里看得到"
     assert svc.calls == ["tailscale", "lan"]
     assert ("Tailscale", "未安装 (LAN 直连模式)", "warn") in details
 

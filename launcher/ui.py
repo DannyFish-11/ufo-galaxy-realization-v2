@@ -40,6 +40,9 @@ import json
 import logging
 import os
 import pathlib
+import sys
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from core.ascii_art import (
@@ -62,7 +65,14 @@ _STATUS_GLYPH: Dict[Status, str] = {
     Status.DEGRADED: "warn",
     Status.FAILED: "fail",
     Status.SKIPPED: "info",
+    Status.DOING: "doing",
 }
+
+#: 值那一列最多占多少格:标签 28 + 50 = 78,80 列的窗口放得下、不折行。
+VALUE_WIDTH = 50
+
+#: 每一项的完整说明。屏幕上一项只有一句短的,全的在这里。
+EXPLAINED_RELPATH = os.path.join("logs", "startup.txt")
 
 #: 结构化启动记录的落盘位置。与 ``runtime/entrypoint.json`` 同目录 —— 后者是
 #: "网关在哪"，前者是"这次启动发生了什么"。
@@ -158,10 +168,13 @@ def step(
     *,
     column: Column | str | None = None,
     hint: Optional[str] = None,
+    more: str = "",
     elapsed_ms: int = 0,
     **detail: Any,
 ) -> StepResult:
     """记录并立刻打印一项检查结果。
+
+    屏幕上只有短的那句(太长的从断句处截);``more`` 和 ``hint`` 进 ``logs/startup.txt``。
 
     这是启动路径上**唯一**该调用的输出函数。它同时做两件事：往
     :class:`StartupRecord` 里记一笔事实，用 ``cli_render.phase`` 打一行。
@@ -179,6 +192,26 @@ def step(
         hint:   降级/失败时的专属修复建议。
         detail: 机器可读的原始事实，原样进 ``startup.json``。
     """
+    result = note(name, status, value, column=column, hint=hint, more=more, elapsed_ms=elapsed_ms, shown=True, **detail)
+    _print_step(result)
+    return result
+
+
+def note(
+    name: str,
+    status: Status | str = Status.SKIPPED,
+    value: str = "",
+    *,
+    column: Column | str | None = None,
+    hint: Optional[str] = None,
+    more: str = "",
+    elapsed_ms: int = 0,
+    shown: bool = False,
+    **detail: Any,
+) -> StepResult:
+    """只记不打:过程、用不到的东西、别处已经说过的。在 ``logs/startup.txt`` 里看得到。"""
+    if more:
+        detail["more"] = more
     st = coerce_status(status)
     if column is None:
         col = _current_column
@@ -192,10 +225,26 @@ def step(
         hint=hint,
         detail=dict(detail),
         elapsed_ms=elapsed_ms,
+        shown=shown,
     )
     current().add(result)
-    _print_step(result)
     return result
+
+
+def fits(value: str, width: int = VALUE_WIDTH) -> str:
+    """放得进值那一列的部分。放不下就停在最后一个断句的地方。"""
+    from core.ascii_art import display_width
+
+    value = " ".join(value.split())
+    if display_width(value) <= width:
+        return value
+    kept = ""
+    for char in value:
+        if display_width(kept + char) > width - 1:
+            break
+        kept += char
+    stop = max(kept.rfind(mark) for mark in ("，", ",", "；", ";", "。", "（", "(", " · ", "：", " "))
+    return (kept[:stop] if stop > len(kept) // 2 else kept).rstrip(" ·") + "…"
 
 
 #: ``print_item`` 的老状态词汇 → 事实层的 :class:`Status`。
@@ -212,6 +261,7 @@ _LEGACY_STATUS: Dict[str, Status] = {
     "info": Status.SKIPPED,
     "skip": Status.SKIPPED,
     "skipped": Status.SKIPPED,
+    "doing": Status.DOING,
 }
 
 
@@ -232,7 +282,7 @@ def _print_step(result: StepResult) -> None:
     try:
         from core import cli_render as r
 
-        r.phase(result.name, result.value, _STATUS_GLYPH[result.status])
+        r.phase(result.name, fits(result.value), _STATUS_GLYPH[result.status])
         return
     except Exception:  # noqa: BLE001 — 渲染失败绝不能挡启动
         pass
@@ -241,6 +291,7 @@ def _print_step(result: StepResult) -> None:
         Status.DEGRADED: "[WARN]",
         Status.FAILED: "[ERR]",
         Status.SKIPPED: "[INFO]",
+        Status.DOING: "[....]",
     }[result.status]
     line = f"  {icon} {result.name}" + (f"  ({result.value})" if result.value else "")
     try:
@@ -253,7 +304,7 @@ def _print_step(result: StepResult) -> None:
 
 
 class transient:  # noqa: N801 — 用法像语句:with ui.transient("…"):
-    """一件要等一会儿的事:进行时在终端里留一行「· …」,做完把这一行擦掉,只留结果那一行。
+    """一件要等一会儿的事:进行时在终端里留一行「◐ …」,做完把这一行擦掉,只留结果那一行。
 
     所有者:「其他的好了以后都是打对勾,这个下载本身应该隐藏」—— 补装依赖时 pip 的
     ``Looking in indexes / Collecting / Downloading / Installing`` 整段直接上屏。
@@ -262,33 +313,56 @@ class transient:  # noqa: N801 — 用法像语句:with ui.transient("…"):
     """
 
     def __init__(self, text: str) -> None:
-        self.text = f"  · {text}"
-        self.shown = False
+        self.text = text
+        self.width = 0
+        self.began = time.monotonic()
+        self._lock = threading.Lock()
+        self._over = threading.Event()
 
     def __enter__(self) -> "transient":
-        import sys
-
-        try:
-            if sys.stdout.isatty():
-                sys.stdout.write(self.text)
-                sys.stdout.flush()
-                self.shown = True
-        except Exception:  # noqa: BLE001 — 打不出来也不能挡启动
-            pass
+        self._draw()
+        if _a_terminal():
+            threading.Thread(target=self._tick, name="startup-wait", daemon=True).start()
         return self
 
-    def __exit__(self, *_exc: Any) -> None:
-        if not self.shown:
-            return
-        import sys
-        import unicodedata
+    def say(self, text: str) -> None:
+        """换一句。「还在查 npm」这种:慢的时候看得出卡在哪一个上。"""
+        self.text = text
+        self._draw()
 
-        width = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in self.text)
-        try:
-            sys.stdout.write("\r" + " " * width + "\r")
-            sys.stdout.flush()
-        except Exception:  # noqa: BLE001
-            pass
+    def _tick(self) -> None:
+        """秒数一直在走:一行不动的字和卡死长得一样。"""
+        while not self._over.wait(1.0):
+            self._draw()
+
+    def _draw(self) -> None:
+        from core.ascii_art import display_width
+
+        with self._lock:
+            waited = int(time.monotonic() - self.began)
+            line = f"  ◐ {self.text}" + (f"  已等 {waited} 秒" if waited >= 2 else "")
+            if self._over.is_set():
+                line = ""
+            try:
+                if not _a_terminal():
+                    return
+                now = display_width(line)
+                sys.stdout.write("\r" + line + " " * max(0, self.width - now) + ("" if line else "\r"))
+                sys.stdout.flush()
+                self.width = now
+            except Exception:  # noqa: BLE001 — 打不出来也不能挡启动
+                pass
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._over.set()
+        self._draw()
+
+
+def _a_terminal() -> bool:
+    try:
+        return bool(sys.stdout.isatty())
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def section(title: str) -> None:
@@ -341,7 +415,9 @@ def print_preflight_phase(phase: Any, result: Any) -> None:
     status = _PREFLIGHT_STATUS.get(getattr(result.status, "name", ""), "info")
     # ``said`` 是那一处自己说的人话；空了才退回 ``detail``(机器证据串,多半是英文)。
     # 宁可露出英文，也不在这里猜着翻译 —— 猜错比看不懂更糟。
-    step(label, status, getattr(result, "said", "") or result.detail)
+    said = getattr(result, "said", "") or result.detail
+    # 好好的不一行行报:预检六项全过,屏幕上合成一行(main.py)
+    (step if status in ("warn", "error") else note)(label, status, said)
 
 
 def rule() -> None:
@@ -449,6 +525,36 @@ def render_json(rec: Optional[StartupRecord] = None, *, root: Optional[str] = No
         return str(out)
     except Exception as exc:  # noqa: BLE001
         logger.warning("写 %s 失败（不影响启动）：%s", STARTUP_JSON_RELPATH, exc)
+        return None
+
+
+def render_explained(rec: Optional[StartupRecord] = None, *, root: Optional[str] = None) -> Optional[str]:
+    """把每一项的完整说明写到 ``logs/startup.txt``:屏幕上那一句、为什么、怎么办。写不了不挡启动。"""
+    rec = rec if rec is not None else current()
+    mark = {
+        Status.OK: "✓",
+        Status.DOING: "◐",
+        Status.DEGRADED: "⚠",
+        Status.FAILED: "✗",
+        Status.SKIPPED: "-",
+    }
+    lines = ["✓ 好了   ◐ 在后台准备   ⚠ 能用,要你处理   ✗ 没起来   - 说明(用不到的、过程)"]
+    for col in rec.columns_in_order():
+        lines += ["", f"【{col.value}】"]
+        for s in rec.by_column(col):
+            if s.detail.get("in_short"):
+                continue  # 几条合成的一行,那几条自己在
+            lines.append(f"{mark[s.status]} {s.name}" + (f":{s.value}" if s.value else ""))
+            lines += [f"    {line}" for line in str(s.detail.get("more", "")).splitlines()]
+            if s.hint:
+                lines.append(f"    怎么办:{s.hint}")
+    base = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parent.parent
+    try:
+        (base / EXPLAINED_RELPATH).parent.mkdir(parents=True, exist_ok=True)
+        (base / EXPLAINED_RELPATH).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return str(base / EXPLAINED_RELPATH)
+    except OSError as exc:
+        logger.warning("写 %s 失败（不影响启动）：%s", EXPLAINED_RELPATH, exc)
         return None
 
 

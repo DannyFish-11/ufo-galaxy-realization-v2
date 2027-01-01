@@ -29,6 +29,8 @@ from typing import IO, Iterator, List, Optional, Sequence, Tuple
 from launcher import deps, keep_alive
 from launcher.record import EXIT_DEPENDENCY
 
+#: 横幅打过了(换进虚拟环境、崩了重来都会再走一遍这里)
+_SHOWN = "GALAXY_BANNER_SHOWN"
 ROOT = Path(__file__).resolve().parent.parent
 VENV = ROOT / ".venv"
 LOG = ROOT / "logs" / "install.log"
@@ -61,7 +63,7 @@ def get_ready(argv: Sequence[str]) -> Optional[int]:
     if getattr(sys, "frozen", False) or keep_alive.has_a_keeper():
         return None
     if sys.maxsize < 2**32:
-        _say("这是 32 位的 Python,很多依赖没有 32 位版本。请装 64 位的: https://www.python.org/downloads/")
+        _say("这是 32 位的 Python,很多依赖没有 32 位版本。请装 64 位的: https://www.python.org/downloads/", "✗")
         return EXIT_DEPENDENCY
     looking = any(arg in _JUST_LOOKING for arg in argv)
     if not looking and not any(arg in _ONE_THING for arg in argv):
@@ -77,9 +79,9 @@ def get_ready(argv: Sequence[str]) -> Optional[int]:
 
 def _show_banner() -> None:
     """一启动就出来,别的都在它后面。换 Python、后端崩了重新拉起,都不再打第二遍。"""
-    if os.environ.get("GALAXY_BANNER_SHOWN"):
+    if os.environ.get(_SHOWN):
         return
-    os.environ["GALAXY_BANNER_SHOWN"] = "1"
+    os.environ[_SHOWN] = "1"
     from core.ascii_art import print_banner, print_powershell_hint
 
     print_powershell_hint()  # 讲的是字体、列宽不对横幅会画烂,所以在它前面
@@ -150,9 +152,9 @@ def _make_venv() -> bool:
     if done.returncode == 0:
         return True
     why = (done.stdout + done.stderr).strip().splitlines()
-    _say(f"建不成,改装进现在这个 Python。原因: {why[-1] if why else done.returncode}")
+    _say(f"建不成,改装进现在这个 Python。原因: {why[-1] if why else done.returncode}", "✗")
     if sys.platform.startswith("linux"):
-        _say("Debian / Ubuntu 上多半是少了这个包: sudo apt install python3-venv")
+        _say("Debian / Ubuntu 上多半是少了这个包: sudo apt install python3-venv", " ")
     return False
 
 
@@ -191,13 +193,13 @@ def _install_what_is_missing(argv: Sequence[str], everything: bool) -> bool:
         with _progress() as tell:
             left = _put_in(now, tell)
     if not left:
-        _say(f"装好了,用了 {_clock(time.monotonic() - started)}")
+        _say(f"装好了,用了 {_clock(time.monotonic() - started)}", "✓")
         return True
-    _say(f"没装上: {'、'.join(left)}")
-    _say(f"详情在 {LOG};想再试一次: python main.py install")
+    _say(f"没装上: {'、'.join(left)}", "⚠")
+    _say(f"详情在 {LOG};想再试一次: python main.py install", " ")
     missing = [name for name in map(_name, left) if name in _MUST]
     if missing:
-        _say("缺了启动必需的,先停在这里。多半是网络:换个网络,或者用 GALAXY_PIP_INDEX 指定一个 pip 源")
+        _say("缺了启动必需的,先停在这里。多半是网络:换个网络,或者用 GALAXY_PIP_INDEX 指定一个 pip 源", "✗")
     return not missing
 
 
@@ -359,8 +361,8 @@ def find_node() -> None:
 # ── 屏幕上的那几行 ────────────────────────────────────────────────────────────
 
 
-def _say(text: str) -> None:
-    print(f"  · {text}", flush=True)
+def _say(text: str, mark: str = "◐") -> None:
+    print(f"  {mark} {text}", flush=True)
 
 
 def _clock(secs: float) -> str:

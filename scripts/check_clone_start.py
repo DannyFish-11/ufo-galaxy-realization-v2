@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -76,6 +78,18 @@ def still_running(clone: Path) -> dict:
         [str(python_of(clone)), "-c", _LIST, str(clone)], capture_output=True, text=True, encoding="utf-8"
     )
     return json.loads(done.stdout)
+
+
+def crooked(screen: str) -> list:
+    """启动画面上不整齐的行:记号不在第三格、不是那四个之一、太宽,或者日志插进来了。"""
+    bad = []
+    for line in re.sub(r"\x1b\[[0-9;]*m", "", screen).splitlines():
+        wide = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
+        if re.search(r"\| (ERROR|WARNING) +\|", line) or (re.match(r" {0,6}[●○•◆⏱⬇ℹ✔✅❌]", line)):
+            bad.append(line)
+        elif re.match(r" *[✓◐⚠✗] ", line) and not (re.match(r"  [✓◐⚠✗] \S", line) and wide <= 80):
+            bad.append(line)
+    return bad
 
 
 def leave_it_running(minutes: float) -> None:
@@ -174,6 +188,9 @@ def main() -> int:
     clone.parent.mkdir(parents=True, exist_ok=True)
     out = clone.parent / "start-output.txt"
     wrong = walk(clone, out, *map(float, sys.argv[2:3]))
+    wrong += [f"启动画面不齐: {line}" for line in crooked(shown(out))]
+    if not (clone / "logs" / "startup.txt").exists():
+        wrong.append("没写 logs/startup.txt")
     say("―― 启动时屏幕上的 ――\n" + shown(out)[-12000:])
     log = clone / "logs" / "lumiv.log"
     if log.exists():
