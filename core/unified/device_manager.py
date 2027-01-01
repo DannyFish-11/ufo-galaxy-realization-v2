@@ -582,9 +582,10 @@ class UnifiedDeviceManager:
                 fields_changed.append("status")
 
         # -- device_name --
-        if "device_name" in patch and patch["device_name"] and not given(device_id):
-            if device.device_name != patch["device_name"]:
-                device.device_name = patch["device_name"]
+        if "device_name" in patch and patch["device_name"]:
+            name = given(device_id) or patch["device_name"]
+            if device.device_name != name:
+                device.device_name = name
                 fields_changed.append("device_name")
 
         # -- ip_address --

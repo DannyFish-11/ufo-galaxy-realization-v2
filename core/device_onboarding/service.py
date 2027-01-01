@@ -431,7 +431,7 @@ class OnboardingService:
             return {"success": False, "error": f"没有这个成员:{device_id}"}
         kept = give(device_id, name)
         if device is not None and kept:
-            device.device_name = kept
+            _udm().upsert_device_state(device_id, {"device_name": kept}, source="owner_rename")
         panel_feed_changed()
         return {"success": True, "device_id": device_id, "name": kept}
 
