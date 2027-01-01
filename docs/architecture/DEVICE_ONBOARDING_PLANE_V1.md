@@ -258,9 +258,10 @@ V1 内置路径(`core/device_onboarding/join_paths.py`,顺序即优先级):
 | `devices__list` | 成员(按角色分组、在线、能力类、桥、是否能发起)+ 候选(来源、要人做什么) |
 | `devices__join` | 接入一个候选;需要人时返回具体要做的事,并可推到手表 |
 | `devices__ignore` | 不再提示某个候选 |
-| `devices__remove` | 移除成员:注销 UDM、清花名册、收回 tailnet 节点、从 Mesh 退出 |
+| `devices__remove` | 移除成员:作废令牌、注销 UDM、清花名册、收回内网节点、从 Mesh 退出 |
+| `devices__rename` | 给设备起名字,面板和对话里都用它 |
 | `devices__invoke` | 调某台设备的一个动作:原生设备走 CanonicalDispatcher `device__…`(权限门照常);被接入设备走它的桥(HA → Node_27,自治档位审批照常) |
-| `devices__invite` | 邀请新设备:手机/手表给一次性配对码;笔记本(`laptop`)给一条带配对码的命令(§8.1);只跑代码的无头机器(`worker`)给进内网 + 启动 edge worker 两条命令 |
+| `devices__invite` | 邀请新设备:手机/手表给一次性配对码;笔记本(`laptop`)给一条带配对码的命令(§8.1);只跑代码的无头机器(`worker`)给进内网 + 启动 edge worker 两条命令;`this_computer` 把它自己所在的电脑带进内网,要登录时给出登录页 |
 | `devices__acquire_driver` / `devices__bind_driver` | 见 §7 |
 
 `home__*`(智能家居按名字控制)保留:它是被接入设备里最常用的一类的便捷入口,底层与
