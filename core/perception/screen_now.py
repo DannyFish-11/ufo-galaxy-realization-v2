@@ -40,7 +40,9 @@ _SPOT_CHANGED = 0.2
 _PAGE_CHANGED = 0.3
 #: 自己在动的地方按这么大一格记(缩小图上的点);隔半秒以上又动了记一次,几秒不动就忘掉。
 _TILE = 16
-_ALONE_EVERY_S, _ALONE_FADES_S, _ALONE = 0.5, 5.0, 2.2
+_ALONE_EVERY_S, _ALONE_FADES_S, _ALONE, _ALONE_MOST = 0.5, 5.0, 2.2, 5.0
+#: 动手之后这么久(秒)还没停的,也当它是自己在动(平常的反应早该停了)。
+_TOO_LONG_S = 1.0
 
 
 def _grab() -> Any:
@@ -162,23 +164,29 @@ class ScreenNow:
 
     # ── 比一比 ────────────────────────────────────────────────────────────
 
-    def _note_alone(self, before: Any, now: Any) -> None:
-        """没人动手,这两张之间却变了:变的那几格记一笔。"""
+    def _alone_now(self, tile: int, t: float) -> float:
+        score, at = self._alone.get(tile, (0.0, 0.0))
+        return float(score * 0.5 ** ((t - at) / _ALONE_FADES_S))
+
+    def _note_alone(self, before: Any, now: Any, known_only: bool = False) -> None:
+        """没人动手,这两张之间却变了:变的那几格记一笔。``known_only``:刚动过手,只给早就认出来的那几格续上。"""
         from PIL import ImageChops
 
-        if before is None or before.size != now.size:
+        if before is None or before.size != now.size or (known_only and not self._alone):
             return
         t = time.monotonic()
         tiles = ImageChops.difference(before, now).point(lambda v: 255 if v >= 16 else 0).reduce(_TILE)
         for i, v in enumerate(tiles.tobytes()):
-            score, at = self._alone.get(i, (0.0, 0.0))
-            if v >= 3 and t - at >= _ALONE_EVERY_S:
-                self._alone[i] = (score * 0.5 ** ((t - at) / _ALONE_FADES_S) + 1, t)
+            if v < 3 or t - self._alone.get(i, (0.0, 0.0))[1] < _ALONE_EVERY_S:
+                continue
+            score = self._alone_now(i, t)
+            if score >= _ALONE or not known_only:
+                self._alone[i] = (min(score + 1, _ALONE_MOST), t)
 
     def _counts(self, size: Tuple[int, int]) -> Any:
         """哪些地方变了才算数(自己一直在动的不算);都算返回 None。"""
         t = time.monotonic()
-        busy = {i for i, (score, at) in self._alone.items() if score * 0.5 ** ((t - at) / _ALONE_FADES_S) >= _ALONE}
+        busy = {i for i in self._alone if self._alone_now(i, t) >= _ALONE}
         if not busy:
             return None
         from PIL import Image
@@ -242,6 +250,7 @@ class ScreenNow:
             now, counts, waited = shot[1], self._counts(shot[1].size), time.monotonic() - t0
             if began is None and before is not None and moved(before, now, counts) >= _REACTED_PX:
                 began = waited
+            self._note_alone(prev, now, known_only=waited < max(_TOO_LONG_S, self.pace.nothing_happens()))
             if prev is not None and _still(prev, now, counts):
                 if began is not None:
                     self.pace.saw(began, waited)

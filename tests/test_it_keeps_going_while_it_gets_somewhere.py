@@ -29,14 +29,15 @@ class Pages:
 
     def __init__(self, turn, video=False):
         self.turn, self.video, self.at, self.did, self.born = turn, video, 0, [], time.monotonic()
+        self.frame = 0
 
     def picture(self):
         img = Image.new("RGB", (800, 600), "white")
         d = ImageDraw.Draw(img)
         d.rectangle((100, 100, 100 + 37 * (self.at % 17), 300 + 20 * (self.at % 11)), fill="black")
         if self.video:
-            n = int((time.monotonic() - self.born) * 20)
-            d.rectangle((640, 448, 799, 599), fill=(n * 53 % 256, n * 91 % 256, n * 17 % 256))
+            self.frame += 1
+            d.rectangle((640, 448, 799, 599), fill=("black", "gray", "white")[self.frame % 3])
         return img
 
     async def act(self, action, params, _node):
@@ -277,6 +278,21 @@ async def test_it_learns_how_fast_this_computer_answers():
     t0 = time.monotonic()
     await eyes.settle()
     assert time.monotonic() - t0 < 0.55
+
+
+async def test_a_video_does_not_make_every_step_wait_but_turning_pages_is_not_a_video():
+    pages = Pages(lambda at, _a: at + 1, video=True)
+    eyes, took = ScreenNow(pages.picture), []
+    await eyes.look()
+    for _ in range(6):  # 一路在翻页,角上一直在放
+        pages.at += 1
+        t0 = time.monotonic()
+        await eyes.settle()
+        took.append(time.monotonic() - t0)
+    assert took[0] > 1.0 and max(took[1:]) < 0.8, took
+    busy = {i for i in eyes._alone if eyes._alone_now(i, time.monotonic()) >= screen_now._ALONE}
+    cols = -(-200 // 16)
+    assert busy and all(i % cols >= 9 and i // cols >= 6 for i in busy), "只有角上那一块算自己在动"
 
 
 # ── 直接打开 ──────────────────────────────────────────────────────────────────
