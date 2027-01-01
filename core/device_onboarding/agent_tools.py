@@ -115,9 +115,9 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
     ),
     _fn(
         "devices__clipboard",
-        "Copy the text on one device's clipboard onto another device's clipboard, e.g. 'put what I just copied on "
-        "the computer onto my phone'. Use 'computer' for the computer you are running on. Both devices must offer "
-        "get_clipboard / set_clipboard. The text itself is not returned; to look at it, use devices__invoke "
+        "Copy the text on one device's clipboard (剪贴板) onto another device's clipboard, e.g. 'put what I just "
+        "copied on the computer onto my phone'. Use 'computer' for the computer you are running on. Both devices must "
+        "offer get_clipboard / set_clipboard. The text itself is not returned; to look at it, use devices__invoke "
         "get_clipboard.",
         {
             "from": {"type": "string", "description": "device_id, or 'computer'"},

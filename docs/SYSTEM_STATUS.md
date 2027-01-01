@@ -1312,6 +1312,9 @@ CI 4 个分片里 2 个全绿、另 2 个各红 1 条（就是上面最后一条
   报能力时声明 `bridge_agent`：中心记下它能接 Agent（设备卡 `can_take_agent`、`form: carrier`），并派一个 Agent 过去，会话 `carrier:<设备号>`。
 - 整段目标：`devices__delegate`（以及多步计划里委派的那一步）给了 `steps` 就照这串动作按顺序做；只给一句话就在载体上跑推理加行动的循环
   （`core/local_agent_runtime.py`，端侧执行沙盒的本义），**模型经中心**：每一轮发 `tool_call`（`llm.chat`），中心用自己的模型答，钥匙只在中心。
+- **载体之间交活**（2027-01-01）：载体干到一半，可以用 `hand_to_device` 把一段活交给另一台能接 Agent 的设备，等它的结果再接着做
+  （载体 → 中心 `agent.relay` → `core/proxy_relay.py` → `devices__delegate`）。两台不会互相等；时限不超过自己那件事剩下的时间。
+  手机能接别人交来的活，它自己的本地循环还不会往外交（连着电脑时说的话本来就由中心来分）。
 - 部署：`deploy/carrier/Dockerfile`（只装 `websockets` + `pydantic`；容器里没有 Docker 所以不接 `run_code`）、`deploy/carrier/galaxy-carrier.service`
   （专用用户；要跑代码才把它加进 docker 组——那等同 root，文件里写明了；令牌失效退出码 3 时不再重启）。
 - **真后端实测查出并已修**：

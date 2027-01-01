@@ -457,6 +457,8 @@ class DeviceOrchestrator:
             if not text:
                 return {"success": False, "error": f"「{source_device}」的剪贴板里没有文字,没有动「{target_device}」的"}
             put = await _on_device(target_device, "set_clipboard", {"text": text}, session_id)
+            if put.get("needs_confirmation"):
+                return put
             if not put.get("success"):
                 return {**put, "success": False, "error": f"放不进「{target_device}」的剪贴板:{put.get('error') or ''}"}
             return {"success": True, "from": source_device, "to": target_device, "characters": len(text)}

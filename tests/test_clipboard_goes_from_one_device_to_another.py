@@ -127,3 +127,31 @@ def test_the_sentence_route_uses_the_same_copy(monkeypatch):
     monkeypatch.setattr(device_orchestrator, "get_device_orchestrator", Orchestrator)
     assert asyncio.run(coordinator._sync_clipboard("把手机上的文本复制到电脑", {"session_id": "s"}))["success"]
     assert seen == [("phone-1", device_orchestrator.THIS_COMPUTER, "s")]
+
+
+def test_the_model_can_find_it_when_he_asks_in_chinese():
+    from core.agent.toolbox import Toolbox
+    from core.device_onboarding.agent_tools import DEVICES_BUILTIN_TOOLS
+
+    box = Toolbox(list(DEVICES_BUILTIN_TOOLS))
+    assert "剪贴板" in json.dumps(box.tools, ensure_ascii=False), "没列出来的有什么,得提一句"
+    found = box.find("把电脑的剪贴板放到手机")["result"]["tools"]
+    assert "devices__clipboard" in [t["name"] for t in found]
+
+
+def test_asking_him_does_not_write_out_what_is_on_it(monkeypatch):
+    """第一次往别的设备上放要先问;问的那句里不出现剪贴板里的字(可能是密码)。"""
+    from core import device_orchestrator
+    from core.device_boundaries import describe
+
+    what = describe("phone", "set_clipboard", {"text": COPIED})
+    assert "8848" not in what and str(len(COPIED)) in what
+    ask = {"success": False, "needs_confirmation": True, "ask_user": f"要{what}吗?"}
+
+    async def on_device(device_id, action, params, session_id=""):
+        return {"success": True, "result": {"text": COPIED}} if action == "get_clipboard" else ask
+
+    monkeypatch.setattr(device_orchestrator, "_on_device", on_device)
+    monkeypatch.setattr(device_orchestrator, "_clipboard_text", lambda got: got["result"]["text"])
+    orchestrator = device_orchestrator.DeviceOrchestrator.__new__(device_orchestrator.DeviceOrchestrator)
+    assert asyncio.run(orchestrator.sync_clipboard("computer", "phone")) == ask

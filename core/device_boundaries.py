@@ -165,8 +165,10 @@ def verdict_for(level: str, effect: str, needs_human: bool) -> str:
 
 def describe(device_id: str, action: str, params: Dict[str, Any]) -> str:
     """给人看的一句:让「Pixel 9」app_control(app=微信)。"""
-    shown = ", ".join(f"{k}={str(v)[:40]}" for k, v in sorted((params or {}).items()))
     name = _name(device_id)
+    if action == "set_clipboard":  # 剪贴板里可能是密码:只说有多少,不写出来
+        return f"往「{name}」的剪贴板里放 {len(str((params or {}).get('text') or ''))} 个字(换掉那边原来的)"
+    shown = ", ".join(f"{k}={str(v)[:40]}" for k, v in sorted((params or {}).items()))
     return f"让「{name}」{action}({shown})" if shown else f"让「{name}」{action}"
 
 
