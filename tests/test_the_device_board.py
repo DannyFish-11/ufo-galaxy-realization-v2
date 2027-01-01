@@ -45,7 +45,11 @@ def _row(device_id):
 def test_this_computer_comes_first_and_only_once(hand):
     rows = build_board()["devices"]
     assert rows[0]["id"] == THIS_COMPUTER and rows[0]["state"] == "online"
-    assert [d["id"] for d in rows].count(THIS_COMPUTER) == 1
+    # 桌面运行时会把自己也登记成一台(打开跨设备时);搬家前那台电脑留下的也一样
+    _udm().register_device_from_dict(
+        "galaxy_desktop_old-pc", {"device_name": "Galaxy Desktop (old-pc)", "has_presence_runtime": True}
+    )
+    assert [d["id"] for d in build_board()["devices"]] == [THIS_COMPUTER]
 
 
 def test_seen_in_the_network_is_not_the_same_as_connected(hand):

@@ -540,6 +540,8 @@ class OnboardingService:
     def overview(self, *, include_ignored: bool = False) -> Dict[str, Any]:
         groups: Dict[str, List[Dict[str, Any]]] = {"subjects": [], "members": [], "bridged": [], "observers": []}
         for d in _udm().list_devices():
+            if (d.metadata or {}).get("has_presence_runtime"):
+                continue  # 智能体自己此刻的(或搬家前的)那个身子,就是中心,不是又一台设备
             v = self.member_view(d)
             groups[_GROUP_OF[v["position"]]].append(v)
         for g in groups.values():

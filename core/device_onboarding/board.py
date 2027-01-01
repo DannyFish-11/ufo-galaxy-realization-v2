@@ -81,14 +81,15 @@ def _row(view: Dict[str, Any], now: float, live: List[Dict[str, Any]]) -> Dict[s
     linked = any(on for name, on in channels.items() if name not in _ONLY_SEEN)
     # 看得见它在网里、但没和智能体连着(App 没开):和「在线」是两件事,派不了活
     state = "online" if linked or (view["online"] and not channels) else "seen" if view["online"] else "offline"
+    path = status.get("network", "") if state == "online" else ""
     return {
         "id": device_id,
         "name": view["name"],
         "kind": form_of(view),
         "state": state,
-        "path": status.get("network", "") if state == "online" else "",
+        "path": path,
         # 在私有网络里 = 出门也连得上
-        "away": "tailnet" in channels,
+        "away": "tailnet" in channels or path == "tailnet",
         "battery": status.get("battery"),
         # null:从没报到过,与 0 秒前是两件事
         "last_seen": int(view["last_seen"] * 1000) if view.get("last_seen") else None,
