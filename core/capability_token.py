@@ -16,7 +16,7 @@ Astrid 用 ed25519(跨方公钥验证)。本系统是**单一属主**的 Mesh—
 (同一把主密钥),故用 stdlib ``hmac`` + SHA-256 即可给到"作用域+过期+可撤销+防篡改",
 零额外依赖、处处可跑。将来要做真正的多属主互信,再切 ed25519 公钥体系。
 
-密钥来源:``GALAXY_MESH_SECRET`` 环境变量;缺省则在 ``.galaxy_mesh_key`` 生成并复用
+密钥来源:``GALAXY_MESH_SECRET`` 环境变量;缺省则在数据目录的 ``galaxy_mesh_key`` 生成并复用
 (0600)。令牌格式:``v1.<payload_b64url>.<sig_b64url>``,均为无填充 base64url。
 """
 
@@ -28,6 +28,7 @@ import hmac
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -43,9 +44,28 @@ _TOKEN_PREFIX = "v1"
 
 
 # ── 主密钥(单属主:签发=验证)────────────────────────────────────────────────
-def _key_path() -> str:
+def _with_the_data(name: str) -> str:
+    """密钥和撤销表跟着数据目录走:智能体换一台电脑、带着数据目录过去,发出去的令牌照样认,设备不用重新配对。
+
+    以前放在程序目录里,重装、另拉一份程序就丢了。那里已经有的带过来一份;带不过来就继续用原来那份。
+    """
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, ".galaxy_mesh_key")
+    legacy = os.path.join(root, name)
+    new = os.path.join(os.getenv("GALAXY_DATA_DIR", "").strip() or os.path.join(root, "data"), name.lstrip("."))
+    if os.path.exists(new) or not os.path.exists(legacy):
+        return new
+    try:
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        shutil.copy2(legacy, f"{new}.part")
+        os.replace(f"{new}.part", new)
+        return new
+    except OSError as exc:
+        logger.warning("没能把 %s 带进数据目录,继续用原来那份: %s", name, exc)
+        return legacy
+
+
+def _key_path() -> str:
+    return _with_the_data(".galaxy_mesh_key")
 
 
 _secret_lock = threading.Lock()
@@ -73,10 +93,12 @@ def _mesh_secret() -> bytes:
             pass
         # 生成一把并落盘(0600);os.urandom 不可用时退回 uuid(测试环境足够)
         try:
-            raw = os.urandom(32)
+            # 写成十六进制:读回来要去空白,原始字节的头尾碰巧是空白时,重启后就不是同一把了(约二十分之一)
+            raw = os.urandom(32).hex().encode("ascii")
         except Exception:  # noqa: BLE001
             raw = (uuid.uuid4().hex + uuid.uuid4().hex).encode("utf-8")
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(raw)
             try:
@@ -112,8 +134,7 @@ def _sign(payload_b64: str) -> str:
 
 # ── 撤销表(jti 全局可撤销,持久化)────────────────────────────────────────────
 def _revoked_path() -> str:
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, ".galaxy_revoked_tokens.json")
+    return _with_the_data(".galaxy_revoked_tokens.json")
 
 
 _revoked_lock = threading.Lock()

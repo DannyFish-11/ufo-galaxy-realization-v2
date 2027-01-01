@@ -1,11 +1,14 @@
-"""core/tailnet_membership.py — 设备列表与 headscale 的对账:哪台设备在 tailnet 里是谁。
+"""core/tailnet_membership.py — 设备列表与内网名单的对账:哪台设备在 tailnet 里是谁。
+
+内网名单从哪来(:func:`_nodes`):自建的问 headscale;官方账号的,这台电脑自己在网里就看得到同一个网里有谁 ——
+自带的内网程序报上来的,或者装着的 Tailscale 客户端说的。不用去 Tailscale 网页,也不用管理密钥。
 
 为什么要对账
 ============
 这套系统里有两份"我有哪些设备"的清单,各管一半:
 
 * **设备列表**(``/api/v1/devices``,UDM + 配对簿):哪些设备配过对、此刻连没连着网关;
-* **headscale 的节点表**:哪些机器是 tailnet 的成员、此刻在不在线。
+* **内网名单**:哪些机器是 tailnet 的成员、此刻在不在线。
 
 两份各自都对,但分开看就答不了最实际的问题:"我的手表出门能不能直连?"
 (= 它在不在 tailnet 里、在不在线)、"这台 100.64.0.7 是谁?"、"手表丢了,
@@ -18,15 +21,16 @@
 
 1. **配对时记下的钥匙** —— 网关给手表签钥匙时记下 key_id,headscale 的节点上带着
    它是凭哪把钥匙加入的。这是一一对应,不会认错;
-2. **节点名** —— 手表的 tailnet 进程用 ``galaxy-watch-<设备 id 前 6 位>`` 当名字;
+2. **节点名** —— 手表用 ``galaxy-watch-<设备 id 前 6 位>``、手机用 ``galaxy-phone-<…>`` 当名字;
 3. **地址** —— 设备连网关时的来源地址若在 tailnet 段里,就是那个节点。
 
 一个都对不上的节点不猜,归入 ``tailnet_only``。
 
 移除设备 = 收回网络
 ====================
-在面板上移除一台已配对的设备时,它在 headscale 里的节点一并删除。否则丢了的手表
-仍是你 tailnet 的正式成员 —— 配对令牌作废了,网却还通着。
+在面板上移除一台已配对的设备时,它在内网里的节点一并删除。否则丢了的手表
+仍是你 tailnet 的正式成员 —— 配对令牌作废了,网却还通着。官方账号要填了管理密钥才删得掉名单里那一条;
+没填的,令牌和连接照样收回(它进得了网也连不上智能体),如实说名单里还留着。
 """
 
 from __future__ import annotations
@@ -34,11 +38,23 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import shutil
+import subprocess
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from core.headscale_join import JoinGrant, JoinUnavailable, TailnetNode, delete_node, join_status, list_nodes
+from core.agent_identity import network_name
+from core.headscale_join import (
+    JoinGrant,
+    JoinUnavailable,
+    TailnetNode,
+    delete_node,
+    join_status,
+    list_nodes,
+    uses_official_account,
+)
 
 logger = logging.getLogger("Galaxy.TailnetMembership")
 
@@ -89,16 +105,85 @@ def record_grant(device_id: str, grant: JoinGrant) -> None:
         _save(data)
 
 
+def _tail(device_id: str) -> str:
+    return "".join(c for c in device_id.lower() if c.isascii() and c.isalnum())[:6]
+
+
 def watch_hostname(device_id: str) -> str:
     """与手表 tailnet 进程取的名字同一规则(galaxy-wearos TailnetProtocol.hostnameFor)。"""
-    tail = "".join(c for c in device_id.lower() if c.isascii() and c.isalnum())[:6]
+    tail = _tail(device_id)
     return f"galaxy-watch-{tail}" if tail else "galaxy-watch"
 
 
-def _nodes(*, fresh: bool = False) -> List[TailnetNode]:
+def phone_hostname(device_id: str) -> str:
+    """与手机取的名字同一规则(安卓仓 phone 的 PrivateNetwork.hostnameFor):去掉人人都一样的 ``android-`` 再取 6 位。"""
+    return f"galaxy-phone-{_tail(device_id.lower().removeprefix('android-'))}"
+
+
+def _named(node: TailnetNode, name: str) -> bool:
+    """重名的(重装过、旧的那条还在名单里)会被加上 ``-1`` 这样的尾巴。"""
+    return node.name == name or (node.name.startswith(f"{name}-") and node.name[len(name) + 1 :].isdigit())
+
+
+def _seen_from_here() -> Optional[List[TailnetNode]]:
+    """官方账号:这台电脑看到的同一个网里的设备;它自己不在网里时为 ``None``。"""
+    from core.tailnet_node import get_tailnet_node
+
+    node = get_tailnet_node()
+    if node.running:
+        peers = node.peers
+    else:
+        peers = _client_peers()
+    if peers is None:
+        return None
+    return [
+        TailnetNode(
+            node_id=str(p.get("id") or ""),
+            name=str(p.get("name") or ""),
+            ips=tuple(p.get("ips") or ()),
+            online=bool(p.get("online")),
+            last_seen=str(p.get("last_seen") or ""),
+            os=str(p.get("os") or ""),
+            direct=bool(p.get("direct")),
+        )
+        for p in peers
+    ]
+
+
+def _client_peers() -> Optional[List[Dict[str, Any]]]:
+    """装着的 Tailscale 客户端看到的,字段和自带的程序报的一样。"""
+    if shutil.which("tailscale") is None:
+        return None
+    from core.tailnet_self_join import _run
+
+    try:
+        status = json.loads(_run(["tailscale", "status", "--json"]).stdout or "{}")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    if status.get("BackendState") != "Running":
+        return None
+    return [
+        {
+            "id": p.get("ID"),
+            "name": p.get("HostName"),
+            "os": p.get("OS"),
+            "ips": p.get("TailscaleIPs"),
+            "online": p.get("Online"),
+            "last_seen": "" if p.get("Online") else p.get("LastSeen"),
+            "direct": bool(p.get("CurAddr")),
+        }
+        for p in (status.get("Peer") or {}).values()
+        if p.get("HostName") and p.get("TailscaleIPs") and not p.get("ShareeNode")
+    ]
+
+
+def roster(*, fresh: bool = False) -> Optional[List[TailnetNode]]:
+    """内网里现在有谁;没有哪里可问(没配、这台电脑不在网里)时为 ``None``。"""
     global _cache
+    if uses_official_account():
+        return _seen_from_here()
     if not join_status()["configured"]:
-        return []
+        return None
     now = time.monotonic()
     if not fresh and now - _cache[0] < NODES_CACHE_S:
         return list(_cache[1])
@@ -139,12 +224,15 @@ def match_nodes(
             n = take(lambda n, kid=kid: n.pre_auth_key_id == kid)
             if n:
                 by_device[d["device_id"]] = n
-    # 2) 手表进程的节点名
+    # 2) 设备自己取的节点名;同名的先认在线的那条
+    remaining.sort(key=lambda n: not n.online)
     for d in devs:
         if d["device_id"] in by_device:
             continue
-        name = watch_hostname(d["device_id"])
-        n = take(lambda n, name=name: n.name == name)
+        # 电脑上的客户端直接拿设备 id 当名字
+        own = re.sub(r"[^a-z0-9]+", "-", d["device_id"].lower()).strip("-")
+        names = (watch_hostname(d["device_id"]), phone_hostname(d["device_id"]), own)
+        n = take(lambda n, names=names: any(_named(n, name) for name in names))
         if n:
             by_device[d["device_id"]] = n
     # 3) 设备连网关时的来源地址
@@ -162,20 +250,20 @@ def match_nodes(
 def annotate(devices: List[Dict[str, Any]]) -> Dict[str, Any]:
     """给设备列表每一项加上 ``tailnet`` 一栏,并给出没认出来的节点。
 
-    headscale 没配、或者这一刻问不到时,**不影响设备列表本身**:每台设备的
+    没有内网、或者这一刻问不到时,**不影响设备列表本身**:每台设备的
     ``tailnet`` 为 null,另附一句为什么。
     """
-    status = join_status()
-    if not status["configured"]:
-        for d in devices:
-            d["tailnet"] = None
-        return {"configured": False, "reason": status["reason"], "tailnet_only": []}
     try:
-        nodes = _nodes()
+        nodes = roster()
     except JoinUnavailable as exc:
         for d in devices:
             d["tailnet"] = None
         return {"configured": True, "reachable": False, "reason": exc.reason, "tailnet_only": []}
+    if nodes is None:
+        for d in devices:
+            d["tailnet"] = None
+        reason = join_status()["reason"] or "computer_not_in_the_network"
+        return {"configured": False, "reason": reason, "tailnet_only": []}
     by_device, unmatched = match_nodes(devices, nodes, _load())
     for d in devices:
         n = by_device.get(d.get("device_id", ""))
@@ -184,7 +272,8 @@ def annotate(devices: List[Dict[str, Any]]) -> Dict[str, Any]:
         "configured": True,
         "reachable": True,
         "reason": "",
-        "tailnet_only": [n.to_dict() for n in unmatched],
+        # 智能体自己以前留下的那一条(换过电脑、重装过)不是别的设备
+        "tailnet_only": [n.to_dict() for n in unmatched if not _named(n, network_name())],
     }
 
 
@@ -195,10 +284,10 @@ def forget_device(device_id: str, device: Optional[Dict[str, Any]] = None) -> Di
         grant = grants.pop(device_id, None)
         if grant is not None:
             _save(grants)
-    if not join_status()["configured"]:
-        return {"tailnet_removed": False, "reason": "not_configured"}
     try:
-        nodes = _nodes(fresh=True)
+        nodes = roster(fresh=True)
+        if nodes is None:
+            return {"tailnet_removed": False, "reason": "not_configured"}
         by_device, _ = match_nodes(
             [device or {"device_id": device_id}],
             nodes,
@@ -207,11 +296,18 @@ def forget_device(device_id: str, device: Optional[Dict[str, Any]] = None) -> Di
         node = by_device.get(device_id)
         if node is None:
             return {"tailnet_removed": False, "reason": "not_in_tailnet"}
+        if not join_status()["configured"]:
+            return {
+                "tailnet_removed": False,
+                "reason": "no_management_key",
+                "how_to_fix": "它已经连不上智能体了,只是 Tailscale 的名单里还留着。填了 Tailscale 管理密钥就能一起删掉",
+                "node": node.to_dict(),
+            }
         delete_node(node.node_id)
         invalidate_cache()
         logger.info("已把 %s 移出 tailnet(节点 %s %s)", device_id, node.node_id, node.name)
         return {"tailnet_removed": True, "node": node.to_dict()}
     except JoinUnavailable as exc:
-        # 配对簿里已经删了;网没收回要说清楚,让人去 headscale 手动处理。
+        # 配对簿里已经删了;网没收回要说清楚。
         logger.warning("移除 %s 时没能把它移出 tailnet:%s", device_id, exc.reason)
         return {"tailnet_removed": False, "reason": exc.reason, "how_to_fix": exc.how_to_fix}

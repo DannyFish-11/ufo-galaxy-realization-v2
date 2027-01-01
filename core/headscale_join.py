@@ -1,5 +1,8 @@
 """core/headscale_join.py — 配对时给手表发一把"一次性进 tailnet 的钥匙"。
 
+钥匙由谁签:自建的 headscale,或者填了管理密钥(``GALAXY_TAILSCALE_API_KEY``,选填)的 Tailscale 官方账号。
+两家都没有时照样能用,只是每台设备要在浏览器里登录一次(``core/tailnet_self_join.py``)。
+
 为什么手表需要这个
 ==================
 手表装不了 Tailscale:Wear OS 把 VPN 授权做成了桩,任何 VpnService 类 App 都拿不到
@@ -31,6 +34,8 @@ tailnet,出门在外也能**直连**这台电脑。
 * ``GALAXY_HEADSCALE_URL``      headscale 地址(与电脑自己 ``tailscale up --login-server``
                                  用的是同一个;手表也向它登记)
 * ``GALAXY_HEADSCALE_API_KEY``  headscale 的 API 密钥(``headscale apikeys create``)
+* ``GALAXY_TAILSCALE_API_KEY``  Tailscale 官方账号的管理密钥(管理页 Settings → Keys 里生成,最长 90 天)。
+                                 填了:新设备配对时直接进网、不用登录;移除设备时从 Tailscale 名单里一并删掉
 * ``GALAXY_HEADSCALE_USER``     手表登记到哪个 headscale 用户下,默认 ``galaxy``
                                  (与 deploy/headscale/init.sh 建的一致)
 """
@@ -49,6 +54,10 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 #: 钥匙的默认有效期。配对完手表马上就用,不需要更久。
 DEFAULT_KEY_TTL_S = 600.0
+
+#: Tailscale 官方的会合服务器,和它的管理接口。
+OFFICIAL_URL = "https://controlplane.tailscale.com"
+OFFICIAL_API = "https://api.tailscale.com"
 
 #: 对 headscale 的单次请求超时。配对请求本身在等这一步,不能拖。
 HTTP_TIMEOUT_S = 8.0
@@ -86,6 +95,7 @@ class JoinUnavailable(Exception):
 def _settings() -> Dict[str, str]:
     return {
         "url": os.getenv("GALAXY_HEADSCALE_URL", "").strip().rstrip("/"),
+        "tailscale_key": os.getenv("GALAXY_TAILSCALE_API_KEY", "").strip(),
         "api_key": os.getenv("GALAXY_HEADSCALE_API_KEY", "").strip(),
         "user": os.getenv("GALAXY_HEADSCALE_USER", "").strip() or "galaxy",
     }
@@ -94,6 +104,8 @@ def _settings() -> Dict[str, str]:
 def join_status() -> Dict[str, Any]:
     """不发任何请求,只看配置齐不齐 —— 给路径状态盘用。"""
     s = _settings()
+    if not s["url"] and s["tailscale_key"]:
+        return {"configured": True, "reason": "", "how_to_fix": "", "control_url": OFFICIAL_URL, "user": ""}
     if not s["url"]:
         return {
             "configured": False,
@@ -107,6 +119,11 @@ def join_status() -> Dict[str, Any]:
             "how_to_fix": "在 headscale 上执行 `headscale apikeys create`,把结果填进 GALAXY_HEADSCALE_API_KEY",
         }
     return {"configured": True, "reason": "", "how_to_fix": "", "control_url": s["url"], "user": s["user"]}
+
+
+def uses_official_account() -> bool:
+    """没配自建的 headscale:会合点用 Tailscale 官方的。"""
+    return not _settings()["url"]
 
 
 def _default_http_json(
@@ -132,23 +149,32 @@ def _request(method: str, path: str, body: Optional[Dict[str, Any]], call: HttpJ
     if not status["configured"]:
         raise JoinUnavailable(status["reason"], status["how_to_fix"])
     s = _settings()
-    headers = {"Authorization": f"Bearer {s['api_key']}", "Content-Type": "application/json"}
+    who = "headscale" if s["url"] else "Tailscale"
+    base, key = (s["url"], s["api_key"]) if s["url"] else (OFFICIAL_API, s["tailscale_key"])
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     try:
-        return call(method, f"{s['url']}{path}", headers, body)
+        return call(method, f"{base}{path}", headers, body)
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             raise JoinUnavailable(
                 "api_key_rejected",
-                "headscale 拒绝了 GALAXY_HEADSCALE_API_KEY(过期或填错):重新 `headscale apikeys create`",
+                (
+                    "headscale 拒绝了 GALAXY_HEADSCALE_API_KEY(过期或填错):重新 `headscale apikeys create`"
+                    if s["url"]
+                    else "Tailscale 不认这把管理密钥(过期或填错),重新生成一把填上;不填也能用,设备要各自登录一次"
+                ),
             ) from exc
-        raise JoinUnavailable("headscale_error", f"headscale 返回 HTTP {exc.code},看 headscale 日志") from exc
+        raise JoinUnavailable(
+            f"{who.lower()}_error",
+            f"{who} 返回 HTTP {exc.code}" + (",看 headscale 日志" if s["url"] else ",过会儿再试"),
+        ) from exc
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         raise JoinUnavailable(
-            "headscale_unreachable",
-            f"连不上 {s['url']}:确认 headscale 在运行、这台电脑能访问它",
+            f"{who.lower()}_unreachable",
+            f"连不上 {base}:" + ("确认 headscale 在运行、这台电脑能访问它" if s["url"] else "确认这台电脑能上网"),
         ) from exc
     except (ValueError, TypeError) as exc:
-        raise JoinUnavailable("bad_response", "headscale 的返回看不懂,可能版本不兼容") from exc
+        raise JoinUnavailable("bad_response", f"{who} 的返回看不懂,可能版本不兼容") from exc
 
 
 def issue_join_key(
@@ -157,12 +183,14 @@ def issue_join_key(
     reusable: bool = False,
     http_json: Optional[HttpJson] = None,
 ) -> JoinGrant:
-    """向 headscale 要一把一次性、短命的预授权密钥。
+    """要一把一次性、短命的预授权密钥。
 
     失败一律抛 :class:`JoinUnavailable`,带上可行动的修法。
     """
     s = _settings()
     call = http_json or _default_http_json
+    if not s["url"] and s["tailscale_key"]:
+        return _official_key(ttl_s, reusable, call)
     users = _request("GET", f"/api/v1/user?{urllib.parse.urlencode({'name': s['user']})}", None, call)
     match = [u for u in (_pick(users, "users") or []) if str(u.get("name")) == s["user"]]
     if not match:
@@ -199,9 +227,23 @@ def issue_join_key(
     )
 
 
+def _official_key(ttl_s: float, reusable: bool, call: HttpJson) -> JoinGrant:
+    """官方账号签的钥匙:设备归账号主人名下,和他自己登录进来的一样。"""
+    body = {
+        "capabilities": {"devices": {"create": {"reusable": reusable, "ephemeral": False, "preauthorized": True}}},
+        "expirySeconds": int(ttl_s),
+    }
+    made = _request("POST", "/api/v2/tailnet/-/keys", body, call)
+    key = str(made.get("key") or "").strip()
+    if not key:
+        raise JoinUnavailable("bad_response", "Tailscale 回了成功却没有给出密钥")
+    # 官方的名单里不写设备是凭哪把钥匙进来的,key_id 认不回设备 —— 不记,靠设备自己报的名字认
+    return JoinGrant(control_url=OFFICIAL_URL, auth_key=key, expires_at=time.time() + ttl_s)
+
+
 @dataclass(frozen=True)
 class TailnetNode:
-    """headscale 里的一台机器(tailnet 的一个成员)。"""
+    """内网里的一台机器(tailnet 的一个成员)。"""
 
     node_id: str
     name: str
@@ -209,7 +251,10 @@ class TailnetNode:
     online: bool
     last_seen: str
     #: 它是凭哪一把预授权密钥加入的 —— 配对时记下的 key_id 靠它认回设备。
-    pre_auth_key_id: str
+    pre_auth_key_id: str = ""
+    os: str = ""
+    #: 数据直接到它那里(不经中继);不知道时为 ``None``
+    direct: Optional[bool] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -218,6 +263,8 @@ class TailnetNode:
             "ips": list(self.ips),
             "online": self.online,
             "last_seen": self.last_seen,
+            "os": self.os,
+            "direct": self.direct,
         }
 
 
@@ -251,6 +298,11 @@ def list_nodes(*, http_json: Optional[HttpJson] = None) -> List[TailnetNode]:
 
 def delete_node(node_id: str, *, http_json: Optional[HttpJson] = None) -> None:
     """把一台机器踢出 tailnet —— 它的节点身份作废,之后再也连不进来。"""
+    if not _settings()["url"]:
+        if not str(node_id).isalnum():
+            raise JoinUnavailable("bad_node_id", "节点 id 只有字母和数字")
+        _request("DELETE", f"/api/v2/device/{node_id}", None, http_json or _default_http_json)
+        return
     if not str(node_id).isdigit():
         raise JoinUnavailable("bad_node_id", "节点 id 应当是数字")
     _request("DELETE", f"/api/v1/node/{node_id}", None, http_json or _default_http_json)

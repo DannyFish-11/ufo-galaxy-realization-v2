@@ -47,11 +47,15 @@ def _pair(
         return 2
     _dp.save_state(state, state_file)
     print(f"✓ 已配对:{state.get('name')}({state['device_id']}),主脑 {state.get('gateway')}")
-    net = _dp.join_tailnet(resp.get("tailnet_join"), state["device_id"])
+    net = _dp.join_tailnet(
+        resp.get("tailnet_join"), state["device_id"], why=(resp.get("tailnet_join_unavailable") or {}).get("reason", "")
+    )
     if net.get("state") == "joined":
-        print("✓ 已加入自建内网,带出门也能连回主脑")
+        print("✓ 已加入内网,带出门也能连回主脑")
+    elif net["state"] == "sign_in":
+        print(f"· {net['how_to_fix']}")
     elif net.get("how_to_fix"):
-        print(f"! 没能自动加入自建内网:{net.get('detail') or net['state']}\n  {net['how_to_fix']}")
+        print(f"! 没能自动加入内网:{net.get('detail') or net['state']}\n  {net['how_to_fix']}")
     return 0
 
 

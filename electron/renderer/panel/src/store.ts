@@ -16,6 +16,7 @@ import type {
   RenderPosture,
   TierView,
   Turn,
+  WorkRow,
 } from './types';
 import type {
   ConfigItem,
@@ -24,6 +25,7 @@ import type {
   IsolatedResult,
   PendingApproval,
   NearbyDevice,
+  PrivateNetwork,
   PanelSelf,
   UserProvider,
   VendorCheck,
@@ -84,6 +86,8 @@ export interface HudState {
 
   readonly turns: readonly Turn[];
   readonly devices: readonly DeviceRow[];
+  /** 智能体此刻手上的事 */
+  readonly works: readonly WorkRow[];
   readonly bundles: readonly Bundle[];
   /**
    * 本机模型档位(A/B/C/D)。null = **还没拉到**,与「没有档位」是两件事 ——
@@ -162,6 +166,11 @@ export interface HudState {
   /** 自己从 REST 来登记、等主人同意的设备。null = **还没拉到**(要说「后端没接上」),[] = 一台都没有(整段不画)。 */
   readonly nearbyDevices: readonly NearbyDevice[] | null;
   readonly nearbyBusyId: string;
+  /** 私有网络。null = 还没问到 */
+  readonly network: PrivateNetwork | null;
+  /** 正在改名 / 移除的那一台;空 = 没有 */
+  readonly mineBusyId: string;
+  readonly mineNotice: string;
   /** 上一次「接入 / 不接入」的结论。空 = 没有要说的。 */
   readonly nearbyNotice: string;
 
@@ -195,6 +204,7 @@ export const initialState: HudState = {
   slim: false,
   turns: [],
   devices: [],
+  works: [],
   bundles: [],
   tiers: null,
   tierGaps: [],
@@ -222,6 +232,9 @@ export const initialState: HudState = {
   isolatedNotice: '',
   nearbyDevices: null,
   nearbyBusyId: '',
+  network: null,
+  mineBusyId: '',
+  mineNotice: '',
   nearbyNotice: '',
   approvals: null,
   approvalsBusy: false,

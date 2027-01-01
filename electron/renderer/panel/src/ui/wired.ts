@@ -167,21 +167,21 @@ export function deriveWired(input: {
   }
 
   // ── 设备:**只写实时的设备数**(所有者要求)= 这台电脑 + 别的在线设备;
-  //    在线才算,降级的单独记进悬停那一句 —— 降级和离线是两件事,别并成一个数。
-  //    名册里**有**这台电脑自己那一条(后端 build_panel_feed 总会插一条 `desktop_local`「本机 Desktop」)——
+  //    在线才算,看得到但没连着的单独记进悬停那一句 —— 两件事,别并成一个数。
+  //    名册里**有**这台电脑自己那一条(后端 build_panel_feed 总会插一条 `desktop_local`「这台电脑」)——
   //    以前这里当它不在、再 +1,只有一台电脑时写成「2 台」(所有者:「为啥只有一个设备会显示两个」)。
   //    所以先把本机那条剔掉,再 +1:名册里有没有它,数都对。────────
   const others = input.devices.filter((d) => d.id !== LOCAL_DEVICE_ID);
   const online = others.filter((d) => d.state === 'online').length;
-  const degraded = others.filter((d) => d.state === 'degraded').length;
+  const seen = others.filter((d) => d.state === 'seen').length;
   rows.push({
     name: '设备',
-    state: degraded ? 'part' : 'on',
+    state: 'on',
     detail: `${online + 1} 台`,
     why:
       others.length === 0
         ? '只有这台电脑 —— 名册上没有别的设备'
-        : `这台电脑 + ${online} 台在线` + (degraded ? `，另有 ${degraded} 台降级` : ''),
+        : `这台电脑 + ${online} 台在线` + (seen ? `，另有 ${seen} 台看得到、没连着` : ''),
   });
 
   // ── 感知:**实时的** —— 此刻正在感知就写「正在感知」,否则写「无」(所有者要求)。

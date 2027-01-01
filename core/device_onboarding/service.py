@@ -19,6 +19,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from core import lan_services
+from core.device_names import give
 from core.device_onboarding import drivers as _drivers  # noqa: F401,E402 — 登记「用已知驱动」这条接入路径
 from core.device_onboarding.join_paths import find_join_path, get_join_path, join_paths_for, list_join_paths
 from core.device_onboarding.models import (
@@ -73,6 +74,16 @@ def _auto_allows(step: str) -> bool:
     allowed = {HumanStep.NONE.value} | ({HumanStep.APPROVE.value} if level == "approve" else set())
     # 物理码、设备上确认、执行命令 永远不在自动化范围内 —— 不看配置。
     return step in allowed and step in {s.value for s in AUTOMATABLE}
+
+
+async def cut_off(device_id: str) -> None:
+    """不再信任这台设备:作废签给它的全部令牌,并断开它此刻的连接。只改名册的话,它手里的令牌到期之前照样连得进来。"""
+    from core.capability_token import revoke_subject
+    from core.nats_access import revoke_worker
+
+    revoke_subject(device_id)
+    await asyncio.to_thread(revoke_worker, device_id)  # 是执行端的话,它在消息总线上的凭据一并收回
+    await _ucm().close_device(device_id, code=4401, reason="device_removed")
 
 
 def _udm():
@@ -410,9 +421,24 @@ class OnboardingService:
             logger.debug("Mesh 编入 %s 跳过: %s", member.device_id, exc)
         return device
 
+    def rename(self, device_id: str, name: str) -> Dict[str, Any]:
+        """给设备起名。面板、智能体、对话里从此都用这个名字;空串 = 用回它自己报的(它下次连上时生效)。"""
+        from core.device_onboarding.board import THIS_COMPUTER
+        from core.lumiv_websocket_bridge import panel_feed_changed
+
+        device = _udm().get_device(device_id)
+        if device is None and device_id != THIS_COMPUTER:
+            return {"success": False, "error": f"没有这个成员:{device_id}"}
+        kept = give(device_id, name)
+        if device is not None and kept:
+            device.device_name = kept
+        panel_feed_changed()
+        return {"success": True, "device_id": device_id, "name": kept}
+
     async def remove(self, device_id: str) -> Dict[str, Any]:
-        """移除成员:该收回的都收回,并如实报告每一项做没做成。"""
+        """移除成员:该收回的都收回,并如实报告每一项做没做成。面板、智能体、设备自己退出都走这里。"""
         done: Dict[str, Any] = {"device_id": device_id}
+        await cut_off(device_id)  # 先断:不断开、不作废令牌,它一重连又登记回来了
         done["roster"] = self.roster.pop(device_id) is not None
         udm = _udm()
         known = udm.get_device(device_id)
@@ -421,6 +447,7 @@ class OnboardingService:
             udm.unregister_device(device_id)
         done["device_table"] = known is not None
         _ucm().clear_presence(device_id)
+        give(device_id, "")
         try:
             from core.tailnet_membership import forget_device
 
@@ -444,8 +471,21 @@ class OnboardingService:
         for c in self.candidates.values():
             if c.linked_device_id == device_id:
                 self.candidates.pop(c.candidate_id)
-        done["success"] = bool(done["roster"] or done["device_table"])
+        self._not_a_stranger(done["tailnet"])
+        done["success"] = bool(done["roster"] or done["device_table"] or done["pairing"])
         return done
+
+    def _not_a_stranger(self, tailnet: Dict[str, Any]) -> None:
+        """刚移除、但还留在内网名单里的那一台,别又当新设备推荐给人。"""
+        node = tailnet.get("node") or {}
+        if not node or tailnet.get("tailnet_removed"):
+            return
+        key = str(node.get("node_id") or node.get("name") or "")
+        cid = candidate_id_for("tailnet", key)
+        cand = self.candidates.get(cid) or Candidate(
+            candidate_id=cid, source="tailnet", key=key, name=str(node.get("name") or key), first_seen=time.time()
+        )
+        self._settle(cand, CandidateStatus.IGNORED)
 
     # ── 总览(面板与智能体读同一份) ───────────────────────────────────────
 

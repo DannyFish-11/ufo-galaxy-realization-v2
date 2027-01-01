@@ -395,6 +395,7 @@ LABELS: Dict[str, str] = {
     # ── network ──
     "GALAXY_HEADSCALE_URL": "Headscale 控制端地址",
     "GALAXY_HEADSCALE_API_KEY": "Headscale 密钥",
+    "GALAXY_TAILSCALE_API_KEY": "Tailscale 管理密钥",
     "GALAXY_HEADSCALE_USER": "Headscale 用户名",
     "GALAXY_TAILSCALE_CHECK_INTERVAL": "Tailscale 状态检查间隔",
     # ── security ──

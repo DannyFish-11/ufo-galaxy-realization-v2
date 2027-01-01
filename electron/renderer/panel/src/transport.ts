@@ -9,7 +9,7 @@
  * 另外两个当不存在。同一个事实读两处,迟早会出现两处不一致而没人发现。
  */
 import type { RenderPosture } from './types';
-import type { Bundle, DeviceLoad, DeviceRow, DeviceState, LockstepReason, LockstepState, MemoryCard, ModelTier, Phase, RehearsalStep, RehearsalStepKind, Revision, TierView, Turn } from './types';
+import type { Bundle, DeviceRow, DeviceState, LockstepReason, LockstepState, MemoryCard, ModelTier, Phase, RehearsalStep, RehearsalStepKind, Revision, TierView, Turn, WorkRow } from './types';
 
 import '../../live_socket.js';
 
@@ -88,8 +88,8 @@ export interface PresenceHandlers {
   onClose?(): void;
   onPosture?(frame: PostureFrame): void;
   onTurn?(role: 'user' | 'agent', text: string, final: boolean): void;
-  /** 设备清单变了。来自 WS 的 `panel_feed` 帧。 */
-  onDevices?(rows: readonly DeviceRow[]): void;
+  /** 设备清单、手上的事变了。来自 WS 的 `panel_feed` 帧。 */
+  onDevices?(rows: readonly DeviceRow[], works: readonly WorkRow[]): void;
   /** 阈限态预演走了一步。来自 WS 的 `rehearsal` 帧(见 types.ts 的 RehearsalStep)。 */
   onRehearsal?(step: RehearsalStep): void;
   /**
@@ -202,7 +202,7 @@ export class PresenceSocket {
     }
     if (m['type'] === 'panel_feed') {
       const rows = readDevices(m['feed']);
-      if (rows) this.#h.onDevices?.(rows);
+      if (rows) this.#h.onDevices?.(rows, readWorks(m['feed']));
       return;
     }
     if (m['type'] === 'conversation') {
@@ -362,48 +362,36 @@ export async function streamChat(
   }
 }
 
-/** 后端 `topology_nodes[].status` → 面板的三档。认不出来的当离线,不当在线。 */
-const DEVICE_STATE: Record<string, DeviceState> = {
-  online: 'online',
-  degraded: 'degraded',
-  offline: 'offline',
-};
+const DEVICE_STATES: readonly string[] = ['online', 'seen', 'offline'];
 
-/**
- * `panel_feed.topology_nodes` → 岛上那份设备清单。
- *
- * **这份 feed 里没有「它在忙什么」这件事。** 节点上只有 `messageCount`(累计
- * 计数,不是速率),边上那个 `messageRate` 说的是链路不是设备。所以 `load` 一律
- * 给 null、`doing` 一律给空串 —— 类型上 null 本来就是「不知道」,跟 'idle'
- * (知道它闲着)是两件事。拿累计计数硬凑一个忙闲出来,岛上那道光就会替一台
- * 谁也没问过的机器说话。
- *
- * 后端哪天真送了忙闲,再从这里接上,不必改别处。
- */
+/** `panel_feed.devices` → 设备清单。null = 这一帧里没有这一项(后端没拼出来),不是「一台都没有」。 */
 export function readDevices(raw: unknown): readonly DeviceRow[] | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const nodes = (raw as Record<string, unknown>)['topology_nodes'];
+  const nodes = obj(raw)['devices'];
   if (!Array.isArray(nodes)) return null;
   const now = Date.now();
-  const rows: DeviceRow[] = [];
-  for (const n of nodes) {
-    if (!n || typeof n !== 'object') continue;
-    const o = n as Record<string, unknown>;
-    const id = typeof o['id'] === 'string' ? o['id'] : '';
-    if (!id) continue;
-    const seenMs = typeof o['lastSeen'] === 'number' ? o['lastSeen'] : null;
-    const load: DeviceLoad = null;
-    rows.push({
-      id,
-      name: typeof o['label'] === 'string' && o['label'] ? o['label'] : id,
-      role: typeof o['role'] === 'string' ? o['role'] : 'participant',
-      state: DEVICE_STATE[String(o['status'])] ?? 'offline',
-      load,
-      doing: '',
-      lastSeenS: seenMs === null ? null : Math.max(0, (now - seenMs) / 1000),
-    });
-  }
-  return rows;
+  return nodes.map(obj).filter((o) => str(o['id'])).map((o) => ({
+    id: str(o['id']),
+    name: str(o['name']) || str(o['id']),
+    kind: str(o['kind']),
+    // 认不出来的当不在,不当在线
+    state: DEVICE_STATES.includes(str(o['state'])) ? (o['state'] as DeviceState) : 'offline',
+    path: str(o['path']),
+    away: o['away'] === true,
+    battery: typeof o['battery'] === 'number' ? Math.round(o['battery']) : null,
+    doing: arr(o['doing']).map(String),
+    lastSeenS: typeof o['last_seen'] === 'number' ? Math.max(0, (now - o['last_seen']) / 1000) : null,
+  }));
+}
+
+/** `panel_feed.works` → 手上的事。 */
+export function readWorks(raw: unknown): readonly WorkRow[] {
+  return arr(obj(raw)['works']).map(obj).map((o) => ({
+    id: str(o['id']),
+    title: str(o['title']),
+    devices: arr(o['devices']).map(String),
+    steps: Number(o['steps']) || 0,
+    of: Number(o['of']) || 0,
+  }));
 }
 
 
@@ -1855,6 +1843,80 @@ export async function ignoreNearby(base: string, candidateId: string): Promise<b
     return ((await resp.json()) as Record<string, unknown>)['success'] === true;
   } catch (err) {
     console.error('[hud] 标记不接入失败:', err);
+    return null;
+  }
+}
+
+// ── 我的设备与私有网络 ────────────────────────────────────────────────────────
+
+/** 改名 / 移除的结果:后端的话。null = 没发出去。 */
+async function memberCall(base: string, id: string, init: RequestInit): Promise<Record<string, unknown> | null> {
+  try {
+    const resp = await fetchT(base + '/api/v1/onboarding/members/' + encodeURIComponent(id), {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    }, WRITE_MS);
+    return resp.status >= 500 ? null : ((await resp.json()) as Record<string, unknown>);
+  } catch (err) {
+    console.error('[hud] 设备改名 / 移除失败:', err);
+    return null;
+  }
+}
+
+export async function renameDevice(base: string, id: string, name: string): Promise<boolean | null> {
+  const out = await memberCall(base, id, { method: 'PATCH', body: JSON.stringify({ name }) });
+  return out === null ? null : out['success'] === true;
+}
+
+/** 移除:令牌作废、断开、退出私有网络。返回给人看的一句;空串 = 全收回了。 */
+export async function removeDevice(base: string, id: string): Promise<{ ok: boolean; text: string } | null> {
+  const out = await memberCall(base, id, { method: 'DELETE' });
+  if (out === null) return null;
+  return { ok: out['success'] === true, text: str(obj(out['tailnet'])['how_to_fix']) };
+}
+
+/** 这台电脑的私有网络。 */
+export interface PrivateNetwork {
+  readonly ip: string;
+  /** 用 Tailscale 官方账号(不是自建的会合服务器) */
+  readonly official: boolean;
+  /** 填了管理密钥(或自建的):配对时直接进网,移除时从名单里一并删掉 */
+  readonly managed: boolean;
+  readonly joining: boolean;
+  /** 正等着人登录的那一页 */
+  readonly loginUrl: string;
+  readonly error: string;
+}
+
+export async function fetchNetwork(base: string): Promise<PrivateNetwork | null> {
+  try {
+    const resp = await fetchT(base + '/api/v1/tailnet/status', { headers: { Accept: 'application/json' } }, READ_MS);
+    if (!resp.ok) return null;
+    const o = (await resp.json()) as Record<string, unknown>;
+    const here = obj(o['this_computer']);
+    return {
+      ip: str(arr(here['ips'])[0]),
+      official: o['official'] === true,
+      managed: o['configured'] === true,
+      joining: here['state'] === 'logged_out' && !o['login_url'] && str(here['control_url']) !== '',
+      loginUrl: str(o['login_url']),
+      error: str(o['error']),
+    };
+  } catch (err) {
+    console.error('[hud] 拉私有网络状态失败:', err);
+    return null;
+  }
+}
+
+/** 让这台电脑进私有网络;要登录时后端在浏览器里打开登录页。返回要说给人听的一句,null = 没发出去。 */
+export async function joinNetwork(base: string): Promise<string | null> {
+  try {
+    const resp = await fetchT(base + '/api/v1/tailnet/join-this-computer', { method: 'POST' }, JOIN_MS);
+    if (!resp.ok) return null;
+    const o = (await resp.json()) as Record<string, unknown>;
+    return o['state'] === 'joined' ? '' : str(o['how_to_fix']) || str(o['detail']);
+  } catch (err) {
+    console.error('[hud] 加入私有网络失败:', err);
     return null;
   }
 }

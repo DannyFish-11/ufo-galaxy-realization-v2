@@ -12,17 +12,14 @@
  * 屏幕上的符号需要解读,而这种东西跟人的周边视觉阻抗匹配得更好:
  * 忙不忙是**余光里感觉到**的,不是读出来的。
  *
- * 收起态那枚药丸里装的是**一座微缩星系**(见 galaxy.ts)。它只讲一件事:
- * **还有多少东西连着** —— 连接浓度就是整座星系的明暗,每一台连着的设备是星海
- * 里一颗明显更亮的星。除此之外那枚药丸上什么都不放。
+ * 收起态那枚药丸里是**连着的设备各自的样子**(电脑、手机、手表的线描):连着的实,看得到没连着的淡,
+ * 在做事的最深;不在的不画。右边跟一句「2 件」= 手上同时有几件事。感知按停时换成一枚闭着的眼睛打头。
  *
- * 从前那儿是两排小方块(四条感知通路 + 几台设备)。方块得**数**,而数东西要用
- * 中央视觉;一片星海亮不亮是周边视觉直接给的,不经过「读」那一步。那几格方块
- * 讲的事一件没丢 —— 全在展开态里,一条不少地写着话。
- *
+ * 展开先写手上的事(哪件、用着哪几台、到第几步),再是每台设备怎么样。改名、移除在「全部设置」的
+ * 「我的设备」里做,这里有一个「管理」直达。
  */
-import type { AmbientAction, DeviceRow, ModalityView, PerceptionView, TierView } from '../types';
-import { LIT_CAPACITY, createGalaxy } from './galaxy';
+import type { AmbientAction, DeviceRow, ModalityView, PerceptionView, TierView, WorkRow } from '../types';
+import { deviceIcon, deviceNote } from './device_words';
 import { POSE_WORD, createPet } from './pet';
 import type { PetLive } from './pet';
 import { modelLabel } from './model_name';
@@ -70,9 +67,10 @@ function modalityNote(m: ModalityView): string {
  * 丢事实 —— 那枚方块讲的每一档本来就有一句话(在收 / 你按了暂停 / 这台机器没有
  * 这条通路……),话一直在右边写着,只是从前被挤到第二行去了。
  */
-function unit(name: string, note: string, active: boolean, muted: boolean): HTMLElement {
+function unit(name: string, note: string, active: boolean, muted: boolean, icon?: SVGElement): HTMLElement {
   const row = document.createElement('span');
   row.className = 'unit';
+  if (icon) row.append(icon);
   const n = document.createElement('span');
   n.className = 'unit-name';
   n.textContent = name;
@@ -93,19 +91,22 @@ export interface IslandHandles {
   render(
     perception: PerceptionView | null,
     devices: readonly DeviceRow[],
+    works: readonly WorkRow[],
     tiers: TierView | null,
     privacyBusy: boolean,
     open: boolean,
     now: { phase: PetLive['phase']; activity: string },
   ): void;
-  /** 展开后与左边卡片区顶对齐、等高。 */
-  setHeight(px: number): void;
+  /** 展开后与左边卡片区顶对齐,至少等高。 */
+  setHeight(px: number, room: number): void;
 }
 
 export interface IslandCallbacks {
   onToggle(): void;
-  /** 按停 / 恢复桌面感知。**这是岛上唯一一个能按的东西** —— 见下方说明。 */
+  /** 按停 / 恢复桌面感知 —— 见下方说明。 */
   onPrivacy(paused: boolean): void;
+  /** 去「全部设置」里的「我的设备」 */
+  onManage(): void;
 }
 
 export function createIsland(cb: IslandCallbacks): IslandHandles {
@@ -116,8 +117,8 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
 
   const mini = document.createElement('span');
   mini.className = 'island-view island-mini';
-  const galaxy = createGalaxy();
-  mini.append(galaxy.root);
+  const miniWorks = document.createElement('span');
+  miniWorks.className = 'mini-works';
 
   const full = document.createElement('span');
   full.className = 'island-view island-full';
@@ -126,7 +127,7 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
   const perCount = document.createElement('b');
 
   /**
-   * 「别看了」。**岛上唯一一个能按的东西。**
+   * 「别看了」。岛上能改变什么的只有它(「管理」只是带你去设置页)。
    *
    * 破一次「岛是状态面不是控制面」的例,理由是这个动作与别的设置不同类:
    * 它要的是**此刻立刻生效**,而不是「改个配置等它生效」。要人先开设置浮层、
@@ -152,7 +153,15 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
   const devKey = document.createElement('span');
   devKey.className = 'sec-key dev-key';
   const devCount = document.createElement('b');
-  devKey.append(document.createTextNode('设备'), devCount);
+  const manage = document.createElement('button');
+  manage.className = 'privacy-btn';
+  manage.type = 'button';
+  manage.textContent = '管理';
+  manage.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cb.onManage();
+  });
+  devKey.append(document.createTextNode('设备'), manage, devCount);
   const devList = document.createElement('span');
   devList.className = 'dev-list';
 
@@ -193,7 +202,7 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
   wakeText.append(wakeKey, wakeLine);
   wakeWrap.append(wakeText, pet.root);
 
-  full.append(perKey, perGrid, devKey, devList, brainKey, brainLine, wakeWrap);
+  full.append(devKey, devList, perKey, perGrid, brainKey, brainLine, wakeWrap);
 
   island.append(mini, full);
 
@@ -210,6 +219,7 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
   function render(
     perception: PerceptionView | null,
     devices: readonly DeviceRow[],
+    works: readonly WorkRow[],
     tiers: TierView | null,
     privacyBusy: boolean,
     open: boolean,
@@ -290,46 +300,47 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
       globalThis.PetState.derive({ lifecycle: now.phase, liminal_activity: now.activity, perception }),
     );
 
-    // 星海只按名册亮暗,不在这里挑谁进得去 —— 挑法在 galaxy.ts,而且是定死的:
-    // 第 n 台设备永远是同一颗星,掉线就是那一颗淡回去。
-    galaxy.render(devices);
-
-    for (const d of devices) {
-      const note =
-        d.state === 'offline'
-          ? d.lastSeenS === null
-            ? '离线 · 从没连上过'
-            : `离线 · 上次 ${formatAgo(d.lastSeenS)}`
-          : d.doing
-            ? d.doing
-            : d.load === null
-              ? // 「在线」和「降级」是两档,写出来也得是两句 —— 一台降级的机器
-                // 顶着「在线」两个字,那格沉下去的深度就白做了。
-                `${d.state === 'degraded' ? '降级' : '在线'} · ${
-                  d.lastSeenS === null ? '没报过在忙什么' : `${formatAgo(d.lastSeenS)}有心跳`
-                }`
-              : '空闲';
-      devList.append(unit(d.name, note, d.load === 'busy', d.state === 'offline'));
+    const nameOf = (id: string): string => devices.find((d) => d.id === id)?.name ?? '';
+    for (const w of works) {
+      const where = w.devices.map(nameOf).filter(Boolean).join('、');
+      const row = unit(
+        w.title,
+        [where, w.of ? `${w.steps} / ${w.of} 步` : w.steps ? `做了 ${w.steps} 步` : '刚开始'].filter(Boolean).join(' · '),
+        true,
+        false,
+      );
+      row.classList.add('work');
+      row.title = w.title;
+      devList.append(row);
     }
-    const online = devices.filter((d) => d.state !== 'offline').length;
-    devCount.textContent = devices.length ? `${online} / ${devices.length} 在线` : '未接';
-    // 星海是给余光的;读屏软件读不出「这片亮了几颗」,所以同一件事也得说成话。
-    // 药丸标了 aria-hidden 而标签里没有,这一整块对读屏就等于不存在。
-    //
-    // **设备多到星海排不下时必须留痕。** galaxy.ts 只挑得出 LIT_CAPACITY 颗
-    // 互不粘连的星,再多就有设备没有自己的那一颗 —— 画面上看着是「就这么些」,
-    // 而那正是这块面板最不许犯的那种错。眼睛这边没处放,至少这儿得说出来。
-    const unplaced = Math.max(0, devices.length - LIT_CAPACITY);
+    for (const d of devices) {
+      devList.append(unit(d.name, deviceNote(d), d.doing.length > 0, d.state === 'offline', deviceIcon(d.kind)));
+    }
+    const online = devices.filter((d) => d.state === 'online').length;
+    const inHand = works.length ? `同时 ${works.length} 件` : '';
+    devCount.textContent = devices.length ? [`${online} 台连着`, inHand].filter(Boolean).join(' · ') : '未接';
+
+    // 收起态:同一种设备只画一枚,取其中最实的那一档 —— 不让人去数有几台。
+    const DEPTH: Record<DeviceRow['state'], number> = { offline: 0, seen: 1, online: 2 };
+    const kinds = new Map<string, number>();
+    for (const d of devices) {
+      const depth = d.doing.length ? 3 : DEPTH[d.state];
+      if (depth) kinds.set(d.kind, Math.max(depth, kinds.get(d.kind) ?? 0));
+    }
+    miniWorks.textContent = works.length ? `${works.length} 件` : '';
+    mini.replaceChildren(
+      ...(paused === true ? [closedEye()] : []),
+      ...[...kinds].map(([kind, depth]) => {
+        const icon = deviceIcon(kind);
+        icon.dataset['depth'] = String(depth);
+        return icon;
+      }),
+      miniWorks,
+    );
 
     // **感知停没停,收起态必须说得出口。**
     //
-    // 从前这枚药丸上有四格小方块,按了「别看了」那一格会沉下去 —— 停没停是
-    // 余光可见的。改成星系之后那四格撤了,而星系讲的是**设备**,讲不了感知:
-    // 于是急停生效时,收起态的药丸和平常长得一模一样。
-    //
-    // 这一位是这块面板上最不该悄悄消失的:人按下它,是因为此刻不想被看/被听。
-    // 药丸上不再加东西(那是所有者定的),但至少这一层不能也是哑的 —— 读屏读
-    // 得到,指针停上去看得到。**眼睛那一侧仍然是空的,那是一个还没补的洞。**
+    // 人按下它,是因为此刻不想被看/被听。药丸上是那枚闭着的眼睛,读屏和指针停上去是这句话。
     // `paused` 是上面那一份 —— 停没停的唯一权威是 posture 帧,这里不另算一遍。
     const senseWord =
       paused === true
@@ -345,19 +356,14 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
       [
         '感知与设备',
         senseWord,
-        devices.length ? `${online} / ${devices.length} 台在线` : '',
-        unplaced ? `星图放不下其中 ${unplaced} 台` : '',
+        devices.length ? `${online} 台连着` : '',
+        inHand,
         act === null ? '' : POSE_WORD[act] ?? '',
       ]
         .filter(Boolean)
         .join(' · '),
     );
-    island.title = [
-      senseWord,
-      unplaced ? `星图只画得下 ${LIT_CAPACITY} 台，还有 ${unplaced} 台在展开态里` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    island.title = [senseWord, inHand].filter(Boolean).join(' · ');
 
     // 本机模型那一行。**三种状态各写各的话**:
     //   null      —— 没拉到目录。不是「没有档位」,别写成空白。
@@ -400,16 +406,22 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
     }
   }
 
-  function setHeight(px: number): void {
-    if (px > 60) island.style.setProperty('--island-h', `${px}px`);
+  /** 内容比卡片区高就长高一点(到 `room` 为止,别盖住输入框),再多才自己滚。 */
+  function setHeight(px: number, room: number): void {
+    if (px <= 60) return;
+    const need = wakeWrap.offsetTop + wakeWrap.offsetHeight + 13;
+    island.style.setProperty('--island-h', `${Math.round(Math.max(px, Math.min(need, room)))}px`);
   }
 
   return { root: island, render, setHeight };
 }
 
-function formatAgo(seconds: number): string {
-  if (seconds < 90) return `${Math.round(seconds)} 秒前`;
-  if (seconds < 5400) return `${Math.round(seconds / 60)} 分钟前`;
-  if (seconds < 172800) return `${Math.round(seconds / 3600)} 小时前`;
-  return `${Math.round(seconds / 86400)} 天前`;
+/** 感知按停:一枚闭着的眼睛 */
+function closedEye(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', 'dev-icon');
+  svg.dataset['depth'] = '3';
+  svg.innerHTML = '<path d="M2 7c1.6 2.2 3.6 3.3 6 3.3S12.4 9.2 14 7M4 9.3 2.9 11M8 10.3v2M12 9.3 13.1 11"/>';
+  return svg;
 }

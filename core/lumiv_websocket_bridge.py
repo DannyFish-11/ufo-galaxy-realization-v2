@@ -595,11 +595,14 @@ class GalaxyPresenceBridge:
                 )
             ):
                 return
-            if not self._clients:
-                return
-            self._broadcast_soon(self._debounced_feed_push)
+            self.feed_changed()
         except Exception:  # noqa: BLE001
             return
+
+    def feed_changed(self) -> None:
+        """面板数据变了:安排一次防抖推送。没有面板连着时什么都不做。"""
+        if self._clients:
+            self._broadcast_soon(self._debounced_feed_push)
 
     async def _debounced_feed_push(self) -> None:
         """防抖:同一时刻至多一个待推任务;攒一小撮突发事件合并成一次推送,
@@ -978,6 +981,15 @@ def get_current_phase() -> str:
     except Exception:  # noqa: BLE001
         return "silent"
     return {"static": "silent", "silent": "silent", "liminal": "liminal", "manifest": "manifest"}.get(mode, "silent")
+
+
+def panel_feed_changed() -> None:
+    """面板数据变了(手上多了一件事、设备做完了一步)。不在事件循环里、没有面板连着,就什么都不做。"""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    GalaxyPresenceBridge.get_instance().feed_changed()
 
 
 def set_ai_speaking(speaking: bool) -> None:

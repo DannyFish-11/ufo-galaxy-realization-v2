@@ -45,6 +45,12 @@ DOING, DONE, FAILED = "不知道做没做完", "做成了", "没做成"
 _current: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("galaxy_unfinished", default=None)
 
 
+def _tell_panel() -> None:
+    from core.lumiv_websocket_bridge import panel_feed_changed
+
+    panel_feed_changed()
+
+
 class Unfinished:
     """此刻在做的事。``left``:上一个进程留下的、断在半路的那些。"""
 
@@ -86,6 +92,7 @@ class Unfinished:
                 self._seen[entry["id"]] = seen
             self._now[entry["id"]] = entry
             self._save()
+        _tell_panel()
         return entry["id"]
 
     def drop(self, entry_id: str) -> None:
@@ -93,6 +100,7 @@ class Unfinished:
             self._seen.pop(entry_id, None)
             if self._now.pop(entry_id, None) is not None:
                 self._save()
+        _tell_panel()
 
     def step(self, entry_id: str, name: str, args: Any) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -137,6 +145,11 @@ class Unfinished:
             left, self.left = self.left, []
             self._now.update({e["id"]: e for e in left})
         return left
+
+    def in_hand(self) -> List[Dict[str, Any]]:
+        """此刻手上的每一件事(一件一份拷贝)。"""
+        with self._lock:
+            return [{**e, "steps": list(e["steps"])} for e in self._now.values()]
 
     def has(self, entry_id: Optional[str]) -> bool:
         return entry_id in self._now
@@ -261,6 +274,12 @@ def _short(text: str) -> str:
     return text if len(text) <= 60 else text[:60] + "…"
 
 
+def asked(entry: Dict[str, Any]) -> str:
+    """你当初是怎么说的(接着做的那一趟,外面还包着交代)。"""
+    words = entry["message"]
+    return words.split(_AGAIN, 1)[1].split("\n")[0] if _AGAIN in words else words
+
+
 def so_far(entry: Dict[str, Any], *why: str) -> str:
     """一件没做完的事做到哪了:交还给智能体接着做时说的话。"""
     lines = list(why)
@@ -300,8 +319,7 @@ async def _carry_on(entry: Dict[str, Any]) -> None:
 
     device_id = entry.get("device_id", "")
     await _person_is_back(device_id)
-    words = entry["message"]
-    said = _short(words.split(_AGAIN, 1)[1].split("\n")[0] if _AGAIN in words else words)
+    said = _short(asked(entry))
     when = time.strftime("%m-%d %H:%M", time.localtime(entry["at"]))
     get_unfinished().drop(entry["id"])
     if entry["source"] == SOURCE and not entry.get("stretch"):

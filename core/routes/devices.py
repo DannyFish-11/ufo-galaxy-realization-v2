@@ -662,7 +662,8 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
         sent = await connection_manager.send_to_device(device_id, message)
         if sent:
-            record_dispatch(device_id, req.command)  # 每次下发都进任务流程图(这条路发出即止,不等结果)
+            # 每次下发都进任务流程图(这条路发出即止,不等结果)
+            record_dispatch(device_id, req.command, awaited=False)
             return JSONResponse(
                 {
                     "success": True,

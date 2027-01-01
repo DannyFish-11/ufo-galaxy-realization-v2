@@ -66,7 +66,7 @@ ACTION_GLOSSARY: Dict[str, str] = {
 _GENERIC_DESCRIPTION_PREFIX = "[Gateway:"
 
 
-def _form(view: Dict[str, Any]) -> str:
+def form_of(view: Dict[str, Any]) -> str:
     """一个词说清它是什么形态:手表 / 手机 / 电脑 / 载体 / 家居 / 设备。
 
     只是给模型看的描述(取自设备自报的类型与形态),**不拿来决定任何行为** —— 能做什么、能不能接 Agent、
@@ -157,7 +157,7 @@ def _network(device_id: str) -> str:
     return ""
 
 
-def _status(view: Dict[str, Any], metadata: Dict[str, Any], now: float) -> Dict[str, Any]:
+def status_now(view: Dict[str, Any], metadata: Dict[str, Any], now: float) -> Dict[str, Any]:
     """此刻的状态只有两种来源:中心看到的(在线、最后见到、网络路径、有没有命令在跑)和设备自己报的
     (``core/device_state.py``:电量、屏幕、戴没戴着、能不能打扰……)。设备没报的不写,不替它推断。"""
     from core.device_state import current  # noqa: PLC0415
@@ -234,7 +234,7 @@ def build_device_card(view: Dict[str, Any], metadata: Optional[Dict[str, Any]] =
         # 在整套系统里的位置(taxonomy.DevicePosition)和有没有对话窗口:说给模型听,代码不按它分支
         "position": view.get("position_label") or "",
         "has_window": bool(view.get("has_window")),
-        "status": _status(view, meta, now),
+        "status": status_now(view, meta, now),
         "actions": _actions(
             view["device_id"], raw_caps, {a["name"]: a for a in said.get("actions") or [] if a.get("name")}
         ),
@@ -254,7 +254,7 @@ def build_device_card(view: Dict[str, Any], metadata: Optional[Dict[str, Any]] =
             card["unavailable"] = said["unavailable"][:MAX_ACTIONS]
     else:
         # 没有自述的旧版设备:按它登记的类型 / 形态给一个词,只是描述
-        card["form"] = _form(view)
+        card["form"] = form_of(view)
     if raw_caps:
         card["raw_capabilities"] = raw_caps[:MAX_ACTIONS]
     classes = [str(c) for c in (view.get("capability_classes") or [])]
@@ -270,10 +270,35 @@ def build_device_card(view: Dict[str, Any], metadata: Optional[Dict[str, Any]] =
 # ── 每次单动作下发都进任务流程图 ────────────────────────────────────────────────
 
 
+#: 发出去、还没回来的下发(task_id → 是什么)。只在内存里:进程没了,等它的人也没了。
+_live: Dict[str, Dict[str, Any]] = {}
+#: 等结果的那一侧被中途取消时没人来销账;超过单件事的最长时限就不再算
+_LIVE_MAX_S = 3600.0
+
+
+def live_dispatches() -> List[Dict[str, Any]]:
+    """此刻正在各台设备上做的:``device_id``、``action``、``title``、属于手上哪一件事(``work``)。"""
+    from core.carry_on import get_unfinished
+
+    now, hand = time.time(), get_unfinished()
+    for task_id, one in list(_live.items()):
+        if now - one["at"] > _LIVE_MAX_S or (one["work"] and not hand.has(one["work"])):
+            _live.pop(task_id, None)
+    return list(_live.values())
+
+
 def record_dispatch(
-    device_id: str, action: str, session_id: str = "", metadata: Optional[Dict[str, Any]] = None
+    device_id: str,
+    action: str,
+    session_id: str = "",
+    metadata: Optional[Dict[str, Any]] = None,
+    *,
+    title: str = "",
+    awaited: bool = True,
 ) -> str:
     """登记一次给设备的下发,返回 task_id;登记不了返回空串(只是观测,不挡下发)。
+
+    ``title``:给人看的一句(不给就按动作说);``awaited=False``:发出即止、没人等结果的,不算「正在做」。
 
     节点标 ``observation_only``:下发是在等结果的调用方做的,进程重启后调用方不在了,
     重启续跑不该拿一个没有载荷的节点去重派(多步计划自己续跑,见 core/task_plan.py)。
@@ -292,15 +317,35 @@ def record_dispatch(
             metadata={"kind": "device_action", "observation_only": True, **(metadata or {})},
         )
         rt.transition(task_id, GraphNodeState.DISPATCH, reason="device_action_dispatch")
+        if awaited:
+            from core.carry_on import now as in_hand
+
+            _live[task_id] = {
+                "device_id": device_id,
+                "action": action,
+                "title": title,
+                "at": time.time(),
+                "work": (in_hand() or {}).get("id", ""),
+                "plan_id": (metadata or {}).get("plan_id", ""),
+            }
+            _tell_panel()
         return task_id
     except Exception as exc:  # noqa: BLE001
         logger.debug("device card: dispatch not recorded: %s", exc)
         return ""
 
 
+def _tell_panel() -> None:
+    from core.lumiv_websocket_bridge import panel_feed_changed
+
+    panel_feed_changed()
+
+
 def record_result(task_id: str, ok: bool, summary: str = "", error: str = "") -> None:
     if not task_id:
         return
+    if _live.pop(task_id, None) is not None:
+        _tell_panel()
     try:
         from core.task_graph_runtime import GraphNodeState, get_task_graph_runtime
 

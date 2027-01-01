@@ -3,7 +3,7 @@
 原先 ``POST /api/v1/devices/register`` 与旧的 ``/api/devices/register`` 照单全收、直接写 UDM：同一局域网谁都能
 登记一台假设备、接到派过去的任务（安卓走 WS 有带内认证；非安卓设备的通用入口自己核验入口令牌 —— 只有这两个口
 是敞着的）。所有者定：在面板上确认。陌生设备只记成接入候选（``SelfRegisteredPath``），面板「全部设置」最上面
-「附近的设备」点「接入」才写进去；鉴权关着、带主人令牌、本来就是成员的照旧直接登记。
+「还没接进来的」点「接入」才写进去；鉴权关着、带主人令牌、本来就是成员的照旧直接登记。
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def test_a_known_driver_cannot_take_a_stranger_past_the_owner():
 
 def test_the_panel_shows_them_first_with_join_and_refuse():
     main_ts = (REPO / "electron/renderer/panel/src/main.ts").read_text(encoding="utf-8")
-    assert "topSections: [nearbyDevices.root," in main_ts, "附近的设备应当排在「全部设置」最前"
+    assert "topSections: [myDevices.root, nearbyDevices.root," in main_ts, "设备应当排在「全部设置」最前"
     ui = (REPO / "electron/renderer/panel/src/ui/nearby_devices.ts").read_text(encoding="utf-8")
     assert "'接入'" in ui and "'不接入'" in ui
     transport = (REPO / "electron/renderer/panel/src/transport.ts").read_text(encoding="utf-8")

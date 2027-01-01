@@ -2,9 +2,9 @@
 
 所有者:「左下角的设备,为啥只有一个设备会显示两个」。
 
-后端发给面板的设备名册里**总有**这台电脑自己那一条(``build_panel_feed`` 插的 ``desktop_local``「本机 Desktop」,
+后端发给面板的设备名册里**总有**这台电脑自己那一条(``core/device_onboarding/board.py`` 排在最前的 ``desktop_local``「这台电脑」,
 在线);面板那一行原先当它不在、再 +1 —— 于是一台算了两遍。现在面板先把本机那条剔掉再 +1,
-名册里有没有它,数都对。灵动岛上「x / y 在线」本来就按名册原样数(本机算一次),两处口径一致。
+名册里有没有它,数都对。岛上「几台连着」按名册原样数(本机算一次),两处口径一致。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ def test_the_backend_roster_always_carries_this_computer_once(monkeypatch, tmp_p
     from core.routes.panel import build_panel_feed
 
     feed = asyncio.run(build_panel_feed())
-    ids = [n["id"] for n in feed.get("topology_nodes", [])]
+    ids = [n["id"] for n in feed["devices"]]
     assert ids.count("desktop_local") == 1, ids
 
 

@@ -7,6 +7,7 @@ MCP/技能/节点;资源表里从没放进过设备。这里不把几百个 ``de
     devices__list            每台成员一张整体卡(device_card)+ 候选
     devices__join            接入一个候选(需要人时返回要做什么)
     devices__ignore          不再提示某个候选
+    devices__rename          给设备起你平时叫它的名字
     devices__remove          移除成员(该收回的都收回)
     devices__invoke          调某台设备的一个动作(按它是原生/桥接/驱动节点/MCP 驱动分别路由)
     devices__delegate        把一整段目标交给装了桥接 Agent 的设备(它自己的本地循环)去做,等它的结果
@@ -84,6 +85,12 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
         ["candidate_id"],
     ),
     _fn("devices__ignore", "Stop suggesting a candidate.", {"candidate_id": {"type": "string"}}, ["candidate_id"]),
+    _fn(
+        "devices__rename",
+        "Give a member device the name the user calls it by (an empty name goes back to the one it reports).",
+        {"device_id": {"type": "string"}, "name": {"type": "string"}},
+        ["device_id", "name"],
+    ),
     _fn(
         "devices__remove",
         "Remove a member: forget it, revoke its network identity and pairing. Asks the user first (on a device that "
@@ -183,10 +190,12 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
         "once it connects you can devices__delegate to it. worker: a headless machine with Docker that only runs "
         "code jobs in a sandbox — returns a pairing command; once approved it shows up under 'workers' in "
         "devices__list and takes jobs through devices__invoke / devices__plan. Needs 任务派发 switched on. "
+        "this_computer: put the computer you are running on into the private network, so phones, watches and other "
+        "computers reach it from anywhere (opens the sign-in page here when one is needed; safe to call again). "
         "agent: another AI program (Cursor, Claude Code, someone's A2A agent) that should be able to hand you work — "
         "returns a page to open on this computer; give its name.",
         {
-            "kind": {"type": "string", "enum": ["app", "client", "carrier", "worker", "agent"]},
+            "kind": {"type": "string", "enum": ["app", "client", "carrier", "worker", "this_computer", "agent"]},
             "name": {"type": "string", "description": "agent only: what to call it, e.g. cursor"},
             "network": {"type": "boolean", "description": "app only: also return the private-network join steps"},
         },
@@ -495,6 +504,11 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
     from core.headscale_join import JoinUnavailable, issue_join_key
     from core.tailnet_self_join import STARTUP_WAIT_S, ensure_joined
 
+    if kind in ("this_computer", "app", "client", "carrier", "worker"):
+        # 先让这台电脑自己在内网里:名片和命令里才有出门也走得通的那条地址
+        away = ensure_joined(wait_s=STARTUP_WAIT_S, sign_in=True)
+        if kind == "this_computer":
+            return {"success": away["state"] in ("joined", "joining", "needs_login"), **away}
     if kind == "app":
         # 跑 Galaxy App 的设备:在 App 的接入页输配对码。App 自带进网能力的(配对时声明 tailnet),配对那一下
         # 自己拿钥匙;要靠系统里的 Tailscale App 进网的,智能体要了 network 才另给一把(不要不发,免得多一张凭证)。
@@ -518,7 +532,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
                 out["network"] = join_command_for("android", issue_join_key())
             except JoinUnavailable as exc:
                 out["network"] = {"skipped": exc.reason, "how_to_fix": exc.how_to_fix}
-        out["away_from_home"] = ensure_joined(wait_s=STARTUP_WAIT_S, sign_in=True)
+        out["away_from_home"] = away
         return out
     if kind == "client":
         # 电脑作为「相对主体」接进来:和手机同一条配对链。Windows / macOS / Linux 同一条命令
@@ -536,6 +550,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "code": code,
             "expires_at": expires_at,
             "commands": [short, full],
+            "away_from_home": away,
             "tell_user": (
                 f"在那台电脑上(Windows、Mac、Linux 都一样,需要有本仓库和 Python)进到仓库目录,执行:{short} 。"
                 "它会显示一个数字,和这台电脑上的对得上就点「接入」。"
@@ -562,6 +577,7 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "code": code,
             "expires_at": expires_at,
             "commands": [native, container],
+            "away_from_home": away,
             "tell_user": (
                 f"在那台机器上的本仓库目录里执行:{native} 。想让它跑在容器里,改用:{container} 。"
                 f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「接入」。装了 Docker 的,代码会在不联网的沙箱里跑;"
@@ -592,13 +608,14 @@ def _invite(args: Dict[str, Any]) -> Dict[str, Any]:
             "code": code,
             "expires_at": expires_at,
             "commands": [command],
+            "away_from_home": away,
             "tell_user": (
                 f"在那台机器上(要有 Docker 和本仓库的副本)的仓库目录里执行:{command} 。"
                 f"配对码 {code} 10 分钟内有效、只能用一次,跑起来后在这台电脑上点一下「接入」。"
                 "它得能连到这台电脑:同一个局域网,或者两边都在内网里。它只领代码任务,在不联网的沙箱里跑;连上时我会在这里告诉你。"
             ),
         }
-    return {"success": False, "error": "kind 只能是 app / client / carrier / worker / agent"}
+    return {"success": False, "error": "kind 只能是 app / client / carrier / worker / this_computer / agent"}
 
 
 # ── 驱动:获取与绑定 ─────────────────────────────────────────────────────────────
@@ -688,6 +705,8 @@ async def dispatch_devices_tool(action: str, arguments: Dict[str, Any], *, sessi
             return await _join(args, session_id)
         if action == "ignore":
             return get_onboarding_service().ignore(str(args.get("candidate_id") or ""))
+        if action == "rename":
+            return get_onboarding_service().rename(str(args.get("device_id") or ""), str(args.get("name") or ""))
         if action == "remove":
             return await _remove(args, session_id)
         if action == "invoke":

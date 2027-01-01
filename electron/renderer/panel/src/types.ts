@@ -35,23 +35,38 @@ export type LockstepReason =
   | 'mid_stall'
   | '';
 
-/** 设备在名册上的状态。三档,不是布尔 —— 降级和离线是两件事。 */
-export type DeviceState = 'online' | 'degraded' | 'offline';
+/** 连着 / 看得到它在网里但没和智能体连着(App 没开)/ 不在。派得了活的只有第一档。 */
+export type DeviceState = 'online' | 'seen' | 'offline';
 
-/** 这台设备此刻忙不忙。null = 不知道(离线时就是不知道,不是"闲")。 */
-export type DeviceLoad = 'busy' | 'idle' | null;
-
+/** 一台设备。数据来自后端 core/device_onboarding/board.py。 */
 export interface DeviceRow {
   readonly id: string;
   readonly name: string;
-  /** controller / participant / gateway / wearable —— 决定画多宽的小方 */
-  readonly role: string;
+  /** computer / phone / watch / carrier / worker / home / device —— 画哪一枚图标 */
+  readonly kind: string;
   readonly state: DeviceState;
-  readonly load: DeviceLoad;
-  /** 它在跑什么;空串 = 没在跑 */
-  readonly doing: string;
-  /** 距上次心跳多少秒;null = 从没有过心跳(与 0 是两件事) */
+  /** 现在经哪条路连着:local / lan / tailnet / internet / bus;空串 = 没连着或说不清 */
+  readonly path: string;
+  /** 在私有网络里:出门也连得上 */
+  readonly away: boolean;
+  /** 电量百分数;null = 它没报 */
+  readonly battery: number | null;
+  /** 此刻在它上面做的每一件;空 = 闲着 */
+  readonly doing: readonly string[];
+  /** 距上次报到多少秒;null = 从没报到过(与 0 是两件事) */
   readonly lastSeenS: number | null;
+}
+
+/** 智能体此刻手上的一件事。 */
+export interface WorkRow {
+  readonly id: string;
+  /** 你的原话(或计划的目标) */
+  readonly title: string;
+  /** 正用着哪几台(设备 id);空 = 只在中心自己做 */
+  readonly devices: readonly string[];
+  /** 做完几步、一共几步(of = 0:没有定好的步数) */
+  readonly steps: number;
+  readonly of: number;
 }
 
 /**

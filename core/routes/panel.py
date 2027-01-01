@@ -272,101 +272,13 @@ def _assemble_panel_feed(st: Any) -> dict:
         logger.debug("panel feed: 智能设备明细聚合失败: %s", exc)
         feed["smart_devices"] = []
 
-    # 节点/设备拓扑（真实设备列表 + 边）
-    #
-    # 来源是设备接入平面的总览:身份来自 UDM、在线来自 UCM(含 WS 之外的通道)。
-    # 以前读的是兼容缓存 registered_devices —— 只有 REST 注册会写它,经 WS 连上的
-    # 手机手表从没出现在面板上。被接入设备(HA 的灯、插座……)可能有几百个,不进
-    # 花名册的小方块,只报数量(feed["bridged_devices"])。
+    # 设备总表:有哪些设备、各自怎么样、手上有哪几件事(core/device_onboarding/board.py)
     try:
-        import time as _time
+        from core.device_onboarding.board import build_board
 
-        from core.device_onboarding.service import get_onboarding_service
-        from core.routes._shared import registered_devices
-
-        overview = get_onboarding_service().overview()
-        topo_nodes = []
-        topo_edges = []
-        healthy_cnt = 0
-        rows = [v for g in ("subjects", "members", "observers") for v in overview["groups"][g]]
-        seen = {v["device_id"] for v in rows}
-        # 兼容:只经 REST 注册、不在 UDM 里的旧条目仍然显示
-        for did, d in dict(registered_devices).items():
-            if did in seen:
-                continue
-            d = d or {}
-            rows.append(
-                {
-                    "device_id": did,
-                    "name": d.get("name") or d.get("label") or did[:12],
-                    "online": str(d.get("status", "")).lower() in ("online", "healthy", "connected"),
-                    "form_factor": str(d.get("type", "")),
-                    "last_seen": 0.0,
-                    "role": "",
-                }
-            )
-        for v in rows:
-            status = "online" if v["online"] else "offline"
-            if status == "online":
-                healthy_cnt += 1
-            ff = str(v.get("form_factor") or "")
-            role = (
-                "wearable"
-                if ff == "watch"
-                else "controller" if ff in ("desktop", "laptop", "server") else "participant"
-            )
-            topo_nodes.append(
-                {
-                    "id": v["device_id"],
-                    "label": v["name"],
-                    "role": role,
-                    "status": status,
-                    "x": 0.5,
-                    "y": 0.5,
-                    # 面板把 null 读作"从没报到过",与 0 秒前是两件事
-                    "lastSeen": int(v["last_seen"] * 1000) if v.get("last_seen") else None,
-                    "messageCount": 0,
-                }
-            )
-            # 每个设备都通过本机（"desktop_local"）连接
-            topo_edges.append(
-                {
-                    "from": "desktop_local",
-                    "to": v["device_id"],
-                    "label": v.get("role_label") or role,
-                    "active": status == "online",
-                    "messageRate": 0,
-                }
-            )
-        feed["bridged_devices"] = {
-            "total": len(overview["groups"]["bridged"]),
-            "online": sum(1 for v in overview["groups"]["bridged"] if v["online"]),
-        }
-        feed["onboarding"] = overview["summary"]
-        devs = {v["device_id"]: v for v in rows}
-        # 本机节点始终存在
-        topo_nodes.insert(
-            0,
-            {
-                "id": "desktop_local",
-                "label": "本机 Desktop",
-                "role": "controller",
-                "status": "online",
-                "x": 0.5,
-                "y": 0.15,
-                "lastSeen": int(_time.time() * 1000),
-                "messageCount": 0,
-            },
-        )
-        feed["node_topology"] = {
-            "total_nodes": len(devs),
-            "healthy_nodes": healthy_cnt,
-            "degraded_nodes": len(devs) - healthy_cnt,
-        }
-        feed["topology_nodes"] = topo_nodes
-        feed["topology_edges"] = topo_edges
+        feed.update(build_board())
     except Exception as exc:  # noqa: BLE001
-        logger.debug("panel feed: 节点拓扑聚合失败: %s", exc)
+        logger.debug("panel feed: 设备总表聚合失败: %s", exc)
 
     # Mesh 会话（NATS bus 连接状态 + BodyMeshRegistry 真实参与者）
     try:

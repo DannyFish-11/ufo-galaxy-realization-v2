@@ -249,6 +249,17 @@ async def scan_ha_flows() -> int:
 # ── 自建 tailnet 里、不属于任何成员的节点 ─────────────────────────────────────────
 
 
+#: 内网名单里报的系统 → 人话
+_OS_WORDS = {
+    "windows": " Windows 电脑",
+    "macOS": " Mac",
+    "linux": " Linux 电脑",
+    "android": "安卓设备",
+    "iOS": "苹果手机或平板",
+}
+_COMPUTER_OS = ("windows", "macOS", "linux")
+
+
 async def scan_tailnet() -> int:
     """headscale 对账:成员报 tailnet 在线通道;没认出来的节点成为候选。"""
     from core.tailnet_membership import annotate
@@ -286,7 +297,12 @@ async def scan_tailnet() -> int:
                 name=str(n.get("name") or key),
                 addresses=ips,
                 identity={"ip": ips[0] if ips else "", "tailnet_name": str(n.get("name") or "")},
-                properties={"online": bool(n.get("online")), "last_seen": n.get("last_seen", "")},
+                properties={
+                    "online": bool(n.get("online")),
+                    "last_seen": n.get("last_seen", ""),
+                    "label": f"内网里的{_OS_WORDS.get(n.get('os', ''), '设备')}",
+                    "is_computer": n.get("os") in _COMPUTER_OS,
+                },
                 present=True,
             )
         )

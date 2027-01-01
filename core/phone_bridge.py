@@ -715,7 +715,7 @@ async def delegate(
     task_id = f"dlg_{uuid.uuid4().hex[:12]}"
     fut: "asyncio.Future[Dict[str, Any]]" = asyncio.get_running_loop().create_future()
     b.delegations[task_id] = fut
-    graph_task = record_dispatch(device_id, "delegate_goal", session_id)
+    graph_task = record_dispatch(device_id, "delegate_goal", session_id, title=goal)
     _env, sent = await a2a.send(
         device_id,
         a2a.Kind.DELEGATE_GOAL,

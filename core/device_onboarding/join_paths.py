@@ -65,7 +65,9 @@ class GalaxyPeerPath(JoinPath):
     description = "在那台设备的 Galaxy App 里输入配对码"
 
     def can_handle(self, cand: Candidate) -> bool:
-        return cand.source == "tailnet" or (cand.source == "mdns" and "_galaxy" in _service_type(cand))
+        if cand.source == "tailnet":
+            return not (cand.properties or {}).get("is_computer")  # 电脑走 RunItTherePath
+        return cand.source == "mdns" and "_galaxy" in _service_type(cand)
 
     async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
         from core.agent_card import build_local_card, get_pairing_code_registry, to_link
@@ -412,13 +414,27 @@ class RunItTherePath(JoinPath):
 
     name = "run_it_there"
     human_step = HumanStep.RUN_COMMAND
-    description = "在那台电脑上跑一条命令(它没开远程登录,我进不去)"
+    description = "在那台电脑上跑一条命令"
 
     def can_handle(self, cand: Candidate) -> bool:
         p = cand.properties or {}
-        return cand.source == "mdns" and bool(p.get("is_computer")) and not p.get("remote_login")
+        return cand.source in ("mdns", "tailnet") and bool(p.get("is_computer")) and not p.get("remote_login")
 
     async def join(self, cand: Candidate, inputs: Dict[str, Any]) -> JoinOutcome:
+        if cand.source == "tailnet":
+            # 它已经在内网里,人不一定在同一个 Wi-Fi:带上配对码和内网地址
+            from core.agent_card import build_local_card, get_pairing_code_registry, to_link
+            from core.device_onboarding.gateway_address import gateway_http_base
+
+            card = build_local_card()
+            code, _expires = get_pairing_code_registry().issue(to_link(card))
+            return JoinOutcome.ask(
+                HumanStep.RUN_COMMAND,
+                f"在「{cand.name}」上的本仓库目录里执行下面这条(要有 Python,10 分钟内有效),再在这台电脑上点「接入」",
+                commands=[
+                    f"python -m device_client --pair {code} --gateway {gateway_http_base(card, 'tailscale')} --install-autostart"
+                ],
+            )
         return JoinOutcome.ask(
             HumanStep.RUN_COMMAND,
             f"「{cand.name}」没开远程登录,我进不去。在它上面的本仓库目录里执行下面这条(要有 Python),再在这台电脑上点「接入」",

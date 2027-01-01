@@ -26,6 +26,10 @@ import {
   uninstallGitHubAddon,
   fetchIsolatedResults,
   fetchNearbyDevices,
+  fetchNetwork,
+  joinNetwork,
+  removeDevice,
+  renameDevice,
   ignoreNearby,
   joinNearby,
   scanNearby,
@@ -60,6 +64,7 @@ import { createIsland } from './ui/island';
 import { createThread } from './ui/thread';
 import { createRehearsal, mergeStep } from './ui/rehearsal';
 import { createIsolatedResults } from './ui/isolated_results';
+import { THIS_COMPUTER, createMyDevices } from './ui/my_devices';
 import { createNearbyDevices } from './ui/nearby_devices';
 import { createPendingApprovals } from './ui/pending_approvals';
 import { createDock } from './ui/dock';
@@ -72,7 +77,7 @@ import type { UserProviderDraft } from './ui/user_providers';
 import { createGitHubAddons } from './ui/github_addons';
 import type { GitHubAddonDraft } from './ui/github_addons';
 import type { ApprovalScope, GitHubAddon, GitHubAddonPage, Vendor } from './transport';
-import type { Bundle, DeviceRow, PerceptionView, RenderPosture, Revision, Turn } from './types';
+import type { Bundle, DeviceRow, PerceptionView, RenderPosture, Revision, Turn, WorkRow } from './types';
 
 /**
  * 后端在哪。
@@ -165,6 +170,10 @@ function mount(host: HTMLElement): void {
   const island = createIsland({
     onToggle: () => store.patch({ islandOpen: !store.state.islandOpen }),
     onPrivacy: (paused) => void flipPrivacy(paused),
+    onManage: () => {
+      store.patch({ islandOpen: false });
+      void openAllSettings();
+    },
   });
   const thread = createThread();
   const rehearsal = createRehearsal();
@@ -208,6 +217,13 @@ function mount(host: HTMLElement): void {
     onDismiss: (key) => void closeIsolated(key, 'dismiss'),
   });
 
+  const myDevices = createMyDevices({
+    onRename: (id, name) => void renameMine(id, name),
+    onRemove: (id) => void removeMine(id),
+    onJoinNetwork: () => void joinMyNetwork(),
+    onSaveKey: (key) => void saveNetworkKey(key),
+  });
+
   const nearbyDevices = createNearbyDevices({
     onJoin: (id, inputs) => void joinDevice(id, inputs),
     onIgnore: (id) => void ignoreDevice(id),
@@ -225,7 +241,7 @@ function mount(host: HTMLElement): void {
     // GitHub 项目:后三者都是"接一个外面的东西进来",而填各家的 Key 是更多人来这一页
     // 要办的那件事 —— 所以它在自定义端点前面。
     // 等你同意的设备排最前:有设备在门口等着,同样是只在有事时才出现。
-    topSections: [nearbyDevices.root, isolatedResults.root, vendors.root, userProviders.root, githubAddons.root],
+    topSections: [myDevices.root, nearbyDevices.root, isolatedResults.root, vendors.root, userProviders.root, githubAddons.root],
   });
 
   // 姿态帧一秒来好几次,每一帧都会走到下面的 render()。这几块的输入(轮次、配置、端点…)
@@ -240,6 +256,7 @@ function mount(host: HTMLElement): void {
   const renderAddons = memoRender(githubAddons.render);
   const renderIsolated = memoRender(isolatedResults.render);
   const renderNearby = memoRender(nearbyDevices.render);
+  const renderMine = memoRender(myDevices.render);
   const renderApprovals = memoRender(pendingApprovals.render);
 
   main.append(island.root, thread.root, rehearsal.root, pendingApprovals.root, dock.root, settings.root);
@@ -272,11 +289,11 @@ function mount(host: HTMLElement): void {
     // 断开时感知那一份是**上一个进程的样子**,不是现在的 —— 当成「还没收到」画(桌宠眼睛虚着、
     // 那几条通路写「未接」),与左下清单全写「无」同一条规矩;连上的第一帧就会把它换回来。
     const perception = s.connected ? s.posture?.perception ?? null : null;
-    island.render(perception, s.devices, s.tiers, s.privacyBusy, s.islandOpen, {
+    island.render(perception, s.devices, s.works, s.tiers, s.privacyBusy, s.islandOpen, {
       phase: s.phase,
       activity: s.posture?.liminal_activity ?? 'none',
     });
-    island.setHeight(deck.root.querySelector('.deck')?.clientHeight ?? 0);
+    island.setHeight(deck.root.querySelector('.deck')?.clientHeight ?? 0, main.clientHeight - dock.root.offsetHeight - 24);
     wired.render(
       deriveWired({
         tiers: s.tiers,
@@ -308,6 +325,7 @@ function mount(host: HTMLElement): void {
       s.githubAddonNotice,
     );
     renderIsolated(s.isolated, s.isolatedPending, s.isolatedBusy, s.isolatedNotice);
+    renderMine(s.devices, s.network, s.mineBusyId, s.mineNotice);
     renderNearby(s.nearbyDevices, s.nearbyBusyId, s.nearbyNotice);
     renderApprovals(s.approvals, s.approvalsBusy, s.approvalsNotice);
   }
@@ -470,7 +488,8 @@ function mount(host: HTMLElement): void {
 
   /** 拉一次。拉不到就**留 null**,别把「后端没接上」说成「附近没有设备」。 */
   async function loadNearby(): Promise<void> {
-    store.patch({ nearbyDevices: await fetchNearbyDevices(BASE) });
+    const [nearbyDevices, network] = await Promise.all([fetchNearbyDevices(BASE), fetchNetwork(BASE)]);
+    store.patch({ nearbyDevices, network });
   }
   // 开机就拉一次:候选落盘在后端,设置页没打开过不代表门口没人。
   void loadNearby();
@@ -512,6 +531,40 @@ function mount(host: HTMLElement): void {
       nearbyNotice: ok === true ? `「${who}」不接入，以后不再列出来` : ok === false ? '没标记上' : '这次没发出去（后端没接上）',
     });
   }
+
+  // ── 我的设备 ───────────────────────────────────────────────────────────────
+
+  const NOT_SENT = '这次没发出去（后端没接上）';
+  const mineName = (id: string): string => store.state.devices.find((d) => d.id === id)?.name ?? '这台设备';
+
+  /** 一件一件来:做的时候那一行不能再点,做完照后端说的写一句。名册由后端推过来,这里不自己改。 */
+  async function mine(id: string, job: () => Promise<string>): Promise<void> {
+    store.patch({ mineBusyId: id, mineNotice: '' });
+    const mineNotice = await job();
+    store.patch({ mineBusyId: '', mineNotice });
+    await loadNearby();
+  }
+
+  const renameMine = (id: string, name: string): Promise<void> =>
+    mine(id, async () => {
+      const ok = await renameDevice(BASE, id, name);
+      return ok === null ? NOT_SENT : ok ? '' : '没改成：这台已经不在名册里了';
+    });
+
+  const removeMine = (id: string): Promise<void> =>
+    mine(id, async () => {
+      const who = mineName(id);
+      const r = await removeDevice(BASE, id);
+      if (r === null) return NOT_SENT;
+      return r.ok ? [`「${who}」移除了`, r.text].filter(Boolean).join('。') : `「${who}」没移除成`;
+    });
+
+  const joinMyNetwork = (): Promise<void> => mine(THIS_COMPUTER, async () => (await joinNetwork(BASE)) ?? NOT_SENT);
+
+  const saveNetworkKey = (key: string): Promise<void> =>
+    mine(THIS_COMPUTER, async () =>
+      (await saveConfig(BASE, { GALAXY_TAILSCALE_API_KEY: key })) ? ((await joinNetwork(BASE)) ?? NOT_SENT) : '密钥没存进去',
+    );
 
   // ── 等你批准的操作 ─────────────────────────────────────────────────────────
 
@@ -1067,7 +1120,7 @@ function mount(host: HTMLElement): void {
       }
     },
     onTurn: (role, text, final) => appendTurn(role, text, final),
-    onDevices: (rows) => store.patch({ devices: rows }),
+    onDevices: (devices, works) => store.patch({ devices, works }),
     onRehearsal: (step) => store.patch({ rehearsal: mergeStep(store.state.rehearsal, step) }),
     onApprovals: () => void loadApprovals(),
     onLateRevise: (sessionId, revs) => lateRevise(sessionId, revs),
@@ -1379,21 +1432,20 @@ function seedDemo(store: Store): void {
     ],
   } as unknown as PerceptionView;
 
+  const device = (id: string, name: string, kind: string, more: Partial<DeviceRow> = {}): DeviceRow => ({
+    id, name, kind, state: 'online', path: 'lan', away: true, battery: null, doing: [], lastSeenS: 2, ...more,
+  });
   const devices: DeviceRow[] = [
-    { id: 'local', name: '本机 · 台式', role: 'controller', state: 'online',
-      load: 'busy', doing: '在跑：整理三天的记录', lastSeenS: 0 },
-    { id: 'phone', name: '手机', role: 'participant', state: 'online',
-      load: 'idle', doing: '', lastSeenS: 3 },
-    { id: 'watch', name: '手表', role: 'wearable', state: 'degraded',
-      load: 'idle', doing: '信号弱，心跳慢了', lastSeenS: 41 },
-    { id: 'pad', name: '平板', role: 'participant', state: 'offline',
-      load: null, doing: '', lastSeenS: 7200 },
-    { id: 'brain', name: '书房 · 主脑', role: 'controller', state: 'online',
-      load: 'busy', doing: '在跑：向量库重建', lastSeenS: 1 },
-    { id: 'speaker', name: '客厅音箱', role: 'wearable', state: 'online',
-      load: 'idle', doing: '', lastSeenS: 12 },
-    { id: 'old', name: '旧笔记本', role: 'participant', state: 'offline',
-      load: null, doing: '', lastSeenS: 518400 },
+    device(THIS_COMPUTER, '这台电脑', 'computer', { path: 'local', doing: ['查一下周六去杭州的车票'] }),
+    device('phone', '小米 14', 'phone', { battery: 82, doing: ['打开一个应用'] }),
+    device('watch', '手表', 'watch', { path: 'tailnet', battery: 61 }),
+    device('study', '书房电脑', 'computer', { doing: ['把上个月的照片按地点整理好'] }),
+    device('pad', '平板', 'phone', { state: 'seen', path: '' }),
+    device('old', '旧笔记本', 'computer', { state: 'offline', path: '', away: false, lastSeenS: 518400 }),
+  ];
+  const works: WorkRow[] = [
+    { id: 'w1', title: '整理上个月的照片，挑十张发给家里人', devices: ['study', 'phone'], steps: 2, of: 4 },
+    { id: 'w2', title: '查一下周六去杭州的车票', devices: [], steps: 3, of: 0 },
   ];
 
   const turns: Turn[] = [
@@ -1429,7 +1481,7 @@ function seedDemo(store: Store): void {
   ];;
 
   store.patch({
-    cards, bundles, devices, turns,
+    cards, bundles, devices, works, turns,
     posture: { perception } as unknown as RenderPosture,
     phase: 'liminal',
     start: clampStart(0, cards.length),

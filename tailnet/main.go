@@ -10,7 +10,8 @@
 // (http://127.0.0.1:9000) and either GALAXY_TAILNET_SIGN_IN=1, when a person can sign in with a browser,
 // or, for the first join only, TS_AUTHKEY. Closing stdin stops it, so it never outlives the gateway.
 // This process → gateway: one JSON object per line on stdout, {"state":"login","url":"https://…"},
-// {"state":"ready","ip":"100.64.0.1"} or {"state":"error","message":"…"}. When the gateway speaks TLS (an
+// {"state":"ready","ip":"100.64.0.1"}, {"state":"peers","peers":[…]} (the other devices in the network, once
+// after "ready" and whenever that changes) or {"state":"error","message":"…"}. When the gateway speaks TLS (an
 // https upstream), so does this listener, with the same GALAXY_TLS_CERT and GALAXY_TLS_KEY.
 package main
 
@@ -27,10 +28,12 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"sort"
 	"time"
 
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
 
@@ -100,6 +103,7 @@ func run() error {
 		return err
 	}
 	emit(map[string]string{"state": "ready", "ip": st.TailscaleIPs[0].String()})
+	go tellPeers(ctx, lc)
 	go func() {
 		if cert, key := os.Getenv("GALAXY_TLS_CERT"), os.Getenv("GALAXY_TLS_KEY"); upstream.Scheme == "https" {
 			giveUp(http.ServeTLS(ln, forward(upstream), cert, key)) // addresses say wss when the gateway does
@@ -139,6 +143,57 @@ func watch(ctx context.Context, lc *local.Client, giveUp func(error), login func
 	}
 }
 
+// peer is one other device in the private network, as the panel lists it.
+type peer struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	OS       string   `json:"os"`
+	IPs      []string `json:"ips"`
+	Online   bool     `json:"online"`
+	LastSeen string   `json:"last_seen,omitempty"`
+	Direct   bool     `json:"direct"` // traffic goes straight to it, not through a relay
+}
+
+const peersEvery = 10 * time.Second
+
+// tellPeers reports the other devices, and again when something about them changed.
+func tellPeers(ctx context.Context, lc *local.Client) {
+	last := ""
+	for {
+		if st, err := lc.Status(ctx); err == nil {
+			event := map[string]any{"state": "peers", "peers": peersOf(st)}
+			if now, _ := json.Marshal(event); string(now) != last {
+				last = string(now)
+				emit(event)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(peersEvery):
+		}
+	}
+}
+
+func peersOf(st *ipnstate.Status) []peer {
+	out := []peer{}
+	for _, p := range st.Peer {
+		if p.ShareeNode || p.HostName == "" || len(p.TailscaleIPs) == 0 {
+			continue // somebody else's, or not a device
+		}
+		one := peer{ID: string(p.ID), Name: p.HostName, OS: p.OS, Online: p.Online, Direct: p.CurAddr != ""}
+		for _, ip := range p.TailscaleIPs {
+			one.IPs = append(one.IPs, ip.String())
+		}
+		if !p.Online && !p.LastSeen.IsZero() {
+			one.LastSeen = p.LastSeen.UTC().Format(time.RFC3339)
+		}
+		out = append(out, one)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 // loopbackURL accepts only an address on this computer: this is the way to the gateway, not a proxy.
 func loopbackURL(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
@@ -167,7 +222,7 @@ func forward(upstream *url.URL) http.Handler {
 	}
 }
 
-func emit(event map[string]string) {
+func emit(event any) {
 	line, _ := json.Marshal(event)
-	_, _ = os.Stdout.Write(append(line, '\n'))
+	_, _ = os.Stdout.Write(append(line, '\n')) // one write a line: several goroutines report
 }

@@ -112,6 +112,8 @@ class MdnsAnnouncer:
                 # 后者的排查成本高得多,因为设备侧看到的是一个格式正确的地址。
                 logger.warning("mDNS: 未探测到局域网地址,跳过广播(不发布环回地址)")
                 return False
+            from core.agent_identity import agent_id
+
             desc = {
                 "path": "/ws/device/{device_id}",
                 "proto": "aip-v3",
@@ -119,6 +121,8 @@ class MdnsAnnouncer:
                 "auth": "token",
                 # 手机、手表上写「找到 某某」,让人看得出是哪台电脑
                 "name": platform.node()[:60],
+                # 是哪个智能体:它换了电脑、电脑换了地址,配过对的设备凭这个认回来(还要它证明,见 pair/prove)
+                "agent": agent_id(),
             }
             self._info = _ServiceInfo(
                 type_=self.SERVICE_TYPE,

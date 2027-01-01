@@ -21,7 +21,7 @@ import platform
 import subprocess
 import threading
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("Galaxy.TailnetNode")
 
@@ -87,6 +87,8 @@ class TailnetNode:
         self.error = ""
         #: 等人在浏览器里打开登录的网址;不用登录时为空
         self.login_url = ""
+        #: 内网里的其它设备(它报上来的原样);还没报过时为 ``None``
+        self.peers: Optional[List[Dict[str, Any]]] = None
         self._process: Optional[subprocess.Popen] = None
         self._thread: Optional[threading.Thread] = None
         self._stopped = threading.Event()
@@ -164,7 +166,7 @@ class TailnetNode:
                 worked = self._run(control_url, upstream, hostname, "" if known or key is None else key(), on_login)
             except Exception as exc:  # noqa: BLE001 — 签不出钥匙、程序起不来:说清楚,过会儿再试
                 self.error, worked = str(exc), False
-            self.ip = None
+            self.ip = self.peers = None
             known = worked
             self._told.set()
             if self._stopped.is_set():
@@ -219,6 +221,8 @@ class TailnetNode:
                 self._told.set()
                 if asked and on_login:
                     on_login("")
+            elif event.get("state") == "peers":
+                self.peers = event["peers"]
             elif event.get("state") == "login":
                 asked, self.login_url = self.login_url, str(event["url"])
                 self._told.set()

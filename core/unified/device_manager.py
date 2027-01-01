@@ -56,6 +56,7 @@ import logging  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from datetime import datetime, timezone  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from typing import Any, Dict, List, Optional  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 
+from core.device_names import given  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from core.device_onboarding.taxonomy import (  # noqa: E402  哨兵权威声明置顶是本仓设计习语
     classify_type,
     normalize_device,
@@ -138,6 +139,7 @@ class UnifiedDeviceManager:
 
         # 统一词汇在这一个入口补齐(细分类型、能力类、角色、桥),不要求每条登记路径都记得做。
         normalize_device(device)
+        device.device_name = given(device.device_id) or device.device_name  # 你起的名字,压过它自己报的
 
         existing = self._devices.get(device.device_id)
         was_active = existing is not None and self._is_active(existing.status)
@@ -580,7 +582,7 @@ class UnifiedDeviceManager:
                 fields_changed.append("status")
 
         # -- device_name --
-        if "device_name" in patch and patch["device_name"]:
+        if "device_name" in patch and patch["device_name"] and not given(device_id):
             if device.device_name != patch["device_name"]:
                 device.device_name = patch["device_name"]
                 fields_changed.append("device_name")

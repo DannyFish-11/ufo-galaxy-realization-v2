@@ -1,5 +1,5 @@
 /**
- * 「附近的设备」—— 「全部设置」最上面一段,**所有种类的设备都在这一个列表里**。
+ * 「还没接进来的」—— 紧跟在「我的设备」(my_devices.ts)下面,**所有种类的设备都在这一个列表里**。
  *
  * 扫到的(电视、灯、插座、打印机、Home Assistant、别的电脑、插在本机的串口设备……)和自己找上门来登记的,
  * 一台一行。点「接入」以后走哪条接法由后端挑(`core/device_onboarding`),一条不通自动换下一条;真要人做一件事时
@@ -43,13 +43,13 @@ export function createNearbyDevices(cb: NearbyDevicesCallbacks): NearbyDevicesHa
   const head = document.createElement('h3');
   head.className = 'sf-sec-head';
   const title = document.createElement('span');
-  title.textContent = '附近的设备';
+  title.textContent = '还没接进来的';
   const count = document.createElement('b');
   head.append(title, count);
 
   const hint = document.createElement('p');
   hint.className = 'up-hint';
-  hint.textContent = '同一个网络里看到的,和自己来登记的。认得就点「接入」,怎么接由系统挑;不认得就点「不接入」,以后不再列出来。';
+  hint.textContent = '同一个网络、私有网络里看到的，和自己来登记的。认得就点「接入」,怎么接由系统挑;不认得就点「不接入」,以后不再列出来。';
 
   const notice = document.createElement('div');
   notice.className = 'up-notice';

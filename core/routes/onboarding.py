@@ -6,6 +6,7 @@
   GET    /api/v1/onboarding/plans/{plan_id}             一份计划此刻怎么样(进行中 / 重启后接着做 / 最近做完)
   POST   /api/v1/onboarding/candidates/{id}/join        接入一个候选(body: {"inputs": {...}})
   POST   /api/v1/onboarding/candidates/{id}/ignore      不再提示
+  PATCH  /api/v1/onboarding/members/{device_id}         改名(body: {"name": "..."};空 = 用回它自己报的)
   DELETE /api/v1/onboarding/members/{device_id}         移除成员(该收回的都收回)
   POST   /api/v1/onboarding/invite                      邀请新设备(body: {"kind": "phone|watch|laptop|carrier|worker"})
   POST   /api/v1/onboarding/scan                        立即把轮询型来源跑一遍
@@ -32,6 +33,10 @@ class JoinBody(BaseModel):
 
 class InviteBody(BaseModel):
     kind: str
+
+
+class RenameBody(BaseModel):
+    name: str
 
 
 class PlanBody(BaseModel):
@@ -121,6 +126,16 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             return JSONResponse(out, status_code=200 if out.get("success") else 404)
         except Exception as exc:  # noqa: BLE001
             return _error("onboarding_ignore", exc)
+
+    @router.patch("/api/v1/onboarding/members/{device_id}")
+    async def rename(device_id: str, body: RenameBody):
+        try:
+            from core.device_onboarding.service import get_onboarding_service
+
+            out = get_onboarding_service().rename(device_id, body.name)
+            return JSONResponse(out, status_code=200 if out.get("success") else 404)
+        except Exception as exc:  # noqa: BLE001
+            return _error("onboarding_rename", exc)
 
     @router.delete("/api/v1/onboarding/members/{device_id}")
     async def remove(device_id: str):

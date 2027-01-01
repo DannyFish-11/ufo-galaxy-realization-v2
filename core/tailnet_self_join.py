@@ -35,21 +35,24 @@ import logging
 import os
 import re
 import shutil
-import socket
 import subprocess
 import webbrowser
 from typing import Any, Callable, Dict, List, Optional
 
 from core import tailnet_node
-from core.headscale_join import JoinUnavailable, issue_join_key, join_status
+from core.headscale_join import (
+    OFFICIAL_URL,
+    JoinUnavailable,
+    issue_join_key,
+    join_status,
+    uses_official_account,
+)
 
 logger = logging.getLogger("Galaxy.TailnetSelfJoin")
 
 Runner = Callable[[List[str]], "subprocess.CompletedProcess[str]"]
 
-#: Tailscale 官方的会合服务器。
-OFFICIAL_URL = "https://controlplane.tailscale.com"
-#: 它的登录页。设备请这台电脑代开网页时只认这个。
+#: Tailscale 官方的登录页。设备请这台电脑代开网页时只认这个。
 SIGN_IN_PAGE = "https://login.tailscale.com/"
 
 #: ``tailscale up`` 最多等多久。加入本身几秒;超过这个时间多半是卡在交互式登录上。
@@ -76,9 +79,10 @@ def _run(cmd: List[str]) -> "subprocess.CompletedProcess[str]":
 
 
 def this_hostname() -> str:
-    """这台电脑在 tailnet 里的名字。"""
-    raw = re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().lower()).strip("-")[:40]
-    return f"galaxy-{raw}" if raw else "galaxy-gateway"
+    """在 tailnet 里的名字:是智能体的,不是这台电脑的 —— 内网身份跟着数据目录走,换了电脑还是这个名字、这个地址。"""
+    from core.agent_identity import network_name
+
+    return network_name()
 
 
 def _norm(url: str) -> str:
@@ -116,7 +120,7 @@ def _upstream() -> str:
 
 
 def _join_by_ourselves(url: str, issue: Callable[..., Any], wait_s: float) -> Dict[str, Any]:
-    """用自带的节点加入自建内网。"""
+    """用自带的节点加入,钥匙自己签。"""
 
     def key() -> str:
         try:
@@ -166,14 +170,10 @@ def _ask_to_sign_in(url: str, open_page: bool) -> None:
     )
 
 
-def uses_official_account() -> bool:
-    """没配自建的 headscale:会合点用 Tailscale 官方的。"""
-    return join_status()["reason"] == "no_headscale_url"
-
-
-def _join_official(run: Runner, wait_s: float, sign_in: bool) -> Dict[str, Any]:
-    """用 Tailscale 官方账号。``sign_in``:没登录过就去请人登录(平时启动不请)。"""
+def _join_official(run: Runner, issue: Callable[..., Any], wait_s: float, sign_in: bool) -> Dict[str, Any]:
+    """用 Tailscale 官方账号。``sign_in``:没登录过就去请人登录(平时启动不请)。填了管理密钥就自己签钥匙进去,不用登录。"""
     node = tailnet_node.get_tailnet_node()
+    has_key = join_status()["configured"]
     if not node.running:
         cur = current_state(run)
         if cur["state"] == "running":
@@ -184,8 +184,10 @@ def _join_official(run: Runner, wait_s: float, sign_in: bool) -> Dict[str, Any]:
                 "detail": "这个系统没有自带的内网节点",
                 "how_to_fix": "安装 Tailscale 客户端并登录:https://tailscale.com/download",
             }
-        if not sign_in and not node.has_identity(OFFICIAL_URL):
+        if not sign_in and not has_key and not node.has_identity(OFFICIAL_URL):
             return {"state": "not_configured", "detail": "这台电脑没登录 Tailscale", "how_to_fix": HOW_TO_SIGN_IN}
+        if has_key:
+            return _join_by_ourselves(OFFICIAL_URL, issue, wait_s)
     waiting = node.login_url
     node.start(OFFICIAL_URL, _upstream(), this_hostname(), wait_s, on_login=lambda url: _ask_to_sign_in(url, sign_in))
     if sign_in and waiting:  # 早就在等登录了,又问一次:再把登录页打开一遍
@@ -203,7 +205,7 @@ def ensure_joined(
     """确保这台电脑在内网里。返回 ``{state, detail, how_to_fix, ...}``。"""
     status = join_status()
     if uses_official_account():
-        return _join_official(run, wait_s, sign_in)
+        return _join_official(run, issue, wait_s, sign_in)
     if not status["configured"]:
         return {"state": "not_configured", "detail": "没配 headscale", "how_to_fix": status["how_to_fix"]}
     url = status["control_url"]
@@ -333,11 +335,15 @@ def way_in_for(device_id: str) -> Dict[str, Any]:
     配对那一刻给的地址会过时:电脑可能后来才登录,也可能换了地址。别的设备用不着,返回空。
     """
     from core.agent_card import build_candidates, local_device_id
+    from core.agent_identity import agent_id
     from core.electron_launch_guard import resolve_gateway_port
 
     if not _brings_its_own_node(device_id):
         return {}
-    out: Dict[str, Any] = {"candidates": build_candidates(local_device_id(), resolve_gateway_port())}
+    out: Dict[str, Any] = {
+        "candidates": build_candidates(local_device_id(), resolve_gateway_port()),
+        "agent_id": agent_id(),
+    }
     if uses_official_account():
         out["sign_in"] = OFFICIAL_URL
     return {"payload": out}

@@ -366,14 +366,20 @@ def join_tailnet(
     grant: Optional[Dict[str, Any]],
     device_id: str,
     *,
+    why: str = "",
     run: Callable[[List[str]], "subprocess.CompletedProcess[str]"] = None,  # type: ignore[assignment]
     which: Callable[[str], Optional[str]] = shutil.which,
 ) -> Dict[str, Any]:
-    """用配对拿到的钥匙把本机加入自建 tailnet。
+    """用配对拿到的钥匙把本机加入内网。``why``:主脑没给钥匙的原因。
 
     已经登录在某个 tailnet 上的不动它(可能是用户自己的网);没装 tailscale 就说去哪装;
     权限不够(Windows 上常见)就给一条可以直接粘贴执行的命令。
     """
+    if why == "no_headscale_url":
+        return {
+            "state": "sign_in",
+            "how_to_fix": "想带出门也连得上:这台电脑装上 Tailscale(https://tailscale.com/download),用和主脑同一个账号登录",
+        }
     if not grant or not grant.get("auth_key") or not grant.get("control_url"):
         return {"state": "no_grant"}
     run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=60))  # noqa: S603

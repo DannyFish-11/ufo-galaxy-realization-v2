@@ -2531,6 +2531,12 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "category": "network",
         "description": "Headscale 的 API 密钥（headscale apikeys create）。配对时用它给手表签一次性进网钥匙",
     },
+    "GALAXY_TAILSCALE_API_KEY": {
+        "default": "",
+        "type": "password",
+        "category": "network",
+        "description": "Tailscale 管理密钥（选填，在 Tailscale 网页的 Settings → Keys 里生成，最长 90 天）。填了：新设备配对时直接进内网、不用再登录；在面板上移除设备会从 Tailscale 里一并删掉",
+    },
     "GALAXY_HEADSCALE_AUTOJOIN": {
         "default": "true",
         "type": "boolean",

@@ -118,7 +118,7 @@ def test_the_agent_is_offered_the_device_tools():
     [invite] = [t for t in DEVICES_BUILTIN_TOOLS if t["function"]["name"] == "devices__invite"]
     # 分的是那台设备上跑什么,不是设备是什么
     kinds = invite["function"]["parameters"]["properties"]["kind"]["enum"]
-    assert kinds == ["app", "client", "carrier", "worker", "agent"]
+    assert kinds == ["app", "client", "carrier", "worker", "this_computer", "agent"]
     assert "tools.extend(devices_tools_for_agent())" in inspect.getsource(OpenClawd._collect_tools)
     assert '"devices__",' in inspect.getsource(OpenClawd._dispatch_tool_call)
 

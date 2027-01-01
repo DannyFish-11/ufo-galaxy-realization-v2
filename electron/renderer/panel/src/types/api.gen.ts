@@ -2,7 +2,7 @@
 // 源:core/api_routes.py 组装出的权威 API 层的 OpenAPI 文档。
 // 后端加/删/改端点后重跑该脚本;CI 会比对生成结果是否与后端一致。
 
-// 路径 439 条 · 组件 schema 115 个
+// 路径 440 条 · 组件 schema 117 个
 
 /** 权威 API 层的全部路径。写错或调一个不存在的端点 → 编译期报错。 */
 export type ApiPath =
@@ -297,6 +297,7 @@ export type ApiPath =
   | "/api/v1/pair/paths"
   | "/api/v1/pair/peers"
   | "/api/v1/pair/peers/{device_id}"
+  | "/api/v1/pair/prove"
   | "/api/v1/pair/renew"
   | "/api/v1/pair/trust"
   | "/api/v1/panel/feed"
@@ -690,7 +691,7 @@ export const API_METHODS = {
   "/api/v1/onboarding/candidates/{candidate_id}/join": ["post"],
   "/api/v1/onboarding/cards": ["get"],
   "/api/v1/onboarding/invite": ["post"],
-  "/api/v1/onboarding/members/{device_id}": ["delete"],
+  "/api/v1/onboarding/members/{device_id}": ["delete", "patch"],
   "/api/v1/onboarding/overview": ["get"],
   "/api/v1/onboarding/plans": ["post"],
   "/api/v1/onboarding/plans/{plan_id}": ["get"],
@@ -740,6 +741,7 @@ export const API_METHODS = {
   "/api/v1/pair/paths": ["get"],
   "/api/v1/pair/peers": ["get"],
   "/api/v1/pair/peers/{device_id}": ["delete", "get"],
+  "/api/v1/pair/prove": ["post"],
   "/api/v1/pair/renew": ["post"],
   "/api/v1/pair/trust": ["post"],
   "/api/v1/panel/feed": ["get"],
@@ -1387,6 +1389,12 @@ export interface ProbeRequest {
   "keys": Array<string>;
 }
 
+export interface ProveRequest {
+  "claims": string;
+  "host": string;
+  "nonce": string;
+}
+
 export interface ProviderVerifyRequest {
   "env_key"?: string | null;
   "provider"?: string | null;
@@ -1427,6 +1435,10 @@ export interface RegisterServerRequest {
   "port"?: number;
   "tags"?: Array<string>;
   "user": string;
+}
+
+export interface RenameBody {
+  "name": string;
 }
 
 export interface RenewRequest {

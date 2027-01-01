@@ -484,3 +484,133 @@ test('附近的设备：扫到的都列出来，点「接入」；要填的当�
     await ctx.close();
   }
 });
+
+// ── 设备 ────────────────────────────────────────────────────────────────────
+
+const dev = (id, name, kind, more = {}) => ({
+  id, name, kind, state: 'online', path: 'lan', away: false, battery: null, last_seen: Date.now(), doing: [], ...more,
+});
+const FEED = {
+  devices: [
+    dev('desktop_local', '这台电脑', 'computer', { path: 'local' }),
+    dev('phone', '小米 14', 'phone', { battery: 82, away: true, doing: ['打开相册', '找照片'] }),
+    dev('watch', '手表', 'watch', { state: 'seen', path: '', away: true }),
+    dev('old', '旧笔记本', 'computer', { state: 'offline', last_seen: null }),
+  ],
+  works: [
+    { id: 'w1', title: '挑十张照片发给家里', devices: ['phone'], steps: 2, of: 4 },
+    { id: 'w2', title: '查车票', devices: [], steps: 0, of: 0 },
+  ],
+};
+const feed = (ws, over = {}) => ws.server.send(JSON.stringify({ type: 'panel_feed', feed: { ...FEED, ...over } }));
+
+test('岛：收着看得出有哪些设备、几件事同时在做；展开写清每件事用着哪几台、每台怎么样', async (t) => {
+  if (skipped) return;
+  const { ctx, page, ws } = await openPanel(browser);
+  try {
+    await waitWs(ws);
+    feed(ws);
+    await until(page, () => document.querySelector('.mini-works').textContent === '2 件');
+    const depths = await page.$$eval('.island-mini .dev-icon', (ns) => ns.map((n) => n.dataset.depth));
+    assert.deepEqual(depths, ['2', '3', '1'], '一种设备一枚：电脑连着、手机在忙、手表只是看得到');
+
+    await page.click('.island');
+    await until(page, () => document.querySelector('.island').getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity));
+    const rows = await page.$$eval('.dev-list .unit', (ns) => ns.map((n) => [...n.querySelectorAll('span')].map((s) => s.textContent)));
+    assert.deepEqual(rows, [
+      ['挑十张照片发给家里', '小米 14 · 2 / 4 步'],
+      ['查车票', '刚开始'],
+      ['这台电脑', '空着'],
+      ['小米 14', '在做 2 件 · 打开相册'],
+      ['手表', '看得到，没连着'],
+      ['旧笔记本', '从没连上过'],
+    ]);
+    assert.equal(await page.textContent('.dev-key b'), '2 台连着 · 同时 2 件');
+    const cut = await page.$eval('.island-full', (n) => n.scrollHeight - n.clientHeight);
+    assert.ok(cut <= 1, `内容多了要跟着长高，别藏到底下（藏了 ${cut}px）`);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('岛：感知按停之后，收着也看得见', async (t) => {
+  if (skipped) return;
+  const { ctx, page, ws } = await openPanel(browser);
+  try {
+    await waitWs(ws);
+    feed(ws);
+    await until(page, () => document.querySelectorAll('.island-mini .dev-icon').length === 3);
+    ws.server.send(JSON.stringify({ type: 'state_event', payload: {
+      render: {
+        lifecycle: 'silent', previous_lifecycle: null, transition_kind: 'none', transition_seq: 0,
+        last_transition: 'none', continuum_phase: 'formless', is_returning: false, liminal_activity: 'none',
+        hybrid_execution: { is_decided: false, mode: 'none', reason: '', confidence: 0 },
+        acting: false, stop_key: '', source: 'continuum', degraded: false, degrade_reason: null,
+        collapse_tendency: 0.2, retreat_tendency: 0.1, stability: 0.9,
+        perception: { source: 'live', is_sensing: false, privacy_paused: true, ambient_action: 'none', ambient_rationale: '', modalities: [] },
+      },
+    } }));
+    await until(page, () => document.querySelectorAll('.island-mini .dev-icon').length === 4);
+    assert.match(await page.getAttribute('.island', 'aria-label'), /感知已暂停/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('我的设备：改名、移除在面板上就办完；私有网络登录、选填管理密钥也在这里', async (t) => {
+  if (skipped) return;
+  const sent = [];
+  let here = { state: 'logged_out', ips: [], control_url: '' };
+  let configured = false;
+  const { ctx, page, ws } = await openPanel(browser, {
+    'GET /api/v1/onboarding/overview': () => ({ json: { success: true, enabled: true, candidates: [] } }),
+    'GET /api/v1/tailnet/status': () => ({
+      json: { success: true, official: true, configured, login_url: '', error: '', this_computer: here },
+    }),
+    'POST /api/v1/tailnet/join-this-computer': () => {
+      sent.push('join');
+      here = { state: 'running', ips: ['100.64.0.7'], control_url: 'https://controlplane.tailscale.com' };
+      return { json: { state: 'joined' } };
+    },
+    'PATCH /api/v1/onboarding/members/phone': ({ body }) => {
+      sent.push(['rename', body]);
+      return { json: { success: true } };
+    },
+    'DELETE /api/v1/onboarding/members/phone': () => {
+      sent.push('remove');
+      return { json: { success: true, tailnet: { tailnet_removed: false, how_to_fix: '名单里还留着' } } };
+    },
+  });
+  const row = page.locator('.mine .up-list .up-card', { hasText: '手机' });
+  try {
+    await waitWs(ws);
+    feed(ws, { devices: [FEED.devices[0], dev('phone', '小米手机', 'phone', { away: true })], works: [] });
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', { name: '全部设置' }).click();
+    await row.waitFor();
+    assert.equal(await page.locator('.mine .up-card', { hasText: '这台电脑' }).first().getByText('移除').count(), 0, '这台电脑不能移除');
+
+    await row.getByRole('button', { name: '改名' }).click();
+    await page.fill('.mine input[name=device_name]', '我的手机');
+    feed(ws, { devices: [FEED.devices[0], dev('phone', '小米手机', 'phone', { battery: 50 })], works: [] });
+    await until(page, () => document.querySelector('.mine').textContent.includes('50%'));
+    assert.equal(await page.inputValue('.mine input[name=device_name]'), '我的手机', '刷新不能抹掉正在改的名字');
+    await page.press('.mine input[name=device_name]', 'Enter');
+    await until(page, () => !document.querySelector('.mine input[name=device_name]'));
+    assert.deepEqual(sent, [['rename', { name: '我的手机' }]]);
+
+    await row.getByRole('button', { name: '移除' }).click();
+    assert.equal(sent.length, 1, '点一下只是问');
+    await row.getByRole('button', { name: '真的移除' }).click();
+    await until(page, () => document.querySelector('.mine .up-notice').textContent.includes('名单里还留着'));
+    assert.equal(sent.at(-1), 'remove');
+
+    const net = page.locator('.net-card');
+    await net.getByRole('button', { name: '登录' }).click();
+    await until(page, () => document.querySelector('.net-card').textContent.includes('100.64.0.7'));
+    assert.equal(sent.at(-1), 'join');
+    assert.equal(await net.locator('input[name=tailscale_key]').count(), 1);
+  } finally {
+    await ctx.close();
+  }
+});

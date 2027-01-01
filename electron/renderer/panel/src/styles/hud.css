@@ -472,16 +472,15 @@ html[data-shell='desktop'] {
   display: flex; flex-direction: column;
   min-width: 0; min-height: 0;
   position: relative;
+  container-type: inline-size; /* 岛里面按它的宽排,见 .island-full */
 }
 
 /* ── 岛:同一个东西自己长大,不是弹出来一个新浮层 ──
    宽、高、圆角连续过渡,内容交叉淡入。展开后与左边卡片区顶对齐、等高。 */
 .island {
   position: absolute; top: 0; right: 0; z-index: 70;
-  /* 收起态的宽度**跟着里面那座星系**。186px 是从前给八格小方块留的;方块撤了
-     之后再撑那么宽,盘就得倾到 78° 才填得满,而那么平的角度下旋臂会压成一片糊。
-     112 × 40 对应 66° —— 两道旋臂还认得出来。 */
-  width: 112px; height: 40px;
+  /* 收起态跟着里面的东西宽,展开收起照样连续过渡(认不得 fit-content 过渡的就直接到位)。 */
+  width: fit-content; min-width: 72px; height: 40px; interpolate-size: allow-keywords;
   border: 0; padding: 0; border-radius: 20px;
   display: block; text-align: left; font: inherit; cursor: pointer;
   overflow: hidden;
@@ -520,12 +519,12 @@ html[data-shell='desktop'] {
 }
 
 .island-view { position: absolute; inset: 0; transition: opacity 0.26s var(--ease); }
-/* 收起态:整枚药丸让给那座星系,**别的什么都不放**。
-   padding 只留一点点 —— 星系的晕本来就该贴到边上化开,留白多了它就成了
-   「摆在药丸中间的一个图标」,而不是透过药丸看出去的一片天。 */
-.island-mini { display: flex; align-items: center; justify-content: center; padding: 0 4px; }
-.island[data-open='true'] .island-mini { opacity: 0; pointer-events: none; }
+/* 收起态撑起药丸的宽度,所以它在文流里。 */
+.island-mini { position: relative; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0 16px; }
+.island[data-open='true'] .island-mini { position: absolute; opacity: 0; pointer-events: none; }
 .island-full {
+  /* 里面永远按展开后的宽排版:收着的时候就能量出展开要多高,展开途中字也不会挤着折行 */
+  right: auto; width: min(100cqw, 33rem);
   opacity: 0; pointer-events: none;
   display: flex; flex-direction: column;
   padding: 15px 6px 13px 18px;
@@ -540,98 +539,21 @@ html[data-shell='desktop'] {
   opacity: 1; pointer-events: auto; transition-delay: 0.15s;
 }
 
-/* ── 收起态那枚药丸里的微缩星系 ───────────────────────────────────
-   它只讲一件事:**还有多少东西连着**。
-
-     连接浓度  →  整座星系有多亮(--gx-lum,由 galaxy.ts 按在线台数算)
-     每台连着的设备  →  星海里一颗明显更亮的星
-
-   为什么明暗能当量:一片星海亮不亮是**周边视觉直接给的**,不用把目光移过去
-   逐格读。这也是这块面板一直在走的那条路 —— 状态用深浅,不用符号。
-
-   颜色只有白。星是白的、核球是白的,尘埃带用的是面板本来的那一种灰紫阴影色。
-   **不引第二种色相** —— 在莫兰迪底子上,星系本来就该是这样。
-   ───────────────────────────────────────────────────────────────── */
-.galaxy {
-  width: 100%;
-  height: 100%;
-  display: block;
-  overflow: visible;
-  /* 名册变了是**亮度**在变,不是重画。整座星系一起淡进淡出,才像云开云合。 */
-  transition: opacity 0.9s var(--ease);
+/* ── 设备的样子:线描,一种灰紫,靠深浅说状态 ─────────────────────── */
+.dev-icon {
+  flex: none; width: 16px; height: 16px;
+  fill: none; stroke: var(--a-mid); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round;
+  transition: opacity 0.6s var(--ease), stroke 0.6s var(--ease);
 }
-/* 名册还没接上:只剩一层极淡的轮廓。**一颗都不点亮** ——
-   点亮等于替后端断言「有这些设备连着」,而此刻面板一台都不知道。 */
-.galaxy[data-wired='false'] { opacity: 0.3; }
-.galaxy[data-wired='true'] { opacity: 1; }
-/* 盘的辉光与核球。--gx-lum 是连接浓度,0 = 没接上,1 = 连得满满当当。 */
-.gx-disc { opacity: calc(0.12 + 0.58 * var(--gx-lum, 0)); transition: opacity 1.1s var(--ease); }
-.gx-core { opacity: calc(0.1 + 0.5 * var(--gx-lum, 0)); transition: opacity 1.1s var(--ease); }
-/* 星海本身。
-   **顶不能顶到 1。** 底子是浅色的莫兰迪,星本来就是白的 —— 星海要是自己先到
-   了满白,那几颗「接着的设备」就再也亮不上去了,一台设备在画面上等于没说。
-   所以整片星海压在 0.62 以下,把上面那一截留给它们。
+.island-mini { gap: 9px; }
+.island-mini .dev-icon { width: 18px; height: 18px; }
+.dev-icon[data-depth='1'] { opacity: 0.34; }
+.dev-icon[data-depth='2'] { opacity: 0.85; }
+.dev-icon[data-depth='3'] { stroke: var(--a-deep); stroke-width: 1.5; }
+.mini-works { font-size: var(--t-mini); color: var(--a-deep); white-space: nowrap; }
+.mini-works:empty { display: none; }
 
-   底压得很低(0.13),是为了把「连着的多」和「连着的少」拉开 —— 这一档只差一点点
-   的话,浓度那条映射在屏幕上就等于不存在。底也不能压到 0:一台都不在线时星系该是
-   **暗的**,不是**没有的**。 */
-.gx-field {
-  /* 颜色在下面按档分 —— 这里只管整片有多浓。 */
-  opacity: calc(0.13 + 0.49 * var(--gx-lum, 0));
-  transition: opacity 1.1s var(--ease);
-}
-/* ── 星的颜色:**紫白一起,按面板那条色阶铺开** ────────────────────
-   整面的法子是一支色相从深走到近白(--m-1 … --m-6):深的地方是紫,亮到头就化
-   进白。星系照搬同一条 —— 暗星偏紫、亮星化进白。
-
-   全用白(第一版)在浅色底上只剩一层灰蒙蒙的雾;全用紫(第二版)又成了一块紫斑,
-   面板别处的白在这儿断掉了。**紫白一起才接得上。**
-
-   四档都读 token,不写死十六进制 —— 相位一换整面都走,这座星系得跟着走。 */
-.gx-t1 { fill: var(--m-1); }   /* 最暗的那批:最深的紫 */
-.gx-t2 { fill: var(--m-2); }
-.gx-t3 { fill: var(--m-4); }
-.gx-t4 { fill: var(--m-6); }   /* 最亮的那批:化进白 */
-
-/* 尘埃带:旋臂内侧那一道暗。没有它,亮处挨着亮处,整盘糊成一团雾。 */
-.gx-dust polyline {
-  stroke: rgba(74, 66, 82, 0.34);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  /* **很淡。** 这一道是用来把亮处和亮处分开的,不是用来看的;上一版它浓到
-     成了画面上最响的东西,整座星系看着像一根绕成 S 形的黑线。 */
-  opacity: calc(0.06 + 0.32 * var(--gx-lum, 0));
-  filter: blur(0.5px);
-  transition: opacity 1.1s var(--ease);
-}
-/* ── 被点亮的那几颗 = 接着的设备 ─────────────────────────────────
-   一台一颗,位置定死:第 n 台永远是同一颗星,掉线就是**那一颗**淡回星海,
-   不是整片重排。三档,不是布尔 —— 降级的亮一半。 */
-/* ── 被点亮的那几颗 ───────────────────────────────────────────
-   **仍然是小粒子,不是大光团。** 上一版给它们套了一圈 r=4.6 的白色光晕,
-   在 112px 的药丸里那就是七八个显眼的白点摆在星系上,像贴上去的,不像星系
-   自己的一部分。
-
-   现在只做两件:比周围**实一档**(不透明度到顶)、**大一点点**(半径 0.95 → 1.25,
-   而不是 1.5 再加光晕)。同一支紫,只是立得住 —— 这就是「相对更亮」。 */
-.gx-star .gx-halo-c { opacity: 0; transition: opacity 0.85s var(--ease); }
-.gx-star .gx-core-c {
-  /* 被点亮的是整片里最亮的 —— 按那条色阶,最亮的走近白。紫的星海上一颗白,
-     「相对更亮」就说出来了,而且不用套大光团。 */
-  fill: var(--m-6);
-  opacity: 0; transition: opacity 0.85s var(--ease), r 0.85s var(--ease);
-}
-.gx-star[data-lit='on'] .gx-halo-c { opacity: 0.3; }
-.gx-star[data-lit='on'] .gx-core-c { opacity: 1; r: 1.25; }
-/* 降级:实一半。顶着在线那一档,等于在余光里把降级说成了在线。 */
-.gx-star[data-lit='half'] .gx-halo-c { opacity: 0.12; }
-.gx-star[data-lit='half'] .gx-core-c { opacity: 0.55; r: 1; }
-/* 离线的那台不是「一颗暗星」,而是**没有那一颗** —— 它退回普通星海里去了 */
-.gx-star[data-lit='off'] .gx-halo-c,
-.gx-star[data-lit='off'] .gx-core-c { opacity: 0; }
-
-
-/* 展开:上面感知(就四条,两行摆完),下面设备(会长,自己滚)。
+/* 展开:先是手上的事和设备,再是感知、模型、自发注意力;摆不下整块一起滚。
    **没有一条分隔线** —— 线横在中间,眼睛会停在线上而不是内容上。 */
 .sec-key {
   flex: none;
@@ -679,12 +601,12 @@ html[data-shell='desktop'] {
   display: flex; flex-direction: column;
   margin: 7px 14px 0 0;
 }
-.dev-key { margin-top: 16px; }
+.per-grid + .brain-key, .dev-list + .sec-key { margin-top: 14px; }
 /* 「还没接上」跟「此刻没在收」要分得开。数字那一栏偏一点点,不喊。 */
 .sec-key[data-unwired='true'] b { color: var(--ink-3); font-variant-numeric: normal; }
 
 /* 岛内最下面那行:此刻在跑哪一档。**只读** —— 岛是状态面,不是控制面。
-   dev-list 会自己滚,这一行 flex:none 钉在它下面,不跟着滚走。 */
+*/
 /* 抬头与「感知」「设备」同一个骨架:左边名字、右边当前档。型号名一行摆完,
    摆不下省略 —— 岛是余光扫一眼的地方,不该为两个型号 id 吃掉设备列表的高度。 */
 .brain-key { flex: none; margin-top: 12px; }
@@ -698,10 +620,12 @@ html[data-shell='desktop'] {
    岛上写着「C 档」而它跑不动 C,是最难查的那种误导。 */
 .brain-line[data-unwired='true'] { color: var(--warn); }
 
-.dev-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 5px; padding-right: 12px; }
-.dev-list::-webkit-scrollbar { width: 5px; }
-.dev-list::-webkit-scrollbar-thumb { background: rgba(107, 99, 118, 0.22); border-radius: 999px; }
-.dev-list::-webkit-scrollbar-track { background: transparent; }
+.dev-list { flex: none; margin-top: 5px; padding-right: 12px; }
+.unit[data-off='true'] .dev-icon { opacity: 0.4; }
+/* 手上的事排在设备前面:原话长就省略,用着哪几台、到第几步一定看得见。 */
+.unit.work .unit-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.unit.work .unit-note { flex: 1 0 auto; }
+.unit.work + .unit:not(.work) { margin-top: 6px; }
 /* 一行:**名字在左,状态在右,一行说完。**
 
    从前每行前面有一枚小方格(离墙多远 = 什么状态),一行 36px、两行文字、左边
@@ -712,7 +636,7 @@ html[data-shell='desktop'] {
    方格撤了没有丢事实 —— 那枚方块讲的每一档本来就有一句话,话一直在右边写着,
    只是从前被挤到第二行去了。 */
 .unit {
-  display: flex; align-items: baseline; gap: 10px;
+  display: flex; align-items: center; gap: 10px;
   height: 24px; padding: 0 2px;
 }
 .unit-name {
@@ -1450,6 +1374,15 @@ a.up-btn { text-decoration: none; }
    端点 —— 因为它带状态(通没通)、带来源(型号是谁报的)、带动作(重验/删)。
    画成一样的行,这三件事就没地方摆了。 */
 .up-sec { padding-bottom: 6px; }
+/* 「我的设备」:一台一行,改名和移除靠右 */
+.mine .up-card { padding-top: 7px; padding-bottom: 7px; }
+.mine .up-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mine .up-card[data-state='offline'] .dev-icon { opacity: 0.4; }
+.mine-acts { display: flex; gap: 2px; }
+.mine-name { display: inline-flex; }
+.net-card { margin-top: 6px; }
+.net-key { display: flex; align-items: center; gap: 4px; margin-left: 9px; }
+.net-key[hidden] { display: none; }
 .up-hint {
   margin: 0 0 10px; font-size: var(--t-mini); line-height: 1.5; color: var(--ink-3);
 }

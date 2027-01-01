@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 
-def gateway_http_base(card: Any) -> str:
-    """配对命令里的主脑地址:局域网优先(新电脑多半还没进自建内网),其次名片里的其他路。"""
+def gateway_http_base(card: Any, prefer: str = "lan") -> str:
+    """配对命令里的主脑地址:默认局域网优先(新电脑多半还没进内网),其次名片里的其他路。"""
     cands = sorted(
-        getattr(card, "candidates", None) or [], key=lambda c: (c.get("kind") != "lan", c.get("priority", 99))
+        getattr(card, "candidates", None) or [], key=lambda c: (c.get("kind") != prefer, c.get("priority", 99))
     )
     for c in cands:
         url = str(c.get("url") or "")

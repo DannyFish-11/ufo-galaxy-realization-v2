@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core.capability_token import PAIRED_TOKEN_TTL_S, paired_token_ttl
 
@@ -127,22 +127,6 @@ async def _bus_access_for(worker_id: str) -> Dict[str, Any]:
         return {"error": "这台电脑没能发出总线凭据,原因见它的日志"}
 
 
-async def _cut_off(device_id: str) -> None:
-    """不再信任这台设备:作废签给它的全部令牌,并断开它此刻的连接。
-
-    此前移除 / 拉黑只改名册:它手里的令牌到期之前照样连得进来,已经连着的更是一直连着 —— 丢了的手机
-    在面板上点了移除,一天之内仍能收发。
-    """
-    from core.capability_token import revoke_subject
-    from core.unified.connection_manager import get_unified_connection_manager
-
-    revoke_subject(device_id)
-    from core.nats_access import revoke_worker
-
-    await asyncio.to_thread(revoke_worker, device_id)  # 是执行端的话,它在消息总线上的凭据一并收回
-    await get_unified_connection_manager().close_device(device_id, code=4401, reason="device_removed")
-
-
 def _server_error(where: str, exc: Exception) -> JSONResponse:
     """把内部异常转成脱敏响应:完整异常只进服务端日志。
 
@@ -202,6 +186,14 @@ class RenewRequest(BaseModel):
     token_ttl_s: float = PAIRED_TOKEN_TTL_S
 
 
+class ProveRequest(BaseModel):
+    #: 令牌中间那一段(不保密的那段),不是整枚令牌
+    claims: str = Field(max_length=4096, pattern=r"^[A-Za-z0-9_-]+$")
+    nonce: str = Field(min_length=16, max_length=128)
+    #: 设备正在拨的地址(不带端口)
+    host: str = Field(min_length=1, max_length=64)
+
+
 class LeaveRequest(BaseModel):
     device_id: str
     #: 这台设备手里还有效的配对令牌
@@ -228,6 +220,7 @@ class CheckRequest(BaseModel):
 async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
     """人点过「接入」了:登记成可信,签令牌。以前就登记过的,保留原来的自动放行和备注。"""
     from core.agent_card import build_candidates
+    from core.agent_identity import agent_id
     from core.electron_launch_guard import resolve_gateway_port
     from core.peer_trust import TrustLevel, get_peer_trust_book
 
@@ -288,6 +281,8 @@ async def _admit(req: ClaimRequest, subject: str, card: Any) -> JSONResponse:
             # 现查,不用名片上那份:名片可能是电脑进内网之前生成的,那样设备拿到了进网钥匙却不知道往哪拨。
             "candidates": build_candidates(card.device_id, resolve_gateway_port()) or card.candidates,
             "gateway_device_id": card.device_id,
+            # 设备认的是这个,不是上面那台电脑
+            "agent_id": agent_id(),
             **tailnet_fields,
             **bus_fields,
         }
@@ -484,6 +479,16 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_renew", exc)
 
+    @router.post("/api/v1/pair/prove")
+    async def prove_identity(req: ProveRequest):
+        """设备重新找到一台自称是它智能体的电脑:先让它证明,再把令牌交过去(core/agent_identity.py)。"""
+        from core.agent_identity import agent_id, prove
+
+        proof = await asyncio.to_thread(prove, req.claims, req.nonce, req.host)
+        if not proof:
+            return JSONResponse({"success": False, "error": "这不是这台电脑的地址"}, status_code=409)
+        return JSONResponse({"success": True, "agent_id": agent_id(), "proof": proof})
+
     @router.post("/api/v1/pair/leave")
     async def leave(req: LeaveRequest):
         """设备自己退出:凭发给它的配对令牌,作废令牌、移出对端名册、设备名册与 tailnet。
@@ -496,9 +501,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         """
         try:
             from core.capability_token import revoke, verify_token
-            from core.peer_trust import get_peer_trust_book
-            from core.tailnet_membership import forget_device
-            from core.unified.device_manager import get_unified_device_manager
+            from core.device_onboarding.service import get_onboarding_service
 
             device_id = req.device_id.strip()
             verdict = verify_token(req.token)
@@ -509,12 +512,11 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 )
             if verdict.jti:
                 revoke(verdict.jti)
-            await _cut_off(device_id)
-            removed = get_peer_trust_book().remove(device_id)
-            get_unified_device_manager().unregister_device(device_id)
-            tailnet = await asyncio.to_thread(forget_device, device_id)
-            logger.info("device left by itself: device_id=%s peer_removed=%s", device_id, removed)
-            return JSONResponse({"success": True, "device_id": device_id, "removed": removed, **tailnet})
+            done = await get_onboarding_service().remove(device_id)
+            logger.info("device left by itself: device_id=%s peer_removed=%s", device_id, done["pairing"])
+            return JSONResponse(
+                {"success": True, "device_id": device_id, "removed": done["pairing"], **done["tailnet"]}
+            )
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_leave", exc)
 
@@ -652,7 +654,9 @@ def create_router(service_manager=None, config=None) -> APIRouter:
                 note=req.note,
             )
             if not _scopes_for_trust(rec.trust):
-                await _cut_off(req.device_id)
+                from core.device_onboarding.service import cut_off
+
+                await cut_off(req.device_id)
             return JSONResponse(
                 {
                     "success": True,
@@ -666,24 +670,23 @@ def create_router(service_manager=None, config=None) -> APIRouter:
     @router.delete("/api/v1/pair/peers/{device_id}")
     async def remove_peer(device_id: str):
         try:
-            from core.peer_trust import get_peer_trust_book
+            from core.device_onboarding.service import get_onboarding_service
 
-            removed = get_peer_trust_book().remove(device_id)
-            await _cut_off(device_id)
-            # 移除设备 = 收回它的网络:不删 headscale 里的节点,丢了的手表仍是你
-            # tailnet 的正式成员 —— 配对令牌作废了,网却还通着。
-            from core.tailnet_membership import forget_device
-
-            tailnet = await asyncio.to_thread(forget_device, device_id)
-            return JSONResponse({"success": True, "removed": removed, "device_id": device_id, **tailnet})
+            done = await get_onboarding_service().remove(device_id)
+            return JSONResponse(
+                {"success": True, "removed": done["pairing"], "device_id": device_id, **done["tailnet"]}
+            )
         except Exception as exc:  # noqa: BLE001
             return _server_error("pair_remove_peer", exc)
 
     @router.get("/api/v1/tailnet/status")
     async def tailnet_status():
-        """自建 tailnet 的总览:配没配、这台电脑在不在里面、有几台机器。"""
+        """内网的总览:用谁的账号、这台电脑在不在里面、网里有哪些设备。"""
         try:
-            from core.headscale_join import JoinUnavailable, join_status, list_nodes
+            from core.agent_identity import network_name
+            from core.headscale_join import JoinUnavailable, join_status, uses_official_account
+            from core.tailnet_membership import roster
+            from core.tailnet_node import get_tailnet_node
             from core.tailnet_self_join import autojoin_enabled, current_state
 
             st = join_status()
@@ -691,13 +694,15 @@ def create_router(service_manager=None, config=None) -> APIRouter:
             out["autojoin"] = autojoin_enabled()
             out["this_computer"] = await asyncio.to_thread(current_state)
             out["tailscale_client"] = await asyncio.to_thread(_tailscale_client_facts)
-            if st["configured"]:
-                try:
-                    nodes = await asyncio.to_thread(list_nodes)
-                    out["nodes"] = [n.to_dict() for n in nodes]
-                except JoinUnavailable as exc:
-                    out["nodes"] = []
-                    out["headscale_error"] = exc.to_dict()
+            out["name"] = network_name()
+            out["official"] = uses_official_account()
+            out["login_url"] = get_tailnet_node().login_url
+            out["error"] = get_tailnet_node().error
+            try:
+                out["nodes"] = [n.to_dict() for n in await asyncio.to_thread(roster) or []]
+            except JoinUnavailable as exc:
+                out["nodes"] = []
+                out["headscale_error"] = exc.to_dict()
             return JSONResponse(out)
         except Exception as exc:  # noqa: BLE001
             return _server_error("tailnet_status", exc)
