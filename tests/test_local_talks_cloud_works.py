@@ -147,6 +147,27 @@ async def test_all_clouds_down_is_found_out_once_not_over_and_over(monkeypatch):
     assert len(r.asked) == 3, r.asked
 
 
+@pytest.mark.parametrize("tools", [False, True])
+async def test_one_that_came_back_is_asked_again(monkeypatch, tools):
+    """两家都断过；后一家已经恢复、但还没人再问过它。前一家又断时照样要问到它，没写在策略表里的那家也一样。"""
+    from core.unified.llm_router import UnifiedLLMRouter
+    from core.unified.models import LLMRequest
+
+    for back in ("openai", "his_own"):
+        r = _router("anthropic", "openai", "his_own", down=[n for n in ("anthropic", "openai") if n != back])
+        r.providers[back].trouble = "连不上"
+        shared = UnifiedLLMRouter()
+        monkeypatch.setattr(shared, "_backend", r)
+        # 点名先问断的那家：单独跑和跟别的测试一起跑，头一个问谁都一样
+        monkeypatch.setattr(shared, "_get_provider_order", lambda *_a, **_k: (["anthropic", "openai"], None))
+        messages = [{"role": "user", "content": "写个方案"}]
+        if tools:
+            out = await shared.chat_with_tools(messages=messages, task_type="planning")
+        else:
+            out = await shared.chat(LLMRequest(messages=messages, task_type="planning"))
+        assert out.provider == back and len(r.asked) == len(set(r.asked)), r.asked
+
+
 @pytest.mark.parametrize("strategy", [s.value for s in TeamStrategy])
 @pytest.mark.parametrize("only,local", [("", False), ("true", True)])
 def test_teams_follow_the_same_rule(monkeypatch, strategy, only, local):

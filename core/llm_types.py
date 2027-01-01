@@ -15,7 +15,7 @@ import os
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 
 class TaskType(Enum):
@@ -144,3 +144,4 @@ class LLMResponse:
     # L2 级联路由元数据
     cascade_stage: int = 0  # 0-based:第几档答出来的(0=最便宜那档)
     cascade_escalated: bool = False  # 是否发生过升级(便宜档不合格才升到更贵档)
+    tried: Tuple[str, ...] = ()  # 没答出来时(provider="none"):这一次问过哪几家

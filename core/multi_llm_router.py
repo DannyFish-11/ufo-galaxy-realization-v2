@@ -3184,6 +3184,7 @@ class MultiLLMRouter:
             input_tokens=0,
             output_tokens=0,
             tool_calls=None,
+            tried=tuple(tried_providers),
         )
 
     # ───────── JSON 模式快捷方法 ─────────

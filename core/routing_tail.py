@@ -29,7 +29,7 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
-from typing import Any, List, Set
+from typing import Any, Dict, List, Set
 
 from core.model_catalog import SLOT_PERCEPTION, SLOT_REASONING
 
@@ -48,6 +48,12 @@ def unlisted_available(router: Any, listed: List[str], task_type: Any, complexit
     names = [n for n, p in router.providers.items() if n not in skip and p.is_available()]
     ranked = router._order_cloud_by_fit(names, task_type, complexity, purpose)
     return sorted(ranked, key=lambda n: router.providers[n].spare)  # 临时找来的备用排最后,其余次序不变
+
+
+def left_out(providers: Dict[str, Any], listed: List[str]) -> List[str]:
+    """登记着、但 ``listed`` 里没有的厂商，临时找来的备用排最后。有意不自动参与的不在其中。"""
+    skip = set(listed) | _opt_in_names()
+    return sorted((n for n in providers if n not in skip), key=lambda n: bool(getattr(providers[n], "spare", False)))
 
 
 def quick_stays_here(router: Any, order: List[str], task_type: Any) -> List[str]:

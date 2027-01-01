@@ -55,7 +55,7 @@ import time  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 import uuid  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from dataclasses import dataclass, field  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 from pathlib import Path  # noqa: E402  哨兵权威声明置顶是本仓设计习语
-from typing import Any, Dict, List, Optional, Tuple  # noqa: E402  哨兵权威声明置顶是本仓设计习语
+from typing import Any, Dict, List, Optional, Set, Tuple  # noqa: E402  哨兵权威声明置顶是本仓设计习语
 
 try:
     import yaml
@@ -432,6 +432,8 @@ class _CompatResponse:
 
 def _is_soft_failure(res: Any) -> bool:
     """执行层没答出来时不抛异常，而是回一条说明、厂商写 ``none``：该换下一家，不能当成答好了。"""
+    if isinstance(res, dict):
+        return str(res.get("provider", "")).lower() == "none"
     return res is None or str(getattr(res, "provider", None) or "none").lower() == "none"
 
 
@@ -741,28 +743,29 @@ class UnifiedLLMRouter:
             tool_capable=self._tool_capable(),
         )
 
-    def _already_tried(self, name: Optional[str]) -> bool:
-        """上一个候选没答出来时，执行层自己已经把别家都问过一圈：问过的（记着 ``trouble``）、没登记的不再问。
+    def _worth_asking(self, name: Optional[str], tried: Set[str]) -> bool:
+        """前面有人没答出来以后，还要不要问这一家：这一次问过的、没登记的、正歇着的都不再问。
 
-        少了这一条，云端全断时每家要被问五遍才肯说「都断了」。
+        点名问一家时执行层只问这一家；点的那家没登记或歇着，它会自己把别家问一圈（``LLMResponse.tried`` 里写着）。
+        不看这份名单的话，云端全断时每家要被问五遍才肯说「都断了」。
         """
         providers = getattr(self._backend, "providers", None)
-        if not isinstance(providers, dict):
-            return False
-        return name not in providers or bool(getattr(providers[name], "trouble", ""))
+        if not tried or not isinstance(providers, dict):
+            return True
+        return name not in tried and name in providers and providers[name].is_available()
 
     def _who_answers(self, order: List[str], task_type_str: str, asked: Optional[str]) -> List[str]:
         """策略表只管谁有资格、谁先谁后；这一次轮到本地还是云端归 ``core/local_brain_policy.py``。
 
-        ``asked`` 是调用方点名的那一家：点名的照办，除非开着「只用本地模型」。
+        ``asked`` 是调用方点名的那一家：点名的照办，除非开着「只用本地模型」。表里没列、但配好了的（自己加的端点等）接在最后。
         """
         from core.local_brain_policy import local_only, who_answers
-        from core.routing_tail import is_talk
+        from core.routing_tail import is_talk, left_out
 
         providers = getattr(self._backend, "providers", None)
         if not isinstance(providers, dict):
             return order
-        turn = who_answers(providers, order, talk=is_talk(task_type_str))
+        turn = who_answers(providers, [*order, *left_out(providers, order)], talk=is_talk(task_type_str))
         return [asked, *turn] if asked in order and asked not in turn and not local_only() else turn
 
     def _tool_capable(self) -> Dict[str, bool]:
@@ -902,6 +905,7 @@ class UnifiedLLMRouter:
         used_provider = "unknown"
         is_fallback = False
         last_exc: Optional[Exception] = None
+        tried: Set[str] = set()
 
         # 若策略无可用提供商列表，回退到单次无偏好调用
         _effective_order: List[Optional[str]] = list(provider_order) if provider_order else [effective_preferred]
@@ -909,6 +913,8 @@ class UnifiedLLMRouter:
         # 尝试按策略顺序逐个提供商
         for idx, provider in enumerate(_effective_order):
             _preferred = provider or effective_preferred
+            if not self._worth_asking(provider, tried):
+                continue
             try:
                 # MultiLLMRouter.chat 的强制提供商参数名是 `provider`;此前传
                 # `preferred_provider=` 被 **kwargs 静默吞掉 → 本循环的策略优先
@@ -923,7 +929,9 @@ class UnifiedLLMRouter:
                 )
                 used_provider = provider or "unknown"
                 is_fallback = idx > 0
-                break
+                if not _is_soft_failure(result):
+                    break
+                tried.update([_preferred or "", *getattr(result, "tried", ())])
             except Exception as exc:
                 logger.debug("Fallback triggered: %s", exc)
                 last_exc = exc
@@ -1238,8 +1246,9 @@ class UnifiedLLMRouter:
 
         last_result: Any = None
         last_exc: Optional[Exception] = None
+        tried: Set[str] = set()
         for _idx, _cand in enumerate(_candidates):
-            if last_result is not None and self._already_tried(_cand):
+            if not self._worth_asking(_cand, tried):
                 continue
             start = time.monotonic()
             try:
@@ -1257,6 +1266,7 @@ class UnifiedLLMRouter:
                 if _is_soft_failure(result):
                     # 软降级:该候选没答出来,记失败并换下一个。
                     last_result = result
+                    tried.update([_cand or "", *getattr(result, "tried", ())])
                     self._telemetry.record(_cand or "unknown", success=False, latency_ms=latency_ms)
                     logger.debug("chat_with_tools 候选 %s 软降级,换下一个", _cand)
                     continue
