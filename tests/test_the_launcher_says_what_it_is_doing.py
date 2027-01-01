@@ -2,22 +2,18 @@
 
 真机症状（所有者报告）："环境检查以后它就停那儿了，然后就没显示了"。
 根因不是少写了代码 —— 六个子阶段都在跑、都返回了结果 —— 而是它们只
-``logger.info``，而 ``main.py`` 的控制台 handler 是 WARNING 级；同时 Phase 6
-「桌面表面」会同步跑 ``npm install``（首次数分钟，npm 自己的输出还被
-``capture_output`` 吃掉）。于是那几分钟里控制台一个字都没有。
+``logger.info``，而 ``main.py`` 的控制台 handler 是 WARNING 级。
 
 这里钉住的是**修好之后不许再退回去**：
 1. ``run_startup_sequence`` 必须把每个阶段的开始与结束交给旁观者；
 2. 旁观者抛异常不许把启动带崩；
-3. ``main.py`` 真的把旁观者接上了，且打出来的是中文阶段名；
-4. 会长时间不吭声的阶段（Phase 6）必须在**阻塞之前**先说一声。
+3. ``main.py`` 真的把旁观者接上了，且打出来的是中文阶段名。
 """
 
 import pytest
 
 from core.system_orchestrator import (
     PHASE_LABELS,
-    PHASE_MAY_BLOCK,
     PhaseResult,
     PhaseStatus,
     StartupPhase,
@@ -74,13 +70,6 @@ class TestTheNamesHaveExactlyOneHome:
         missing = [p.name for p in StartupPhase if p not in PHASE_LABELS]
         assert not missing, f"这些阶段没有中文名，控制台只能打英文枚举名: {missing}"
 
-    def test_the_blocking_phase_says_why(self):
-        # Phase 6 是唯一会 shell 出去跑 npm install 的阶段；它必须带一句理由，
-        # 否则入口没法在阻塞前把沉默解释掉。
-        assert StartupPhase.DESKTOP_SURFACE in PHASE_MAY_BLOCK
-        why = PHASE_MAY_BLOCK[StartupPhase.DESKTOP_SURFACE]
-        assert "npm" in why and len(why) >= 10, why
-
 
 @pytest.fixture()
 def printed(monkeypatch):
@@ -135,17 +124,9 @@ class TestWhatTheLineActuallySays:
         )
         assert printed[0][1] == "error", printed
 
-    def test_the_long_phase_warns_before_it_blocks(self, printed):
-        from launcher.ui import print_preflight_phase
-
-        print_preflight_phase(StartupPhase.DESKTOP_SURFACE, None)
-        assert printed, "桌面表面阻塞前必须先说一声，否则控制台会静默数分钟"
-        assert PHASE_MAY_BLOCK[StartupPhase.DESKTOP_SURFACE] in printed[0][2]
-
     def test_the_fast_phases_do_not_double_their_output(self, printed):
         from launcher.ui import print_preflight_phase
 
         for phase in StartupPhase:
-            if phase not in PHASE_MAY_BLOCK:
-                print_preflight_phase(phase, None)
+            print_preflight_phase(phase, None)
         assert printed == [], "亚秒级阶段不该预告，否则输出白白翻倍"

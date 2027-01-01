@@ -71,6 +71,7 @@ EXIT_USAGE = 2  # 参数用法错误
 EXIT_DEPENDENCY = 3  # 依赖缺失且无法自动补齐
 EXIT_PORT_IN_USE = 4  # 端口被占，且不是本进程
 EXIT_ENVIRONMENT = 5  # 环境不满足（Python 版本、缺 .env 等）
+EXIT_AGAIN = 6  # 后台装好了新的依赖，要重新起一遍才接得上（launcher/later.py）
 EXIT_INTERRUPTED = 130  # SIGINT（沿用 shell 惯例 128+2）
 
 #: 退出码 → 人话。渲染器与错误提示都读它，避免两处各写一份。
@@ -81,6 +82,7 @@ EXIT_MEANING: Dict[int, str] = {
     EXIT_DEPENDENCY: "依赖缺失",
     EXIT_PORT_IN_USE: "端口被占用",
     EXIT_ENVIRONMENT: "环境不满足",
+    EXIT_AGAIN: "重新起一遍",
     EXIT_INTERRUPTED: "被中断",
 }
 

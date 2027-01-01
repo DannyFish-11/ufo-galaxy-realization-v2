@@ -42,7 +42,6 @@ import logging
 import os
 import subprocess
 import sys
-import threading
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -98,15 +97,6 @@ class StartupPhase(Enum):
 #: ``_run_orchestrator_preflight``），名字就只能从这里取，不许在入口再抄一份。
 PHASE_LABELS: Dict["StartupPhase", str] = {}
 
-#: 哪些阶段【会长时间不吭声】，以及为什么。
-#:
-#: 这不是装饰。Phase 6 会同步 ``subprocess.run([npm, "install"], capture_output=True)``：
-#: npm 自己的进度输出被 capture 吃掉，本模块的 ``logger.info`` 又只进
-#: ``logs/lumiv.log``（``main.py`` 的控制台 handler 是 WARNING 级），于是首次启动
-#: 时"环境检查"之后控制台可以整整几分钟一个字都没有 —— 用户只能理解成卡死了。
-#: 入口拿这里的理由，在阶段【开始前】先打一行，把沉默解释掉。
-PHASE_MAY_BLOCK: Dict["StartupPhase", str] = {}
-
 
 class PhaseStatus(Enum):
     """Result status for a single startup phase."""
@@ -133,12 +123,6 @@ PHASE_LABELS.update(
         StartupPhase.RUNTIME_SUBJECT: "运行时主体",
         StartupPhase.DESKTOP_SURFACE: "桌面表面",
         StartupPhase.READINESS_SUMMARY: "就绪汇总",
-    }
-)
-
-PHASE_MAY_BLOCK.update(
-    {
-        StartupPhase.DESKTOP_SURFACE: "首次要装 Electron 前端依赖(npm install),可能数分钟;已装好则秒过",
     }
 )
 
@@ -225,46 +209,6 @@ PhaseHook = Callable[[], PhaseResult]
 # ---------------------------------------------------------------------------
 # SystemOrchestrator — the staged bring-up engine
 # ---------------------------------------------------------------------------
-
-
-# ── Phase 6 装前端依赖的等待上限(秒) ──────────────────────────────────────
-#
-# 一处权威:两处 subprocess.run 和那条超时降级文案都从这里取,不各写各的数。
-#
-# 为什么要能调小:这两个数原本硬写成 120/300,而调它的测试跑在 pytest 的
-# 120 秒上限里 —— **内层不小于外层**,于是 `npm install timed out after 120s`
-# 那条优雅降级永远到不了,只能被外层硬超时打断(看起来接上了,其实没有)。
-# 现在默认值不变(真机行为一个字没改),但环境变量能把内层压到外层以下,
-# 那条降级路径因此变成可真正走到、可被测试盯住的路径。
-NPM_INSTALL_TIMEOUT_S = 120.0
-# 镜像重试给得更宽(国内换源本来就慢),但跟着上面的开关一起缩。
-NPM_INSTALL_MIRROR_TIMEOUT_S = 300.0
-
-
-def npm_install_timeouts() -> Tuple[float, float]:
-    """取(首次, 镜像重试)两个等待上限,**每次调用现读环境变量**。
-
-    不在模块级把 env 读死:那样值会冻在 import 那一刻,谁先 import 谁说了算,
-    调用方再设环境变量也没用 —— 又是一种"看起来能调,其实调不动"。
-    """
-
-    def _read(name: str, default: float) -> float:
-        raw = os.environ.get(name, "").strip()
-        if not raw:
-            return default
-        try:
-            val = float(raw)
-        except ValueError:
-            logger.warning("%s=%r 不是数字,按默认 %gs 走。", name, raw, default)
-            return default
-        if val <= 0:
-            logger.warning("%s=%r 不是正数,按默认 %gs 走。", name, raw, default)
-            return default
-        return val
-
-    primary = _read("GALAXY_NPM_INSTALL_TIMEOUT_S", NPM_INSTALL_TIMEOUT_S)
-    mirror = _read("GALAXY_NPM_INSTALL_MIRROR_TIMEOUT_S", primary * 2.5)
-    return primary, mirror
 
 
 class SystemOrchestrator:
@@ -694,20 +638,10 @@ class SystemOrchestrator:
 
         # PR-ELECTRON-DEDUP: 跨启动路径共享同一把 .electron.pid 锁——本 Phase 常常是
         # 最先发起桌面壳启动的路径(网关甚至还没开始监听端口),之前完全不检查/不写
-        # 这把锁,导致 unified_launcher 侧再次尝试启动时重复起一个 Electron 子进程
-        # (npm install/npm start 各跑两遍),且谁先抢到 Electron 自身的单实例锁完全
-        # 随机、可能是没被注入正确网关端口的那一个。这里先查锁,已有存活实例则
-        # 直接跳过(不做任何 npm 探测/安装工作)。
-        # 无头部署与测试:显式关掉桌面壳这一阶段。
-        #
-        # 这个阶段在 electron 包不完整时会真的去跑 `npm install`(联网、子进程),
-        # 而 tests/test_batch_pr2_startup_orchestrator.py 里有四条测试直接调
-        # run_startup_sequence(),于是单元测试会发起网络安装 —— CI 上并发一高就
-        # 撞穿 pytest 那 120 秒。等待上限见 NPM_INSTALL_TIMEOUT_S(可用
-        # GALAXY_NPM_INSTALL_TIMEOUT_S 调小,让内层严格小于外层,优雅降级才到得了)。
-        #
-        # 对无头/服务端部署这个开关本来也该有:那种机器上没人看 GUI,不该为它装
-        # 一套 Electron 依赖。
+        # 这把锁,导致 unified_launcher 侧再次尝试启动时重复起一个 Electron 子进程,
+        # 且谁先抢到 Electron 自身的单实例锁完全随机、可能是没被注入正确网关端口的
+        # 那一个。这里先查锁,已有存活实例则直接跳过。
+        # 无头部署与测试:显式关掉桌面壳这一阶段(那种机器上没人看窗口,测试也不该真的拉起一个)。
         if os.environ.get("GALAXY_SKIP_DESKTOP_SURFACE", "").lower() in ("1", "true", "yes"):
             return PhaseResult(
                 phase=StartupPhase.DESKTOP_SURFACE,
@@ -738,126 +672,27 @@ class SystemOrchestrator:
                 said="找不到 electron/ 目录,这次没有桌面壳",
             )
 
-        # 预检 Node.js / npm 可用性（在调用 npm install 前主动探测，
-        # 避免 FileNotFoundError 导致误导性错误信息 "Node.js not installed"）
+        # 没下全的不在这里下:这一步在开门之前,下几分钟就是让人干等几分钟。起来以后在后台下,
+        # 下好自己打开(launcher/later.py)。「下全了」看的是包完整,不是目录在不在 ——
+        # 中断安装的残局里 .bin 存根在、electron/cli.js 缺失,直接拉起必然崩溃。
         import shutil
 
-        node_path = shutil.which("node")
-        npm_path = shutil.which("npm")
-        logger.debug("[启动·桌面壳] Node.js detection — node=%s, npm=%s", node_path, npm_path)
-
-        if not node_path:
-            return PhaseResult(
-                phase=StartupPhase.DESKTOP_SURFACE,
-                status=PhaseStatus.DEGRADED,
-                detail="Electron GUI skipped (Node.js not installed or not in PATH)",
-                said="跳过桌面壳:没装 Node.js,或它不在 PATH 里",
-            )
-
-        # Check if node_modules exists AND electron 包完整(不能只看目录存在——
-        # 重新克隆/中断安装的残局里 .bin 存根在、electron/cli.js 缺失,直接拉起
-        # 必然 "Cannot find module ...electron\cli.js" 崩溃;见
-        # core.electron_launch_guard.electron_package_intact 的说明)。
         from core.electron_launch_guard import electron_package_intact
 
-        node_modules = os.path.join(electron_dir, "node_modules")
-        if not os.path.isdir(node_modules) or not electron_package_intact(electron_dir):
-            if not npm_path:
-                return PhaseResult(
-                    phase=StartupPhase.DESKTOP_SURFACE,
-                    status=PhaseStatus.DEGRADED,
-                    detail="Electron GUI skipped (npm not in PATH — Node.js installed but npm missing)",
-                    said="跳过桌面壳:装了 Node.js 但 PATH 里找不到 npm",
-                )
-            # 首次(或依赖不完整)先【安静地装】,不要在装之前就抛一条像"报错"的
-            # WARNING —— 真机反馈:启动一上来先喊"依赖缺失或不完整"、把用户吓一跳,
-            # 紧接着 npm 却报 "up to date"(其实好好的)。这里降为中性 INFO、措辞改成
-            # "正在准备/补齐",只有 npm install 真失败(下面的分支)才升级为告警。
-            _first_install = not os.path.isdir(node_modules)
-            _npm_timeout, _npm_mirror_timeout = npm_install_timeouts()
-            logger.info(
-                "[启动·桌面壳] %s桌面前端依赖(npm install，首次可能数分钟)…",
-                "首次准备" if _first_install else "补齐",
-            )
-            try:
-                # Windows 子进程默认按 cp1252 解码,npm 的 UTF-8 输出会让读线程
-                # UnicodeDecodeError 崩掉、stderr 变 None——显式 UTF-8 + replace。
-                npm_result = subprocess.run(
-                    [npm_path, "install"],
-                    cwd=electron_dir,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=_npm_timeout,
-                )
-                if npm_result.returncode != 0:
-                    # 官方 registry 网络失败(国内常见)→ npmmirror 镜像重试一次
-                    _err_txt = npm_result.stderr or npm_result.stdout or ""
-                    if any(
-                        k in _err_txt
-                        for k in (
-                            "ETIMEDOUT",
-                            "ECONNRESET",
-                            "ECONNREFUSED",
-                            "EAI_AGAIN",
-                            "network",
-                            "socket",
-                            "TLS",
-                            "fetch failed",
-                        )
-                    ):
-                        logger.warning("[启动·桌面壳] npm 官方源失败,改用 npmmirror 镜像重试…")
-                        npm_result = subprocess.run(
-                            [npm_path, "install", "--registry=https://registry.npmmirror.com"],
-                            cwd=electron_dir,
-                            capture_output=True,
-                            text=True,
-                            encoding="utf-8",
-                            errors="replace",
-                            timeout=_npm_mirror_timeout,
-                        )
-                if npm_result.returncode != 0:
-                    return PhaseResult(
-                        phase=StartupPhase.DESKTOP_SURFACE,
-                        status=PhaseStatus.DEGRADED,
-                        detail=f"npm install failed: {(npm_result.stderr or '')[:200]}",
-                        said=f"前端依赖没装上(npm install 失败):{(npm_result.stderr or '')[:120]}",
-                    )
-            except subprocess.TimeoutExpired:
-                return PhaseResult(
-                    phase=StartupPhase.DESKTOP_SURFACE,
-                    status=PhaseStatus.DEGRADED,
-                    detail=f"npm install timed out after {_npm_timeout:g}s",
-                    said=f"装前端依赖超时({_npm_timeout:g} 秒没装完),这次先不开桌面壳",
-                )
-
-        # 拉起前核实到【运行时二进制】——真机根因("依赖残缺后补齐"仍闪退循环):
-        # electron 包目录已存在时 npm install 会【跳过 postinstall】,缺失的
-        # dist/electron.exe 永远补不回来,electron 启动即打印 "Electron failed to
-        # install correctly" 退出。repair_electron_binary 直接跑包自带 install.js
-        # (官方源失败换 npmmirror 镜像)补二进制;仍失败则降级并给出可照抄执行的
-        # 确切修复指令,而不是拉起一个必然立即退出的进程进崩溃循环。
+        npm_path = shutil.which("npm")
         if not electron_package_intact(electron_dir):
-            from core.electron_launch_guard import (
-                electron_binary_fix_hint,
-                repair_electron_binary,
+            return PhaseResult(
+                phase=StartupPhase.DESKTOP_SURFACE,
+                status=PhaseStatus.SKIPPED,
+                detail="Electron not installed yet -- downloaded in the background once the backend is up",
+                said="桌面窗口还没下载,等系统起来以后在后台下",
             )
-
-            if not repair_electron_binary(electron_dir):
-                return PhaseResult(
-                    phase=StartupPhase.DESKTOP_SURFACE,
-                    status=PhaseStatus.DEGRADED,
-                    detail=electron_binary_fix_hint("electron"),
-                    said="Electron 运行时二进制没补上,按提示手动修一次即可:" + electron_binary_fix_hint("electron"),
-                )
 
         # 拉起用的必须是 shutil.which 解析出来的**绝对路径**,不能是裸 "npm"。
         # 真机实证(同一次启动里自相矛盾的两行):Phase 0 打了 `✓ npm`,Phase 6 却报
         # `DEGRADED — npm not found`。根因是 Windows 上 npm 实际叫 `npm.cmd`,
         # 而 CreateProcess **不套用 PATHEXT** —— 裸 "npm" 必然 FileNotFoundError,
         # 于是被下面的 except 判成"没装 Node.js",给出一个完全错误的诊断。
-        # 上面 npm install 那两处早就用的是 npm_path,只有这里漏了。
         if not npm_path:
             return PhaseResult(
                 phase=StartupPhase.DESKTOP_SURFACE,
@@ -885,30 +720,21 @@ class SystemOrchestrator:
             except Exception as exc:  # noqa: BLE001 — 取不到就按老样子,别挡桌面壳
                 logger.debug("[启动·桌面壳] 令牌目录没取到: %s", exc)
 
+            os.makedirs(os.path.join(project_root, "logs"), exist_ok=True)
+            output = open(os.path.join(project_root, "logs", "electron.log"), "ab")
             # Use shell=False for security; npm start will run electron .
             process = subprocess.Popen(
                 [npm_path, "start"],
                 cwd=electron_dir,
                 env=env,
-                stdout=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
+                stdout=output,  # 写进文件,不接管道:后端重新起的时候窗口还开着,管道一断它写不出去会崩
                 stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
                 # Detached so Electron survives if Python parent exits.
                 # (POSIX: setsid via start_new_session; ignored on Windows.)
                 start_new_session=True if sys.platform != "win32" else False,
             )
             write_lock(process.pid)
-
-            # Start a background thread to drain stdout (prevents pipe buffer fill)
-            threading.Thread(
-                target=self._drain_electron_output,
-                args=(process,),
-                daemon=True,
-                name="ElectronOutputDrainer",
-            ).start()
 
             logger.info("[启动·桌面壳] Electron GUI launched (pid=%d)", process.pid)
             return PhaseResult(
@@ -936,19 +762,6 @@ class SystemOrchestrator:
                 detail=f"Electron launch failed: {exc}",
                 said=f"桌面壳启动失败:{exc}",
             )
-
-    def _drain_electron_output(self, process: subprocess.Popen) -> None:
-        """Drain Electron subprocess stdout to prevent pipe buffer deadlock."""
-        if process.stdout is None:
-            return
-        try:
-            for line in process.stdout:
-                line = line.strip()
-                if line:
-                    # Log at DEBUG to avoid spamming INFO
-                    logger.debug("[Electron] %s", line)
-        except Exception as exc:
-            logger.warning("Exception suppressed: %s", exc)
 
     def _run_phase_7_readiness_summary(self, summary: StartupSummary) -> PhaseResult:
         """Phase 7 — Final readiness summary / status report.

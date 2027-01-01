@@ -1,7 +1,8 @@
-"""从克隆到能跑:挑对 Python、把缺的依赖补上、备好 Node.js。``main.py`` 一上来先走这里。
+"""从克隆到能跑:打出横幅、挑对 Python、把启动必需的依赖补上。``main.py`` 一上来先走这里。
 
-克隆下来只有一条路:``start.bat`` / ``./start.sh`` / ``python main.py``,哪个都一样。第一次要几分钟(装依赖),
-以后只看一眼装没装齐(几十毫秒)。更新代码多了依赖,下次启动自己补。
+克隆下来只有一条路:``start.bat`` / ``./start.sh`` / ``python main.py``,哪个都一样。这里只装启动必需的那几个,
+其余的和 Node.js 等系统起来以后在后台装(``launcher/later.py``)。以后每次只看一眼装没装齐(几十毫秒);
+更新代码多了依赖,也是这样自己补。
 
 用哪个 Python:
 
@@ -41,6 +42,13 @@ _JUST_LOOKING = (
     *("nodes", "doctor"),
 )
 
+#: 做完一件事就退的:不打横幅
+_ONE_THING = ("install", "--check", "--setup", "--desktop-only", "--frontend", "--autostart")
+
+#: 先装这份里的,够起来用;``nats-py`` 是后端和设备通信要的,网关镜像不用,所以不在那份里
+_FIRST = ROOT / "requirements-core.txt"
+_AND = ("nats-py",)
+
 #: 少了这些就起不来
 _MUST = ("fastapi", "pydantic", "uvicorn", "httpx", "numpy", "psutil", "python-dotenv")
 
@@ -56,13 +64,27 @@ def get_ready(argv: Sequence[str]) -> Optional[int]:
         _say("这是 32 位的 Python,很多依赖没有 32 位版本。请装 64 位的: https://www.python.org/downloads/")
         return EXIT_DEPENDENCY
     looking = any(arg in _JUST_LOOKING for arg in argv)
+    if not looking and not any(arg in _ONE_THING for arg in argv):
+        _show_banner()
     other = _other_python(create=not looking)
     if other is not None:
         return _hand_over(other, argv)
-    if not looking and not _install_what_is_missing(argv, again="install" in argv):
+    if not looking and not _install_what_is_missing(argv, everything="install" in argv):
         return EXIT_DEPENDENCY
-    _find_node()
+    find_node()
     return None
+
+
+def _show_banner() -> None:
+    """一启动就出来,别的都在它后面。换 Python、后端崩了重新拉起,都不再打第二遍。"""
+    if os.environ.get("GALAXY_BANNER_SHOWN"):
+        return
+    os.environ["GALAXY_BANNER_SHOWN"] = "1"
+    from core.ascii_art import print_banner, print_powershell_hint
+
+    print_powershell_hint()  # 讲的是字体、列宽不对横幅会画烂,所以在它前面
+    print_banner()
+    sys.stdout.flush()
 
 
 # ── 用哪个 Python ────────────────────────────────────────────────────────────
@@ -146,25 +168,28 @@ def _hand_over(python: Path, argv: Sequence[str]) -> int:
 # ── 装依赖 ───────────────────────────────────────────────────────────────────
 
 
-def _install_what_is_missing(argv: Sequence[str], again: bool) -> bool:
-    """缺的补上。返回能不能接着启动。"""
-    if not _wanted(argv, again):
+def _install_what_is_missing(argv: Sequence[str], everything: bool) -> bool:
+    """启动必需的补上(``install`` 是全部)。返回能不能接着启动。"""
+
+    def need() -> List[str]:
+        if everything:
+            return wanted(argv, again=True)
+        first = {_name(line).lower() for line in _FIRST.read_text(encoding="utf-8").splitlines()}
+        return [req for req in wanted(argv) if _name(req).lower() in first or _name(req) in _AND]
+
+    if not need():
         return True
-    LOG.parent.mkdir(exist_ok=True)
     with _one_at_a_time():
-        need = _wanted(argv, again)  # 等别的窗口装完的工夫,可能已经齐了
-        if not need:
+        now = need()  # 等别的窗口装完的工夫,可能已经齐了
+        if not now:
             return True
-        few = len(need) <= 5
-        _say(f"补装 {'、'.join(need)}" if few else "装依赖。只有第一次要装,要几分钟,看网速;断了重新启动会接着装")
-        if importlib.util.find_spec("pip") is None:
-            subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"], capture_output=True)
-        _mind_the_index_in_env_file()
+        if len(now) <= 5:
+            _say(f"补装 {'、'.join(now)}")
+        else:
+            _say("装依赖,要几分钟,看网速" if everything else "第一次启动:先装启动要用的,其余的起来以后在后台装")
         started = time.monotonic()
         with _progress() as tell:
-            cannot, unreachable = _install(need, deps.quickest_first(deps.pip_index_candidates()), tell)
-        _give_up_on(cannot)
-    left = cannot + unreachable
+            left = _put_in(now, tell)
     if not left:
         _say(f"装好了,用了 {_clock(time.monotonic() - started)}")
         return True
@@ -174,6 +199,25 @@ def _install_what_is_missing(argv: Sequence[str], again: bool) -> bool:
     if missing:
         _say("缺了启动必需的,先停在这里。多半是网络:换个网络,或者用 GALAXY_PIP_INDEX 指定一个 pip 源")
     return not missing
+
+
+def install_the_rest(argv: Sequence[str]) -> None:
+    """后台那一份(``python -m launcher.first_run``):不上屏,过程在 ``logs/install.log``。"""
+    with _one_at_a_time(quiet=True):
+        need = wanted(argv)
+        for batch in ([req for req in need if req == NODE], [req for req in need if req != NODE]):  # 窗口等着 Node.js
+            if batch:
+                _put_in(batch, lambda _secs, _note: None)
+
+
+def _put_in(need: List[str], tell: deps.Progress) -> List[str]:
+    """装这些,返回没装上的。"""
+    if importlib.util.find_spec("pip") is None:
+        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"], capture_output=True)
+    _mind_the_index_in_env_file()
+    cannot, unreachable = _install(need, deps.quickest_first(deps.pip_index_candidates()), tell)
+    _give_up_on(cannot, need)
+    return cannot + unreachable
 
 
 def _mind_the_index_in_env_file() -> None:
@@ -188,9 +232,10 @@ def _mind_the_index_in_env_file() -> None:
             os.environ.setdefault("GALAXY_PIP_INDEX", value.split(" #")[0].strip().strip("\"'"))
 
 
-def _wanted(argv: Sequence[str], again: bool) -> List[str]:
+def wanted(argv: Sequence[str], again: bool = False) -> List[str]:
+    """还缺的。上次就装不了的不算,``again`` 才算。"""
     need = deps.missing_requirements()
-    if _wants_a_window(argv) and not _has_node():
+    if wants_a_window(argv) and not has_node():
         need.append(NODE)
     given_up = [] if again else _given_up()
     return [req for req in need if req not in given_up]
@@ -232,8 +277,8 @@ def _given_up() -> List[str]:
     return reqs if python == sys.version.split()[0] else []
 
 
-def _give_up_on(cannot: List[str]) -> None:
-    keep = [req for req in cannot if _name(req) not in _MUST]
+def _give_up_on(cannot: List[str], tried: List[str]) -> None:
+    keep = [req for req in _given_up() if req not in tried] + [req for req in cannot if _name(req) not in _MUST]
     try:
         if keep:
             _given_up_file().write_text("\n".join([sys.version.split()[0], *keep]), encoding="utf-8")
@@ -244,10 +289,11 @@ def _give_up_on(cannot: List[str]) -> None:
 
 
 @contextmanager
-def _one_at_a_time() -> Iterator[None]:
+def _one_at_a_time(quiet: bool = False) -> Iterator[None]:
     """双击了两次:后一个等前一个装完。锁跟着进程走,被杀了也不会留下。"""
+    LOG.parent.mkdir(exist_ok=True)
     with open(LOG.with_name("install.lock"), "a+", encoding="utf-8") as lock:
-        told = False
+        told = quiet
         while not _try_lock(lock):
             if not told:
                 _say("另一个窗口正在装,等它装完")
@@ -275,17 +321,17 @@ def _try_lock(lock: IO[str]) -> bool:
 # ── Node.js ──────────────────────────────────────────────────────────────────
 
 
-def _wants_a_window(argv: Sequence[str]) -> bool:
+def wants_a_window(argv: Sequence[str]) -> bool:
     if "--backend" in argv or os.environ.get("GALAXY_SKIP_ELECTRON", "").strip() == "1":
         return False
     return not sys.platform.startswith("linux") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-def _has_node() -> bool:
+def has_node() -> bool:
     return bool(shutil.which("node") and shutil.which("npm")) or importlib.util.find_spec("nodejs_wheel") is not None
 
 
-def _find_node() -> None:
+def find_node() -> None:
     """系统里没有 Node.js 而 pip 装过一份:让后面的都找得到它。"""
     if shutil.which("node") and shutil.which("npm"):
         return
@@ -346,4 +392,8 @@ def _progress() -> Iterator[deps.Progress]:
             print("\r" + " " * 78 + "\r", end="", flush=True)
 
 
-__all__ = ["get_ready"]
+__all__ = ["NODE", "find_node", "get_ready", "has_node", "install_the_rest", "wanted", "wants_a_window"]
+
+
+if __name__ == "__main__":
+    install_the_rest(sys.argv[1:])

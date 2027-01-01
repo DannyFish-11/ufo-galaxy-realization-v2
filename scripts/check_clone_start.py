@@ -1,4 +1,4 @@
-"""像用户那样从头走一遍:克隆 → 双击启动 → 能用 → 再点一次 → 停。CI 在 Windows 和 Linux 上跑(clone-start.yml)。
+"""像用户那样从头走一遍:克隆 → 双击启动 → 能用 → 其余的在后台装好、自己接上 → 再点一次 → 停。CI 在 Windows 和 Linux 上跑(clone-start.yml)。
 
     python scripts/check_clone_start.py <要克隆到哪个空目录>
 
@@ -52,13 +52,29 @@ def get(path: str, token: str = "") -> int:
         return 0
 
 
+def shown(out: Path) -> str:
+    return out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
+
+
+def not_installed(clone: Path) -> list:
+    """还缺的依赖。装不了的(记在 galaxy-not-installed.txt 里)也算缺。"""
+    look = "import json; from launcher import deps; print(json.dumps(deps.missing_requirements()))"
+    done = subprocess.run([str(python_of(clone)), "-c", look], cwd=clone, capture_output=True, text=True)
+    return json.loads(done.stdout)
+
+
+def python_of(clone: Path) -> Path:
+    return clone / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+
+
 def script(clone: Path, name: str) -> list:
     return ["cmd", "/d", "/c", str(clone / f"{name}.bat")] if WINDOWS else ["bash", str(clone / f"{name}.sh")]
 
 
 def still_running(clone: Path) -> dict:
-    python = clone / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
-    done = subprocess.run([str(python), "-c", _LIST, str(clone)], capture_output=True, text=True, encoding="utf-8")
+    done = subprocess.run(
+        [str(python_of(clone)), "-c", _LIST, str(clone)], capture_output=True, text=True, encoding="utf-8"
+    )
     return json.loads(done.stdout)
 
 
@@ -75,13 +91,31 @@ def walk(clone: Path, out: Path) -> list:
         running = subprocess.Popen(
             script(clone, "start"), cwd=clone.parent, stdin=subprocess.DEVNULL, stdout=log, stderr=log
         )
+    banner = 0.0
     while get("/health") != 200:
-        if running.poll() is not None or time.monotonic() - started > 1800:
+        if running.poll() is not None or time.monotonic() - started > 900:
             return [f"没起来(退出码 {running.poll()})"]
-        time.sleep(1)
-    say(f"第一次:{time.monotonic() - started:.0f} 秒后能用")
+        if not banner and "v2." in shown(out):
+            banner = time.monotonic() - started
+            if "装" in shown(out):
+                wrong.append("横幅不是最先出来的")
+        time.sleep(0.2)
+    say(f"横幅:{banner:.1f} 秒后出来;第一次:{time.monotonic() - started:.0f} 秒后能用")
+    if not 0 < banner < 10:
+        wrong.append("横幅没有一开就出来")
 
-    time.sleep(45)  # 窗口和后台那些还在起
+    while "装好了,接上" not in shown(out) and time.monotonic() - started < 1800 and running.poll() is None:
+        time.sleep(1)
+    say(f"其余的:{time.monotonic() - started:.0f} 秒后装好")
+    while get("/health") == 200 and time.monotonic() - started < 1800:  # 正在停旧的
+        time.sleep(0.2)
+    off = time.monotonic()
+    while get("/health") != 200 and time.monotonic() - off < 120:
+        time.sleep(0.2)
+    say(f"接上用了 {time.monotonic() - off:.0f} 秒")
+    time.sleep(30)  # 窗口和后台那些还在起
+    if not_installed(clone):
+        wrong.append(f"没装齐: {not_installed(clone)}")
     seen = still_running(clone)
     say("在跑的:\n  " + "\n  ".join(f"{pid} {what}" for pid, what in seen.items()))
     if not any("electron" in what.lower() for what in seen.values()):
@@ -121,14 +155,14 @@ def main() -> int:
     clone.parent.mkdir(parents=True, exist_ok=True)
     out = clone.parent / "start-output.txt"
     wrong = walk(clone, out)
-    shown = out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
-    say("―― 启动时屏幕上的 ――\n" + shown[-12000:])
+    say("―― 启动时屏幕上的 ――\n" + shown(out)[-12000:])
     log = clone / "logs" / "lumiv.log"
     if log.exists():
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         say("―― 日志里的错误 ――\n" + "\n".join([line[:300] for line in lines if "ERROR" in line][:40]))
-    if "No module named" in shown:
-        wrong.append("启动时有依赖没装上")
+    log = clone / "logs" / "install.log"
+    if wrong and log.exists():
+        say("―― 安装日志的最后 ――\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:])
     say("\n".join(f"✗ {what}" for what in wrong) or "✓ 从克隆到停,都对")
     return 1 if wrong else 0
 

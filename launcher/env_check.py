@@ -276,7 +276,7 @@ class EnvReport:
             # ``missing`` / ``fallback-dir-exists``)当机器证据 —— 两者分开,
             # 判据照旧 grep 得到,人也读得懂。
             "已就位" if self.electron_deps_ok else _PROBE_SAID.get(self.electron_probe, self.electron_probe),
-            None if self.electron_deps_ok else "依赖阶段会自动 npm install",
+            None if self.electron_deps_ok else "起来以后在后台下，下好自己打开",
             probe=self.electron_probe,
         )
         if "ollama" in self.probes_timed_out:

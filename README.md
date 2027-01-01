@@ -197,7 +197,7 @@ Sandbox、SmartOrchestrator、SelfHealing），90 个首次用到时才起（laz
 ```bash
 python main.py
 ```
-自动完成：环境检查 → 缺的依赖补装 → 本机模型档位 → 后端启动（9000）→ 桌面壳启动。
+自动完成：环境检查 → 本机模型档位 → 后端启动（9000）→ 桌面壳启动。
 缺什么就降级什么，并在启动总结里逐项写明原因和装法（没有 Key、没有 Ollama 也能起来）。
 
 ```bash
@@ -285,8 +285,8 @@ git clone --filter=blob:none https://github.com/DannyFish-11/ufo-galaxy-realizat
 > 而不是反复重试完整克隆。
 
 ### 2. 启动
-Windows 双击 `start.bat`，Linux/macOS 运行 `./start.sh`（都等于 `python main.py`）。第一次会自己建 `.venv`、装齐依赖，
-要几分钟；断了再启动一次会接着装。Node.js、数据库、NATS 都不用另外装。停止用 `stop.bat` / `./stop.sh`。
+Windows 双击 `start.bat`，Linux/macOS 运行 `./start.sh`（都等于 `python main.py`）。第一次会自己建 `.venv`，
+先装启动必需的就起来，其余的和桌面窗口在后台下好、自动接上；断了再启动一次会接着装。Node.js、数据库、NATS 都不用另外装。停止用 `stop.bat` / `./stop.sh`。
 遇到问题看 [INSTALL.md](INSTALL.md#遇到问题)。
 
 ### 3. 配置

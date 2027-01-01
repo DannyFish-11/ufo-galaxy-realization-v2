@@ -523,6 +523,10 @@ def interactive_select() -> str:
         print_context_budget(tier_key)
         return brain
 
+    from launcher.later import picking_up
+
+    if picking_up():
+        return ""  # 刚才问过、选了跳过;这一遍只是接上新装的依赖,不再问
     if not (sys.stdin and sys.stdin.isatty()):
         # 非交互：用推荐档，持久化并返回主脑
         return _commit(rec_tier)

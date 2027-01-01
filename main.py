@@ -47,7 +47,9 @@ def load_env_files_into_environ(root: str = "") -> None:
         migrate_former_cross_device_members(os.path.join(_root, ".env"), _dotenv)
         _data = os.environ.get("GALAXY_DATA_DIR")
         if _data is None:  # 与下面的加载纪律一致:.env 里空的、# 开头的都不算
-            _data = "" if (_dotenv.get("GALAXY_DATA_DIR") or "#").lstrip().startswith("#") else _dotenv["GALAXY_DATA_DIR"]
+            _data = (
+                "" if (_dotenv.get("GALAXY_DATA_DIR") or "#").lstrip().startswith("#") else _dotenv["GALAXY_DATA_DIR"]
+            )
         _store = os.path.join(_data.strip() or "data", "secrets.env")
         if not os.path.exists(_store) and os.path.exists(os.path.join(_root, "runtime", "secrets.env")):
             _store = os.path.join(_root, "runtime", "secrets.env")
@@ -216,7 +218,10 @@ def configure_huggingface_endpoint() -> None:
 # `python main.py` 时发生 —— `import main` 不产生任何全局副作用。
 if __name__ == "__main__":
     if sys.version_info < (3, 10):
-        sys.exit("Galaxy needs Python 3.10 or newer, this is %s. Get it from https://www.python.org/downloads/" % sys.version.split()[0])
+        sys.exit(
+            "Galaxy needs Python 3.10 or newer, this is %s. Get it from https://www.python.org/downloads/"
+            % sys.version.split()[0]
+        )
     configure_windows_console()
     from launcher import first_run as _first_run  # 换对 Python、补齐依赖;在读 .env 之前:读 .env 也要用到依赖
 
@@ -717,9 +722,10 @@ def _settle_ollama_presence(env_status: dict, *, reprobe=None, install_hint=None
 
 
 def phase2_ensure_deps(env_status: dict) -> bool:
-    """Phase 2:看一遍依赖真的能用,补上 Electron,查 Ollama。
+    """Phase 2:看一遍依赖真的能用,查 Ollama。
 
-    Python 依赖和 Node.js 在启动最前面就装好了(``launcher/first_run.py``);这里只把"装了但用不了"的说出来。
+    装不在这里:启动必需的在最前面装好了(``launcher/first_run.py``),其余的和桌面窗口在后台装
+    (``launcher/later.py``)。这里只把"装了但用不了"的说出来。
 
     Args:
         env_status: Status dict from phase0_env_check().
@@ -733,10 +739,14 @@ def phase2_ensure_deps(env_status: dict) -> bool:
     all_ok = True
 
     from launcher import deps as _deps
+    from launcher import later as _later
 
     # 2.1 Python 依赖:真 import 一遍。装了却用不了的(少系统库、装坏了),装的时候看不出来
     broken = _deps.probe_missing(_deps.platform_core_modules())
-    if not broken:
+    if _later.installing():
+        print_item("启动必需的依赖", "ok")
+        print_item("其余的依赖", "info", "在后台装,装好自动接上;你先用着")
+    elif not broken:
         print_item("Python 核心依赖", "ok")
     else:
         print_item(f"这些依赖用不了: {', '.join(broken)}", "error", "重装一遍: python main.py install")
@@ -751,78 +761,9 @@ def phase2_ensure_deps(env_status: dict) -> bool:
         except Exception as exc:
             print_item(f".env 创建失败: {exc}", "warn")
 
-    # 2.3 Node.js:系统里没有的话,启动最前面已经用 pip 装过一份(launcher/first_run.py)
-    if not shutil.which("npm"):
+    # 2.3 Node.js:系统里没有的话,后台会用 pip 装一份
+    if not shutil.which("npm") and not _later.window_needs_a_download():
         print_item("没有 Node.js,桌面窗口开不了", "warn", "网页和手机照常能用;要窗口就装一个: https://nodejs.org/")
-
-    # 2.4 Electron / npm deps —— 正常下载 + 缺失/残缺自动补齐
-    #   electron_deps_ok 现在是【完整性】判定(见 check_environment):
-    #     - node_modules 不存在        → 全新正常下载(npm install)
-    #     - node_modules 在但 cli.js 缺 → 残缺,同样跑 npm install 把缺的补齐
-    #     - 完整                        → 跳过
-    #   npm install 本身是幂等的:该下的下、已在的跳过,既是"正常下载"也是"补齐"。
-    npm_cmd = shutil.which("npm")
-    # env_status 是 Phase 0 拍的快照,而 Phase 1 的编排器 Phase 6(DESKTOP_SURFACE)
-    # 就在 Phase 0 和这里【中间】跑过一次 npm install。照着两个阶段前的旧快照判断,
-    # 依赖明明已经装好了也会再整装一遍(实测重复消耗 ~20s 纯等待,且这段是阻塞在
-    # 网关 bind 之前的)。完整性判定只是几次 os.path.isfile,重新取一次实时状态的
-    # 代价可忽略;失败路径完全不变——Phase 6 装失败/被跳过时这里照样判 False 并
-    # 跑下面那套三镜像重试(比 Phase 6 的更抗弱网),补齐能力一点没少。
-    if npm_cmd and not env_status.get("electron_deps_ok"):
-        try:
-            from core.electron_launch_guard import electron_package_intact
-
-            if electron_package_intact(str(ELECTRON_DIR)):
-                env_status["electron_deps_ok"] = True
-                print_item("Electron 依赖已就绪(启动早期阶段已装好)", "ok")
-        except Exception:  # noqa: BLE001
-            pass  # 复检本身出错 → 保持原判断,照常走安装
-    if npm_cmd and not env_status.get("electron_deps_ok"):
-        _node_modules_exists = (ELECTRON_DIR / "node_modules").exists()
-        # 动作行用「进行中」,不用 ✓。这是**正在做**,不是"做成了" ——
-        # 真跑实测过最难看的一幕:`✓ 检测到 Electron 依赖残缺，正在补齐...`
-        # 后面紧跟着六十行 npm 报错,再一句"npm install 仍失败"。那个 ✓ 从头到尾
-        # 都是错的。
-        print_item(
-            "补齐 Electron 依赖" if _node_modules_exists else "下载 Electron 依赖",
-            "info",
-            "首次可能数分钟,每 10 秒报一次进度",
-        )
-
-        # 弱网加固:①electron 二进制走国内镜像(避开 GitHub 卡死,与
-        # electron/.npmrc 双保险),多候选镜像轮换抗单点/路径失效;
-        # ②npm 网络重试/超时放宽;③【流式输出】不再 capture,让 npm 进度条
-        # 可见——避免"看着像卡死"的错觉;④首次失败逐镜像回退再试。
-        # 弱网加固交给 launcher.deps.npm_install:electron 二进制走国内镜像候选
-        # 轮换(避开 GitHub 卡死,与 electron/.npmrc 双保险)、npm 网络重试放宽、
-        # 【流式输出】不 capture 让进度条可见(避免"看着像卡死")、失败逐镜像回退。
-        # 这一整套此前只在本文件里有,launch_desktop 的 npm install 一条都没有。
-        # npm 的原始输出**不再倾泻到屏幕**(它会把同一段二十行堆栈按镜像候选数
-        # 重复打三遍),全部进日志;屏幕上只留每 10 秒一次的心跳。
-        _npm_result = _deps.npm_install(
-            ELECTRON_DIR,
-            npm_path=npm_cmd,
-            on_progress=lambda secs, note: print_item(
-                f"  仍在装… 已 {int(secs)} 秒", "info", note or "npm 还没有新输出"
-            ),
-        )
-        rc = 0 if _npm_result.ok else 1
-        if _npm_result.ok and _npm_result.attempts > 1:
-            print_item(
-                f"npm install 经镜像回退后成功({_npm_result.attempts} 次)", "warn", _npm_result.index_used or "官方源"
-            )
-        if rc == 0:
-            print_item("Electron 依赖就绪", "ok")
-        else:
-            # 一句说得清原因的话(由 npm_failure_reason 从二十行里挑出来),
-            # 加一条能照抄的自救命令。原文在 logs/lumiv.log 里。
-            _why = (_npm_result.stderr_tail or "").strip()
-            print_item(
-                "Electron 依赖没装上",
-                "warn",
-                (f"{_why} —— " if _why else "")
-                + "可手动: cd electron && npm install --registry=https://registry.npmmirror.com",
-            )
 
     # 2.5 Ollama install hint + model auto-download
     if _settle_ollama_presence(env_status):
@@ -863,6 +804,8 @@ def phase2_ensure_deps(env_status: dict) -> bool:
     voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
     if not voice_missing:
         print_item("语音依赖", "ok")
+    elif _later.installing():
+        pass  # 也在后台那批里
     elif "sounddevice" in voice_missing and sys.platform.startswith("linux"):
         print_item("语音用不了:缺 PortAudio", "warn", "sudo apt install libportaudio2")
     else:
@@ -1337,9 +1280,7 @@ def main() -> int:
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="详细模式：展开每个启动阶段的逐项明细（默认折叠成一行）"
     )
-    parser.add_argument(
-        "--autostart", action="store_true", help="设好开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy"
-    )
+    parser.add_argument("--autostart", action="store_true", help="设好开机自启：开机/被 WOL 盒子唤醒后自动拉起 Galaxy")
     parser.add_argument("--autostart-remove", action="store_true", help="取消开机自启")
     # 子命令走**可选位置参数**而不是 argparse 的 subparsers。
     #
@@ -1495,7 +1436,9 @@ def main() -> int:
         from launcher import autostart as _autostart
 
         ok, said = _autostart.uninstall() if args.autostart_remove else _autostart.install()
-        done = "已取消开机自启" if args.autostart_remove else "已设好开机自启，下次开机（或被 WOL 盒子唤醒）登录后自动启动"
+        done = (
+            "已取消开机自启" if args.autostart_remove else "已设好开机自启，下次开机（或被 WOL 盒子唤醒）登录后自动启动"
+        )
         print_item(f"{done}（{said}）" if ok else f"开机自启没设成: {said}", "ok" if ok else "error")
         return 0 if ok else 1
 
@@ -1529,16 +1472,11 @@ def main() -> int:
         print_item(f"子入口缺失: {launcher_path}", "error")
         return 1
 
-    # ── Phase 0: Galaxy Banner ───────────────────────────
-    # PowerShell 显示建议要在横幅**之前**打：它讲的正是"字体/列宽/UTF-8 不对，
-    # 横幅会画烂"，画烂之后再提示就没意义了。非 Windows / 非 PowerShell 会话上
-    # ``print_powershell_hint()`` 自己静默返回，不必在这里加平台判断。
-    #
-    # 这条能力此前是**只被 import、从没被调用**的（``unified_launcher.py`` 的导入
-    # 清单里挂着，正文一次都没用），所以 Windows 用户从来没见过它。统一启动器
-    # 收编各家要素时把它真正接上。
-    print_powershell_hint()
-    print_banner()
+    # 横幅在最前面就打过了(launcher/first_run.py)。没装齐的,从这里开始在后台接着装
+    from launcher import later as _later
+
+    _later.hold_the_screen()
+    _later.begin(sys.argv[1:])
 
     # 仅应用 --model/--select-model 到环境；真正的主脑模型选择在 Phase 5「AI 大脑」进行
     # （不在开头打断用户）。
@@ -1622,7 +1560,7 @@ def main() -> int:
     # ``kill <pid>``（systemd / 托盘 / 任务管理器走的都是 SIGTERM）会直接终止
     # 进程、跳过全部清理：子进程不收、``.electron.pid`` 锁不清、NATS 不断开。
     # 判据与 Windows 回退细节见 launcher/gateway.install_signal_handlers。
-    _signalled = {"hit": False}
+    _signalled = {"hit": False, "again": False}
 
     #: 停机时先让各任务**自己收**的窗口(秒),之后才 cancel。
     _GRACE_SECONDS = 3.0
@@ -1661,6 +1599,12 @@ def main() -> int:
             finally:
                 main_task.cancel()
 
+        def _again() -> None:
+            """后台装好了新的依赖:照正常停机的路走,外面那个进程马上再起一遍。"""
+            _signalled["again"] = not _signalled["hit"]
+            _on_signal()
+
+        lumiv.start_again = _again
         _gw.install_signal_handlers(loop, _on_signal)
         try:
             loop.run_until_complete(main_task)
@@ -1702,7 +1646,9 @@ def main() -> int:
 
     try:
         _run_with_signals()
-        if _signalled["hit"]:
+        if _signalled["again"]:
+            _exit_code = _record.EXIT_AGAIN
+        elif _signalled["hit"]:
             # 被信号收掉不是"正常跑完"。与 Ctrl+C 同一个退出码,让自动化分得清。
             print()
             print_phase("[系统停止]")

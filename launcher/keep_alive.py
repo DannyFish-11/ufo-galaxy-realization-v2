@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 from typing import Any, List, Optional
 
+from launcher.record import EXIT_AGAIN
+
 ROOT = Path(__file__).resolve().parent.parent
 PID_FILE = ROOT / ".backend.pid"
 
@@ -99,18 +101,22 @@ def watch(say: Any = print) -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), _stop)
 
-    tries = 0
+    tries, code = 0, 0
     os.chdir(ROOT)  # 开机自启时系统给的当前目录是 System32:数据、日志都是按当前目录找的
     _write_pid()
     try:
         while True:
             env = {**os.environ, _PARENT: str(os.getpid()), "GALAXY_PYTHON_EXECUTABLE": sys.executable}
+            if code == EXIT_AGAIN:
+                env["GALAXY_PICKING_UP"] = "1"
             started = time.monotonic()
             backend[0] = subprocess.Popen(_command(), env=env)
             if asked_to_stop:
                 backend[0].terminate()
             code = wait(backend[0])
             up_s = time.monotonic() - started
+            if code == EXIT_AGAIN and not asked_to_stop:  # 后台装好了新的依赖(launcher/later.py):马上重新起
+                continue
             if asked_to_stop or not crashed(code, up_s):
                 return code if code >= 0 else 128 - code
             tries = 1 if up_s >= STEADY_S else tries + 1

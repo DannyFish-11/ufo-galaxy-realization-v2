@@ -2373,6 +2373,11 @@ Qwen3-VL-4B 真跑,过程和数字见 `docs/eval/team_handover.md` 第三轮。�
 现在只有一条路：`start.bat` / `start.sh` / `python main.py` 都走 `launcher/first_run.py`——挑 Python、建 `.venv`、对照
 `requirements.txt` 补齐、没有 Node.js 就装一份。断了再启动会接着装；个别包装不上不拖累其余。
 
+横幅一启动就出来。前面只装启动必需的（`requirements-core.txt` 里的和 `nats-py`），其余的依赖、Node.js 和桌面窗口等系统
+起来以后在后台下（`launcher/later.py`），屏幕上不刷进度。窗口下好自己打开；其余的装好了，等没有人在等回答、没在说话、
+手上没有没做完的事，再把后端重新起一遍接上，窗口不关。这里量的（Linux，下载有缓存）：横幅 0.2 秒，13 秒能用，
+50 秒全部装好，接上断开 3 秒。启动早期原来还有两处在开门之前装 Electron，去掉了。
+
 | 走的时候查出来的 | 改法 |
 |---|---|
 | pip 装的 Node.js 在 Linux 上自带的 `npm` 跑不起来，Windows 上根本没有 | 自己写入口，用相对路径（绝对路径里有中文，批处理会读坏） |

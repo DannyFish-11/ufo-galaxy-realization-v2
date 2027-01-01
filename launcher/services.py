@@ -41,7 +41,7 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from core import version as _version
 from core.ascii_art import Colors, print_banner, print_section_header, print_status_row
@@ -852,6 +852,8 @@ class GalaxyUnified:
         # —— 一条只在"壳已经跑着"时才触发的崩溃。显式初始化,把这类判空写法从
         # getattr(..., default) 变回普通属性访问。
         self._desktop_shell: Optional[str] = None
+        #: 重新起一遍(``main.py`` 换成真的):后台装好了新的依赖时用,见 ``launcher/later.py``
+        self.start_again: Callable[[], None] = lambda: None
         self.electron_proc = None
         # 详细模式：默认折叠每个阶段为一行；-v / GALAXY_VERBOSE=1 展开逐项明细。
         # main.py 解析到 -v 后会覆写 self._verbose；env 提供无参场景下的兜底。
@@ -2187,7 +2189,12 @@ class GalaxyUnified:
         # (API 网关已在第一阶段绑定 —— 见 start() 开头「先开门,再热身」。)
 
         # ── 桌面前端 (三态覆盖层：优先 Tauri，未构建则回退 Electron) ──
-        electron_ok = await self.start_desktop_shell()
+        from launcher import later
+
+        window = None
+        if later.window_needs_a_download():
+            window = asyncio.create_task(later.open_window(self.start_desktop_shell))
+        electron_ok = window is None and await self.start_desktop_shell()
         shell = getattr(self, "_desktop_shell", "electron")
         shell_name = "Tauri（系统 WebView，轻量）" if shell == "tauri" else "Electron"
         if electron_ok:
@@ -2203,6 +2210,8 @@ class GalaxyUnified:
                     ("快捷键", "Ctrl+Alt+Space 唤醒 / Ctrl+Alt+H 隐藏", "ok"),
                 ],
             )
+        elif window is not None:
+            _emit("桌面前端 · 三态覆盖层", "第一次要下载,在后台下;下好自己打开", "info")
         elif getattr(self, "_desktop_shell_skipped", False):
             _emit("桌面前端 · 三态覆盖层", "按 --backend 跳过(只起后端与 API)", "info")
         else:
@@ -2258,9 +2267,9 @@ class GalaxyUnified:
             (
                 "已开启 · 直接对它说话即可（三态随对话变化）"
                 if voice_ok
-                else f"未启用：{_voice_reason or '详见上方日志'}"
+                else "在后台装,装好自动接上" if later.installing() else f"未启用：{_voice_reason or '详见上方日志'}"
             ),
-            "ok" if voice_ok else "warn",
+            "ok" if voice_ok else "info" if later.installing() else "warn",
         )
 
         # ── AI 大脑状态复核（总结卡打印前）──
@@ -2282,6 +2291,7 @@ class GalaxyUnified:
         # 那句话只对 Docker 这类"装个东西重跑就好"的场景成立;AI 大脑之类的降级
         # (模型没拉好/没配 Key)配的建议完全不同，共用会文不对题、误导用户。
         degraded_items = [(n, h) for n, s, h in phases_state if s in ("warn", "fail")]
+        later.release_the_screen()
         r.summary_card(
             title=f"Galaxy L4 · {_version.GALAXY_VERSION}",
             state_ok=ok_n,
@@ -2314,6 +2324,8 @@ class GalaxyUnified:
         import gc
 
         gc.freeze()
+
+        self._picking_up = asyncio.create_task(later.pick_up(window, self.start_again))
 
         # Start process watchdog
         await self.watch_processes()
