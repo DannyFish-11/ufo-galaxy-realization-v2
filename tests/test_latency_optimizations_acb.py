@@ -49,14 +49,17 @@ class TestOllamaServeEnvDefaults:
         monkeypatch.delenv("OLLAMA_KEEP_ALIVE", raising=False)
         monkeypatch.delenv("OLLAMA_FLASH_ATTENTION", raising=False)
         monkeypatch.delenv("OLLAMA_KV_CACHE_TYPE", raising=False)
+        monkeypatch.setenv("GALAXY_OLLAMA_NUM_CTX", "12000")
 
         mgr = lbm.LocalBrainManager.__new__(lbm.LocalBrainManager)
+        mgr.brain_model = "gemma4:e2b"
         ok = await mgr._start_ollama()
         assert ok is True
         env = captured["kwargs"]["env"]
         assert env["OLLAMA_KEEP_ALIVE"] == "-1"  # 模型常驻不卸载(冷启动根治)
         assert env["OLLAMA_FLASH_ATTENTION"] == "1"
         assert env["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
+        assert env["OLLAMA_CONTEXT_LENGTH"] == "12000"  # 不能自己带窗口大小的请求,也和说话时同一个数
 
     @pytest.mark.asyncio
     async def test_user_env_overrides_are_respected(self, monkeypatch):
@@ -75,8 +78,10 @@ class TestOllamaServeEnvDefaults:
         monkeypatch.setattr(lbm.shutil, "which", lambda name: "/usr/bin/ollama")
         monkeypatch.setattr(lbm.subprocess, "Popen", _fake_popen)
         monkeypatch.setenv("OLLAMA_KEEP_ALIVE", "10m")  # 用户显式设置
+        monkeypatch.setenv("GALAXY_OLLAMA_NUM_CTX", "12000")
 
         mgr = lbm.LocalBrainManager.__new__(lbm.LocalBrainManager)
+        mgr.brain_model = "gemma4:e2b"
         await mgr._start_ollama()
         assert captured["kwargs"]["env"]["OLLAMA_KEEP_ALIVE"] == "10m"
 
