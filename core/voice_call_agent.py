@@ -23,10 +23,14 @@ server)—— 它负责**说**。**做**由中心智能体负责(``DesktopPresen
 * ``agent_status()`` —— 人问「做到哪了」时看一眼。
 * ``agent_stop(task_id?)`` —— 人说「算了不用了」时停下。
 
-**不会调工具,或者是本机自己的实时语音** —— 智能体自己旁听:人说完一句(实时转写,不是模型的转述),
+**本机的 MiniCPM-o 5.5**(``core.voice_omni_talk``)在这台机器上测过会自己交事的,也走上面这一路,电脑旁说话和设备
+通话都一样。在电脑旁说的是人在当面交办,所以模型的转述后面附上**人的原话**(:func:`~core.device_onboarding.
+conversation.with_his_words`),要他点头的地方只看原话;他其实没说话、是模型自己想起来要做的,不算人说的。
+
+**不会调工具,或者是本机自己的实时语音**(5.5 自己会交的除外)—— 智能体自己旁听:人说完一句(实时转写,不是模型的转述),
 快档模型(``fast_response``,本地优先)判一下这句是要做事、要停、改口、问进展,还是只是在聊;要做事就把**人的
 原话**交给智能体,和上面同一套后台做、回报。阶跃没有可核实的工具资料、本机 server 收不收 ``tools``
-没法预知,都走这一路;本机这边一律走这一路 —— 智能体在本机上本来就听得见人,交过去的是人的原话,
+没法预知,都走这一路;本机这边也走这一路 —— 智能体在本机上本来就听得见人,交过去的是人的原话,
 和回合制语音一样算人说的(来源 ``voice_duplex``)。
 
 做到一半人又开口:手先停住(``core.change_of_mind``),听清了再说 —— 是改口,正在做的那一趟当场改过来,不另起
@@ -79,6 +83,8 @@ MAX_CONTEXT_TURNS = 12
 MAX_REPORT_CHARS = 600
 #: 他改口以后,正在做的那一趟这么久(秒)还没听进去(正卡在一个长步骤里),就停掉重来。
 HEAR_WITHIN_S = 10.0
+#: 本机的听写比模型自己听懂慢一拍,最多等这么久(秒)要他的原话;他说完这么久以后才交过来的,不再算他刚说的。
+WORDS_WITHIN_S, STILL_HIS_S = 5.0, 30.0
 #: 插了一条消息之后,最多等这么久的回复;等不到(provider 没回)就不再挡着后面的回报。
 NOTE_REPLY_WAIT_S = 15.0
 
@@ -222,11 +228,13 @@ def configure_call_session(cfg: Any, *, device_id: str) -> str:
     * 接口不支持工具(阶跃,见 ``StepRealtimeAdapter``)→ ``listen``,智能体旁听;
     * 本机的实时服务(本机全模态 server)收不收 ``tools`` 字段没法预知,往里塞一个它不认的字段,
       失败方向是整通电话打不通 → ``listen``;``GALAXY_REALTIME_TOOLS=1`` 明确让它调工具;
-    * 本机自己的实时语音 → ``listen``(见模块说明);
+    * 本机的 MiniCPM-o 5.5 → 在这台机器上测过会自己交事就是 ``tools``,否则 ``listen``;
+    * 本机自己的实时语音接的是别家 → ``listen``(见模块说明);
     * ``GALAXY_VOICE_CALL_AGENT=0`` → 只聊。
 
     配不上(配置缺字段、认不出 provider)就旁听 —— 这一步绝不能让电话打不通。
     """
+    from core import omni_engine
     from core.config_flags import flag
     from core.voice_duplex_adapters import get_adapter
     from core.voice_duplex_session import is_local_endpoint
@@ -234,6 +242,8 @@ def configure_call_session(cfg: Any, *, device_id: str) -> str:
     provider = str(getattr(cfg, "provider", "") or "")
     if not call_agent_enabled():
         mode = ""
+    elif provider == "omni_talk":
+        mode = "tools" if omni_engine.tool_tokens() else "listen"
     elif not device_id:
         mode = "listen"
     else:
@@ -310,6 +320,10 @@ class CallAgent:
         self._user_speaking = False
         #: 估计到什么时候才算安静下来(正说着的那句放完)
         self._quiet_from = time.time()
+        #: 他最近一句的原话、什么时候说完的;他又开口了、听写还没出来时 ``_heard_out`` 是灭的
+        self._said, self._said_at = "", 0.0
+        self._heard_out = asyncio.Event()
+        self._heard_out.set()
         self._narrating: Optional["asyncio.Task[None]"] = None
         self._gap = _NARRATE_S
         #: 待插进通话的消息:(文字, 属于哪个提问 / "")
@@ -329,21 +343,16 @@ class CallAgent:
             await self._on_tool_call(ev)
             return True
         if name == "user_speech_started":
-            self._user_speaking, self._gap = True, _NARRATE_S
+            self._user_speaking, self._gap, self._said = True, _NARRATE_S, ""
+            self._heard_out.clear()
             for t in self._running():  # 还不知道他要说什么:手先停住
                 t.course.hold()
         elif name == "user_speech_stopped":
             self._user_speaking, self._quiet_from = False, time.time()
-        elif name == "final_transcript" and ev.text:
-            self._user_speaking, self._quiet_from = False, time.time()
-            self._remember("user", ev.text)
-            answering = False
-            for ask in self._asks.values():
-                if ask["state"] == "asked":
-                    ask["heard"].append(ev.text)
-                answering = answering or ask["state"] in ("asking", "asked")
-            if self.listening and not answering:
-                self._track(self._hear(ev.text, list(self.transcript[:-1])))
+        elif name == "final_transcript":
+            self._heard_out.set()
+            if ev.text:
+                self._on_words(ev.text)
         elif name in ("assistant_text_delta", "assistant_audio_delta"):
             if not self._reply:
                 self._quiet_from = time.time()
@@ -360,6 +369,19 @@ class CallAgent:
                 self._carry_on()
         await self._flush_notes()
         return False
+
+    def _on_words(self, text: str) -> None:
+        """人说完一句,这是他的原话。"""
+        self._user_speaking, self._quiet_from = False, time.time()
+        self._said, self._said_at = text, time.time()
+        self._remember("user", text)
+        answering = False
+        for ask in self._asks.values():
+            if ask["state"] == "asked":
+                ask["heard"].append(text)
+            answering = answering or ask["state"] in ("asking", "asked")
+        if self.listening and not answering:
+            self._track(self._hear(text, list(self.transcript[:-1])))
 
     def _remember(self, role: str, text: str) -> None:
         self.transcript.append({"role": role, "content": text})
@@ -488,10 +510,11 @@ class CallAgent:
         try:
             from core.desktop_presence_runtime import get_desktop_presence_runtime
 
+            message, source = await self._as_he_said(task.what)
             with on_course(task.course):
                 rt = await get_desktop_presence_runtime().handle_request(
-                    message=task.what,
-                    source=self.source,
+                    message=message,
+                    source=source,
                     device_id=self.device_id,
                     session_id=self.session_id,
                     context=_said_before(self.started) + context,
@@ -518,6 +541,23 @@ class CallAgent:
             logger.warning("call=%s task=%s 出错: %s", self.call_id, task.task_id, exc, exc_info=True)
             task.state, task.result = "failed", f"出错了:{exc}"
         await self._report(task)
+
+    async def _as_he_said(self, what: str) -> tuple:
+        """交给智能体的话和来源。在电脑旁说话而事情是模型替他交的:附上他的原话;他没说话就不算他说的。"""
+        from core.device_onboarding.conversation import interpret_reply, with_his_words
+
+        if self.listening or self.source != DESKTOP_SOURCE:
+            return what, self.source
+        try:
+            await asyncio.wait_for(self._heard_out.wait(), WORDS_WITHIN_S)
+        except asyncio.TimeoutError:
+            return what, CALL_SOURCE
+        if not self._said or time.time() - self._said_at > STILL_HIS_S:
+            return what, CALL_SOURCE
+        said = self._said
+        if interpret_reply(said):
+            self._said = ""  # 一声「好」只答应一件事
+        return with_his_words(what, said), self.source
 
     # ── 说的跟做的对上 ───────────────────────────────────────────────────
 

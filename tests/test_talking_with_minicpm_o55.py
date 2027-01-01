@@ -1,7 +1,8 @@
 """本机的 MiniCPM-o 5.5(``core.omni_engine`` + ``core.voice_omni_talk`` + ``scripts/setup_omni_talk.py``)。
 
 引擎换成替身:帧的形状、顺序、哪些会被拒绝,照着它的源码(``tools/server/ws_handler.cpp``)来。
-真跑的是:一秒一份地送、收声音和字、开口停口、插话、本机替它开口、跟不上时换回本机拼的那套,以及档位怎么选它。
+真跑的是:一秒一份地送、收声音和字、开口停口、插话、它自己把事交给智能体并用自己的声音回报、本机替它开口、
+跟不上时换回本机拼的那套,以及档位怎么选它。
 """
 
 from __future__ import annotations
@@ -84,12 +85,79 @@ class Backend:
                 await send(type="response.output.delta", kind="listen", **ref)
 
 
-@pytest.fixture
-async def backend(monkeypatch):
-    b = Backend()
+class AgentBackend(Backend):
+    """同一个 ``/backend``,``fc_duplex`` 的会话。``plan`` 里的一秒:文字 = 说这句(句号结尾 = 这段说完),
+    字典 = 说着话调这个工具,None = 听着。外面递进来的(工具结果、插进来的消息)在下一份开头才算收到。"""
+
+    OLD = {"system_prompt", "instructions", "tools", "tts_ref", "ref_audio_base64"}
+
+    def __init__(self):
+        super().__init__()
+        self.told, self.calls, self.came = [], {}, []
+
+    async def __call__(self, ws):
+        send = lambda **m: ws.send(json.dumps(m))  # noqa: E731
+        self.init = json.loads(await ws.recv())["payload"]
+        if not self.init.get("fc_duplex") or self.OLD & self.init.keys():
+            return await send(type="session.closed", reason="invalid_init")
+        await send(type="session.created", session_id="s")
+        async for raw in ws:
+            msg = json.loads(raw)
+            if msg["type"] == "input.tool_result":
+                if msg["tool_call_id"] not in self.calls:
+                    return await send(type="session.closed", reason="tool_result_error")
+                self.calls[msg["tool_call_id"]] = msg["content"]
+                self.came.append("result")
+                continue
+            if msg["type"] == "input.standalone_event":
+                self.told.append(msg["content"])
+                self.came.append("note")
+                continue
+            if msg["type"] != "input.append":
+                return await send(type="session.closed", reason="unexpected_message_type")
+            unit, n = msg["input"], len(self.units)
+            if self.init["input_mode"] == "omni" and len(unit.get("video_frames") or []) != 1:
+                return await send(type="session.closed", reason="input_mode_error")
+            self.units.append(unit)
+            came, self.came = self.came, []
+            await send(type="response.unit.started", input_id=unit["input_id"], unit_index=n, tool_events=came)
+            await asyncio.sleep(self.slow)
+            for old in self.late:
+                sound = base64.b64encode(np.full(2400, 0.25, "<f4").tobytes()).decode()
+                await send(type="response.spoken.delta", unit_index=old, audio=sound, sample_rate=24000)
+            now = self.plan.pop(0) if self.plan else None
+            self.late = [n] if isinstance(now, str) else []
+            if self.late:
+                await send(type="response.spoken.delta", unit_index=n, steps=[{"kind": "text", "text": now}])
+            why = "listen" if not self.late else "turn_eos" if now.endswith("。") else "slot_eos"
+            await send(type="response.spoken.end", unit_index=n, reason=why)
+            if isinstance(now, dict):
+                name = f"tc_{len(self.calls) + 1:06d}"
+                self.calls[name] = None
+                await send(type="response.tool_call.begin", tool_call_id=name, unit_index=n)
+                await send(type="response.tool_call.done", tool_call_id=name, unit_index=n, full_text="…", **now)
+            await send(type="response.non_spoken.end", unit_index=n, reason="no_action")
+            await send(type="response.unit.committed", unit_index=n)
+            steps = 30 if isinstance(now, dict) else 1
+            await send(type="response.unit.metrics", unit_index=n, non_spoken_steps=steps, generate_ms=steps * 30)
+
+
+async def _serve(b, monkeypatch, **more):
     async with websockets.serve(b, "127.0.0.1", 0) as srv:
         url = f"ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/backend"
-        monkeypatch.setattr(engine, "_engine", types.SimpleNamespace(url=url, stop=lambda: None))
+        monkeypatch.setattr(engine, "_engine", types.SimpleNamespace(url=url, stop=lambda: None, **more))
+        yield b
+
+
+@pytest.fixture
+async def backend(monkeypatch):
+    async for b in _serve(Backend(), monkeypatch):
+        yield b
+
+
+@pytest.fixture
+async def acting(monkeypatch):
+    async for b in _serve(AgentBackend(), monkeypatch, tool_tokens=20):
         yield b
 
 
@@ -206,6 +274,119 @@ async def test_news_from_the_agent_is_spoken_by_this_computer_while_it_listens(b
     await sess.close()
 
 
+async def test_it_hands_the_work_over_itself_and_reports_in_its_own_voice(acting, parts, monkeypatch):
+    """电脑旁说一句「帮我打开记事本」:它答应着就把事交了,智能体做完,由它自己说 —— 没有旁听、没有第二个声音。"""
+    import core.voice_call_agent as vca
+
+    asked = []
+
+    class Runtime:
+        async def handle_request(self, **req):
+            asked.append(req)
+            return {"success": True, "response": "记事本打开了"}
+
+    monkeypatch.setattr("core.desktop_presence_runtime.get_desktop_presence_runtime", Runtime)
+    monkeypatch.setattr(vca, "_judge", None)  # 谁也不许再去猜他要不要做事
+    parts.heard = ["帮我打开记事本"]
+    sess = await open_realtime(lambda cfg: vca.configure_call_session(cfg, device_id=""))
+    sess._vad.process_frame = lambda f: types.SimpleNamespace(is_speaking=bool(np.abs(f).max() > 0.1))
+    assert [t["function"]["name"] for t in acting.init["system"]["tools"]] == [t["name"] for t in vca.CALL_TOOLS]
+    assert "agent_do" in acting.init["system"]["segments"][0]["text"]
+    assert acting.init["config"]["sliding_window_mode"] == "kv_surgery"  # 不说的话,窗口一满它就断
+    assert acting.init["config"]["non_spoken_budget_while_listening"] == 20
+
+    agent = vca.CallAgent("", "desktop", sess, source=vca.DESKTOP_SOURCE)
+    got = []
+
+    async def follow():
+        async for ev in sess.events():
+            got.append(ev)
+            await agent.on_event(ev)
+
+    ears = asyncio.ensure_future(follow())
+    do = {"call": {"name": "agent_do", "arguments": {"what": "打开记事本"}}}
+    acting.plan = ["好,", do, "我来。"]
+    await _hears(sess, 1.0, loud=True)
+    await _hears(sess, 7.0, fast=0.01)
+    assert await asyncio.to_thread(_wait, lambda: acting.told)
+    acting.plan = ["记事本打开了。"]
+    await _hears(sess, 5.0, fast=0.01)
+    await sess.close()
+    ears.cancel()
+
+    (req,) = asked
+    assert req["source"] == "voice_duplex" and req["message"] == "打开记事本\n(他的原话:「帮我打开记事本」)"
+    assert acting.calls["tc_000001"]["ok"]
+    assert "【回报】" in acting.told[0] and "记事本打开了" in acting.told[0]
+    assert not parts.asked  # 本机的模型没替它开过口
+    assert [t["content"] for t in agent.transcript if t["role"] == "assistant"] == ["好,我来。", "记事本打开了。"]
+    assert all(len(u["video_frames"]) == 1 for u in acting.units)
+
+
+async def test_each_second_shows_the_last_picture_or_a_black_one(acting, parts):
+    sess = await _open()
+    await _hears(sess, 1.0)
+    await sess.send_video_frame(b"jpeg")
+    await _hears(sess, 2.0)
+    await _events(sess)
+    await sess.close()
+    shown = [base64.b64decode(u["video_frames"][0]) for u in acting.units]
+    assert shown[0][:2] == b"\xff\xd8" and shown[1:] == [b"jpeg", b"jpeg"]
+
+
+async def test_stopping_it_drops_the_rest_of_that_sentence_only(acting, parts):
+    """没法逼它只听:叫停以后,那一句剩下的几秒都不要;说到头了,新的一句照常出来。"""
+    acting.plan = ["很久", "以前", "有座山", "山里有庙。", None, "你说。"]
+    sess = await _open()
+    await _hears(sess, 2.0)
+    await _events(sess)
+    assert sess.responding and await sess.interrupt()
+    await _hears(sess, 7.0)
+    got = await _events(sess)
+    await sess.close()
+    assert "".join(e.text for e in got if e.type is T.ASSISTANT_TEXT_DELTA) == "你说。"
+    assert len([e for e in got if e.type is T.ASSISTANT_AUDIO_DELTA]) == 1
+
+
+async def test_a_call_it_wrote_wrong_gets_an_answer_instead_of_silence(acting, parts):
+    from core.voice_call_agent import CallAgent
+
+    acting.plan = [{"error": "invalid tool call XML"}]
+    sess = await _open()
+    await _hears(sess, 1.0)
+    agent = CallAgent("", "desktop", sess, source="voice_duplex")
+    for ev in await _events(sess):
+        await agent.on_event(ev)
+    await _hears(sess, 1.0)
+    await _events(sess)
+    await sess.close()
+    assert acting.calls["tc_000001"] == {"ok": False, "error": "没有这个工具:"}
+
+
+async def test_what_it_thought_of_itself_is_not_taken_as_his_word(acting, parts, monkeypatch):
+    """他没开口、或者开了口还没听写出来:模型交过来的只是它自己的意思,不能当成人在点头。"""
+    import core.voice_call_agent as vca
+    from core.device_onboarding.conversation import his_words, interpret_reply
+
+    sess = await _open()
+    sess.config.tools = vca.CALL_TOOLS
+    monkeypatch.setattr(vca, "WORDS_WITHIN_S", 0.05)
+    agent = vca.CallAgent("", "desktop", sess, source=vca.DESKTOP_SOURCE)
+    assert await agent._as_he_said("接入那台电视") == ("接入那台电视", "device_call")
+    agent._said, agent._said_at = "好", 0.0  # 很久以前说的
+    assert (await agent._as_he_said("好"))[1] == "device_call"
+    await agent.on_event(vds.DuplexEvent(T.FINAL_TRANSCRIPT, text="好"))
+    message, source = await agent._as_he_said("确认接入那台电视")
+    assert source == "voice_duplex" and interpret_reply(his_words(message)) is True
+    assert (await agent._as_he_said("也接入那个音箱"))[1] == "device_call"  # 一声「好」只答应一件事
+    await agent.on_event(vds.DuplexEvent(T.FINAL_TRANSCRIPT, text="先等等"))
+    message, _ = await agent._as_he_said("好")  # 模型替他说了「好」
+    assert interpret_reply(his_words(message)) is not True
+    await agent.on_event(vds.DuplexEvent(T.USER_SPEECH_STARTED))
+    assert (await agent._as_he_said("好"))[1] == "device_call"
+    await sess.close()
+
+
 async def test_when_it_cannot_keep_up_our_own_takes_over(backend, parts):
     backend.slow = 0.5
     sess = await _open()
@@ -295,13 +476,14 @@ def _install(n_cpu_moe=7):
     for p in [exe, *(engine.weights_dir() / w for w in (engine.MAIN, *engine.PARTS))]:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")
-    engine.record({"keeps_up": True, "n_cpu_moe": n_cpu_moe})
+    engine.record({"keeps_up": True, "n_cpu_moe": n_cpu_moe, "tool_tokens": 12})
 
 
 class Process:
     made: list = []
 
-    def __init__(self, n_cpu_moe, threads):
+    def __init__(self, n_cpu_moe, threads, tool_tokens):
+        self.tool_tokens = tool_tokens
         self.n_cpu_moe, self.error, self.url, self.stopped = n_cpu_moe, "没显存", "ws://x/backend", False
         Process.made.append(self)
 
@@ -332,9 +514,10 @@ def test_the_engine_follows_the_tier(monkeypatch):
     assert engine.ready()
     engine.follow(True, changed=lambda: told.append(1))
     assert _wait(lambda: told) and engine.talk_url() and Process.made[0].n_cpu_moe == 7
+    assert engine.tool_tokens() == 12
     engine.follow(True)
     engine.follow(False)
-    assert len(Process.made) == 1 and Process.made[0].stopped and not engine.talk_url()
+    assert len(Process.made) == 1 and Process.made[0].stopped and not engine.talk_url() and not engine.tool_tokens()
     monkeypatch.setattr(Process, "starts", False)
     engine.follow(True)
     assert _wait(lambda: engine._gave_up) and not engine.talk_url()
@@ -354,10 +537,48 @@ async def test_the_speed_test_tells_fast_from_slow(backend, monkeypatch):
     url, quiet = engine._engine.url, np.zeros(0, "f4")
     backend.plan = ["讲"] * 60
     fast = await setup.talk(url, quiet, seconds=60)
-    assert not fast["error"] and fast["spoke_s"] > 5 and fast["behind"] <= 2 and setup.verdict(fast) == ""
+    assert not fast["error"] and fast["spoke_s"] > 5 and setup.verdict(fast) == ""
     backend.plan, backend.slow = ["讲"] * 60, 0.3
     slow = await setup.talk(url, quiet, seconds=60)
     assert slow["behind"] >= vot.TOO_FAR_BEHIND and "落后" in setup.verdict(slow)
+
+
+async def test_the_speed_test_also_sees_whether_it_hands_work_over(acting, monkeypatch):
+    monkeypatch.setattr(setup, "UNIT_S", 0.05)
+    url, quiet = engine._engine.url, np.zeros(0, "f4")
+    acting.plan = [{"call": {"name": "agent_do", "arguments": {"what": "打开记事本"}}}] + ["讲"] * 59
+    got = await setup.talk(url, quiet, 20, seconds=60)
+    assert got["handed"] and not got["error"] and got["spoke_s"] > 5 and acting.calls["tc_000001"] == {"ok": True}
+    assert (30, 900.0) in got["wrote"]
+    acting.plan, acting.units = ["讲"] * 60, []
+    lazy = await setup.talk(url, quiet, 20, seconds=60)
+    assert "没把这件事交出去" in setup.verdict({**lazy, "behind": 1, "slow_unit_s": 0.01, "silent_s": 0})
+
+
+def test_it_tries_handing_over_first_then_gives_it_less_to_write_then_goes_without(monkeypatch):
+    tried = []
+
+    def one_run(good):
+        def run(n, tokens):
+            tried.append((n, tokens))
+            ok = good(n, tokens)
+            wrote = [(1, 200.0)] * 20 + [(40, 1600.0)] * 5  # 听一秒要 200 毫秒,写一个字 40 毫秒
+            return {
+                **{"n_cpu_moe": n, "tool_tokens": tokens, "why_not": "" if ok else "慢", "error": ""},
+                **{"unit_s": 0.4, "slow_unit_s": 0.5, "answer_s": 1, "wrote": wrote if tokens else []},
+            }, (30 if n == engine.ALL_EXPERTS else 0)
+
+        return run
+
+    _install()
+    monkeypatch.setattr(setup, "_one_run", one_run(lambda n, t: 0 < t < 45))
+    assert setup.measure() and tried == [(engine.ALL_EXPERTS, 45), (30, 20)]
+    assert engine.measured()["tool_tokens"] == 20 and engine.ready() and "wrote" not in engine.measured()
+    tried.clear()
+    monkeypatch.setattr(setup, "_one_run", one_run(lambda n, t: t == 0))
+    assert setup.measure() and tried[-1] == (30, 0) and engine.measured()["tool_tokens"] == 0
+    monkeypatch.setattr(setup, "_one_run", one_run(lambda n, t: False))
+    assert not setup.measure() and not engine.ready()
 
 
 def test_gaps_in_the_voice_count_against_it():

@@ -64,6 +64,17 @@ def interpret_reply(text: str) -> Optional[bool]:
 # ── 当前回合 ─────────────────────────────────────────────────────────────────────
 
 
+def with_his_words(what: str, said: str) -> str:
+    """语音模型替他交办的一件事,后面附上他的原话。要他点头的地方只看原话(:func:`his_words`),转述不算。"""
+    return f"{what}\n(他的原话:「{said}」)"
+
+
+def his_words(message: str) -> str:
+    """一条消息里真正是他说的那部分;没有附原话的,整条都是。"""
+    quoted = re.search(r"\n\(他的原话:「([^「」]*)」\)$", message)
+    return quoted[1] if quoted else message
+
+
 def _current_turn() -> Tuple[str, str, str]:
     """(runtime_session_id, source, 原话)。不在一个经正门的回合里时三者皆空。"""
     try:
@@ -77,7 +88,7 @@ def _current_turn() -> Tuple[str, str, str]:
     return (
         str(getattr(rs, "runtime_session_id", "") or ""),
         str(getattr(rs, "source", "") or ""),
-        str(getattr(rs, "request_text", "") or ""),
+        his_words(str(getattr(rs, "request_text", "") or "")),
     )
 
 

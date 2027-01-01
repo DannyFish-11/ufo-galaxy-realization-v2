@@ -4,6 +4,7 @@
 
 5.5 是 35B 的混合专家模型:大部分权重(专家)放内存,显卡只放其余的,所以 8 GB 显存 + 64 GB 内存有机会跑。
 「有机会」不等于「跟得上」:它一秒算一份,算一份超过一秒就会越说越落后。所以最后一步是真跑一场,跟得上才启用。
+它还能说着话自己把事交给智能体(更吃力一些):先量这一种,跟不上、或者不会交,再量只听、看、说的。
 
 用法(什么都不加 = 看看还缺什么):
 
@@ -25,16 +26,17 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import omni_engine  # noqa: E402
-from core.voice_omni_talk import TOO_FAR_BEHIND, UNIT_S, OmniTalkAdapter  # noqa: E402
+from core.voice_omni_talk import TOO_FAR_BEHIND, UNIT_S, AgentTalkAdapter, OmniTalkAdapter  # noqa: E402
 
 #: 权重 + 编译要留的地方(GB)。
 NEED_DISK_GB = 40
@@ -46,6 +48,7 @@ SPARE_VRAM_MB = 1200
 TALK_S = 45
 
 ASK = "你好,请你给我讲一个长一点的故事,慢慢讲,讲满一分钟,中间不要停下来问我。"
+ASK_TO_DO = "帮我打开记事本。另外,"
 RULES = "你是一个语音助手,说中文。对方让你讲故事时就一直讲下去,不要停。"
 
 
@@ -145,14 +148,14 @@ def download() -> bool:
 # ── 测速 ──────────────────────────────────────────────────────────────────────
 
 
-async def _question() -> Any:
-    """要它讲故事的那句话,16 kHz 浮点。本机合成不出来就是空的:只靠说明让它开口。"""
+async def _question(text: str) -> Any:
+    """要它做的那句话,16 kHz 浮点。本机合成不出来就是空的:只靠说明让它开口。"""
     import numpy as np
 
     from core.modality_bridge import _decode_audio_to_pcm
     from core.speech_output import synthesize_to_file
 
-    path = await synthesize_to_file(ASK)
+    path = await synthesize_to_file(text)
     if not path:
         return np.zeros(0, "f4")
     try:
@@ -170,21 +173,27 @@ def _picture() -> bytes:
     return out.getvalue()
 
 
-async def talk(url: str, question: Any, seconds: int = TALK_S) -> Dict[str, Any]:
-    """真按一秒一份跑一场:先问一句,之后一直安静地听;每三秒带一张画面。返回量到的数。"""
+async def talk(url: str, question: Any, tool_tokens: int = 0, seconds: int = TALK_S) -> Dict[str, Any]:
+    """真按一秒一份跑一场:先问一句,之后一直安静地听;每三秒换一张画面。返回量到的数。
+
+    ``tool_tokens``:量自己会交事的那种,给它智能体的那几个工具,看它交不交。
+    """
     import numpy as np
     import websockets
 
     from core.voice_duplex_adapters import DuplexEventType
+    from core.voice_call_agent import CALL_TOOLS, call_instructions
     from core.voice_duplex_session import DuplexSessionConfig
 
-    adapter = OmniTalkAdapter()
+    adapter = AgentTalkAdapter(tool_tokens) if tool_tokens else OmniTalkAdapter()
     cfg = DuplexSessionConfig(url=url, api_key="", model="", voice="", provider=adapter.name, instructions=RULES)
+    if tool_tokens:
+        cfg.instructions, cfg.tools = call_instructions("tools", device_id="") + RULES, CALL_TOOLS
     size = int(16000 * UNIT_S)
     sound = np.concatenate([question, np.zeros(size * seconds, "f4")])[: size * seconds]
     picture, asked_s = _picture(), len(question) / 16000
     heard: List[Any] = []  # 每一块声音:(到的时候, 有多长)
-    behind, error = 0, ""
+    behind, error, handed = 0, "", []
 
     async with websockets.connect(url, max_size=None) as ws:
         await ws.send(json.dumps(adapter.session_update(cfg)))
@@ -198,6 +207,10 @@ async def talk(url: str, question: Any, seconds: int = TALK_S) -> Dict[str, Any]
                 for ev in adapter.decode_all(json.loads(raw)):
                     if ev.type is DuplexEventType.ASSISTANT_AUDIO_DELTA:
                         heard.append((time.monotonic(), len(base64.b64decode(ev.audio_b64)) / 2 / adapter.output_rate))
+                    elif ev.type is DuplexEventType.TOOL_CALL:
+                        handed.append(ev.tool_name)
+                        for frame in adapter.tool_result_frames(ev.tool_call_id, ev.tool_name, {"ok": True}):
+                            await ws.send(json.dumps(frame))
                     elif ev.type is DuplexEventType.ERROR:
                         error = ev.error
 
@@ -214,7 +227,8 @@ async def talk(url: str, question: Any, seconds: int = TALK_S) -> Dict[str, Any]
         ears.cancel()
         await asyncio.wait([ears])
 
-    return {"error": error, "behind": behind, **summary(list(adapter.took), heard, began + asked_s)}
+    got = {"error": error, "behind": behind, **summary(list(adapter.took), heard, began + asked_s)}
+    return {**got, "handed": "agent_do" in handed, "wrote": list(adapter.wrote)} if tool_tokens else got
 
 
 def summary(took: List[float], heard: List[Any], asked_at: float) -> Dict[str, Any]:
@@ -246,6 +260,8 @@ def verdict(m: Dict[str, Any]) -> str:
         return f"一秒的内容最慢要算 {m['slow_unit_s']} 秒,会越说越落后"
     if m["silent_s"] > 0.15 * m["spoke_s"]:
         return f"说 {m['spoke_s']} 秒话中间断了 {m['silent_s']} 秒"
+    if not m.get("handed", True):
+        return "请它打开记事本,它没把这件事交出去"
     return ""
 
 
@@ -261,39 +277,56 @@ def _layers_on_gpu(free_mb: int) -> int:
     return max(1, layers - move) if move > 0 else 0
 
 
+def _tokens_that_fit(run: Dict[str, Any], now: int) -> int:
+    """按这一场量到的,一秒里写多少个不出声的字才不耽误听和说;一直没怎么写,就照旧。"""
+    idle = [ms for steps, ms in run.get("wrote") or [] if steps <= 2]
+    each = [ms / steps for steps, ms in run.get("wrote") or [] if steps >= 10]
+    if not idle or not each:
+        return now
+    return max(6, min(now, int((UNIT_S * 1000 - statistics.median(idle)) / statistics.median(each))))
+
+
+def _one_run(n: int, tokens: int) -> Tuple[Dict[str, Any], int]:
+    """载入、真跑一场。返回量到的,和按剩下的显存下一场该给的 ``--n-cpu-moe``(0 = 没得搬)。"""
+    where = "专家全放内存" if n == omni_engine.ALL_EXPERTS else f"前 {n} 层的专家放内存,其余放显卡"
+    say("…", f"载入模型({where};{'自己会交事' if tokens else '只听、看、说'}),一两分钟")
+    engine, n_next = omni_engine.OmniEngine(n, tool_tokens=tokens), 0
+    try:
+        if not engine.start():
+            run: Dict[str, Any] = {"error": f"{engine.error};日志在 {omni_engine.home() / 'engine.log'}"}
+        else:
+            card = gpu()
+            n_next = _layers_on_gpu(card["free"]) if card else 0
+            say("…", f"真跑一场,{TALK_S} 秒")
+            run = asyncio.run(talk(engine.url, asyncio.run(_question((ASK_TO_DO if tokens else "") + ASK)), tokens))
+            card = gpu()
+            run["vram_free_mb"] = card["free"] if card else 0
+    except Exception as exc:  # noqa: BLE001 — 连接断了、超时:这一场不算,说清楚
+        run = {"error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        engine.stop()
+    run["n_cpu_moe"], run["tool_tokens"], run["why_not"] = n, tokens, verdict(run)
+    say("✗" if run["why_not"] else "✓", _words(run))
+    return run, n_next
+
+
 def measure() -> bool:
-    """专家全放内存跑一场;显存有富余就搬几层回显卡再跑一场,取跟得上的里面快的那个。"""
+    """先量「自己会交事」的那种开法:专家全放内存跑一场;显存有富余就搬几层回显卡、字写得太慢就少给几个,再跑一场。
+    都不行再量只听、看、说的。取跟得上的里面快的那个。"""
     if not omni_engine.installed():
         say("✗", "引擎或权重还没齐,先 --build、--download")
         return False
-    question = asyncio.run(_question())
-    runs: List[Dict[str, Any]] = []
-    n = omni_engine.ALL_EXPERTS
-    while n and len(runs) < 2:
-        say("…", f"载入模型({'专家全放内存' if not runs else f'前 {n} 层的专家放内存,其余放显卡'}),一两分钟")
-        engine = omni_engine.OmniEngine(n)
-        try:
-            if not engine.start():
-                run: Dict[str, Any] = {"error": f"{engine.error};日志在 {omni_engine.home() / 'engine.log'}"}
-                n_next = 0
-            else:
-                card = gpu()
-                n_next = _layers_on_gpu(card["free"]) if card else 0
-                say("…", f"真跑一场,{TALK_S} 秒")
-                run = asyncio.run(talk(engine.url, question))
-                card = gpu()
-                run["vram_free_mb"] = card["free"] if card else 0
-        except Exception as exc:  # noqa: BLE001 — 连接断了、超时:这一场不算,说清楚
-            run, n_next = {"error": f"{type(exc).__name__}: {exc}"}, 0
-        finally:
-            engine.stop()
-        run["n_cpu_moe"], run["why_not"] = n, verdict(run)
-        runs.append(run)
-        say("✗" if run["why_not"] else "✓", _words(run))
-        n = n_next
+    n, tokens = omni_engine.ALL_EXPERTS, omni_engine.TOOL_TOKENS
+    first, n_next = _one_run(n, tokens)
+    runs, fits = [first], _tokens_that_fit(first, tokens)
+    if n_next or fits < tokens:
+        runs.append(_one_run(n_next or n, fits)[0])
+    if all(r["why_not"] for r in runs):
+        runs.append(_one_run(n if runs[-1].get("error") else runs[-1]["n_cpu_moe"], 0)[0])
     good = [r for r in runs if not r["why_not"]]
-    best = min(good, key=lambda r: r["slow_unit_s"]) if good else runs[0]
-    omni_engine.record({**best, "keeps_up": bool(good), "words": _words(best), "at": int(time.time())})
+    best = min(good, key=lambda r: r["slow_unit_s"]) if good else runs[-1]
+    kept = {k: v for k, v in best.items() if k != "wrote"}
+    omni_engine.record({**kept, "keeps_up": bool(good), "words": _words(best), "at": int(time.time())})
     return bool(good)
 
 
@@ -301,7 +334,9 @@ def _words(run: Dict[str, Any]) -> str:
     numbers = ""
     if not run.get("error"):
         numbers = f"一秒的内容算 {run['unit_s']} 秒(慢的 {run['slow_unit_s']} 秒),问完 {run['answer_s']} 秒开口"
-    return f"跟不上:{run['why_not']}。{numbers}" if run["why_not"] else f"跟得上:{numbers}"
+    if run["why_not"]:
+        return f"不行:{run['why_not']}。{numbers}"
+    return f"跟得上:{numbers}" + (",说着话自己会把事交出去" if run.get("tool_tokens") else "")
 
 
 def use_it() -> None:

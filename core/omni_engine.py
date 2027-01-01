@@ -4,6 +4,9 @@
 能这么跑它的是官方的 ``llama-omni-server``(OpenBMB/llama.cpp-omni)。它**只开实时对话这一个口**,没有普通的文字问答 ——
 所以选了 5.5 之后,听、看、说归它(``core.voice_omni_talk``),文字和干活照旧归云端或 Ollama 里的那个模型。
 
+它有两种开法,载入时就定了:只听、看、说;或者说着话自己把事交出去(引擎叫 FC 模式,每秒多算一格「不出声的」)。
+后一种更吃力,所以也是在本机测过、跟得上而且真会交,才用它(:func:`tool_tokens`)。
+
 * 引擎和权重由 ``scripts/setup_omni_talk.py`` 准备,并在本机真跑一遍测速;跟得上才算能用(:func:`ready`)。
 * 选中它的档位一开就起,切走就停。没起来、起不来、跑着跑着跟不上:实时对话自动换回本机拼的那套,不会没声音。
 """
@@ -58,6 +61,8 @@ _ENV = {
 }
 #: 载入二十多 GB 权重,第一次要一两分钟。
 _LOAD_S = 600.0
+#: 自己交事时,一秒里最多写多少个不出声的字(引擎自己的默认)。算得慢的机器按测出来的少给:写不完下一秒接着写。
+TOOL_TOKENS = 45
 
 
 def home() -> Path:
@@ -164,9 +169,10 @@ def _make_room() -> None:
 class OmniEngine:
     """跑着 5.5 的那个进程。起进程、看它活没活、收掉,都用现成的 :class:`~core.llama_server.LlamaServerProcess`。"""
 
-    def __init__(self, n_cpu_moe: int = ALL_EXPERTS, threads: int = 0) -> None:
+    def __init__(self, n_cpu_moe: int = ALL_EXPERTS, threads: int = 0, tool_tokens: int = 0) -> None:
         self.n_cpu_moe = n_cpu_moe
         self.threads = threads or _cores()
+        self.tool_tokens = tool_tokens
         self._server = LlamaServerProcess(model_id=TAG)
         self.loaded = False
 
@@ -202,7 +208,7 @@ class OmniEngine:
         """服务起来了,模型还没载入:要它按「边听边说、自己出声」载入。以后每场对话都用这同一份,不再重载。"""
         import httpx
 
-        want = {"media_type": 2, "duplex_mode": True, "use_tts": True, "fc_mode": False}
+        want = {"media_type": 2, "duplex_mode": True, "use_tts": True, "fc_mode": self.tool_tokens > 0}
         want["output_dir"] = tempfile.gettempdir()
         try:
             r = httpx.post(
@@ -240,6 +246,11 @@ def talk_url() -> str:
     return "" if _gave_up or _engine is None else _engine.url
 
 
+def tool_tokens() -> int:
+    """开着的这一个会不会自己把事交出去:一秒最多写多少个不出声的字,0 = 不会。"""
+    return int(getattr(_engine, "tool_tokens", 0) or 0)
+
+
 def follow(wanted: bool, *, again: bool = False, changed: Any = None) -> None:
     """档位要它就在后台起来(载好了叫一声 ``changed``),不要就停掉。反复叫没有副作用。
 
@@ -264,7 +275,8 @@ def _bring_up(changed: Any) -> None:
             logger.warning("选了 MiniCPM-o 5.5,但引擎或权重不在:运行 python scripts/setup_omni_talk.py")
             return
         best = measured()
-        engine = OmniEngine(int(best.get("n_cpu_moe") or ALL_EXPERTS), int(best.get("threads") or 0))
+        n, threads, tokens = (int(best.get(k) or 0) for k in ("n_cpu_moe", "threads", "tool_tokens"))
+        engine = OmniEngine(n or ALL_EXPERTS, threads, tokens)
         logger.info("正在载入 MiniCPM-o 5.5(一两分钟);载好之前实时对话先用本机拼的那套")
         if not engine.start():
             _gave_up = engine.error
