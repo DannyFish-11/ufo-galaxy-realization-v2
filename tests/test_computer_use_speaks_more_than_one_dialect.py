@@ -23,7 +23,8 @@ from core.computer_use_dialects import (
     anthropic_tool_schema,
     translate_sequence,
 )
-from core.computer_use_loop import ALLOWED_ACTIONS, _parse_action_json
+from core.computer_use_loop import ALLOWED_ACTIONS
+from core.computer_use_planner import _parse_action_json
 
 
 def _one(payload, **kw):

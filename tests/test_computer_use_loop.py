@@ -19,9 +19,9 @@ import pytest
 from core.computer_use_loop import (
     ALLOWED_ACTIONS,
     ComputerUseLoop,
-    _parse_action_json,
     computer_use_enabled,
 )
+from core.computer_use_planner import _parse_action_json
 
 
 @dataclass

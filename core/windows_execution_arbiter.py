@@ -698,8 +698,7 @@ class WindowsExecutionArbiter:
             return asyncio.run(coro).to_dict()
 
         # Already inside a running event loop — cannot call run_until_complete.
-        # Dispatch to a separate thread with its own event loop via asyncio.run().
-        # Note: this approach spawns a new thread and loop, so thread-local state
+        # Dispatch to a new thread with its own loop (asyncio.run()), so thread-local state
         # or resources tied to the caller's loop are NOT shared.  For most Windows
         # automation actions this is acceptable; callers that need tighter loop
         # coupling should use `await execute(...)` directly.
@@ -711,7 +710,7 @@ class WindowsExecutionArbiter:
         #    已经算出来的结果丢掉；
         # 2. TimeoutError 不是 RuntimeError 子类，except 接不住，外抛后被
         #    windows_client 兜成"执行失败"，而闭环还在真动键鼠；
-        # 3. 30 秒与被它包住的东西无关（第 4 级真实上界 ≈915s），判据不同源。
+        # 3. 30 秒与被它包住的东西无关，判据不同源。
         import concurrent.futures
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="win-arbiter")
@@ -1012,9 +1011,7 @@ _SYNC_DISPATCH_FALLBACK_S = 60.0
 def _sync_dispatch_budget_s() -> Optional[float]:
     """``route_command`` 该等多久 —— 从**被等的那个东西**的预算派生;None = 等到它自己停。
 
-    原来写死 30 秒，而第 4 级委托的 ``run_computer_use_task`` 做多久看事情大小：人定了步数上限
-    (``GALAXY_CU_MAX_STEPS``)就按它算，跑完还有一次独立核对（:mod:`core.computer_use_verdict`，期限与一次规划
-    相同），按多一步算；没定就没有上限，它卡住了自己会停。
+    人定了步数上限(``GALAXY_CU_MAX_STEPS``)就按它算，外加跑完那一次独立核对；没定就没有上限，它卡住了自己会停。
     """
     try:
         from core.computer_use_loop import _max_steps, _settle_s  # noqa: PLC0415

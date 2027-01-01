@@ -1,0 +1,216 @@
+"""操作电脑:怎么跟模型说(提示词、做到哪了),它的回答怎么读成动作。循环本身在 ``core/computer_use_loop.py``。"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+from core.desktop_automation import DESKTOP_NODE
+
+logger = logging.getLogger("Galaxy.ComputerUse")
+
+
+def _script_system_prompt() -> str:
+    """脚本模式的系统提示词。
+
+    可用函数那一段由 :func:`core.desktop_script.script_api_prompt` 生成 ——
+    手写第二份的话,加了新动作却忘改提示词,模型永远不会用它;删了动作却留在
+    提示词里,模型会一直调一个不存在的函数。
+    """
+    from core.desktop_script import script_api_prompt  # noqa: PLC0415
+
+    return (
+        "你是桌面操作代理。根据任务和当前屏幕截图,写一小段脚本完成**接下来这一段**操作。\n\n"
+        "只输出脚本本身,不要 markdown 代码块、不要解释。\n"
+        "这不是完整的 Python:不能 import、不能用属性调用(如 os.system)、不能定义函数。\n\n"
+        + script_api_prompt()
+        + "\n\n坐标以你看到的这张截图为准,原点左上。\n"
+        "整个任务完成时,输出一行 done() ;确定做不到时输出 fail() 。"
+    )
+
+
+_PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤和当前屏幕截图,决定接下来的动作。
+
+只返回一个 JSON 数组,按顺序放接下来的动作,不要任何其它文字(写完一个就会先做一个):
+[{"action": "<动作>", ...动作参数, "reason": "<正在做什么,几个字,如「打开设置」>"}, ...]
+
+可用动作与参数:
+%(open)s  click / double_click / right_click: {"x": <int>, "y": <int>}
+  type: {"text": "<要输入的文字>"}          (先 click 目标输入框再 type)
+  press_key: {"key": "<enter|tab|esc|...>"}
+  hotkey: {"keys": ["ctrl","s"]}
+  scroll: {"clicks": <int,负数向下>, "x": <int>, "y": <int>}
+  move: {"x": <int>, "y": <int>}
+  drag: {"start_x":..,"start_y":..,"end_x":..,"end_y":..}
+  wait: {"seconds": <float>}                 (界面还在加载、程序还在跑时;画面一变就会提前回来)
+  done: {"result": "<任务完成的结果说明>"}    (任务已完成)
+  fail: {"result": "<无法完成的原因>"}        (确认无法完成,如实说明)
+
+规则:看得见的就直接点,走最短的路,不用解释;这张截图上看得到、不用再看一眼就能接着做的,一次给全
+(如:点输入框 → 输入 → 点旁边的按钮);会换页、弹窗、要加载的动作放在最后一个;
+done / fail 单独给 —— 看过做完之后的截图才能说做完了。
+坐标以截图像素为准;看不清/没把握就先 wait 或宣布 fail,
+绝不猜坐标乱点;任务完成立即 done,不做多余动作。"""
+
+_OPEN_LINE = """  open: {"target": "<程序名 / 网址 / 本机文件或文件夹的完整路径>"}   (要打开什么就直接用它,不用去找图标)
+"""
+
+
+def _planner_system(node_id: str) -> str:
+    """能直接打开东西的地方(本机、系统接口可用)才告诉模型有这一招。"""
+    from core.system_api import get_system_api  # noqa: PLC0415
+
+    can_open = node_id == DESKTOP_NODE and get_system_api().is_available
+    return _PLANNER_SYSTEM % {"open": _OPEN_LINE if can_open else ""}
+
+
+#: 给模型看的步骤史:最近几步写全,更早的只写做了什么。
+_RECENT, _EARLIER = 8, 60
+
+
+@dataclass
+class StepRecord:
+    """一步的完整记录(可观测:面板/日志/测试都用它)。"""
+
+    index: int
+    action: str
+    params: Dict[str, Any]
+    reason: str = ""
+    dispatched: bool = False
+    success: bool = False
+    error: str = ""
+    #: 模型自己说的参数(坐标属于它看的那张图)。``params`` 里的已经换成屏幕坐标,
+    #: 拿去当「你刚才点了哪儿」给模型看,跟它眼前的图对不上。
+    said: Optional[Dict[str, Any]] = None
+    #: 做完再看时发现的:画面没变 / 又回到之前的样子(空 = 有了新画面,或还没看)
+    after: str = ""
+
+    def in_its_words(self) -> Dict[str, Any]:
+        return self.params if self.said is None else self.said
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "index": self.index,
+            "action": self.action,
+            "params": self.params,
+            "reason": self.reason,
+            "dispatched": self.dispatched,
+            "success": self.success,
+            "error": self.error,
+            "after": self.after,
+        }
+
+
+def _so_far(history: List[StepRecord]) -> str:
+    """走到现在做过什么。"""
+    if not history:
+        return "(尚未执行任何步骤)"
+    lines = [
+        f"步骤{r.index}: {r.action}({json.dumps(r.in_its_words(), ensure_ascii=False)})"
+        f" → {'成功' if r.success else '失败:' + r.error}{f'({r.after})' if r.after else ''} | {r.reason}"
+        for r in history[-_RECENT:]
+    ]
+    earlier = history[:-_RECENT]
+    if earlier:
+        brief = " → ".join((r.reason or r.action)[:20] for r in earlier[-_EARLIER:])
+        lines.insert(0, f"更早的(共 {len(earlier)} 步):{'… → ' if len(earlier) > _EARLIER else ''}{brief}")
+    return "\n".join(lines)
+
+
+def _sketch(screen_b64: str) -> Any:
+    """没有自己的眼睛时,拿送来的这张画面缩小了比;打不开就拿原文比。"""
+    import base64  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    try:
+        from PIL import Image  # noqa: PLC0415
+
+        return Image.open(io.BytesIO(base64.b64decode(screen_b64))).convert("L").reduce(4)
+    except Exception:  # noqa: BLE001
+        return screen_b64
+
+
+def _parse_action_json(text: str) -> Optional[Dict[str, Any]]:
+    """模型回复里的第一个动作;认不出返回 None。"""
+    return next(iter(_parse_actions(text)), None)
+
+
+def _parse_actions(text: str) -> List[Dict[str, Any]]:
+    """模型回复 → 按顺序的规范动作;认不出返回空。
+
+    走 :mod:`core.computer_use_dialects` 的方言表,而不是只认本仓自己那套扁平 JSON。
+
+    为什么:本地模型按 planner prompt 回扁平 JSON 没问题,但厂商自带的 computer use
+    形状完全不同 —— Anthropic 走 ``tool_use`` 块、动作在 ``input.action``、坐标是
+    ``coordinate: [x, y]`` 数组,而且动作名也不一样(``key`` / ``mouse_move`` /
+    ``left_click_drag``)。直接喂给旧解析器一条都认不出来。
+
+    方言表让"支持哪几种"变成一处登记,而不是散在这个函数里的一串 if。
+    **认不出就是空** —— 猜错会在无关位置点一下,认不出只是这一步不执行。
+    """
+    if not text:
+        return []
+    actions, dialect, why = _translate_all(text)
+    if not actions:
+        if why:
+            logger.debug("动作解析失败: %s", why)
+        return []
+    if dialect and dialect != "native":
+        logger.info("按 %s 方言解出 %d 个动作", dialect, len(actions))
+    return actions
+
+
+def _translate_all(payload):
+    """方言层的**单一出口**:任何形状 → 有序的规范动作清单。
+
+    包一层是为了让"这一轮解出了几个动作"只有一处知道 —— OpenAI 的 computer_call
+    一次可能给好几步(actions 是有序数组),只取第一个就是在静默丢动作。
+    """
+    from core.computer_use_dialects import translate_sequence  # noqa: PLC0415
+
+    return translate_sequence(payload)
+
+
+def _parse_tool_calls(tool_calls: Any) -> List[Dict[str, Any]]:
+    """路由归一化后的 ``tool_calls`` → 按顺序的规范动作;认不出返回空。
+
+    各家适配器都会把厂商的工具调用归一成 OpenAI 形状
+    (``{"function": {"name", "arguments"}}``,arguments 是 JSON 串)。这里把它**还原成
+    一个 tool_use 块**再交给方言表,而不是另写一套解析 —— 动作名到底怎么映射(``key``
+    → ``press_key``、``coordinate`` → x/y)只能有一处说了算,散成两处迟早对不上。
+    """
+    found: List[Dict[str, Any]] = []
+    for call in tool_calls or []:
+        if not isinstance(call, dict):
+            continue
+        fn = call.get("function")
+        if not isinstance(fn, dict):
+            continue
+        raw_args = fn.get("arguments")
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(args, dict):
+            continue
+        block = {"type": "tool_use", "name": fn.get("name") or "computer", "input": args}
+        # toolset 那一代(20260801+)的动作名就是成员名(name),块上另带 toolset_name,
+        # input 里**没有** action。路由把厂商响应归一成 OpenAI 形状时,toolset_name
+        # 落在 function 之外会丢掉,于是方言认不出这一整家。
+        # 按"input 里有没有 action"反推形状,把身份证补回去。
+        if "action" not in args:
+            from core.computer_use_dialects import (  # noqa: PLC0415
+                TOOLSET_NAME_COMPUTER,
+                TOOLSET_NAME_FIELD,
+            )
+
+            block[TOOLSET_NAME_FIELD] = call.get(TOOLSET_NAME_FIELD) or TOOLSET_NAME_COMPUTER
+        actions, dialect, why = _translate_all(block)
+        if actions:
+            logger.info("按 %s 方言从 tool_calls 解出动作: %s", dialect, actions[0].get("action"))
+            found += actions
+        elif why:
+            logger.debug("tool_calls 解析失败: %s", why)
+    return found

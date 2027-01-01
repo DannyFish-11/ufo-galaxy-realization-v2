@@ -30,6 +30,9 @@ class LocalBrainStatus(Enum):
     UNAVAILABLE = "unavailable"  # 不可用（Ollama未安装）
 
 
+_HARDWARE_SHOWN = ("has_gpu", "gpu_name", "vram_mb", "vram_used_mb", "system_ram_mb", "cpu_cores")
+
+
 @dataclass
 class HardwareProfile:
     """硬件画像 — 用于评估本地主脑能力"""
@@ -1008,13 +1011,7 @@ class LocalBrainManager:
         except Exception as e:
             logger.debug(f"GPU 检测失败: {e}")
 
-        # 检测 CPU
-        try:
-            import multiprocessing
-
-            profile.cpu_cores = multiprocessing.cpu_count()
-        except Exception as exc:
-            logger.debug("CPU count detection failed: %s", exc)
+        profile.cpu_cores = os.cpu_count() or 0
 
         # 检测系统内存
         try:
@@ -1024,20 +1021,12 @@ class LocalBrainManager:
             profile.system_ram_mb = mem.total // (1024 * 1024)
         except Exception as exc:
             logger.debug("psutil memory detection failed: %s", exc)
-            # fallback: 读取 /proc/meminfo
-            try:
-                with open("/proc/meminfo", encoding="utf-8") as f:
-                    for line in f:
-                        if line.startswith("MemTotal:"):
-                            profile.system_ram_mb = int(line.split()[1]) // 1024
-                            break
-            except Exception as exc:
-                logger.debug("/proc/meminfo fallback failed: %s", exc)
 
         return profile
 
     def _get_status_dict(self) -> Dict[str, Any]:
         """生成状态字典"""
+        hw = self._hardware_profile
         return {
             "status": self._status.value,
             "healthy": self._healthy,
@@ -1047,18 +1036,7 @@ class LocalBrainManager:
             "brain_model": self.brain_model,
             "available_models": self.available_models,
             "model_count": len(self.available_models),
-            "hardware": (
-                {
-                    "has_gpu": self._hardware_profile.has_gpu if self._hardware_profile else False,
-                    "gpu_name": self._hardware_profile.gpu_name if self._hardware_profile else "",
-                    "vram_mb": self._hardware_profile.vram_mb if self._hardware_profile else 0,
-                    "vram_used_mb": self._hardware_profile.vram_used_mb if self._hardware_profile else 0,
-                    "system_ram_mb": self._hardware_profile.system_ram_mb if self._hardware_profile else 0,
-                    "cpu_cores": self._hardware_profile.cpu_cores if self._hardware_profile else 0,
-                }
-                if self._hardware_profile
-                else None
-            ),
+            "hardware": hw and {k: getattr(hw, k) for k in _HARDWARE_SHOWN},
         }
 
 
