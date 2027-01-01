@@ -2900,8 +2900,11 @@ class OpenClawd:
         # Two complementary checks share the same gate on continuous_stream_present:
         # (a) legacy state-based check (reconnecting / unavailable from ingress guidance),
         # (b) explicit stream_fallback_required signal from build_realtime_stream_runtime_status.
-        if ingress_guidance["continuous_stream_present"] and (
-            ingress_guidance["stream_state"] in {"reconnecting", "unavailable"} or _stream_fallback_required
+        # 这句话自己带了图或声音,就用它带的;实时画面断没断不相干。
+        if (
+            ingress_guidance["continuous_stream_present"]
+            and not (canonical_perception or {}).get("has_request_multimodal")
+            and (ingress_guidance["stream_state"] in {"reconnecting", "unavailable"} or _stream_fallback_required)
         ):
             return _with_ingress_strategy(
                 {

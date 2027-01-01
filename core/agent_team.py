@@ -498,6 +498,7 @@ class AgentTeam:
         crew = Crew(getattr(self._factory, "message_bus", None))
         scaler = SwarmScaler(ScalingPolicy(min_workers=1, max_workers=MAX_PEOPLE, scale_step=1))
         spawned: List[Any] = []
+        gone: set = set()
         working: List[asyncio.Task] = []
 
         def _seat(subtask: Dict) -> tuple:
@@ -518,9 +519,11 @@ class AgentTeam:
 
         def _dismiss(agent: Any) -> None:
             """现场生成的 Agent 做完就收：不留在单例工厂里占名额。"""
+            if agent is None or agent.id in gone:
+                return
+            gone.add(agent.id)
             try:
-                if agent is not None:
-                    self._factory.terminate_agent(agent.id, recursive=False)
+                self._factory.terminate_agent(agent.id, recursive=False)
             except Exception as exc:  # noqa: BLE001
                 logger.debug("回收特种部队 Agent 失败 %s: %s", agent.id, exc)
 

@@ -143,6 +143,8 @@ def build_realtime_stream_runtime_status(
     """
     snap = dict(source_registry_snapshot or {})
     total_count = int(snap.get("total_count") or 0)
+    if snap.get("sources"):  # 登记了但从没送过东西的(没开摄像头、没装麦克风)不是一路流,更不是断了的流
+        total_count = sum(1 for source in snap["sources"] if source.get("last_seen_at"))
     active_count = int(snap.get("active_count") or 0)
     degraded_count = int(snap.get("degraded_count") or 0)
     has_live_session = active_count > 0

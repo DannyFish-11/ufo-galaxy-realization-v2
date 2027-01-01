@@ -164,3 +164,34 @@ def test_pausing_perception_is_not_a_failure(monkeypatch, mic):
     ingest_runtime._note_what_arrives({"privacy_paused": True}, seen)
     screen = registry.get(ingest_runtime.SCREEN)
     assert not screen.is_active and not screen.degradation_reasons
+
+
+def test_a_sense_nobody_opened_is_not_a_broken_one():
+    """登记了却没开过的(没开摄像头、没共享屏幕)不算断了的画面;真断了的才算。"""
+    from core.multimodal.perception_source_registry import PerceptionSourceRegistry
+    from core.realtime_streaming_backbone import build_realtime_stream_runtime_status
+
+    registry = PerceptionSourceRegistry()
+    ingest_runtime._register_ingest_sources(audio_available=False, registry=registry)
+
+    def state():
+        return build_realtime_stream_runtime_status(source_registry_snapshot=registry.snapshot())["stream_state"]
+
+    assert state() == "discrete_fallback"
+    registry.mark_active(ingest_runtime.SCREEN)
+    assert state() in ("active", "degraded")
+    registry.mark_inactive(ingest_runtime.SCREEN, "stopped delivering")
+    assert state() == "unavailable"
+
+
+def test_a_picture_he_sends_is_looked_at_even_when_the_live_screen_broke():
+    from core.openclawd import OpenClawd
+
+    broken = {"stream_state": "unavailable", "stream_fallback_required": True}
+    sent = {"requires_native_multimodal": True, "has_request_multimodal": True, "active_modalities": ["image"]}
+    brain = OpenClawd.__new__(OpenClawd)
+    brain._get_router = lambda: None
+    with_picture = brain._select_multimodal_route(canonical_perception=sent, stream_runtime_status=broken)
+    only_words = brain._select_multimodal_route(canonical_perception={}, stream_runtime_status=broken)
+    assert with_picture["route_type"] != "text_only", with_picture
+    assert only_words["route_type"] == "text_only"
