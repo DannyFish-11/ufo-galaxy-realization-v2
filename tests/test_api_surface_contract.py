@@ -302,7 +302,8 @@ class TestSurfaceInventory:
     def test_panel_uses_a_small_slice_of_the_backend(self, generated_ts: str) -> None:
         backend = _api_paths_from_ts(generated_ts)
         panel = {c for c in _panel_calls() if not c.startswith("/ws/")}
-        assert len(panel) <= 30, (
+        # 32:所有者要求设备和内网就在面板上管 —— 改名/移除成员、内网状态、让这台电脑进内网,各一个
+        assert len(panel) <= 32, (
             f"面板的调用面涨到了 {len(panel)} 个端点。这不一定是错的,但请确认是有意的:"
             f"面板收敛那次的结论是表层要窄。确认后改这里的上限。"
         )
