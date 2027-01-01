@@ -573,7 +573,7 @@ def interactive_select() -> str:
             return _commit(rec_tier)
         if choice == "s":
             return ""
-        if choice in ("?", "?"):
+        if choice in ("?", "？"):
             _explain()
             continue
         if choice.isdigit():
@@ -594,9 +594,9 @@ def pulling() -> bool:
 
 def _say(status: str, value: str, hint: str = "") -> None:
     """下载的结果在屏幕上占一行;过程只进日志。"""
-    from launcher.ui import step
+    from launcher.ui import afterwards
 
-    step("本地模型", status, value, hint=hint or None)
+    afterwards("本地模型", status, value, hint or None)
 
 
 def background_pull(tag: str) -> None:

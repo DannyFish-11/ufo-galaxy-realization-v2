@@ -51,6 +51,8 @@ import platform
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.multimodal.portaudio import alone
+
 logger = logging.getLogger("Galaxy.SystemAudioIngest")
 
 #: Linux 上 PulseAudio/PipeWire 的回环源名字里必带的记号
@@ -272,6 +274,7 @@ def _reason_text(reason: str) -> str:
     }.get(reason, reason)
 
 
+@alone
 def probe() -> Dict[str, Any]:
     """探测本机能否做系统播放声采集。永不抛出。
 

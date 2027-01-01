@@ -126,7 +126,7 @@ class DuplexDialog:
 
     async def start(self) -> None:
         global _live
-        self.player.start()
+        await asyncio.to_thread(self.player.start)
         if self.bridge is not None:
             await self.bridge.open()
         loops = (self._run(), self._captions_loop(), self._mouth_loop(), self._look_loop())
@@ -141,7 +141,7 @@ class DuplexDialog:
         for t in tasks:
             if t is not asyncio.current_task():
                 t.cancel()
-        self.player.stop()
+        await asyncio.to_thread(self.player.stop)
         if self.agent is not None:
             self.agent.on_call_closed()
         await self.session.close()

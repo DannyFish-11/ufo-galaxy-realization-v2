@@ -1839,9 +1839,9 @@ class GalaxyUnified:
                 if not await _aio.to_thread(pick_endpoint, force=True):
                     continue
                 if await start_again():
-                    from launcher.ui import step
+                    from launcher.ui import afterwards
 
-                    step("语音", "ok", "开着,直接对它说话就行")
+                    afterwards("语音", "ok", "开着,直接对它说话就行")
                     return
             logger.warning("语音交互:识别模型 %d 次都没下下来,这次运行不再自动重试", tries)
 
@@ -2326,8 +2326,7 @@ class GalaxyUnified:
             def _voice_ready(done: "asyncio.Task[bool]") -> None:
                 if not done.cancelled():
                     said, status, _, todo = self._voice_line(done)
-                    _ui.step("语音", status, said, hint=todo)
-                    _ui.render_explained()
+                    _ui.afterwards("语音", status, said, todo)
 
             voice.add_done_callback(_voice_ready)
 

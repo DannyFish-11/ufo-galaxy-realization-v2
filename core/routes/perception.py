@@ -23,6 +23,7 @@ analyze 则复用 Android vision 已验证的 runtime-shell 多模态路径，�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Dict, Optional
 
@@ -175,7 +176,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
         try:
             from core.multimodal.system_audio_ingest import probe
 
-            return {"success": True, **probe()}
+            return {"success": True, **await asyncio.to_thread(probe)}
         except Exception as exc:  # noqa: BLE001
             return {**_internal_error("system_audio_probe", exc), "available": False}
 

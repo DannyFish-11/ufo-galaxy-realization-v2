@@ -19,6 +19,7 @@ from typing import AsyncIterator, Callable, List, Optional
 import numpy as np
 
 from .audio_features import AudioState, extract_audio_features
+from .portaudio import alone
 from .signal_quality import SignalQuality
 from .vad import VADConfig, VoiceActivityDetector
 
@@ -36,6 +37,7 @@ except Exception as exc:
     logger.debug("Suppressed: %s", exc)
 
 
+@alone
 def _resolve_input_device(sd, configured, sample_rate: int, channels: int):
     """选一个【真的能以目标参数打开】的输入设备,专治"默认录音设备被改/被拔/被独占
     → 之前能录、现在 device=None 直接打不开"这一最常见的麦克风失灵根因。
@@ -288,7 +290,7 @@ class AudioIngestPipeline:
 
         try:
             stream = await asyncio.to_thread(
-                sd.InputStream,
+                alone(sd.InputStream),
                 samplerate=self.config.sample_rate,
                 channels=self.config.channels,
                 dtype="float32",
@@ -296,7 +298,7 @@ class AudioIngestPipeline:
                 device=_device,
                 callback=_sd_callback,
             )
-            await asyncio.to_thread(stream.__enter__)  # 与 `with` 同一件事(启动流)，只是不在循环线程上做
+            await asyncio.to_thread(alone(stream.__enter__))  # 与 `with` 同一件事(启动流)，只是不在循环线程上做
             try:
                 logger.info(
                     "Audio ingest started (sr=%d, chunk_ms=%d)",
@@ -310,7 +312,7 @@ class AudioIngestPipeline:
                     except asyncio.TimeoutError:
                         pass
             finally:
-                await asyncio.to_thread(stream.__exit__, None, None, None)
+                await asyncio.to_thread(alone(stream.__exit__), None, None, None)
 
         except PermissionError:
             self._quality = SignalQuality.permission_denied()
@@ -327,8 +329,8 @@ class AudioIngestPipeline:
             # 而不必再靠猜。绝不影响主流程(仅诊断，任何异常都吞掉)。
             _diag = ""
             try:
-                devices = sd.query_devices()
-                hostapis = sd.query_hostapis()
+                devices = await asyncio.to_thread(alone(sd.query_devices))
+                hostapis = await asyncio.to_thread(alone(sd.query_hostapis))
                 default_in = sd.default.device[0] if hasattr(sd.default, "device") else None
                 _diag = (
                     f" | 诊断:默认输入设备索引={default_in}，"

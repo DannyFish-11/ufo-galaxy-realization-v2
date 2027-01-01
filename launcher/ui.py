@@ -231,6 +231,14 @@ def note(
     return result
 
 
+def afterwards(name: str, status: Status | str, value: str, hint: Optional[str] = None) -> None:
+    """总结卡打过以后才有结果的(后台下的模型):补一行;有怎么办就写在下面,那时已经没有总结卡替它说了。"""
+    step(name, status, value, hint=hint)
+    if hint:
+        print(f"      {hint}")
+    render_explained()
+
+
 def fits(value: str, width: int = VALUE_WIDTH) -> str:
     """放得进值那一列的部分。放不下就停在最后一个断句的地方。"""
     from core.ascii_art import display_width

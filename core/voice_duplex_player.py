@@ -15,6 +15,8 @@ import threading
 from collections import deque
 from typing import Any, Dict, Optional
 
+from core.multimodal.portaudio import alone
+
 # 与拆出之前同一个 logger 名：日志里的来源不因为搬了文件而变。
 logger = logging.getLogger("Galaxy.VoiceDuplex")
 
@@ -130,6 +132,7 @@ class PcmPlayer:
         with self._lock:
             return self._target_gain < 1.0
 
+    @alone
     def start(self) -> bool:
         if self._stream is not None:
             return True
@@ -258,6 +261,7 @@ class PcmPlayer:
         with self._lock:
             return self._stream is not None and self.played < self.queued
 
+    @alone
     def stop(self) -> None:
         stream, self._stream = self._stream, None
         with self._lock:

@@ -47,6 +47,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from core.multimodal.portaudio import alone
+
 logger = logging.getLogger("Galaxy.SystemAudioCapture")
 
 #: 攒多少秒的系统声才编码一段送进感知库(太频繁纯属浪费 CPU 与带宽)
@@ -156,6 +158,7 @@ class SystemAudioCaptureService:
         # 紧跟着一个 5 秒的整体冻结。放到工作线程里做。
         return await asyncio.to_thread(self._start_blocking)
 
+    @alone
     def _start_blocking(self) -> bool:
         try:
             from core.multimodal.system_audio_ingest import (
@@ -227,9 +230,14 @@ class SystemAudioCaptureService:
             self._pcm = []
             self._pcm_samples = 0
         if stream is not None:
-            try:
+
+            @alone
+            def _shut() -> None:
                 stream.stop()
                 stream.close()
+
+            try:
+                await asyncio.to_thread(_shut)
             except Exception as exc:  # noqa: BLE001
                 logger.debug("关闭回环采集流失败(忽略): %s", exc)
             logger.info("系统播放声采集已停止")
