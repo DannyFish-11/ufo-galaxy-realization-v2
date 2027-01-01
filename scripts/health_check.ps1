@@ -1,4 +1,4 @@
-# Galaxy Health Check — Windows PowerShell
+﻿# Galaxy Health Check — Windows PowerShell
 # Usage: .\scripts\health_check.ps1
 #
 # Environment variables (all optional, defaults shown):

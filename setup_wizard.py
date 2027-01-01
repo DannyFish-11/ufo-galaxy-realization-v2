@@ -22,6 +22,9 @@ from typing import Dict, Optional, Tuple, List
 from dataclasses import dataclass
 from enum import Enum
 
+from dotenv import set_key
+
+from core.config_store import get_config_store
 from core.credential_vault import PLACEHOLDER_PREFIXES
 from core.port_config import get_service_port
 
@@ -259,7 +262,7 @@ class SetupWizard:
         """加载现有配置"""
         # 从 .env 文件加载
         if self.env_file.exists():
-            with open(self.env_file, 'r') as f:
+            with open(self.env_file, 'r', encoding='utf-8-sig') as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith('#') and '=' in line:
@@ -361,7 +364,7 @@ class SetupWizard:
         asyncio.run(self._test_all_apis())
         
         print_header("配置完成")
-        print_success("配置已保存到 .env 文件")
+        print_success("配置已保存")
         print_info("运行 'python main.py' 启动系统")
         
     def _configure_api(self, api: APIConfig):
@@ -415,7 +418,7 @@ class SetupWizard:
         for db in DATABASE_CONFIGS:
             print(f"\n{Colors.BOLD}{db['name']}{Colors.ENDC} - {db['description']}")
             print(f"  环境变量: {db['env_var']}")
-            print(f"  默认值: {db['default']}")
+            print(f"  地址照这样写: {db['default']}")
             # Podman 的 CLI 与 Docker 基本兼容（`podman run` 同名参数），故直接替换
             # 命令前缀即可，不需要为每个数据库单独维护一份 Podman 命令。
             cmd = db['docker_cmd']
@@ -430,43 +433,20 @@ class SetupWizard:
                 if choice != 'y':
                     continue
                     
-            new_value = input(f"  请输入 {db['env_var']} (留空使用默认值): ").strip()
-            self.config[db['env_var']] = new_value or db['default']
+            new_value = input(f"  请输入 {db['env_var']} (留空就不用它): ").strip()
+            if new_value:
+                self.config[db['env_var']] = new_value
             
     def _save_config(self):
-        """保存配置到 .env 文件"""
-        lines = [
-            "# Galaxy - 环境变量配置",
-            "# 由配置向导自动生成",
-            f"# 生成时间: {__import__('datetime').datetime.now().isoformat()}",
-            "",
-        ]
-        
-        # 按类别分组
-        categories = {}
+        """Key 存进密钥库(和面板里填的是同一处),数据库地址改 .env 里的那一行;别的一概不动。"""
         for api in API_CONFIGS:
-            if api.env_var in self.config:
-                if api.category not in categories:
-                    categories[api.category] = []
-                categories[api.category].append((api.env_var, self.config[api.env_var]))
-                
-        for category, items in categories.items():
-            lines.append(f"# === {category} ===")
-            for key, value in items:
-                lines.append(f"{key}={value}")
-            lines.append("")
-            
-        # 数据库配置
-        lines.append("# === 数据库 ===")
+            value = self.config.get(api.env_var)
+            if value and value != self.detected_apis.get(api.env_var):
+                get_config_store().write_secret(api.env_var, value)
         for db in DATABASE_CONFIGS:
-            if db['env_var'] in self.config:
-                lines.append(f"{db['env_var']}={self.config[db['env_var']]}")
-        lines.append("")
-        
-        # 写入文件
-        with open(self.env_file, 'w') as f:
-            f.write('\n'.join(lines))
-            
+            if self.config.get(db['env_var']):
+                set_key(self.env_file, db['env_var'], self.config[db['env_var']], quote_mode="never", encoding="utf-8")
+
     async def _test_all_apis(self):
         """测试所有已配置的 API"""
         tasks = []
@@ -489,43 +469,18 @@ class SetupWizard:
 
 
 def quick_setup():
-    """快速配置（非交互式）"""
+    """把系统环境变量里已有的 Key 记下来,不提问。"""
     print_header("Galaxy 快速配置")
-    
-    project_root = Path(__file__).parent
-    env_file = project_root / ".env"
-    
-    # 从环境变量自动检测
-    detected = {}
-    for api in API_CONFIGS:
-        value = os.environ.get(api.env_var)
-        if value:
-            detected[api.env_var] = value
-            
-    if detected:
-        print_success(f"从环境变量检测到 {len(detected)} 个 API Key")
-        
-        # 生成 .env 文件
-        lines = ["# Galaxy - 自动检测的配置", ""]
-        for key, value in detected.items():
-            lines.append(f"{key}={value}")
-            
-        # 添加默认数据库配置
-        lines.extend([
-            "",
-            "# 数据库配置（使用默认值）",
-            "DATABASE_URL=postgresql://postgres:ufo123@localhost:5432/ufogalaxy",
-            f"REDIS_URL=redis://localhost:{get_service_port('redis')}",
-            f"QDRANT_URL=http://localhost:{get_service_port('qdrant')}",
-        ])
-        
-        with open(env_file, 'w') as f:
-            f.write('\n'.join(lines))
-            
-        print_success(f"配置已保存到 {env_file}")
+    wizard = SetupWizard()
+    found = [api for api in API_CONFIGS if os.environ.get(api.env_var)]
+    for api in found:
+        wizard.config[api.env_var] = os.environ[api.env_var]
+    if found:
+        wizard._save_config()
+        print_success(f"记下了 {len(found)} 个 API Key: {'、'.join(api.name for api in found)}")
     else:
         print_warning("未检测到环境变量中的 API Key")
-        print_info("请运行 'python setup_wizard.py --interactive' 进行交互式配置")
+        print_info("请运行 'python main.py --setup' 进行交互式配置，或者启动后在面板里填")
 
 
 def main():

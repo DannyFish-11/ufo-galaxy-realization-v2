@@ -259,7 +259,7 @@ KEY_STATUS_SYNC_INTERVAL = "status_sync_interval"  // 默认 10000ms
 
 ```bash
 # 服务端启动
-./start_unified.sh
+./start.sh
 
 # 测试 WebSocket 连接
 wscat -c ws://localhost:9000/ws

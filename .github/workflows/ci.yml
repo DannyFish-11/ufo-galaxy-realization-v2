@@ -102,8 +102,7 @@ jobs:
   # Windows 冒烟（新-10 / P20）
   # ---------------------------------------------------------------------------
   # 审查发现:全仓 56 个 CI 作业**全部** runs-on: ubuntu-latest,零 Windows、零 macOS。
-  # 而仓库明确支持 Windows —— install_windows.ps1 /
-  # start.bat / stop.bat / requirements-windows.txt / windows_service/ /
+  # 而仓库明确支持 Windows —— start.bat / stop.bat / windows_service/ /
   # windows_client/ 都在,却没有任何一条 CI 会在 Windows 上跑过。
   #
   # 这里刻意做**冒烟**而不是全量:全量跑 Windows runner 又慢又贵,而且本轮的目标

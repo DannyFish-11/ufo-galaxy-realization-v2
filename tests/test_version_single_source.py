@@ -59,13 +59,6 @@ def test_image_labels_match(dockerfile):
     assert labels == [__version__], f"{dockerfile} 的镜像标签 {labels} ≠ {__version__}"
 
 
-@pytest.mark.parametrize("script", ["deploy/scripts/start_unified.sh", "installer/start_galaxy.bat"])
-def test_startup_script_banners_match(script):
-    src = (REPO_ROOT / script).read_text(encoding="utf-8")
-    shown = set(re.findall(r"Intelligence System\s+(v\d+\.\d+\.\d+)", src))
-    assert shown == {GALAXY_VERSION}, f"{script} 横幅里的版本 {shown} ≠ {GALAXY_VERSION}"
-
-
 @pytest.mark.parametrize(
     "package",
     ["package.json", "electron/package.json", "electron/renderer/panel/package.json"],

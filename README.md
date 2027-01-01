@@ -182,7 +182,7 @@ Sandbox、SmartOrchestrator、SelfHealing），90 个首次用到时才起（laz
 2 个设备接入时起（on_demand），2 个共享，6 个不启动。分组：extended 51 · development 28 · academic 18 · core 10 · tools 2 · enhancement 1。
 完整清单见 `nodes/`，`python main.py nodes status` 查看运行情况。
 
-### 9. 自己运行
+### 11. 自己运行
 
 - **到点提醒、到点做事**（`core/schedule.py`）：说一句「明早八点帮我看看新闻」就定下，存盘，重启不丢；提醒不经模型，断网也响。
 - **崩了自己起来**（`launcher/keep_alive.py`）：后端意外退出会自动重新拉起，连着崩几次就停手；自己关的不会又起来。
@@ -255,8 +255,7 @@ cd electron && npm install && npm start  # 终端 2：Electron 桌面覆盖层
 ## 安装步骤
 
 ### 前提
-- Python 3.11（CI 与镜像唯一验证过的版本）
-- Node.js 18+（桌面壳）
+- Python 3.10 或更新，64 位（CI 和镜像用 3.11；从零安装在 Windows 上用 3.13 验证）
 - Ollama（可选，本地模型）
 
 ### 1. 克隆仓库
@@ -285,19 +284,13 @@ git clone --filter=blob:none https://github.com/DannyFish-11/ufo-galaxy-realizat
 > git clone 不支持断点续传——中断后重试是从零开始，所以弱网下**优先用 ②/③ 减小体积**，
 > 而不是反复重试完整克隆。
 
-### 2. 安装依赖
-```bash
-python3 -m venv .venv && source .venv/bin/activate   # Linux/macOS
-pip install -r requirements.txt
-cd electron && npm install && cd ..
-```
-（`python main.py install --core|--enhance|--all` 也能装。）
+### 2. 启动
+Windows 双击 `start.bat`，Linux/macOS 运行 `./start.sh`（都等于 `python main.py`）。第一次会自己建 `.venv`、装齐依赖，
+要几分钟；断了再启动一次会接着装。Node.js、数据库、NATS 都不用另外装。停止用 `stop.bat` / `./stop.sh`。
+遇到问题看 [INSTALL.md](INSTALL.md#遇到问题)。
 
 ### 3. 配置
-```bash
-cp .env.example .env
-```
-至少配一个 LLM API Key，或者装好 Ollama。所有配置项（约 390 个）都登记在 `CONFIG_SCHEMA`
+填一个 LLM API Key（面板里填，或 `python main.py --setup`，或写进 `.env`），或者装好 Ollama。所有配置项（约 390 个）都登记在 `CONFIG_SCHEMA`
 （`core/routes/config_schema_registry.py`），面板「全部设置」里能看能改，保存即时生效。常用的几个：
 
 ```bash
@@ -306,11 +299,6 @@ OLLAMA_URL=http://localhost:11434
 GALAXY_MODEL_TIER=              # 空 = 按硬件推荐；A / B / C / D
 GALAXY_API_TOKEN=               # 后端 API 鉴权令牌（GALAXY_AUTH_ENABLED 默认开）
 GALAXY_DATA_DIR=                # 运行时数据目录，缺省为仓库的 data/
-```
-
-### 4. 启动
-```bash
-python main.py
 ```
 
 ---

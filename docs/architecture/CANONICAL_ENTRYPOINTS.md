@@ -39,8 +39,6 @@ so that follow-on PRs can safely retire them.
 |--------|----------|--------|
 | `start.sh` | Linux/macOS | Development convenience — **canonical dev launcher** |
 | `start.bat` | Windows | Development convenience — **canonical dev launcher** |
-| `deploy/scripts/start_unified.sh` | Linux/macOS | Extended start with env setup |
-| `installer/start_galaxy.bat` | Windows | Installer-bundled starter |
 
 These scripts ultimately call `python main.py`.
 They are tolerated; new platform launchers must follow this delegation pattern.

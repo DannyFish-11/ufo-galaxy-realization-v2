@@ -1,6 +1,6 @@
-# Galaxy - Production Dependencies
-# =====================================
-# Python 3.10+ required
+# 装什么只有这一份。启动时自动对照它:缺的、版本不够的补上(launcher/first_run.py),不用自己跑 pip。
+# 只有 Windows / 只有 Linux 要的写在行尾的条件里。requirements-core.txt 是其中最小的一段,只给网关镜像用。
+# Python 3.10+
 
 # ============================================================================
 # Core Framework
@@ -27,9 +27,7 @@ a2a-sdk[http-server]>=1.4.0            # A2A 官方开发包:别的智能体来�
 # ============================================================================
 # Databases
 # ============================================================================
-sqlalchemy>=2.0.25
 asyncpg>=0.29.0
-aiosqlite>=0.19.0
 redis>=4.6.0
 qdrant-client>=1.6.0
 
@@ -38,22 +36,16 @@ qdrant-client>=1.6.0
 # ============================================================================
 openai>=1.0.0
 anthropic>=0.7.0
-# google-generativeai 已移除:该 SDK 于 2025-08-31 被官方弃用(继任为统一的
-# google-genai),而本仓库【从未真正使用它】—— Gemini 走的是原生 REST
-# (generativelanguage.googleapis.com)与 Live 的 BidiGenerateContent WebSocket,
-# 全仓唯一的引用点是 scripts/check_dependencies.py 里的一条可选依赖登记。
-# 因此这里不是迁移,是删掉一个装了也没人 import 的包。
-# 将来若要用官方 SDK,应直接引入 google-genai,而不是恢复这一行。
-tiktoken>=0.5.0
+# Gemini 走原生 REST / Live WebSocket,不需要 SDK。要用官方的就装 google-genai(google-generativeai 已弃用)。
 
 # ============================================================================
-# Windows Client UI
+# 键盘、窗口、托盘
 # ============================================================================
-PyQt5>=5.15.0
-pyqtwebengine>=5.15.0
 # 1.8 起键盘回调带 injected(分得清人按的和注入的)—— core/stop_key.py 靠它才敢占 Esc
 pynput>=1.8.0
 pywin32>=306; sys_platform == 'win32'
+comtypes>=1.2.0; sys_platform == 'win32'        # 读窗口里的控件(windows_client)
+pystray>=0.19.5; sys_platform == 'win32'        # 右下角托盘图标
 
 # ============================================================================
 # Device Control
@@ -63,8 +55,6 @@ paho-mqtt>=2.0
 pyserial>=3.5
 bleak>=0.21.0
 asyncssh>=2.14.0
-bambulabs-api>=0.1.0
-docker>=6.0.0
 
 # ============================================================================
 # Media Processing
@@ -73,6 +63,9 @@ Pillow>=10.2.0
 opencv-python>=4.8.0
 numpy>=1.26.3
 sounddevice>=0.4.0            # 语音输入:麦克风采集(VoiceLoop / audio_ingest)
+webrtcvad-wheels>=2.0.14      # 听出来是不是人声的主判据(core/multimodal/vad.py);没有它只能看音量
+aiortc>=1.9.0                 # 手机、手表和电脑的实时通话(core/voice_call_bridge.py)
+PyAudioWPatch>=0.2.12; sys_platform == 'win32'   # 抓系统正在放的声音,回声消除要它当参考
 edge-tts>=6.1.0               # 语音输出:云端神经 TTS(默认)
 # 语音输入 ASR:faster-whisper —— VoiceLoop 的转写引擎。缺它则 WhisperASR import 失败,
 # start_voice_interaction() 返回 False,常开监听循环从不启动 → "对它说话没反应"。
@@ -104,7 +97,6 @@ keyboard>=0.13.5
 # Security and Encryption
 # ============================================================================
 cryptography>=41.0.0
-bcrypt>=4.0.0
 pyjwt>=2.8.0
 
 # ============================================================================
@@ -126,7 +118,6 @@ pypdf>=5.0.0
 # Web Scraping
 # ============================================================================
 beautifulsoup4>=4.12.3
-selenium>=4.16.0
 
 # ============================================================================
 # Vector Database and Embeddings
@@ -142,18 +133,9 @@ librosa>=0.10.1
 # ============================================================================
 psutil>=5.9.0
 pyyaml>=6.0
-toml>=0.10.0
 python-dateutil>=2.8.0
 pytz>=2023.3
-loguru>=0.7.2
-apscheduler>=3.10.4
 
-# ============================================================================
-# Packaging
-# ============================================================================
-pyinstaller>=5.13.0
-
-# Additional (from main branch integration)
 orjson>=3.9.0
 
 # ============================================================================
@@ -162,7 +144,6 @@ orjson>=3.9.0
 nats-py>=2.7.0
 temporalio>=1.7.0
 grpcio>=1.62.0
-grpcio-tools>=1.62.0
 protobuf>=4.25.0
 # 分布式追踪(OpenTelemetry):core/otel_tracing.py 默认跟随跨设备开关(跨设备默认开→
 # 这里默认开),给跨设备派发/节点执行打 span。缺它仍是纯 no-op、不影响启动,但默认装机
@@ -199,7 +180,7 @@ huggingface_hub>=0.20.0    # 本地模型 HF 下载 + HF↔Ollama 回退(此前�
 tqdm>=4.65.0              # 模型下载/长任务进度条(此前仅在 requirements-core.txt)
 
 # ============================================================================
-# 可选依赖存档(2026-07-14 依赖审计):以下 20 个包在 core/ 中均为
+# 可选依赖存档(2026-07-14 依赖审计):以下这些包在 core/ 中均为
 # try/except 或函数内惰性导入,缺失时按各自路径优雅降级/如实禁用,
 # 【故意】不作为硬依赖(多为 GB 级或平台特定)。按需手动安装:
 # ----------------------------------------------------------------------------
@@ -211,19 +192,13 @@ tqdm>=4.65.0              # 模型下载/长任务进度条(此前仅在 require
 #                              # 不是静默少跑一个模型。仍不设为硬依赖:要编译、
 #                              # 平台特定,且 A/B 单模型档完全用不到。
 # intel-extension-for-pytorch  # Intel XPU 加速(hardware_compute_profiler)
-# faster-whisper 已上移为默认依赖(语音闭环必需);此处不再注释保留
 # funasr                       # SenseVoice 的另一种跑法(要 torch),sherpa-onnx 不行时才用得上
 # indextts                     # IndexTTS2 零样本克隆 TTS(GALAXY_TTS_ENGINE=indextts)
 # melotts                      # MeloTTS 引擎
 # piper-tts                    # Piper 离线 TTS 引擎
-# pyaudio                      # 语音唤醒麦克风采集(voice_wake_module)
-# webrtcvad                    # 语音活动检测(voice_wake_module)
-# pvporcupine                  # 离线唤醒词引擎(voice_wake_module)
 # soundfile                    # CLAP 音频记忆读写
-# aiortc                       # WebRTC 摄像头接入(multimodal/webrtc_session)
 # aioquic                      # QUIC 传输探测(network_topology_runtime)
 # pynvml                       # NVIDIA GPU 探测(compute_scheduler)
 # py-cpuinfo                   # CPU 指令集探测(hardware_compute_profiler)
 # dbus-python                  # Linux D-Bus 适配器(adapters/dbus_adapter)
 # simplemem                    # SimpleMem 记忆后端(memory/omni_simplemem_provider)
-# (qdrant-client / sentence-transformers / edge-tts / kokoro-onnx 已在上方声明)

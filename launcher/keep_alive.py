@@ -46,6 +46,11 @@ def _command() -> List[str]:
     return [sys.executable, str(ROOT / "main.py"), *sys.argv[1:]]
 
 
+def has_a_keeper() -> bool:
+    """这个进程是不是外面那个拉起来的(只看,不拿走记号)。"""
+    return bool(os.environ.get(_PARENT))
+
+
 def is_the_backend() -> bool:
     """这个进程是不是里面那个。是的话顺带开始盯着外面那个。"""
     parent = os.environ.pop(_PARENT, "")  # 拿走:它启动的别的进程(桌面外壳再拉的后端)不该当自己也有人看着
@@ -99,12 +104,12 @@ def watch(say: Any = print) -> int:
     _write_pid()
     try:
         while True:
-            env = {**os.environ, _PARENT: str(os.getpid())}
+            env = {**os.environ, _PARENT: str(os.getpid()), "GALAXY_PYTHON_EXECUTABLE": sys.executable}
             started = time.monotonic()
             backend[0] = subprocess.Popen(_command(), env=env)
             if asked_to_stop:
                 backend[0].terminate()
-            code = _wait(backend[0])
+            code = wait(backend[0])
             up_s = time.monotonic() - started
             if asked_to_stop or not crashed(code, up_s):
                 return code if code >= 0 else 128 - code
@@ -122,7 +127,7 @@ def watch(say: Any = print) -> int:
         _clear_pid()
 
 
-def _wait(proc: subprocess.Popen) -> int:
+def wait(proc: subprocess.Popen) -> int:
     while True:
         try:
             return proc.wait()
@@ -165,12 +170,19 @@ def whole(proc: Any) -> Any:
     return found
 
 
+def _recorded() -> int:
+    try:
+        return int(PID_FILE.read_text(encoding="ascii"))
+    except (OSError, ValueError):
+        return 0
+
+
 def running() -> Any:
     """``.backend.pid`` 指的那个进程;没有、或那个号已经是别的程序了,就是 ``None``。"""
     import psutil
 
     try:
-        proc = psutil.Process(int(PID_FILE.read_text(encoding="ascii")))
+        proc = psutil.Process(_recorded() or -1)
         if _ours(proc) and proc.create_time() <= PID_FILE.stat().st_mtime + 1:
             return proc
     except (OSError, ValueError, psutil.Error):
@@ -215,7 +227,10 @@ def end(proc: Any, wait_s: float = 25.0) -> None:
     try:
         family = [proc, *proc.children(recursive=True)]
         backend = [p for p in family if p == proc or _is_backend(p)]
-        proc.terminate()  # Windows 上没有「好好说」:外面的没了,里面的自己会照正常停机收(_leave_with)
+        keeper = _recorded()
+        for p in family:  # Windows 上没有「好好说」:外面的没了,里面的自己会照正常停机收(_leave_with)
+            if p == proc or p.pid == keeper:  # 用系统 Python 启动的会多套一层,停最外面那层传不到看着的那个
+                p.terminate()
     except psutil.Error:  # 已经没了(窗口跟着后端一起关的),或者没有权限动它
         return
     _, alive = psutil.wait_procs(backend, timeout=wait_s)
@@ -234,4 +249,4 @@ def end(proc: Any, wait_s: float = 25.0) -> None:
         pass
 
 
-__all__ = ["crashed", "end", "is_the_backend", "lives_in", "running", "stop", "watch", "whole"]
+__all__ = ["crashed", "end", "has_a_keeper", "is_the_backend", "lives_in", "running", "stop", "wait", "watch", "whole"]

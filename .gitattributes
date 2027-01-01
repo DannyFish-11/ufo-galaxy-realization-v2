@@ -1,0 +1,6 @@
+# Windows 上 git 会把换行改成 CRLF:.sh 一改就跑不起来(WSL、Docker 里报 /usr/bin/env: 'bash\r')。
+# .bat 反过来,LF 换行会让 cmd 读错标签。
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

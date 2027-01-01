@@ -545,7 +545,7 @@ produces no enforcement. A system that looks "blocked" can still be deployed.
 | Docker / docker-compose deployment | ✅ Verified | `Dockerfile`, `docker-compose.yml` |
 | Systemd service unit | ✅ Verified | `systemd/` |
 | `DEPLOYMENT_GUIDE.md` | ✅ Verified | `DEPLOYMENT_GUIDE.md` |
-| Windows installer / `start.bat` | ✅ Verified | `installer/`, `start.bat` |
+| Windows installer / `start.bat` | ✅ Verified | `start.bat` |
 | Supply chain security policy | ✅ Verified | `docs/SUPPLY_CHAIN_SECURITY.md` |
 | CHANGELOG / versioning policy | ✅ Verified | `CHANGELOG.md` |
 | Release gate hard enforcement in CI | ❌ Missing | — |

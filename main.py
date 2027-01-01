@@ -215,9 +215,16 @@ def configure_huggingface_endpoint() -> None:
 # HF 端点要早于任何 HF 库),所以调用点只能待在文件顶端。守卫保证它们只在
 # `python main.py` 时发生 —— `import main` 不产生任何全局副作用。
 if __name__ == "__main__":
+    if sys.version_info < (3, 10):
+        sys.exit("Galaxy needs Python 3.10 or newer, this is %s. Get it from https://www.python.org/downloads/" % sys.version.split()[0])
+    configure_windows_console()
+    from launcher import first_run as _first_run  # 换对 Python、补齐依赖;在读 .env 之前:读 .env 也要用到依赖
+
+    _stop_here = _first_run.get_ready(sys.argv[1:])
+    if _stop_here is not None:
+        sys.exit(_stop_here)
     _ENV_BOOTSTRAPPED = bootstrap_env_file()
     load_env_files_into_environ()
-    configure_windows_console()
     configure_huggingface_endpoint()
 
 """
@@ -710,15 +717,9 @@ def _settle_ollama_presence(env_status: dict, *, reprobe=None, install_hint=None
 
 
 def phase2_ensure_deps(env_status: dict) -> bool:
-    """Phase 2: Ensure dependencies — pip / npm / Electron / Ollama / Voice.
+    """Phase 2:看一遍依赖真的能用,补上 Electron,查 Ollama。
 
-    Auto-fixes missing dependencies including:
-    - pip itself (ensurepip / get-pip.py)
-    - Python core packages
-    - Node.js + npm (auto-download)
-    - Electron frontend deps
-    - Ollama model auto-pull
-    - Voice deps (required): pvporcupine, webrtcvad, faster-whisper, pyaudio
+    Python 依赖和 Node.js 在启动最前面就装好了(``launcher/first_run.py``);这里只把"装了但用不了"的说出来。
 
     Args:
         env_status: Status dict from phase0_env_check().
@@ -731,102 +732,15 @@ def phase2_ensure_deps(env_status: dict) -> bool:
 
     all_ok = True
 
-    # 弱网加固交给 launcher.deps —— 镜像轮换/重试/流式输出只写一份。
-    #
-    # 此前这套逻辑在本文件里是内嵌的局部函数,而 install.py / install_windows.ps1
-    # 【一个镜像都没有】、install.sh 只有一个。同一件事四份实现、四种抗弱网强度,
-    # 谁也不知道别人有什么。搬进 launcher/deps.py 之后:
-    #   · 候选表只有一份(默认源 → 清华 → 阿里云),且认 GALAXY_PIP_INDEX 覆盖
-    #     (沿用 install.sh 已有的约定);
-    #   · 顺带补上 --trusted-host(install.sh 有、这边原来没有,某些企业网下
-    #     镜像证书链不受信时会卡在这一步);
-    #   · 结果是 InstallResult 而不是裸 bool,能说清"用哪个源成功的/试了几次"。
     from launcher import deps as _deps
-    from launcher import ui as _ui
 
-    def _run_pip_install(pkgs: list, timeout: int = 900) -> bool:
-        """逐镜像候选安装 pkgs,全部失败才返回 False(诚实上报)。pip 的输出不上屏,失败才带出原因。"""
-        result = _deps.pip_install(pkgs, timeout=timeout, stream=False)
-        if result.ok:
-            return True
-        print_item(f"pip 安装失败(试了 {result.attempts} 个源)", "warn", result.stderr_tail[:120])
-        return False
-
-    # 2.0 Ensure pip is available
-    if not env_status.get("pip_ok"):
-        print_item("pip 未安装，正在修复...", "warn")
-        pip_fixed = False
-        # Method 1: ensurepip
-        try:
-            rc = sp.run(
-                [sys.executable, "-m", "ensurepip", "--upgrade"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60,
-            ).returncode
-            if rc == 0:
-                pip_fixed = True
-                print_item("pip 已通过 ensurepip 安装", "ok")
-        except Exception:
-            pass
-        # Method 2: get-pip.py
-        if not pip_fixed:
-            try:
-                import tempfile
-
-                get_pip_tmp = os.path.join(tempfile.gettempdir(), "get-pip.py")
-                rc = sp.run(
-                    [
-                        sys.executable,
-                        "-c",
-                        f"import urllib.request; "
-                        f"urllib.request.urlretrieve('https://bootstrap.pypa.io/get-pip.py', r'{get_pip_tmp}')",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=30,
-                ).returncode
-                if rc == 0:
-                    rc2 = sp.run(
-                        [sys.executable, get_pip_tmp],
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=60,
-                    ).returncode
-                    if rc2 == 0:
-                        pip_fixed = True
-                        print_item("pip 已通过 get-pip.py 安装", "ok")
-            except Exception:
-                pass
-        if not pip_fixed:
-            print_item("pip 安装失败，请手动安装", "error")
-            all_ok = False
-
-    # 2.1 Python core dependencies
-    print_item("检查 Python 核心依赖", "info")
-    # 清单搬到 launcher/deps.py:CORE_MODULES —— "这个项目启动需要什么"此前只存在
-    # 于本函数体里,三个 installer 谁也不知道它(它们各自去装 requirements*.txt,
-    # 与这份精选清单没有任何交叉校验)。平台相关的事件循环由 platform_core_modules()
-    # 追加(Windows→winloop / 其余→uvloop),判据与理由都在那边写着。
-    core_modules = _deps.platform_core_modules()
-    core_deps_missing = _deps.probe_missing(core_modules)
-
-    if not core_deps_missing:
+    # 2.1 Python 依赖:真 import 一遍。装了却用不了的(少系统库、装坏了),装的时候看不出来
+    broken = _deps.probe_missing(_deps.platform_core_modules())
+    if not broken:
         print_item("Python 核心依赖", "ok")
-    else:  # 缺的自动补上:下载过程不上屏,装好就是一个对勾(所有者:「这个下载本身应该隐藏」)
-        with _ui.transient(f"补装缺的依赖 {', '.join(core_deps_missing)} …"):
-            installed = _run_pip_install(core_deps_missing)
-        if installed:
-            print_item("Python 核心依赖", "ok", f"已补装 {', '.join(core_deps_missing)}")
-        else:
-            print_item("pip install 失败(默认源+国内镜像均不通)", "error")
-            all_ok = False
+    else:
+        print_item(f"这些依赖用不了: {', '.join(broken)}", "error", "重装一遍: python main.py install")
+        all_ok = False
 
     # 2.2 .env auto-create
     if not env_status.get("env_exists") and ENV_EXAMPLE.exists():
@@ -837,79 +751,9 @@ def phase2_ensure_deps(env_status: dict) -> bool:
         except Exception as exc:
             print_item(f".env 创建失败: {exc}", "warn")
 
-    # 2.3 Node.js + npm auto-install
-    # PR-CROSS-PLATFORM: 优先检测系统是否已有 node/npm，避免重复安装
-    if not env_status.get("npm_installed"):
-        # 若用户已手动安装 Node.js（如 v24 等任意版本），直接复用
-        if shutil.which("node") and shutil.which("npm"):
-            node_ver = sp.run(
-                ["node", "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
-            ).stdout.strip()
-            print_item(f"检测到 Node.js {node_ver}，跳过自动安装", "ok")
-            env_status["npm_installed"] = True
-        else:
-            print_item("Node.js + npm 未安装，正在自动安装...", "warn")
-            node_installed = False
-            # PR-CROSS-PLATFORM: 当前自动安装脚本仅支持 Linux
-            if sys.platform != "linux":
-                print_item(
-                    f"当前平台 {sys.platform} 暂不支持自动安装 Node.js",
-                    "warn",
-                    "请手动下载安装: https://nodejs.org/ (推荐 v20 LTS)",
-                )
-            else:
-                try:
-                    import platform
-
-                    machine = platform.machine().lower()
-                    node_ver = "v20.11.0"
-                    node_arch = "linux-arm64" if "arm" in machine or "aarch64" in machine else "linux-x64"
-                    node_tar = f"node-{node_ver}-{node_arch}.tar.xz"
-                    # 弱网加固:国内镜像优先候选 + 官方源兜底,进度条可见,
-                    # 超时放宽(~25MB 在弱网 120s 不够,300s/候选)。
-                    _node_urls = [
-                        f"https://npmmirror.com/mirrors/node/{node_ver}/{node_tar}",
-                        f"https://nodejs.org/dist/{node_ver}/{node_tar}",
-                    ]
-                    node_tmp = Path("/tmp") / node_tar
-                    node_dest = Path.home() / ".local" / "node"
-
-                    print_item(f"正在下载 Node.js {node_ver}...", "ok")
-                    rc = 1
-                    for _node_url in _node_urls:
-                        rc = sp.run(
-                            ["curl", "-fL", "--progress-bar", "--retry", "3", "-o", str(node_tmp), _node_url],
-                            timeout=300,
-                        ).returncode
-                        if rc == 0:
-                            break
-                        print_item("该源下载失败,轮换下一候选...", "warn", _node_url)
-                    if rc == 0:
-                        node_dest.parent.mkdir(parents=True, exist_ok=True)
-                        rc2 = sp.run(
-                            ["tar", "-xf", str(node_tmp), "-C", str(node_dest.parent), "--strip-components=1"],
-                            capture_output=True,
-                            text=True,
-                            encoding="utf-8",
-                            errors="replace",
-                            timeout=30,
-                        ).returncode
-                        if rc2 == 0 or (node_dest.parent / "bin" / "node").exists():
-                            bin_dir = node_dest.parent / "bin"
-                            if bin_dir.exists():
-                                os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
-                                bashrc = Path.home() / ".bashrc"
-                                path_line = f'export PATH="{bin_dir}:$PATH"'
-                                if bashrc.exists():
-                                    content = bashrc.read_text()
-                                    if path_line not in content:
-                                        bashrc.write_text(content + f"\n# Galaxy Node.js\n{path_line}\n")
-                                node_installed = True
-                                print_item(f"Node.js {node_ver} 已安装", "ok", str(bin_dir))
-                except Exception as exc:
-                    print_item(f"Node.js 自动安装失败: {exc}", "warn")
-                if not node_installed:
-                    print_item("Node.js 安装失败", "warn", "请手动安装: https://nodejs.org/")
+    # 2.3 Node.js:系统里没有的话,启动最前面已经用 pip 装过一份(launcher/first_run.py)
+    if not shutil.which("npm"):
+        print_item("没有 Node.js,桌面窗口开不了", "warn", "网页和手机照常能用;要窗口就装一个: https://nodejs.org/")
 
     # 2.4 Electron / npm deps —— 正常下载 + 缺失/残缺自动补齐
     #   electron_deps_ok 现在是【完整性】判定(见 check_environment):
@@ -1015,44 +859,14 @@ def phase2_ensure_deps(env_status: dict) -> bool:
         except Exception as exc:
             print_item(f"Ollama 模型检查失败: {exc}", "warn")
 
-    # 2.6 Voice dependencies (REQUIRED)
-    print_item("检查语音依赖", "info")
-    # sounddevice 是"对它说话它就回应"这条主路径(VoiceLoop→麦克风采集)的关键依赖,
-    # 之前这份清单漏了它 → 明明麦克风采集打不开,横幅却报"语音依赖 ✓",误导排查。
-    # 注:import sounddevice 会一并加载 PortAudio 原生库,故它失败也能兜住"PortAudio 缺失"。
+    # 2.6 语音这条路。import sounddevice 会一并加载 PortAudio 原生库,所以「少系统库」也认得出来
     voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
-
     if not voice_missing:
-        print_item("语音依赖", "ok", "sounddevice, pvporcupine, webrtcvad, faster-whisper")
+        print_item("语音依赖", "ok")
+    elif "sounddevice" in voice_missing and sys.platform.startswith("linux"):
+        print_item("语音用不了:缺 PortAudio", "warn", "sudo apt install libportaudio2")
     else:
-        # 首启健壮:【不】在启动时现装语音依赖 —— pip 安装慢(_run_pip_install 超时 900s,
-        # faster-whisper 会拉几百 MB),且依赖网络/镜像,一旦卡住/失败就把首启拖死或拖挂。
-        # 语音是【可选】的麦克风路径(缺了远程/文字路径照常可用),故改为清晰引导按需手动装。
-        print_item(f"语音依赖缺失(可选,麦克风路径用): {', '.join(voice_missing)}", "warn")
-        print_item(
-            "按需手动安装(不自动装以免拖慢/挂死首启)",
-            "warn",
-            f"pip install {' '.join(voice_missing)}  —— 或 `python main.py setup`",
-        )
-
-    # pyaudio (needs system libs;同样不在首启现装)
-    try:
-        __import__("pyaudio")
-        print_item("PyAudio", "ok")
-    except Exception:
-        print_item("PyAudio 未安装(可选)", "warn", "手动: apt install portaudio19-dev && pip install pyaudio")
-
-    # OTLP 导出器(可选;真正导出追踪数据到 Jaeger/Tempo 等后端时才需要,依赖较重
-    # 的 grpcio,默认 GALAXY_OTEL_EXPORTER 未设时用不上——不在首启阻塞安装,
-    # 同一条"首启健壮"原则,按需手动装)
-    try:
-        __import__("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
-    except Exception:
-        print_item(
-            "OTLP 追踪导出器未安装(可选,导出到 Jaeger/Tempo 等才需要)",
-            "warn",
-            "手动: pip install opentelemetry-exporter-otlp-proto-grpc",
-        )
+        print_item(f"语音用不了: {', '.join(voice_missing)}", "warn", "重装一遍: python main.py install")
 
     return all_ok
 
@@ -1236,74 +1050,19 @@ def _run_nodes_command(args) -> int:
         return _record_module().EXIT_USAGE
 
 
-def _run_install_command(args) -> int:
-    """``python main.py install [--core|--enhance|--all]``。
+def _run_install_command() -> int:
+    """``python main.py install``:只装依赖,不启动。
 
-    只装依赖然后退出，不拉起系统。装什么、怎么装全部问
-    :mod:`launcher.deps` —— 与启动期自愈**共用同一份**镜像轮换与依赖清单，
-    所以不会再出现"``install.py`` 没有镜像回退、``main.py`` 有三个"那种漂移。
+    装这一步在启动最前面就做完了(``launcher/first_run.py``,和正常启动同一条路),这里说结果。
     """
     from launcher import deps as _deps
-    from launcher import record as _record
 
-    _ui_ok = True
-    try:
-        from launcher import ui as _ui
-
-        _ui.begin(GALAXY_VERSION)
-    except Exception:  # noqa: BLE001
-        _ui_ok = False
-
-    print_phase("[依赖安装]")
-    is_win = os.name == "nt"
-    want_enhance = args.all or args.enhance
-    want_windows = args.all and is_win
-    if args.core:
-        want_enhance = want_windows = False
-
-    plan: list = [("core", "核心依赖")]
-    if want_enhance:
-        plan.append(("enhance", "增强依赖"))
-    if want_windows:
-        plan.append(("windows", "Windows 依赖"))
-
-    print_item("pip 源候选", "ok", f"{len(_deps.pip_index_candidates())} 个（GALAXY_PIP_INDEX 可覆盖）")
-    all_ok = True
-    for tier, label in plan:
-        result = _deps.install_requirements(tier)
-        if result.skipped_reason:
-            print_item(label, "info", f"跳过：{result.skipped_reason}")
-        elif result.ok:
-            # 自愈过就要说出来 —— "装上了"和"绕过一个坑才装上"不是一回事，
-            # 后者下次换台机器还会再撞上，用户有权知道动了什么。
-            if result.healed:
-                print_item(label, "ok", f"{result.index_used or '默认源'}（自愈：{result.healed}）")
-            else:
-                print_item(label, "ok", result.index_used or "默认源")
-        else:
-            # 两种失败要分开说，否则会把人指向完全不相干的方向。
-            #
-            # 实测踩到过：requirements-enhance 在默认源上因为
-            # "Cannot uninstall PyYAML（发行版装的，没有 RECORD）" 失败，
-            # 换源当然还是同样失败，最后只报一句"试了 3 个源都失败" ——
-            # 用户会去查网络，而真正要做的是 --ignore-installed PyYAML。
-            if result.stopped_early:
-                print_item(label, "error", "失败（与网络无关，换源救不了，已停止轮换）")
-            else:
-                print_item(label, "error", f"试了 {result.attempts} 个源都失败（像是网络问题）")
-            if result.stderr_tail:
-                print_item("  真实原因", "warn", result.stderr_tail.strip().splitlines()[-1][:160])
-            all_ok = False
-
-    exit_code = _record.EXIT_OK if all_ok else _record.EXIT_DEPENDENCY
-    if _ui_ok:
-        try:
-            from launcher import ui as _ui
-
-            _ui.finish(exit_code, verbose=bool(os.environ.get("GALAXY_VERBOSE")), tui=False)
-        except Exception:  # noqa: BLE001
-            pass
-    return exit_code
+    left = _deps.missing_requirements()
+    if left:
+        print_item("还缺", "error", "、".join(left))
+        return _record_module().EXIT_DEPENDENCY
+    print_item("依赖齐了", "ok", "启动: python main.py")
+    return _record_module().EXIT_OK
 
 
 def _run_services_probe(*, status_only: bool) -> int:
@@ -1594,7 +1353,7 @@ def main() -> int:
         default=None,
         choices=["install", "nodes", "doctor"],
         help=(
-            "子命令。install = 只装依赖后退出（替代已无调用方的 python install.py）；"
+            "子命令。install = 只装依赖后退出；"
             "nodes = 节点生命周期（替代 python system_manager.py）；"
             "doctor = 给启动器本身做一次完整体检"
         ),
@@ -1622,9 +1381,6 @@ def main() -> int:
     )
     parser.add_argument("--heal", action="store_true", help="(doctor) 不只诊断，顺带跑一遍桌面壳自愈")
     parser.add_argument("--json", action="store_true", help="(doctor) 输出机器可读的 JSON")
-    parser.add_argument("--all", action="store_true", help="(install) 核心 + 增强 + Windows 全装")
-    parser.add_argument("--core", action="store_true", help="(install) 只装核心")
-    parser.add_argument("--enhance", action="store_true", help="(install) 核心 + 增强")
 
     # ── 从 unified_launcher.py 的 CLI 收编过来的三个开关 ────────────────────
     #
@@ -1684,12 +1440,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # ── 子命令：install ────────────────────────────────────────────────
-    # 计划里的命令面替换（`python install.py --all` → `python main.py install --all`）。
-    # 实现不在这里 —— 装什么、怎么装都问 launcher.deps，与启动期自愈共用同一份
-    # 镜像轮换与依赖清单。install.py 本体已在步骤 8 随其余三个启动器一起删除。
     if args.command == "install":
-        return _run_install_command(args)
+        return _run_install_command()
 
     # ── 子命令：nodes ──────────────────────────────────────────────────
     # 命令面替换 `python system_manager.py <cmd>` → `python main.py nodes <cmd>`。

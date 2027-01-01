@@ -80,7 +80,6 @@ tox.ini
 htmlcov/
 
 # Installer output
-installer/
 installer_output/
 *.iss
 

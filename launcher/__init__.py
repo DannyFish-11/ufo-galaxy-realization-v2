@@ -35,46 +35,31 @@ config_manager,所以看着像"没人用",那是引用计数而非能力判断�
 需要时显式 ``from launcher.dependency_resolver import DependencyResolver``。
 """
 
-# Bootstrap / config layer
-from .bootstrap import (
-    PROJECT_ROOT,
-    ServiceType,
-    SystemConfig,
-    SystemState,
-    _write_entrypoint,
-    print_section,
-    print_status,
-)
+# 用到哪个才载入哪个:``launcher.first_run`` 要在 .env 载入、依赖装好之前就能用,
+# 不能因为 import 它就把整个 core 也带进来(那时读到的环境变量都还是空的)。
+_WHERE = {
+    "PROJECT_ROOT": "bootstrap",
+    "SystemState": "bootstrap",
+    "ServiceType": "bootstrap",
+    "SystemConfig": "bootstrap",
+    "_write_entrypoint": "bootstrap",
+    "print_status": "bootstrap",
+    "print_section": "bootstrap",
+    "ServiceInfo": "service_manager",
+    "ServiceManager": "service_manager",
+    "CoreServiceLauncher": "core_services",
+    "NodeSystemLauncher": "node_startup",
+    "run_startup_health_check": "health_checks",
+    "async_shutdown": "shutdown",
+}
 
-# Startup sub-launchers
-from .core_services import CoreServiceLauncher
 
-# Post-startup health checks
-from .health_checks import run_startup_health_check
-from .node_startup import NodeSystemLauncher
+def __getattr__(name: str):
+    if name not in _WHERE:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
 
-# Service lifecycle
-from .service_manager import ServiceInfo, ServiceManager
+    return getattr(import_module(f"{__name__}.{_WHERE[name]}"), name)
 
-# Graceful shutdown
-from .shutdown import async_shutdown
 
-__all__ = [
-    # Bootstrap
-    "PROJECT_ROOT",
-    "SystemState",
-    "ServiceType",
-    "SystemConfig",
-    "_write_entrypoint",
-    "print_status",
-    "print_section",
-    # Service management
-    "ServiceInfo",
-    "ServiceManager",
-    # Startup
-    "CoreServiceLauncher",
-    "NodeSystemLauncher",
-    # Health + shutdown
-    "run_startup_health_check",
-    "async_shutdown",
-]
+__all__ = list(_WHERE)

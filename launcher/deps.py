@@ -1,55 +1,14 @@
-"""launcher/deps.py — 依赖引导的共享层（镜像轮换、探测、分层清单）
+"""装依赖这件事本身:装什么、从哪个源装、装不上时怎么说。
 
-四份依赖引导，四个不同的答案
-----------------------------
-"这个项目需要装什么、怎么装"目前有四份实现，而且它们**互相矛盾**：
+装什么只有一份名单:``requirements.txt``。什么时候装由 :mod:`launcher.first_run` 定(启动前看一眼,缺的补上)。
+本模块不打印,只做事并返回 :class:`InstallResult`。
 
-=================  ==============================  ==============================
-                   装什么                          怎么抗弱网
-=================  ==============================  ==============================
-``main.py`` Ph.2   **探测**一份精选模块清单，       pip **三候选**轮换
-                   只装缺的                        （默认源 → 清华 → 阿里云）
-``install.py``     ``requirements-core/-enhance/   **零镜像**（国内几乎必失败）
-                   -windows.txt`` 三档全量装
-``install.sh``     ``requirements.txt`` 全量装      **一个**镜像（清华，可用
-                                                    ``GALAXY_PIP_INDEX`` 覆盖）
-``install_win``    ``requirements-core/-enhance/    **零镜像**
-``.ps1``           -windows.txt``
-``launch_desktop`` ``requirements.txt`` 全量装      **零镜像**、零重试
-Phase 1
-=================  ==============================  ==============================
-
-其中 ``install.py`` / ``install.sh`` / ``install_windows.ps1`` **全都没有调用方**
-—— README 与 INSTALL.md 直接教用户 ``pip install -r requirements.txt``。按
-"零引用 ≠ 死重"的判据，它们是**没接线的能力**，不因此删除；但它们各自缺的镜像
-轮换是真缺陷，一旦有人真去跑，在国内基本必失败。
-
-为什么不把两类合成一个函数
---------------------------
-表面看这是"四份重复"，实际是**两类不同的工作**，合成一个函数会两头都做坏：
-
-* **启动期自愈**（``main.py`` Phase 2 / ``launch_desktop`` Phase 1）：每次开机都
-  跑，必须**快**，且位于网关 bind **之前** —— 在这里做全量 ``pip install -r
-  requirements.txt`` 会让首启多等好几分钟，网关一直不监听。所以它**探测**：
-  import 得动就跳过，只装真缺的那几个。
-* **安装期引导**（``install*.``）：从 clone 起跑一次，可以慢、可以阻塞、该装全
-  就装全，还要建 venv、预下载模型、建桌面快捷方式。
-
-``main.py`` Phase 2 的注释里明确写着**不在启动时现装语音依赖**（pip 慢、
-faster-whisper 几百 MB、卡住就把首启拖死），而 ``install.sh`` 恰恰阻塞式地装它们。
-这**不是**矛盾 —— 它正是两层该分开的证据：安装期阻塞没问题，启动期不行。
-
-所以这里合并的是两层**真正共用**的东西：镜像轮换 + 重试 + 诚实上报 + "这个项目
-需要什么"的**单一清单**。两层各自的时序策略保留在各自的调用方。
-
-刻意的边界
-----------
-与 :mod:`launcher.env_check` 同：**本模块不打印**，只做事并返回
-:class:`InstallResult`。打印一律经 ``launcher/ui.py``。
+只用标准库:它跑的时候依赖还一个都没装。
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import os
@@ -58,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -66,10 +26,10 @@ logger = logging.getLogger("Galaxy.Launcher.Deps")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# ── pip 镜像候选（此前 main.py 有三个、install.sh 有一个、另两个一个都没有）──
-#
-# 顺序刻意是"默认源优先"：尊重用户已配置的 ``pip.conf`` / 企业内网源，失败了才
-# 轮换国内镜像。反过来（镜像优先）会让境外用户平白绕道。
+#: 装的时候隔一会儿告诉调用方:(用了多少秒, 正在做什么)
+Progress = Callable[[float, str], None]
+
+#: pip 源候选。默认源排第一:尊重用户已配置的 ``pip.conf`` / 企业内网源。
 _DEFAULT_PIP_INDEXES: Tuple[Optional[str], ...] = (
     None,  # 默认源
     "https://pypi.tuna.tsinghua.edu.cn/simple",
@@ -78,20 +38,72 @@ _DEFAULT_PIP_INDEXES: Tuple[Optional[str], ...] = (
 
 
 def pip_index_candidates() -> List[Optional[str]]:
-    """pip 源候选列表。
-
-    ``GALAXY_PIP_INDEX`` 沿用 ``install.sh`` 已有的约定（那是四份里唯一提供了
-    覆盖开关的一份）：设成具体 URL 则只用它；设成 ``default`` 则只用官方源。
-    """
+    """pip 源候选列表。``GALAXY_PIP_INDEX`` 是一个 URL 就先用它、不通再换别的;是 ``default`` 就只用官方源。"""
     override = (os.environ.get("GALAXY_PIP_INDEX") or "").strip()
     if override.lower() == "default":
         return [None]
     if override:
-        return [override]
+        return [override, *(index for index in _DEFAULT_PIP_INDEXES if index != override)]
     return list(_DEFAULT_PIP_INDEXES)
 
 
-#: electron 二进制镜像候选（取自 ``main.py`` Phase 2 —— 四份里唯一有这层的）。
+def quickest_first(candidates: Sequence[Optional[str]]) -> List[Optional[str]]:
+    """每个源同时问一下,谁先应答谁排前面;没应答的留在最后。
+
+    只「不通才换」不够:国内连官方源往往是通的,只是慢 —— 上千 MB 会一直用它下完,轮不到镜像。
+    自己给 pip 配过源的(``pip.conf``、``PIP_INDEX_URL``、``GALAXY_PIP_INDEX``)不排:那是人定的。
+    """
+    if len(candidates) < 2 or os.environ.get("GALAXY_PIP_INDEX", "").strip() or _pip_has_its_own_index():
+        return list(candidates)
+    took = _ask_each(candidates)
+    return sorted(candidates, key=lambda index: took.get(index, float("inf")))
+
+
+def someone_answers(candidates: Sequence[Optional[str]]) -> bool:
+    """这几个源里有没有一个是通的:分清「网不通」和「这个包没有能装的版本」(pip 两种报的是同一句)。"""
+    return bool(_ask_each(candidates))
+
+
+def _ask_each(candidates: Sequence[Optional[str]], wait_s: float = 4.0) -> Dict[Optional[str], float]:
+    took: Dict[Optional[str], float] = {}
+
+    def _ask(index: Optional[str]) -> None:
+        started = time.monotonic()
+        try:
+            url = (index or "https://pypi.org/simple").rstrip("/") + "/pip/"
+            with urllib.request.urlopen(url, timeout=wait_s) as resp:  # noqa: S310 — 固定的几个 https 地址
+                resp.read(1)
+            took[index] = time.monotonic() - started
+        except (OSError, ValueError):
+            pass
+
+    asking = [threading.Thread(target=_ask, args=(index,), daemon=True) for index in candidates]
+    for thread in asking:
+        thread.start()
+    deadline = time.monotonic() + wait_s
+    for thread in asking:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return dict(took)
+
+
+def _pip_has_its_own_index() -> bool:
+    if os.environ.get("PIP_INDEX_URL", "").strip():
+        return True
+    try:
+        said = subprocess.run(
+            [sys.executable, "-m", "pip", "config", "list"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "index-url" in (said.stdout or "")
+
+
+#: electron 二进制镜像候选。
 #: 每项是 (electron 二进制镜像 URL, 额外 npm 参数)。最后一项是**官方源**。
 #:
 #: 为什么第三项从空串改成了官方源的真实 URL
@@ -107,7 +119,7 @@ ELECTRON_MIRROR_ATTEMPTS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("https://github.com/electron/electron/releases/download/", ()),
 )
 
-#: npm 网络重试参数（取自 ``main.py``）。
+#: npm 网络重试参数。
 NPM_NET_FLAGS: Tuple[str, ...] = (
     "--fetch-retries=5",
     "--fetch-retry-mintimeout=10000",
@@ -116,19 +128,21 @@ NPM_NET_FLAGS: Tuple[str, ...] = (
 )
 
 
-# ── "这个项目需要什么"的单一答案 ────────────────────────────────────────
-
-#: 启动期**必须**在位的模块：``import 名 -> pip 名``。
-#:
-#: 这份清单此前只存在于 ``main.py`` 函数体里，三个 installer 谁也不知道它。
-#: 它比 ``requirements.txt`` 短得多是刻意的 —— 启动期只保证"跑得起来"，
-#: 其余交给安装期分层。
+#: 缺了就起不全的模块:``import 名 -> pip 名``。装什么看 ``requirements.txt``,这份只用来**真 import 一遍**、
+#: 把"装了但用不了"(少系统库、装坏了)的说出来。
 CORE_MODULES: Dict[str, str] = {
     "fastapi": "fastapi",
     "pydantic": "pydantic",
     "httpx": "httpx",
     "uvicorn": "uvicorn",
     "starlette": "starlette",
+    "dotenv": "python-dotenv",  # 缺了 .env 和存过的密钥一个都读不进来
+    "python_multipart": "python-multipart",  # 缺了语音上传那几条接口整组挂不上
+    "numpy": "numpy",
+    "psutil": "psutil",
+    "yaml": "pyyaml",
+    "aiohttp": "aiohttp",
+    "cryptography": "cryptography",
     "nats": "nats-py",
     "websockets": "websockets",
     "jsonschema": "jsonschema",  # 事件总线 schema 校验
@@ -140,12 +154,10 @@ CORE_MODULES: Dict[str, str] = {
     "opentelemetry.sdk": "opentelemetry-sdk",  # otel 默认开，得真装上才不是纸面开关
 }
 
-#: 语音依赖：**故意不在启动期自动装**（见模块头）。清单本身仍要有单一定义，
-#: 因为安装期要装它、启动期要**探测并如实报告**它。
+#: 语音这条路要用的。单列出来是因为它们缺了只少语音,不影响别的。
 VOICE_MODULES: Dict[str, str] = {
     "sounddevice": "sounddevice",
-    "pvporcupine": "pvporcupine",
-    "webrtcvad": "webrtcvad",
+    "webrtcvad": "webrtcvad-wheels",
     "faster_whisper": "faster-whisper",
 }
 
@@ -166,14 +178,42 @@ def platform_core_modules() -> Dict[str, str]:
     return mods
 
 
-#: 安装期的三档分层。取自 ``install.py`` / ``install_windows.ps1`` —— 那是四份
-#: 里唯一做了分层的（``install.sh`` 与 ``launch_desktop`` 都是一把梭
-#: ``requirements.txt``）。
-REQUIREMENT_TIERS: Dict[str, str] = {
-    "core": "requirements-core.txt",
-    "enhance": "requirements-enhance.txt",
-    "windows": "requirements-windows.txt",
-}
+#: 唯一一份名单
+REQUIREMENTS = PROJECT_ROOT / "requirements.txt"
+
+
+def missing_requirements(path: Path = REQUIREMENTS) -> List[str]:
+    """名单里这个 Python 还没装、或者版本不够的,原样给 pip 就能装。
+
+    只看装没装(读安装记录),不 import:每次启动都要跑,几十毫秒。
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        from packaging.requirements import InvalidRequirement, Requirement
+    except ImportError:  # 什么都还没装:用 pip 自己带的那份
+        from pip._vendor.packaging.requirements import InvalidRequirement, Requirement  # type: ignore[no-redef]
+
+    missing: List[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].strip()
+        if not line:
+            continue
+        try:
+            need = Requirement(line)
+        except InvalidRequirement:
+            logger.warning("%s 里这一行认不出来: %s", path.name, line)
+            continue
+        if need.marker is not None and not need.marker.evaluate():
+            continue
+        need.marker = None
+        try:
+            if need.specifier.contains(version(need.name), prereleases=True):
+                continue
+        except (PackageNotFoundError, TypeError):  # TypeError:装到一半被打断,记录在、版本号没有
+            pass
+        missing.append(str(need))
+    return missing
 
 
 @dataclasses.dataclass(frozen=True)
@@ -292,34 +332,74 @@ def probe_missing(modules: Dict[str, str]) -> List[str]:
     return missing
 
 
+def _run_pip(
+    cmd: Sequence[str],
+    *,
+    timeout: int,
+    stream: bool,
+    on_progress: Optional[Progress],
+    log: Optional[Path],
+) -> Tuple[int, str]:
+    """跑一次 pip,返回(退出码, 说得清原因的那段输出)。"""
+    try:
+        if on_progress is not None:
+            rc, lines = _run_streaming(
+                cmd,
+                cwd=PROJECT_ROOT,
+                env=dict(os.environ),
+                timeout=timeout,
+                on_progress=on_progress,
+                log=log,
+                every_s=1.0,
+            )
+            errors = [line for line in lines if line.startswith("ERROR")]
+            return rc, "\n".join(errors or lines[-5:])[-400:]
+        if stream:
+            # stdout 直通终端(进度可见);stderr 要捕获:pip 的 ERROR 行走的是它,不留住就只能说一句「都失败」
+            proc = subprocess.run(
+                cmd, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout
+            )
+            if proc.returncode != 0 and proc.stderr:
+                sys.stderr.write(proc.stderr)
+                sys.stderr.flush()
+        else:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+            )
+        return proc.returncode, (proc.stderr or "")[-400:]
+    except subprocess.TimeoutExpired:
+        return 1, f"超时（{timeout}s）"
+    except Exception as exc:  # noqa: BLE001
+        return 1, f"{type(exc).__name__}: {exc}"
+
+
 def pip_install(
     packages: Sequence[str],
     *,
     timeout: int = 900,
     upgrade: bool = False,
     stream: bool = True,
+    on_progress: Optional[Progress] = None,
+    log: Optional[Path] = None,
+    indexes: Optional[Sequence[Optional[str]]] = None,
 ) -> InstallResult:
-    """逐个源候选安装，全部失败才返回失败。
+    """逐个源候选安装,全部失败才返回失败。
 
-    三条弱网加固（取自 ``main.py``，四份里最强的一份）：
-
-    1. **流式输出**（``stream=True`` 时不 capture）：进度可见，避免"看着像卡死"；
-    2. **逐镜像回退**：默认源失败后轮换国内镜像，抗单点；
-    3. pip 自带 ``--retries 3 --timeout 60``。
-
-    ``stream=False`` 时捕获输出，失败时把末尾放进 ``stderr_tail`` —— 安装期
-    脚本要用它给出可操作的报错。
+    给了 ``on_progress`` 就一行都不上屏:隔一会儿告诉它(用了多久, pip 正在做什么),全部输出进 ``log``。
     """
     pkgs = list(packages)
     if not pkgs:
         return InstallResult(ok=True, target="", skipped_reason="没有要装的包")
 
-    base = [sys.executable, "-m", "pip", "install", "--retries", "3", "--timeout", "60"]
+    # --prefer-binary:最新版只有源码、上一版有现成轮子时用上一版,Windows 上多半没有编译器
+    base = [sys.executable, "-m", "pip", "install", "--retries", "3", "--timeout", "60", "--prefer-binary"]
+    base += ["--disable-pip-version-check", "--no-input"]
     if upgrade:
         base.append("--upgrade")
     base += pkgs
 
-    candidates = pip_index_candidates()
+    candidates = list(indexes) if indexes is not None else pip_index_candidates()
+    how = {"timeout": timeout, "stream": stream, "on_progress": on_progress, "log": log}
     last_err = ""
     blocked_retried = False
     for idx, index_url in enumerate(candidates):
@@ -327,73 +407,19 @@ def pip_install(
         if index_url:
             host = index_url.split("//", 1)[-1].split("/", 1)[0]
             cmd += ["-i", index_url, "--trusted-host", host]
-        try:
-            if stream:
-                # stdout 继续直通终端（进度可见，这是"弱网别看着像卡死"那条的本意），
-                # 但 stderr **必须捕获**：pip 的 ERROR 行走的是 stderr，
-                # 原来这一路直接把 err 置空，于是 stderr_tail 永远是空的 ——
-                # 失败时 UI 只能说一句"试了 N 个源都失败",真正的原因一个字都留不下。
-                # 捕获之后当场回显，既没丢可见性，又留住了结构化的原因。
-                proc = subprocess.run(
-                    cmd, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout
-                )
-                rc, err = proc.returncode, (proc.stderr or "")
-                if rc != 0 and err:
-                    sys.stderr.write(err)
-                    sys.stderr.flush()
-                err = err[-400:]
-            else:
-                proc = subprocess.run(
-                    cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
-                )
-                rc, err = proc.returncode, (proc.stderr or "")[-400:]
-        except subprocess.TimeoutExpired:
-            rc, err = 1, f"超时（{timeout}s）"
-        except Exception as exc:  # noqa: BLE001
-            rc, err = 1, f"{type(exc).__name__}: {exc}"
+        rc, err = _run_pip(cmd, **how)  # type: ignore[arg-type]
         if rc == 0:
             return InstallResult(ok=True, target=", ".join(pkgs), index_used=index_url, attempts=idx + 1)
         last_err = err
 
-        # ── 自愈一级：被发行版包挡住 ────────────────────────────────────
-        # 触发条件很窄（必须命中 _DISTRO_OWNED_RE），处理也很窄：只对**认出来的
-        # 那一个包**加 --ignore-installed，不是全局加。全局加会让 pip 不再卸载
-        # 任何旧版本，留下一堆半新半旧的并存安装 —— 那比装不上更难查。
-        # 只重试一次；再失败就照常往下走（换源或如实报错）。
+        # 被发行版装的包挡住:只对认出来的那一个加 --ignore-installed,重试一次。
+        # 不全局加 —— 那样 pip 不再卸载任何旧版本,留下一堆半新半旧的并存安装。
         blocker = distro_owned_blocker(err) if err and not blocked_retried else None
         if blocker:
             blocked_retried = True
-            retry_cmd = list(cmd)
-            retry_cmd.insert(retry_cmd.index("install") + 1, "--ignore-installed")
-            retry_cmd.insert(retry_cmd.index("--ignore-installed") + 1, blocker)
-            try:
-                if stream:
-                    proc = subprocess.run(
-                        retry_cmd,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=timeout,
-                    )
-                    rc2, err2 = proc.returncode, (proc.stderr or "")
-                    if rc2 != 0 and err2:
-                        sys.stderr.write(err2)
-                        sys.stderr.flush()
-                    err2 = err2[-400:]
-                else:
-                    proc = subprocess.run(
-                        retry_cmd,
-                        capture_output=True,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=timeout,
-                    )
-                    rc2, err2 = proc.returncode, (proc.stderr or "")[-400:]
-            except Exception as exc:  # noqa: BLE001
-                rc2, err2 = 1, f"{type(exc).__name__}: {exc}"
-            if rc2 == 0:
+            at = cmd.index("install") + 1
+            rc, err = _run_pip([*cmd[:at], "--ignore-installed", blocker, *cmd[at:]], **how)  # type: ignore[arg-type]
+            if rc == 0:
                 return InstallResult(
                     ok=True,
                     target=", ".join(pkgs),
@@ -401,10 +427,9 @@ def pip_install(
                     attempts=idx + 1,
                     healed=f"--ignore-installed {blocker}",
                 )
-            last_err = err2 or err
+            last_err = err or last_err
 
-        # 不是网络问题就别再换源了 —— 换源救不了它，只会白跑两轮完整解析，
-        # 然后把"试了 3 个源都失败"甩给用户，把人指向根本不相干的方向。
+        # 不是网络问题就别再换源了 —— 换源救不了它,只会白跑,然后把人指向网络。
         if last_err and not looks_like_network_failure(last_err):
             return InstallResult(
                 ok=False,
@@ -423,22 +448,6 @@ def pip_install(
     )
 
 
-def install_requirements(tier: str, *, root: Optional[Path] = None, timeout: int = 1800) -> InstallResult:
-    """按档安装 requirements 文件。
-
-    文件不存在时返回 ``ok=True`` 且 ``skipped_reason`` 非空 —— 沿用
-    ``install.py`` 的"不阻塞"语义，但**把"跳过"与"装好了"分开表示**。
-    原实现两者都返回 ``True``，于是一个打错名字的档位会被报成安装成功。
-    """
-    if tier not in REQUIREMENT_TIERS:
-        return InstallResult(ok=False, target=tier, skipped_reason="", stderr_tail=f"未知档位：{tier}")
-    rel = REQUIREMENT_TIERS[tier]
-    path = (root or PROJECT_ROOT) / rel
-    if not path.exists():
-        return InstallResult(ok=True, target=rel, skipped_reason=f"{rel} 不存在")
-    return pip_install(["-r", str(path)], timeout=timeout, stream=True)
-
-
 #: 一行 npm 输出里,认得出"这是堆栈/噪音"的开头。这些**不往屏幕上放**,只进日志。
 _NPM_NOISE_PREFIXES = (
     "npm error     at ",
@@ -454,18 +463,20 @@ _NPM_NOISE_PREFIXES = (
 
 #: 多久报一次"还在装"。npm 被管道接走之后自己几乎不打进度,
 #: 沉默久了就又变成"看着像卡死"。
-_NPM_HEARTBEAT_S = 10.0
+_HEARTBEAT_S = 10.0
 
 
-def _run_npm_streaming(
+def _run_streaming(
     argv: "Sequence[str]",
     *,
     cwd: Path,
     env: Dict[str, str],
     timeout: int,
-    on_progress: "Optional[Callable[[float, str], None]]",
+    on_progress: Optional[Progress],
+    log: Optional[Path] = None,
+    every_s: Optional[float] = None,
 ) -> "Tuple[int, List[str]]":
-    """跑一次 npm,输出接管到管道:全部进日志,屏幕上只给心跳。
+    """跑一次 npm / pip,输出接管到管道:全部进日志(``log`` 给了就写进那个文件),屏幕上只给心跳。
 
     返回 ``(returncode, 输出末尾若干行)``。超时按失败处理并**收掉子进程** ——
     不收的话它还在后台接着装,而这边已经当它失败去试下一个镜像了。
@@ -487,29 +498,34 @@ def _run_npm_streaming(
     def _pump() -> None:
         nonlocal last_meaningful
         assert proc.stdout is not None
-        for raw in proc.stdout:
-            line = raw.rstrip("\n")
-            tail.append(line)
-            logger.debug("npm| %s", line)
-            text = line.strip()
-            if text and not text.startswith(_NPM_NOISE_PREFIXES):
-                last_meaningful = text[:120]
+        with open(log, "a", encoding="utf-8") if log is not None else contextlib.nullcontext() as kept:
+            for raw in proc.stdout:
+                line = raw.rstrip("\n")
+                tail.append(line)
+                if kept is not None:
+                    kept.write(line + "\n")
+                else:
+                    logger.debug("npm| %s", line)
+                text = line.strip()
+                if text and not text.startswith(_NPM_NOISE_PREFIXES):
+                    last_meaningful = text[:120]
 
-    reader = threading.Thread(target=_pump, name="npm-output", daemon=True)
+    reader = threading.Thread(target=_pump, name="installer-output", daemon=True)
     reader.start()
 
+    beat_s = every_s or _HEARTBEAT_S
     started = time.monotonic()
-    next_beat = started + _NPM_HEARTBEAT_S
+    next_beat = started + beat_s
     while proc.poll() is None:
         now = time.monotonic()
         if now - started > timeout:
             proc.kill()
             proc.wait(timeout=10)
-            tail.append(f"npm error 超时:{timeout} 秒没装完,已中止")
+            tail.append(f"超时:{timeout} 秒没装完,已中止")
             break
         if on_progress is not None and now >= next_beat:
             on_progress(now - started, last_meaningful)
-            next_beat = now + _NPM_HEARTBEAT_S
+            next_beat = now + beat_s
         time.sleep(0.25)
 
     reader.join(timeout=5)
@@ -547,7 +563,7 @@ def npm_install(
     *,
     npm_path: Optional[str] = None,
     timeout: int = 900,
-    on_progress: "Optional[Callable[[float, str], None]]" = None,
+    on_progress: Optional[Progress] = None,
 ) -> InstallResult:
     """``npm install`` + electron 二进制镜像轮换。
 
@@ -562,7 +578,7 @@ def npm_install(
       前面所有干净的输出。真跑实测过,就是这个样子。
 
     现在两条一起满足:输出**接管到管道**里(全部进日志),屏幕上只有
-    ``on_progress`` 每 :data:`_NPM_HEARTBEAT_S` 秒报一次"还在装 + 已用时",
+    ``on_progress`` 每 :data:`_HEARTBEAT_S` 秒报一次"还在装 + 已用时",
     失败时由 :func:`npm_failure_reason` 挑出一句说得清原因的话。
 
     Args:
@@ -594,7 +610,7 @@ def npm_install(
         if mirror:
             env["ELECTRON_MIRROR"] = mirror
         try:
-            rc, tail = _run_npm_streaming(
+            rc, tail = _run_streaming(
                 [npm, "install", *NPM_NET_FLAGS, *cli_mirror, *extra],
                 cwd=cwd,
                 env=env,
@@ -618,15 +634,16 @@ def npm_install(
 __all__ = [
     "CORE_MODULES",
     "VOICE_MODULES",
-    "REQUIREMENT_TIERS",
+    "REQUIREMENTS",
     "ELECTRON_MIRROR_ATTEMPTS",
     "NPM_NET_FLAGS",
     "InstallResult",
+    "missing_requirements",
     "pip_index_candidates",
+    "quickest_first",
     "platform_core_modules",
     "probe_missing",
     "pip_install",
-    "install_requirements",
     "npm_install",
     "npm_failure_reason",
 ]

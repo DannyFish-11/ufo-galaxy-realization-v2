@@ -28,7 +28,7 @@ Startup authority
 -----------------
 ``unified_launcher.py`` is the canonical startup orchestration entrypoint.
 ``main.py`` is the process entrypoint that bootstraps and delegates to it.
-Shell scripts (``start.sh``, ``start_unified.sh``, ``start.bat``) and
+Shell scripts (``start.sh``, ``start.bat``) and
 ``deploy.sh`` are bootstrap wrappers that ultimately invoke ``unified_launcher.py``.
 
 Exported names for backward compatibility

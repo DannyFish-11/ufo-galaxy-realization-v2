@@ -147,7 +147,6 @@ docker build \
 |--------|------|--------|
 | `start.sh` | Linux quick-start (dev) | Active — **canonical dev launcher** |
 | `start.bat` | Windows quick-start (dev) | Active — **canonical dev launcher** |
-| `deploy/scripts/start_unified.sh` | Extended bootstrap with env setup | Active |
 | `deploy/scripts/deploy.sh` | Production deployment helper | Active |
 | `main.py` | Python entry point | **Canonical** |
 

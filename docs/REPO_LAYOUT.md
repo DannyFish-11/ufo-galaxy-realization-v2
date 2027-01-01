@@ -118,7 +118,6 @@ Supporting directories that are not part of the active runtime code path.
 | `android_client/` | Android client implementation |
 | `cli/` | Command-line interface entrypoints |
 | `external/` | Drop-in chat channels (`external/channels/`) |
-| `installer/` | Installation packaging assets |
 | `knowledge_db/` | Knowledge database assets |
 | `skills/` | Skill packages (SKILL.md format) |
 | `tools/` | Developer tooling |

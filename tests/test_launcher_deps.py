@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""tests/test_launcher_deps.py — 依赖引导共享层的判据钉
-
-``launcher/deps.py`` 把四份依赖引导（``main.py`` Phase 2 / ``install.py`` /
-``install.sh`` / ``install_windows.ps1``，外加 ``launch_desktop`` Phase 1）真正
-共用的东西合成一份：镜像轮换、重试、诚实上报，以及"这个项目需要什么"的单一清单。
-
-合并的每一条都是行为决定，逐条钉在这里 —— 尤其是那些**看起来该改、其实不能改**
-的地方（见 ``test_probe_uses_real_import_not_find_spec``）。
-"""
+"""装依赖这一层(launcher/deps.py):换源、重试、如实说原因;装什么只看 requirements.txt。"""
 
 from __future__ import annotations
 
@@ -38,9 +30,10 @@ def test_default_candidates_try_default_index_first():
 
 
 def test_galaxy_pip_index_override(monkeypatch):
-    """``GALAXY_PIP_INDEX`` 沿用 install.sh 已有的约定，不另发明开关。"""
+    """指定了就先用它;它不通还有别的可换,不至于一个源坏了就装不上。"""
     monkeypatch.setenv("GALAXY_PIP_INDEX", "https://my.corp/simple")
-    assert deps.pip_index_candidates() == ["https://my.corp/simple"]
+    assert deps.pip_index_candidates()[0] == "https://my.corp/simple"
+    assert len(deps.pip_index_candidates()) > 1
 
 
 def test_galaxy_pip_index_default_keyword(monkeypatch):
@@ -266,30 +259,28 @@ def test_main_py_no_longer_defines_its_own_pip_mirrors():
 # ---------------------------------------------------------------------------
 
 
-def test_requirement_tiers_point_at_real_files():
-    """三档都要真有对应文件，否则分层是纸面上的。"""
-    for tier, rel in deps.REQUIREMENT_TIERS.items():
-        assert (REPO_ROOT / rel).is_file(), f"{tier} 档指向的 {rel} 不存在"
+def test_missing_requirements_reads_versions_and_conditions(tmp_path):
+    """装了但版本不够的也算缺;别的系统才要的、注释都不算。"""
+    listed = tmp_path / "requirements.txt"
+    listed.write_text(
+        "# 说明\n"
+        "pytest>=1.0   # 装了\n"
+        "pytest>=9999\n"
+        "no-such-package-at-all[extra]>=1 ; python_version >= '3'\n"
+        "only-on-mars; sys_platform == 'mars'\n",
+        encoding="utf-8",
+    )
+    assert deps.missing_requirements(listed) == ["pytest>=9999", "no-such-package-at-all[extra]>=1"]
 
 
-def test_missing_requirements_file_is_skip_not_success(tmp_path, monkeypatch):
-    """文件不存在 → ok=True 但带 skipped_reason。
+def test_the_gateway_list_is_part_of_the_one_list():
+    """网关镜像用的那份是 requirements.txt 的一段,不许自己长出别的。"""
 
-    原 ``install.py`` 两种情况都返回 True，于是一个打错名字的档位会被报成
-    "安装成功"。
-    """
-    called = []
-    monkeypatch.setattr(deps.subprocess, "run", lambda *a, **k: called.append(1))
-    r = deps.install_requirements("core", root=tmp_path)
-    assert r.ok is True
-    assert r.skipped_reason, "跳过必须说明原因，不能与真装成功混为一谈"
-    assert not called, "文件不存在就不该去调 pip"
+    def lines(name: str) -> set:
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        return {line.split("#")[0].replace(" ", "") for line in text.splitlines() if line.split("#")[0].strip()}
 
-
-def test_unknown_tier_is_an_error_not_a_skip():
-    r = deps.install_requirements("nonexistent-tier")
-    assert r.ok is False
-    assert "未知档位" in r.stderr_tail
+    assert lines("requirements-core.txt") <= lines("requirements.txt")
 
 
 # ---------------------------------------------------------------------------
@@ -312,14 +303,14 @@ def test_npm_install_rotates_electron_mirrors(monkeypatch, tmp_path):
         seen.append(hit[0].split("=", 1)[1] if hit else "")
         return (0 if len(seen) == 3 else 1), []
 
-    # 拦在 ``_run_npm_streaming`` 这一层，不是 ``subprocess.run``。
+    # 拦在 ``_run_streaming`` 这一层，不是 ``subprocess.run``。
     #
     # npm 的输出改成接管到管道之后（为了屏幕上只留一句结论、不刷六十行堆栈），
     # 真正起子进程的是 ``subprocess.Popen``，``subprocess.run`` 再也不在这条路上 ——
     # 继续打 run 的桩，桩根本不会被调用，测试转而去跑**真的 npm**：本机没有
     # /usr/bin/npm 就是 FileNotFoundError，三个候选全失败。
     # 这条测试要钉的是"候选表的内容与次序"，那段逻辑在 npm_install 里，一个字没动。
-    monkeypatch.setattr(deps, "_run_npm_streaming", _run)
+    monkeypatch.setattr(deps, "_run_streaming", _run)
     r = deps.npm_install(tmp_path, npm_path="/usr/bin/npm")
     assert r.ok is True
     assert r.attempts == 3
@@ -338,9 +329,9 @@ def test_npm_install_uses_absolute_path(monkeypatch, tmp_path):
     """Windows 上 npm 是 npm.cmd，CreateProcess 不套用 PATHEXT。"""
     seen = []
 
-    # npm 的输出接管到管道之后，起子进程的是 Popen；桩要打在 _run_npm_streaming
+    # npm 的输出接管到管道之后，起子进程的是 Popen；桩要打在 _run_streaming
     # 这一层，否则桩不会被调用、测试会去跑真的 npm。
-    monkeypatch.setattr(deps, "_run_npm_streaming", lambda cmd, **k: (seen.append(cmd), (0, []))[1])
+    monkeypatch.setattr(deps, "_run_streaming", lambda cmd, **k: (seen.append(cmd), (0, []))[1])
     deps.npm_install(tmp_path, npm_path=r"C:\nodejs\npm.cmd")
     assert seen[0][0] == r"C:\nodejs\npm.cmd"
 
@@ -408,8 +399,8 @@ def test_electron_mirror_is_passed_as_cli_flag_not_only_env(monkeypatch, tmp_pat
     """
     seen = []
 
-    # 同上：桩打在 _run_npm_streaming，不是 subprocess.run。
-    monkeypatch.setattr(deps, "_run_npm_streaming", lambda cmd, **k: (seen.append(cmd), (1, []))[1])
+    # 同上：桩打在 _run_streaming，不是 subprocess.run。
+    monkeypatch.setattr(deps, "_run_streaming", lambda cmd, **k: (seen.append(cmd), (1, []))[1])
     deps.npm_install(tmp_path, npm_path="/usr/bin/npm")
 
     assert len(seen) == len(deps.ELECTRON_MIRROR_ATTEMPTS), "该把每个候选都试一遍"
@@ -580,22 +571,13 @@ def test_main_rejects_unknown_subcommand():
     assert r.returncode == 2, "未知子命令该按用法错误退出(2)"
 
 
-def test_install_command_uses_shared_deps_layer():
-    """``main.py install`` 不许自己再实现一份安装。"""
+def test_install_command_has_no_installer_of_its_own():
+    """``main.py install`` 和正常启动装依赖是同一条路(launcher/first_run.py),它自己只说结果。"""
     src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
-    fn_start = src.index("def _run_install_command")
-    # 切到**下一个顶层 def**，不是切到 ``def main(``。
-    # 原来写死 ``def main(`` 的那版在 main.py 里新增了 _run_docker_full()
-    # （它合法地用 subprocess 调 docker compose）之后当场误报：那个函数正好
-    # 落在 _run_install_command 和 main() 之间，被一起切进了 body。
-    nxt = src.index("\ndef ", fn_start + 1)
-    body = src[fn_start:nxt]
-    assert "_deps.install_requirements" in body, "该走共享层的分层安装"
-    # "不该自己实现安装"的可判定形式：函数体内不许自己起子进程 / 拼解释器命令。
-    # （不能搜 "pip" —— 它合法地出现在 _deps.pip_index_candidates() 和给用户看的
-    #  "pip 源候选" 文案里。）
-    assert "subprocess" not in body, "install 子命令不该自己起子进程"
-    assert "sys.executable" not in body, "install 子命令不该自己拼解释器命令行"
+    start = src.index("def _run_install_command")
+    body = src[start : src.index("\ndef ", start + 1)]
+    assert "missing_requirements" in body
+    assert "subprocess" not in body and "pip_install" not in body
 
 
 def test_windows_also_gets_the_system_audio_loopback_wheel(monkeypatch):

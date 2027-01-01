@@ -7,7 +7,7 @@
 * 在跑的是更新代码之前启动的、或者不应答了 —— 停掉它,起新的;做到一半的事由 ``core/carry_on.py`` 接着做;
 * 占着端口的不是 Galaxy —— 说清是谁,不动它。
 
-用不了 ``psutil``(头一次启动,依赖还没装)就什么都不做,交给开端口前的那次检查。
+用不了 ``psutil``(没装上)就什么都不做,交给开端口前的那次检查。
 """
 
 from __future__ import annotations
@@ -139,15 +139,15 @@ def start(asked: Optional[int], say: Callable[..., None], open_window: Callable[
 
 def stop(asked: Optional[int]) -> str:
     """``main.py --stop``:记着的和没记着的都停。返回一句人话,没有在跑的就是空串。"""
+    try:
+        import psutil  # noqa: F401
+    except ImportError:
+        return "这个 Python 里还没装依赖,看不了进程;由停止脚本按命令行找"
     return ";".join(filter(None, [keep_alive.stop(), stop_leftovers(_port(asked))]))
 
 
 def stop_leftovers(port: int) -> str:
     """``.backend.pid`` 没记着、却还在跑的那些。"""
-    try:
-        import psutil  # noqa: F401
-    except ImportError:
-        return ""
     holder = _listener(port)
     found = [proc for proc in (keep_alive.whole(holder) if holder is not None else None, _shell()) if proc is not None]
     for proc in found:

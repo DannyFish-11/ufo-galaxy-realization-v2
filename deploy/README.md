@@ -21,8 +21,7 @@ deploy/
 ├── nats/
 │   └── local.conf                 ← NATS for a compose run without the launcher (no generated credentials)
 └── scripts/
-    ├── deploy.sh                  ← Production deployment helper
-    └── start_unified.sh           ← Extended dev bootstrap with env setup
+    └── deploy.sh                  ← Production deployment helper
 ```
 
 ---
@@ -90,17 +89,6 @@ health checks, and optional systemd installation.
 ./deploy/scripts/deploy.sh status        # Show service status
 ./deploy/scripts/deploy.sh logs galaxy   # Tail galaxy logs
 sudo ./deploy/scripts/deploy.sh install  # Install as systemd service
-```
-
-### `start_unified.sh`
-
-Extended development bootstrap with Python environment detection, dependency
-installation, and config validation. Delegates to `main.py`.
-
-```bash
-./deploy/scripts/start_unified.sh           # Full start with env setup
-./deploy/scripts/start_unified.sh --status  # Show system status
-./deploy/scripts/start_unified.sh --setup   # Run config wizard
 ```
 
 For daily development, prefer `start.sh` (root) or `python main.py` directly.

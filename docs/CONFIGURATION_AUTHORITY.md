@@ -187,8 +187,7 @@ environment (Python venv, NATS, dependencies) and then invoke
 
 | Script | Role |
 |--------|------|
-| `start.sh` | Linux/macOS bootstrap → installs deps, starts NATS, invokes `main.py` |
-| `start_unified.sh` | Alternate Linux bootstrap → same as `start.sh` |
+| `start.sh` | Linux/macOS: finds a Python and invokes `main.py`, which sets up `.venv` and the dependencies itself |
 | `start.bat` | Windows bootstrap → same role |
 | `deploy.sh` | Production deployment via Docker Compose, or local mode via `main.py` |
 
@@ -286,7 +285,7 @@ Rules:
 | Look up an infrastructure port | `core.port_config.get_service_port("redis")` |
 | Validate config before startup | `core.config_preflight.run_preflight()` |
 | Start the system | `python main.py` (delegates to `unified_launcher.py`) |
-| Start via shell | `./start.sh` or `./start_unified.sh` (delegates to `unified_launcher.py`) |
+| Start via shell | `./start.sh` / `start.bat` (calls `main.py`) |
 | Manage individual nodes | `python main.py nodes <start\|stop\|status\|monitor\|report>`（`python system_manager.py <同名命令>` 仍可用，将在启动器统一的最后一步删除） |
 
 ---

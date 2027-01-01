@@ -92,8 +92,8 @@ PRESERVED_ELEMENTS: Dict[str, Dict[str, Any]] = {
     # ── 四份依赖引导合并后的要素 ──
     "依赖：pip 多镜像轮换": {"module": "launcher.deps", "needs": "pip_index_candidates"},
     "依赖：--trusted-host": {"module": "launcher.deps", "needs": "--trusted-host"},
-    "依赖：requirements 三档分层": {"module": "launcher.deps", "needs": "REQUIREMENT_TIERS"},
-    "依赖：语音包不在启动期现装": {"module": "launcher.deps", "needs": "VOICE_MODULES"},
+    "依赖：只有一份名单": {"module": "launcher.deps", "needs": "missing_requirements"},
+    "依赖：语音包单列": {"module": "launcher.deps", "needs": "VOICE_MODULES"},
     "依赖：electron 二进制镜像轮换": {"module": "launcher.deps", "needs": "ELECTRON_MIRROR_ATTEMPTS"},
     # ── system_manager 的节点生命周期 ──
     "节点：端口权威解析": {"module": "launcher.nodes", "needs": "_get_canonical_port"},
@@ -134,7 +134,7 @@ PRESERVED_ELEMENTS: Dict[str, Dict[str, Any]] = {
 #: 命令表）；**指向同一个文件的路径**可以各持一份，那是刻意的注入点。
 SINGLE_IMPLEMENTATION: Dict[str, List[str]] = {
     "launcher.env_check": ["MIN_PYTHON"],
-    "launcher.deps": ["REQUIREMENT_TIERS", "CORE_MODULES", "ELECTRON_MIRROR_ATTEMPTS"],
+    "launcher.deps": ["REQUIREMENTS", "CORE_MODULES", "ELECTRON_MIRROR_ATTEMPTS"],
     "launcher.shell": ["NETWORK_FAILURE_MARKERS"],
     "launcher.nodes": ["NODE_COMMANDS", "NODE_GROUPS"],
 }

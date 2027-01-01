@@ -42,8 +42,6 @@ OPTIONAL_DEPS = {
     # 的 Gemini 集成走原生 REST / Live WebSocket,不经过它。留在这里只会让这份
     # 「可选依赖」清单显得它仍是受支持的接入方式。
     "sentence_transformers": "sentence-transformers",
-    "selenium": "selenium",
-    "docker": "docker",
     "paramiko": "paramiko",
     "paho.mqtt.client": "paho-mqtt",
     "edge_tts": "edge-tts",
@@ -56,7 +54,6 @@ OPTIONAL_DEPS = {
     "matplotlib": "matplotlib",
     "yaml": "PyYAML",
     "psutil": "psutil",
-    "apscheduler": "APScheduler",
     "python_multipart": "python-multipart",
     # GGUF 本地推理后端。C 档(双模型)的推理位就走它 —— 缺了那一位不会上岗,
     # 所以它得在这份清单里露面,而不是只躺在 requirements.txt 的存档注释里。
