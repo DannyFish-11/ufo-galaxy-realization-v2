@@ -4,8 +4,23 @@ name: Clone and start
 
 on:
   push:
-    branches: [claude/loving-carson-m1tx43]
+    branches: [main]
+    paths: &start
+      - main.py
+      - launcher/**
+      - requirements.txt
+      - .env.example
+      - .gitattributes
+      - start.*
+      - stop.*
+      - electron/**
+      - scripts/check_clone_start.py
+      - .github/workflows/clone-start.yml
+  pull_request:
+    paths: *start
   workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 1" # 仓库没动,装的包也会变
 
 permissions:
   contents: read
