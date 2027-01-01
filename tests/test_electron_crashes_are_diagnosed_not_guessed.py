@@ -33,6 +33,14 @@ REAL_NO_DISPLAY_TAIL = (
 
 
 class TestItRecognisesWhatActuallyHappened:
+    def test_ubuntu_refusing_the_sandbox_is_the_same_kind(self):
+        """Ubuntu 23.10 起普通用户也会碰到:换显卡档位没用,补参数就好。"""
+        tail = (
+            "[3685:0101/050340.250577:FATAL:setuid_sandbox_host.cc(158)] The SUID sandbox helper binary was found, "
+            "but is not configured correctly. Rather than run without sandboxing I'm aborting now."
+        )
+        assert _shell.classify_electron_crash(tail) == _shell.CRASH_ROOT_SANDBOX
+
     def test_the_real_root_sandbox_log_is_not_called_a_gpu_problem(self):
         assert _shell.classify_electron_crash(REAL_ROOT_SANDBOX_TAIL) == _shell.CRASH_ROOT_SANDBOX
 

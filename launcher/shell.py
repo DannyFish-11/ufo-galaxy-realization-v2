@@ -472,7 +472,7 @@ def render_env(*, force_software: bool = False, basic_window: bool = False) -> D
 # 照着它去查显卡驱动,永远查不到真因。
 
 #: 崩溃类别 —— 分诊结果。
-CRASH_ROOT_SANDBOX = "root_sandbox"  # root 下没加 --no-sandbox
+CRASH_ROOT_SANDBOX = "root_sandbox"  # 建不了沙箱,又没加 --no-sandbox
 CRASH_NO_DISPLAY = "no_display"  # 根本没有图形环境
 CRASH_RENDER = "render"  # 真的像渲染/GPU 问题
 CRASH_UNKNOWN = "unknown"  # 认不出来 —— 就说认不出来,不许瞎归因
@@ -480,7 +480,8 @@ CRASH_UNKNOWN = "unknown"  # 认不出来 —— 就说认不出来,不许瞎归
 #: 每一类的"人话"说明 + 该怎么办。一处定义,日志与降级分支都从这里取。
 CRASH_ADVICE = {
     CRASH_ROOT_SANDBOX: (
-        "以 root 身份跑 Electron 必须加 --no-sandbox(Chromium 的硬性要求)," "与显卡驱动无关。已自动补上该参数重试。"
+        "这台机器上 Chromium 建不了沙箱(以 root 运行,或 Ubuntu 23.10 起的默认限制),与显卡驱动无关。"
+        "已自动补上 --no-sandbox 重试(窗口里只显示自己的页面)。"
     ),
     CRASH_NO_DISPLAY: "这台机器没有图形环境(无 DISPLAY/X11),无头服务器上属正常。",
     CRASH_RENDER: "看起来是渲染/GPU 合成的问题,按 硬件加速 → 软件渲染 → 不透明窗口 依次降级重试。",
@@ -490,6 +491,7 @@ CRASH_ADVICE = {
 _ROOT_SANDBOX_MARKERS = (
     "running as root without --no-sandbox",
     "no-sandbox is not supported",
+    "suid sandbox helper binary",  # Ubuntu 23.10 起默认不让普通程序建沙箱
 )
 _NO_DISPLAY_MARKERS = (
     "missing x server",
