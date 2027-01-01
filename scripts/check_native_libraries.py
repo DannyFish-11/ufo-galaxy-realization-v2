@@ -46,7 +46,7 @@ PIECES = {
     """,
     # 同上,但 Python 的包装在带中文的目录里(Windows 用户名是中文时就是这样)
     "kokoro_cn": """
-        import asyncio, importlib.util, pathlib, shutil, tempfile
+        import asyncio, importlib.util, os, pathlib, shutil, tempfile
         from core.tts import kokoro_engine as k
         home = pathlib.Path(tempfile.mkdtemp()) / "张三"
         shutil.copytree(pathlib.Path(importlib.util.find_spec("espeakng_loader").origin).parent, home / "espeakng_loader")
@@ -54,7 +54,10 @@ PIECES = {
         import espeakng_loader
         assert "张三" in espeakng_loader.get_data_path()
         print("  espeak 的数据目录", espeakng_loader.get_data_path(), "→", k._espeak_data())
-        asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
+        wav = asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
+        assert pathlib.Path(wav).stat().st_size > 20000, "没念出声"
+        os.environ["GALAXY_KOKORO_DIR"] = str(home / "kokoro")  # 仓库也放在带中文的目录里
+        print("  →", k._espeak_data())
     """,
     # 录音、断句
     "audio": """

@@ -24,7 +24,6 @@ import ctypes
 import logging
 import os
 import shutil
-import sys
 import tempfile
 import threading
 import time
@@ -149,19 +148,12 @@ def _has_cjk(text: str) -> bool:
     return any("一" <= ch <= "鿿" for ch in text)
 
 
-def _short_path(path: str) -> str:
-    """Windows 给每个目录留的纯英文短名(``C:\\Users\\1234~1``);没有就原样还回去。"""
-    if sys.platform != "win32":
-        return path
-    buffer = ctypes.create_unicode_buffer(32768)
-    return buffer.value if ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer)) else path
-
-
 def _espeak_data() -> Optional[str]:
     """espeak(把字变成音标的那一步)真能打开的数据目录;没有就抛错。自带那份用不了时还 None,由系统里的 espeak 自理。
 
-    它打不开数据目录时不报错,而是 ``exit(1)`` 把整个后端带走,外面接不住。Windows 上它按系统编码认路径,
-    Python 装在带中文的目录里就打不开。所以先用它那个只返回错误码的入口试过,再交给 kokoro。
+    它打不开数据目录时不报错,而是 ``exit(1)`` 把整个后端带走,外面接不住。Windows 上它认不了带中文的路径,
+    用户名是中文、Python 又装在用户目录里就会这样(真机 + 真 Windows CI 都证实)。所以先用它那个只返回错误码的
+    入口试过,再交给 kokoro;打不开就抄一份到别处:模型目录,再不行是一定不带中文的 ProgramData。
     """
     try:
         import espeakng_loader
@@ -170,20 +162,27 @@ def _espeak_data() -> Optional[str]:
     except (ImportError, OSError):
         return None
 
-    def opens(path: str) -> bool:
-        library.espeak_ng_InitializePath(path.encode("utf-8"))
+    def opens(path: Path) -> bool:
+        library.espeak_ng_InitializePath(str(path).encode("utf-8"))
         return library.espeak_ng_Initialize(None) == 0
 
-    bundled = espeakng_loader.get_data_path()
-    for path in (bundled, _short_path(bundled)):
-        if opens(path):
-            return path
-    ours = _model_dir().resolve() / "espeak-ng-data"
-    shutil.copytree(bundled, ours, dirs_exist_ok=True)
-    for path in (str(ours), _short_path(str(ours))):
-        if opens(path):
-            return path
-    raise RuntimeError(f"espeak 打不开它的数据目录:{bundled}(抄到 {ours} 也不行)")
+    # 用还原后的全路径去试:后面那层库(phonemizer)也会还原,拿短路径、目录链接试过了不算数
+    bundled = Path(espeakng_loader.get_data_path()).resolve()
+    if opens(bundled):
+        return str(bundled)
+    places = [_model_dir().resolve()]
+    if os.environ.get("PROGRAMDATA"):
+        places.append(Path(os.environ["PROGRAMDATA"]) / "lumiv")
+    for place in places:
+        copy = place / "espeak-ng-data"
+        try:
+            shutil.copytree(bundled, copy, dirs_exist_ok=True)
+        except OSError as exc:
+            logger.info("espeak 的数据抄不到 %s: %s", copy, exc)
+            continue
+        if opens(copy):
+            return str(copy)
+    raise RuntimeError(f"espeak 打不开它的数据目录 {bundled},抄到 {[str(p) for p in places]} 也不行")
 
 
 class KokoroTTSEngine(EdgeTTSEngine):
