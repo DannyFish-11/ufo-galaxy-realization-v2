@@ -128,3 +128,14 @@ def test_what_is_still_being_installed_is_not_called_broken(monkeypatch):
     gone = ["edge-tts", "cryptography"]  # 这个装了却坏着,要说
     assert main.phase2_ensure_deps({"env_exists": True}) is False
     assert [row[2] for row in said if row[1] == "error"] == ["cryptography"]
+
+
+def test_every_package_the_check_imports_is_known_to_the_installer(monkeypatch):
+    """两份名单写法不一样(huggingface-hub / huggingface_hub)也要认成同一个。"""
+    from launcher import deps, later
+
+    lines = [line.split("#")[0].strip() for line in deps.REQUIREMENTS.read_text(encoding="utf-8").splitlines()]
+    monkeypatch.setattr(later, "installing", lambda: True)
+    monkeypatch.setattr(later, "_before", [line for line in lines if line])
+    names = [*deps.platform_core_modules().values(), *deps.VOICE_MODULES.values(), "winloop", "PyAudioWPatch"]
+    assert [name for name in names if not later.on_its_way(name)] == []

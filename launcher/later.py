@@ -60,9 +60,12 @@ def installing() -> bool:
 
 def on_its_way(pip_name: str) -> bool:
     """这个包正在后台装:现在用不了不是坏了,是还没到。"""
-    return installing() and any(
-        re.split(r"[^\w.-]", need, maxsplit=1)[0].lower() == pip_name.lower() for need in _before
-    )
+    return installing() and _same_name(pip_name) in {_same_name(need) for need in _before}
+
+
+def _same_name(need: str) -> str:
+    """``huggingface_hub>=0.20`` 和 ``huggingface-hub`` 是同一个包(pip 不分大小写、横线、下划线、点)。"""
+    return re.sub(r"[-_.]+", "-", re.match(r"[\w.-]*", need.strip()).group()).lower()  # type: ignore[union-attr]
 
 
 def _stop_installing() -> None:
