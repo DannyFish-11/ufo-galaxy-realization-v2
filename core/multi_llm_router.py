@@ -20,9 +20,9 @@ from core import llm_trouble, spare_model
 from core.credential_vault import PLACEHOLDER_PREFIXES
 from core.llm_trouble import ProviderCircuitBreaker  # noqa: E402,F401  —— 重新导出
 from core.llm_unavailable_reply import note_nothing_configured
+from core.local_brain_policy import has_cloud, local_brain_wanted, local_only, who_answers
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
-from core.local_brain_policy import has_cloud, local_brain_wanted, local_only, who_answers
 from core.routing_tail import is_talk, last_resort, quick_stays_here, right_seat, seeing_first, unlisted_available
 
 logger = logging.getLogger("Galaxy.LLMRouter")
