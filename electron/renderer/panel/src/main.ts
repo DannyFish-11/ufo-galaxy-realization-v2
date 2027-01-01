@@ -1309,6 +1309,8 @@ function mount(host: HTMLElement): void {
       // 断开(stop 的兜底)或网络断了。**照样收尾** —— 不收的话气泡一直在闪光标,
       // 发送键一直是停止键。
       const aborted = err instanceof DOMException && err.name === 'AbortError';
+      // fetch 连不上、读到一半断了都是 TypeError:后端没了,看着它的那个进程会把它拉起来
+      const why = err instanceof TypeError ? '后端断了，正在自己重新起来，稍等一会儿再说一次' : String(err);
       patchAgent((t) => ({
         ...t,
         streaming: false,
@@ -1317,8 +1319,8 @@ function mount(host: HTMLElement): void {
             ? `${t.text}\n\n（断开了 —— 你叫停的）`
             : '断开了 —— 你叫停的'
           : t.text
-            ? `${t.text}\n\n（这一轮中断了：${String(err)}）`
-            : `这一轮没能说完：${String(err)}`,
+            ? `${t.text}\n\n（这一轮中断了：${why}）`
+            : `这一轮没能说完：${why}`,
       }));
     }).finally(() => {
       if (inflight === ctrl) inflight = null;
