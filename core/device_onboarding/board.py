@@ -67,7 +67,7 @@ def _this_computer(now: float, live: List[Dict[str, Any]], works: List[Dict[str,
         "away": bool(get_tailnet_node().ip),
         "last_seen": int(now * 1000),
         # 没派给别的设备的事,就是在它上面做
-        "doing": _doing(THIS_COMPUTER, live) + [w["title"] for w in works if not w["devices"]],
+        "doing": _doing(THIS_COMPUTER, live) + [w["title"] for w in works if not w["devices"] and not w.get("waiting")],
     }
 
 
@@ -90,7 +90,7 @@ def _row(view: Dict[str, Any], now: float, live: List[Dict[str, Any]]) -> Dict[s
         "path": path,
         # 在私有网络里 = 出门也连得上
         "away": "tailnet" in channels or path == "tailnet",
-        "battery": status.get("battery"),
+        "battery": round(status["battery"] * 100) if "battery" in status else None,  # 设备报 0–1,给人看百分数
         # null:从没报到过,与 0 秒前是两件事
         "last_seen": int(view["last_seen"] * 1000) if view.get("last_seen") else None,
         "doing": _doing(device_id, live),
@@ -133,6 +133,7 @@ def _works(live: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "since": int(float(e.get("at") or 0) * 1000),
                 "devices": _once(x["device_id"] for x in mine),
                 "steps": len(e.get("steps") or []),
+                "waiting": e["waiting"],
                 "of": 0,
                 **(_progress(plan) if plan else {}),
             }

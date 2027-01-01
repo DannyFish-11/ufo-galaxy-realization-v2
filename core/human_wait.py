@@ -84,9 +84,14 @@ async def _waiting_elsewhere() -> AsyncIterator[None]:
                 c.resumed.set()
 
 
-def waiting_for_human():
-    """包住「等人回答」的那一段 await:这段时间不算进这一轮的执行时限(人有自己的确认超时)。"""
-    return _waiting_elsewhere()
+@contextlib.asynccontextmanager
+async def waiting_for_human() -> AsyncIterator[None]:
+    """包住「等人回答」的那一段 await:这段时间不算进这一轮的执行时限(人有自己的确认超时),面板上写「等你回话」。"""
+    from core.carry_on import waiting_for_you
+
+    with waiting_for_you():
+        async with _waiting_elsewhere():
+            yield
 
 
 def waiting_on_device():

@@ -302,6 +302,11 @@ def _origin_device() -> str:
     return str(getattr(session, "origin_device_id", "") or "")
 
 
+def started_here() -> bool:
+    """这件事是在电脑上发起的、面板也开着:就在面板上问,不推到手机 / 手表上去。"""
+    return not _origin_device() and desktop_reachable()
+
+
 # ── 主入口 ───────────────────────────────────────────────────────────────────
 
 
@@ -346,7 +351,7 @@ async def request_approval(
         # 发起的那台设备回答不了批准(没声明、它的客户端也不会答):不往它那儿发、不让人白等一个超时,
         # 改由能批的去批 —— 电脑面板,电脑没连着就问别的能回答的设备(所有者:「就发给那个设备,或者由哪个设备来授权」)
         outcome = await _ask_elsewhere(key, target, what, risk, sid, params, _wait_s(timeout_s), origin)
-    elif not origin and desktop_reachable():
+    elif started_here():
         outcome = await _ask_desktop(key, target, what, risk, sid, params, _wait_s(timeout_s))
     else:
         outcome = await _ask_devices(key, target, what, risk, sid, origin, _wait_s(timeout_s))

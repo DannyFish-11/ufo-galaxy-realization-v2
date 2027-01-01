@@ -67,6 +67,8 @@ export interface WorkRow {
   /** 做完几步、一共几步(of = 0:没有定好的步数) */
   readonly steps: number;
   readonly of: number;
+  /** 正停着,等你点头或回答 */
+  readonly waiting: boolean;
 }
 
 /**

@@ -237,6 +237,7 @@ def devices_tools_for_agent() -> List[Dict[str, Any]]:
 async def _ask(what: str, session_id: str) -> Optional[Dict[str, Any]]:
     """问人要不要做。批准返回 None;否则返回该交回给智能体的结果。
 
+    * 在电脑上发起、面板也开着 → 就在面板上问(从哪发起就在哪批);
     * 这件事已经在对话里问过 → 按用户这一回合的原话判(规则见 conversation.py);
     * 有声明能回答提问的设备在线 → 在那上面问(阻塞等回答,fail-closed),同时在对话里说一声问了什么;
     * 都没有 → 在对话里问:本次不执行,交回一句要问用户的话,用户答了之后原样再调一次。
@@ -258,6 +259,12 @@ async def _ask(what: str, session_id: str) -> Optional[Dict[str, Any]]:
 
     if is_pending(what, session_id):
         return _in_conversation()
+
+    from core import approval_gate
+
+    if approval_gate.started_here():
+        outcome = await approval_gate.request_approval(key=f"devices:{what}", what=what, session_id=session_id)
+        return None if outcome.approved else {"success": False, "error": f"没有执行:{outcome.reason}"}
     try:
         from core.interaction.pending_decision_registry import _discover_target_devices
 

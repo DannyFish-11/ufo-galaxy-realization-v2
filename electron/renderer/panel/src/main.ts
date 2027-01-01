@@ -1444,8 +1444,8 @@ function seedDemo(store: Store): void {
     device('old', '旧笔记本', 'computer', { state: 'offline', path: '', away: false, lastSeenS: 518400 }),
   ];
   const works: WorkRow[] = [
-    { id: 'w1', title: '整理上个月的照片，挑十张发给家里人', devices: ['study', 'phone'], steps: 2, of: 4 },
-    { id: 'w2', title: '查一下周六去杭州的车票', devices: [], steps: 3, of: 0 },
+    { id: 'w1', title: '整理上个月的照片，挑十张发给家里人', devices: ['study', 'phone'], steps: 2, of: 4, waiting: false },
+    { id: 'w2', title: '查一下周六去杭州的车票', devices: [], steps: 3, of: 0, waiting: true },
   ];
 
   const turns: Turn[] = [

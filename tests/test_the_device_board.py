@@ -78,6 +78,32 @@ def test_each_piece_of_work_says_which_devices_it_uses(hand):
     assert build_board()["works"] == [], "做完就不在手上了"
 
 
+def test_work_stopped_at_a_question_says_it_is_waiting_for_you(hand):
+    from core import carry_on
+
+    from core.human_wait import waiting_for_human
+
+    async def asks():
+        job = carry_on.begin("给妈妈发条微信", source="chat")
+        async with waiting_for_human():  # 批准、手表上问、ask_human 都走这一处
+            asking = build_board()
+        going = build_board()
+        carry_on.end(job)
+        return asking, going
+
+    asking, going = asyncio.run(asks())
+    assert asking["works"][0]["waiting"] and asking["devices"][0]["doing"] == [], "停着等人,不算在做"
+    assert not going["works"][0]["waiting"] and going["devices"][0]["doing"] == ["给妈妈发条微信"]
+
+
+def test_the_battery_is_told_in_percent(hand):
+    from core.device_state import store
+
+    _device("phone-1", "小米 14", bridge=True)
+    store("phone-1", {"battery": 0.62})
+    assert _row("phone-1")["battery"] == 62
+
+
 def test_work_nobody_waits_for_and_work_already_over_is_not_shown(hand):
     from core import carry_on
 

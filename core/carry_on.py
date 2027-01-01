@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import functools
 import json
@@ -25,7 +26,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
+from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional, Set
 
 logger = logging.getLogger("Galaxy.CarryOn")
 
@@ -62,6 +63,7 @@ class Unfinished:
         self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="unfinished")
         self._now: Dict[str, Dict[str, Any]] = {}
         self._seen: Dict[str, Any] = {}  # 随话发来的图 / 声音:只放内存,不写盘
+        self._asking: List[str] = []  # 停下来等你的那几件:只放内存,重启后没有人在等
         try:
             with open(self._path, "r", encoding="utf-8") as fh:
                 self.left: List[Dict[str, Any]] = [e for e in json.load(fh)["items"] if e.get("message")]
@@ -147,9 +149,14 @@ class Unfinished:
         return left
 
     def in_hand(self) -> List[Dict[str, Any]]:
-        """此刻手上的每一件事(一件一份拷贝)。"""
+        """此刻手上的每一件事(一件一份拷贝)。``waiting``:正停着等你点头或回答。"""
         with self._lock:
-            return [{**e, "steps": list(e["steps"])} for e in self._now.values()]
+            return [{**e, "steps": list(e["steps"]), "waiting": i in self._asking} for i, e in self._now.items()]
+
+    def asking(self, entry_id: str, now: bool) -> None:
+        with self._lock:
+            (self._asking.append if now else self._asking.remove)(entry_id)
+        _tell_panel()
 
     def has(self, entry_id: Optional[str]) -> bool:
         return entry_id in self._now
@@ -232,6 +239,21 @@ def end(token: Any) -> None:
         return
     get_unfinished().drop(entry_id)
     _current.reset(token)
+
+
+@contextlib.contextmanager
+def waiting_for_you() -> Iterator[None]:
+    """这段时间里停着等你:面板上照实说,不说成在做。"""
+    entry_id = _current.get()
+    if not entry_id:
+        yield
+        return
+    book = get_unfinished()
+    book.asking(entry_id, True)
+    try:
+        yield
+    finally:
+        book.asking(entry_id, False)
 
 
 def keeps_steps(dispatch: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:

@@ -38,6 +38,7 @@
 ``needs_human`` 的动作设备上那一下就是确认,中心不再另外问。设备没说 ``effect`` 的:动作名一看就是读的
 (``get_*``、``list_*`` 这类)按读,其余按改状态 —— 拿不准的往严里算。
 
+* 在电脑上发起、面板也开着的:两种都在面板上问(``core/approval_gate.py``「从哪发起就在哪批」)。别的时候:
 * **问**:有声明能回答提问的设备在线,就在那上面问(不要 / 仅此次 / 本会话 / 永久允许),选了本会话或永久
   就记一条授权(``core.autonomy_policy`` 的 ``GrantStore``,经 ``/api/v1/approval-grants`` 能列出、撤销),下次不再问;
   没有就在对话里问,人答应了智能体再调一次。
@@ -236,6 +237,17 @@ async def permission(
     if verdict == GO:
         return None
     what = describe(device_id, action, params)
+    key = _grant_key(f"device:{device_id}", action)
+
+    from core import approval_gate
+
+    if approval_gate.started_here():
+        risk = _RISK_WORDS.get(effect, "改设备状态")
+        if verdict == CONFIRM:  # 每次都要重新点,不看以前的授权
+            outcome = await approval_gate.ask_on_desktop(what, key=key, target="", wait_s=_human_wait_s())
+        else:
+            outcome = await approval_gate.request_approval(key=key, what=what, risk=risk, session_id=session_id)
+        return None if outcome.approved else {"success": False, "error": f"没有执行:{outcome.reason}"}
 
     if verdict == CONFIRM:
         from core.interaction.high_risk_confirmation import confirm_high_risk_tool
@@ -245,9 +257,8 @@ async def permission(
         )
         return None if outcome.approved else {"success": False, "error": f"没有执行:{outcome.reason}"}
 
-    node = f"device:{device_id}"
     # 与工具门、节点门同一个授权键与同一套档位(once 用掉就没了;session 绑这一段对话)
-    if get_grant_store().check_key(_grant_key(node, action), session_id=session_id or ""):
+    if get_grant_store().check_key(key, session_id=session_id or ""):
         return None
     from core.device_onboarding.conversation import is_pending
 
@@ -270,7 +281,7 @@ async def permission(
         return {"success": False, "error": f"没有执行:没有在设备上批准{what}"}
     if scope != "once":
         get_grant_store().grant(
-            node, action, GrantScope(scope), operator="device_decision", session_id=session_id or ""
+            f"device:{device_id}", action, GrantScope(scope), operator="device_decision", session_id=session_id or ""
         )
     logger.info("[AUDIT] 设备动作经人批准 | %s | %s", what, scope)
     return None

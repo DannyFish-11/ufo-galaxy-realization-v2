@@ -305,7 +305,7 @@ export function createIsland(cb: IslandCallbacks): IslandHandles {
       const where = w.devices.map(nameOf).filter(Boolean).join('、');
       const row = unit(
         w.title,
-        [where, w.of ? `${w.steps} / ${w.of} 步` : w.steps ? `做了 ${w.steps} 步` : '刚开始'].filter(Boolean).join(' · '),
+        [where, w.waiting ? '等你回话' : w.of ? `${w.steps} / ${w.of} 步` : w.steps ? `做了 ${w.steps} 步` : '刚开始'].filter(Boolean).join(' · '),
         true,
         false,
       );

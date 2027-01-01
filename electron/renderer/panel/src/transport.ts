@@ -391,6 +391,7 @@ export function readWorks(raw: unknown): readonly WorkRow[] {
     devices: arr(o['devices']).map(String),
     steps: Number(o['steps']) || 0,
     of: Number(o['of']) || 0,
+    waiting: o['waiting'] === true,
   }));
 }
 

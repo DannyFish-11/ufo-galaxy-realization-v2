@@ -462,3 +462,31 @@ def test_a_queued_request_also_gets_an_island_card_until_someone_decides(registr
 
     asyncio.run(run())
     assert not [c for c in get_island_cards().active() if c["kind"] == "approval"]
+
+
+@pytest.mark.asyncio
+async def test_a_device_action_asked_for_at_the_computer_is_approved_on_the_panel(registry, desktop, monkeypatch):
+    """手表在线也不推过去:人就坐在电脑前(真跑看到的:面板上说的话,问题却弹到了手表上)。"""
+    import core.interaction.pending_decision_registry as pdr
+    from core import device_boundaries as b
+
+    async def not_there(**_):
+        raise AssertionError("问到别的设备上去了")
+
+    monkeypatch.setattr(pdr, "request_human_decision", not_there)
+
+    async def ask(effect):
+        return await b.permission("p1", "app_control", {"app": "日历"}, {"effect": effect}, session_id="s1")
+
+    first = asyncio.ensure_future(ask("act"))
+    await _wait_pending(registry)
+    await _click(registry, grant="session")
+    assert await first is None
+    assert await ask("act") is None, "选了本会话,这段对话里不再问"
+
+    for _ in range(2):  # 发出去收不回来的:每次都要重新点
+        sending = asyncio.ensure_future(ask("send"))
+        await _wait_pending(registry)
+        await _click(registry, approve=False)
+        out = await sending
+        assert out["success"] is False and "没有执行" in out["error"]
