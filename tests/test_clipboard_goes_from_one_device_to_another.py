@@ -153,5 +153,5 @@ def test_asking_him_does_not_write_out_what_is_on_it(monkeypatch):
 
     monkeypatch.setattr(device_orchestrator, "_on_device", on_device)
     monkeypatch.setattr(device_orchestrator, "_clipboard_text", lambda got: got["result"]["text"])
-    orchestrator = device_orchestrator.DeviceOrchestrator.__new__(device_orchestrator.DeviceOrchestrator)
+    orchestrator = device_orchestrator.get_device_orchestrator()
     assert asyncio.run(orchestrator.sync_clipboard("computer", "phone")) == ask
