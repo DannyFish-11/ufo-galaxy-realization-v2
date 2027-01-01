@@ -1,0 +1,92 @@
+name: Clone and start (Windows)
+
+on:
+  push:
+    branches: [claude/loving-carson-m1tx43]
+
+jobs:
+  before:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [bare, startbat, bootstrap, installps1, installerbat]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: clone
+        shell: cmd
+        run: git clone --depth 1 -b ${{ github.ref_name }} https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} g
+      - name: eol
+        shell: cmd
+        working-directory: g
+        run: git config core.autocrlf & git ls-files --eol start.bat stop.bat start.sh install_windows.ps1
+      - name: bare python main.py
+        if: matrix.how == 'bare'
+        shell: powershell
+        working-directory: g
+        run: |
+          python -m venv .venv
+          $p = Start-Process -PassThru -NoNewWindow .venv\Scripts\python.exe -ArgumentList "-u","main.py" -RedirectStandardOutput ..\out.txt -RedirectStandardError ..\err.txt
+          foreach ($i in 1..240) { Start-Sleep 1; try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://127.0.0.1:9000/health; "health after $i s"; break } catch {} }
+          Start-Sleep 40
+          Get-Content -Encoding UTF8 ..\out.txt -Tail 150; "--- err"; Get-Content -Encoding UTF8 ..\err.txt -Tail 60
+          "--- log"; Select-String -Path logs\lumiv.log -Pattern "ERROR|WARNING" -Encoding UTF8 | Select-Object -First 70 | ForEach-Object { $_.Line }
+          "--- procs"; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*main.py*" -or $_.Name -like "electron*" } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
+          .venv\Scripts\python.exe -m pip install -q pillow
+          .venv\Scripts\python.exe -c "from PIL import ImageGrab; ImageGrab.grab().save('../shot.png')"
+          cmd /c stop.bat; "stop.bat exit $LASTEXITCODE"
+          "--- left"; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*main.py*" -or $_.Name -like "electron*" } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
+          exit 0
+      - name: start.bat
+        if: matrix.how == 'startbat'
+        shell: cmd
+        run: |
+          cd \
+          call "%GITHUB_WORKSPACE%\g\start.bat" --check < nul
+          echo exit %errorlevel%
+          cd /d "%GITHUB_WORKSPACE%\g"
+          dir /b .venv .env
+          echo n| start.bat --setup
+          echo exit %errorlevel%
+          exit /b 0
+      - name: bootstrap.ps1
+        if: matrix.how == 'bootstrap'
+        shell: powershell
+        working-directory: g
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1; "ps5 exit $LASTEXITCODE"
+          Measure-Command { python scripts\bootstrap.py 2>&1 | Select-Object -Last 30 | Out-Host } | ForEach-Object { "bootstrap.py seconds: $($_.TotalSeconds) exit $LASTEXITCODE" }
+          "{0:N0} MB" -f ((Get-ChildItem .venv -Recurse -File | Measure-Object Length -Sum).Sum/1MB)
+          .venv\Scripts\python.exe setup_wizard.py --test; "wizard exit $LASTEXITCODE"
+          .venv\Scripts\python.exe main.py --check-only | Select-Object -Last 60
+          exit 0
+      - name: install_windows.ps1
+        if: matrix.how == 'installps1'
+        shell: powershell
+        working-directory: g
+        run: |
+          "" | powershell -ExecutionPolicy Bypass -File install_windows.ps1; "exit $LASTEXITCODE"
+          Get-Content .env -TotalCount 5
+          python -c "from dotenv import dotenv_values; print(list(dotenv_values('.env'))[:4])"
+          exit 0
+      - name: installer bat
+        if: matrix.how == 'installerbat'
+        shell: cmd
+        run: |
+          cd g\installer
+          call install_windows.bat < nul
+          echo exit %errorlevel%
+          dir /b
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.how }}
+          path: |
+            *.txt
+            *.png
+            g/logs/*.log
+          if-no-files-found: ignore
