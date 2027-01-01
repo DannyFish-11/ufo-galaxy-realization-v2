@@ -73,8 +73,8 @@ def local_config() -> DuplexSessionConfig:
 class LocalTalk(DuplexSession):
     """一场本机的实时对话。用法同 ``DuplexSession``,只是另一头不在网上。"""
 
-    def __init__(self, config: DuplexSessionConfig) -> None:
-        super().__init__(config)
+    def __init__(self, config: DuplexSessionConfig, adapter: Any = None) -> None:
+        super().__init__(config, adapter)
         from core.multimodal.vad import VoiceActivityDetector
 
         self._vad = VoiceActivityDetector(sample_rate=self.input_rate)

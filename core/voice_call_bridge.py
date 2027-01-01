@@ -94,7 +94,7 @@ class _Resampler:
         """一个 ``av.AudioFrame`` → 裸 PCM16 字节。"""
         out = bytearray()
         for resampled in self._r.resample(frame):
-            out += bytes(resampled.planes[0])
+            out += bytes(resampled.planes[0])[: resampled.samples * 2]  # 后面是对齐用的空位,里面是内存里的杂数据
         return bytes(out)
 
 

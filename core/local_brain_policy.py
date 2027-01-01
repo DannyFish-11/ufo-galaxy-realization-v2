@@ -8,7 +8,8 @@
 
 1. ``GALAXY_LOCAL_BRAIN=1`` / ``0`` —— 人明说的，照办；
 2. 环境里写了 ``OLLAMA_MODEL``（不是进程自己从记录里推出来的）→ 要本地；
-3. 人在面板「模型」页选过本地档位 / 型号 → 要本地；
+3. 显卡给了 MiniCPM-o 5.5（它只管实时对话，答不了文字）、又配了云端 API → 不拉起，别和它抢显存；
+   人在面板「模型」页选过别的本地档位 / 型号 → 要本地；
 4. 没配任何云端 API → 要本地（不然没有模型可用）；
 5. 配了云端 API：有独立显卡（显存 ≥ 6 GB）→ 要本地；没有 → 不拉起，云端先走。
 
@@ -83,11 +84,15 @@ def local_brain_wanted(
 
     if os.environ.get("OLLAMA_MODEL", "").strip() and not is_exported("OLLAMA_MODEL"):
         return True, "环境里指定了 OLLAMA_MODEL"
-    from core.model_catalog import chosen_on_purpose
+    from core.model_catalog import active_tags, chosen_on_purpose
+    from core.omni_engine import TAG
 
+    has_cloud = cloud_key_configured() if has_cloud is None else has_cloud
+    if has_cloud and TAG in active_tags():
+        return False, "显卡留给实时对话的 MiniCPM-o 5.5，文字和干活走云端"
     if chosen_on_purpose():
         return True, "在面板里选过本地模型"
-    if not (cloud_key_configured() if has_cloud is None else has_cloud):
+    if not has_cloud:
         return True, "没有配云端 API"
     if (has_gpu or _has_gpu)():
         return True, "有独立显卡"

@@ -1347,9 +1347,7 @@ def list_available_backends() -> List[str]:
     """哪些后端**在这台机器上真的能用**。
 
     ``llama_server`` 的判据与其余几个不同,而这个差别是本质的:别的后端问的是
-    "pip 装没装",它问的是"**二进制在不在**"。按 import 判它会永远判不出来,
-    于是那条路明明可用却从不出现在可用列表里 —— 而 ``runtime_readiness`` 正是
-    拿这个列表去判"这一档跑不跑得起来"的。
+    "pip 装没装",它问的是"**二进制在不在**";``runtime_readiness`` 拿这个列表去判"这一档跑不跑得起来"。
     """
     from importlib.util import find_spec
 
@@ -1376,7 +1374,9 @@ def list_available_backends() -> List[str]:
             available.append(name)
         except ImportError:
             pass
-    return available
+    from core.omni_engine import installed  # noqa: PLC0415 — 只管实时对话,不是能答文字的后端,所以不在上面那张表里
+
+    return available + (["omni_server"] if installed() else [])
 
 
 def detect_best_backend(has_gpu: Optional[bool] = None) -> str:

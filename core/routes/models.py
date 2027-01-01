@@ -673,6 +673,15 @@ class TierSelectRequest(BaseModel):
     main_brain: Optional[str] = None  # single 档内可指定；不给则取档内第一个本地模型
 
 
+async def _not_here_yet(tag: Optional[str]) -> str:
+    """点名要 MiniCPM-o 5.5,而它在这台机器上还没装好、或没测出跟得上 → 说清楚怎么办;能用就是空串。"""
+    from core import omni_engine
+
+    if tag != omni_engine.TAG or await _asyncio.to_thread(omni_engine.ready):
+        return ""
+    return "MiniCPM-o 5.5 在这台机器上还没装好或没测过速，先运行 python scripts/setup_omni_talk.py"
+
+
 @router.post("/tier")
 async def select_tier(req: TierSelectRequest) -> Dict[str, Any]:
     """选定档位：持久化 + 写 OLLAMA_MODEL + 对未安装的本地模型后台拉取。"""
@@ -682,7 +691,11 @@ async def select_tier(req: TierSelectRequest) -> Dict[str, Any]:
     if tier is None:
         return {"success": False, "error": f"未知档位: {req.tier}"}
 
-    chosen = save_tier(req.tier, main_brain=req.main_brain)
+    if why := await _not_here_yet(req.main_brain):
+        return {"success": False, "error": why}
+
+    # 在线程里:切走 5.5 要等它的引擎退干净,别让整个后端陪着等
+    chosen = await _asyncio.to_thread(save_tier, req.tier, main_brain=req.main_brain)
     mark_chosen_on_purpose()
 
     # 资源对齐:算目标档资源 → 驱逐不属于该档的 → 按分配加载。收口在调度器
@@ -766,7 +779,10 @@ async def select_slot(req: SlotSelectRequest) -> Dict[str, Any]:
             "candidates": list(slot.candidates),
         }
 
-    chosen = save_perception_brain(req.model, tier_key=tier_key)
+    if why := await _not_here_yet(req.model):
+        return {"success": False, "error": why}
+
+    chosen = await _asyncio.to_thread(save_perception_brain, req.model, tier_key=tier_key)
     mark_chosen_on_purpose()
 
     try:

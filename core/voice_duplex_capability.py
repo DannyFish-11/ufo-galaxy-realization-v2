@@ -91,6 +91,8 @@ def duplex_capability() -> DuplexCapability:
         )
     if cfg.provider == "local_talk":
         return DuplexCapability(True, source="local_talk", reason="本机听写 + 快档模型 + 语音合成拼成的实时对话,不计费")
+    if cfg.provider == "omni_talk":
+        return DuplexCapability(True, source="native_local", reason="本机的 MiniCPM-o 5.5 自己听、看、说,不计费")
 
     if is_local_endpoint(cfg.url):
         try:

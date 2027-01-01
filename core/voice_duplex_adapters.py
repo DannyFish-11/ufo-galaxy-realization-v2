@@ -129,6 +129,8 @@ class ProtocolAdapter:
     resume_handle = ""
     #: 这家的会话能不能声明工具、调工具。不能的话通话照样能聊,只是没法把事交给智能体去做。
     supports_tools = False
+    #: 建连后最多等它认下会话配置多久(秒)。
+    confirm_s = 3.0
     #: 会不会把人说的话写成文字发回来。不会的由 ``core.voice_duplex_transcript`` 自己听写。
     transcribes_user = True
 

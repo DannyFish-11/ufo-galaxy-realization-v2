@@ -495,6 +495,10 @@ def interactive_select() -> str:
         tier = mc.get_tier(tier_key)
         if tier is not None and tier.kind != "single":
             return None
+        from core.omni_engine import TAG, ready
+
+        if tier is not None and TAG in tier.model_tags and ready():
+            return TAG  # 本机真测过、跟得上
         specs = mc.tier_models(tier_key)
         local = [s for s in specs if s.source == "local"]
         if not local:

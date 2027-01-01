@@ -88,16 +88,15 @@ def _collect_gaps(
         backend = backend_for_tag(tag)
         spec = get_model(tag)
         if backend not in ready:
+            omni = backend == "omni_server"  # 它的引擎要自己编,有一键准备
+            how = "python scripts/setup_omni_talk.py" if omni else f"pip install {BACKEND_PIP.get(backend, backend)}"
             gaps.append(
                 {
                     "kind": "backend_missing",
                     "tag": tag,
                     "backend": backend,
                     "pip": BACKEND_PIP.get(backend, backend),
-                    "detail": (
-                        f"加载 {tag} 要用 {backend} 后端,但它的依赖没装 —— 这一位不会上岗。"
-                        f"装法: pip install {BACKEND_PIP.get(backend, backend)}"
-                    ),
+                    "detail": (f"加载 {tag} 要用 {backend} 后端,但它的依赖没装 —— 这一位不会上岗。" f"装法: {how}"),
                     "source": getattr(spec, "source", ""),
                 }
             )

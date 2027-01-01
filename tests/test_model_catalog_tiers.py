@@ -48,7 +48,7 @@ class TestCatalogStructure:
     def test_tier_B_is_minicpm_single(self):
         t = mc.get_tier("B")
         assert t.kind == "single"
-        assert t.model_tags == ["openbmb/minicpm-o4.5"]
+        assert t.model_tags == ["openbmb/minicpm-o4.5", "openbmb/minicpm-o5.5"]  # 第一个是默认
 
     def test_no_container_models_remain(self):
         # 容器复合档已删除；目录里不应再有 container 源模型

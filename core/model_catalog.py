@@ -60,6 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from core import omni_engine
 from core.atomic_json import atomic_write_json
 from core.data_paths import state_file
 from core.derived_env import export as export_env
@@ -248,9 +249,20 @@ _MODELS: Dict[str, ModelSpec] = {
         size_mb_val=6000,
         # 权重 6 GB,但视觉/音频编码器与语音解码器都要一起驻留 → 实测约 11 GB。
         runtime_mb_val=11000,
-        # 40960 —— 全模态模型里算短的,而且**比本仓库的装配上界还接近**。
-        # 它是这一批里唯一真正可能被上下文卡住的型号,不是"没人填过"的 4096。
+        # 全模态模型里算短的:这一批里唯一真正可能被上下文卡住的型号,不是"没人填过"的 4096。
         max_ctx_val=40960,
+    ),
+    "openbmb/minicpm-o5.5": ModelSpec(
+        "openbmb/minicpm-o5.5",
+        "MiniCPM-o 5.5 · 35B-A3B",
+        "边听边看边说(专家放内存,8 GB 显存 + 64 GB 内存);文字和干活归云端或 4.5",
+        ModelCapability(vision=True, audio_in=True, audio_out=True, video=True),
+        source="omni_server",  # 它的引擎只开实时对话这一个口,见 core/omni_engine.py
+        requires_gpu=True,
+        size_mb_val=20000,
+        runtime_mb_val=7000,  # 估的:专家全在内存时的驻留;真数由 scripts/setup_omni_talk.py 在本机量
+        is_moe=True,
+        max_ctx_val=16384,
     ),
     "qwen3.6:35b-a3b": ModelSpec(
         "qwen3.6:35b-a3b",
@@ -366,6 +378,7 @@ BACKEND_BY_SOURCE: Dict[str, str] = {
     "local": "ollama",
     "llama_cpp": "llama_cpp",
     "container": "vllm",
+    "omni_server": "omni_server",
 }
 
 
@@ -569,10 +582,8 @@ def _single(*candidates: str, placement: str = "auto") -> BrainSlot:
 
 
 #: C 档感知位的候选。**这就是"上面那位随便换"的清单**。
-#: 换谁都跟推理位一块儿跑,上层不用改一行 —— ``effective_io`` 按 ``any(...)``
-#: 聚合能力,选了 Gemma 就自动判"说=tts_bridge"(桥接回来),选了 MiniCPM-o
-#: 就自动判"说=native"(桥退场)。差别只在核显/内存那一侧吃多少:
-#: e2b 1.8G / e4b 3G / 12b 8G / MiniCPM-o 11G —— 独显那 7.3G 一动不动。
+#: 换谁都跟推理位一块儿跑:``effective_io`` 按 ``any(...)`` 聚合,选 Gemma 就走 TTS 桥,选 MiniCPM-o 就自己说。
+#: 差别只在核显/内存那一侧吃多少:e2b 1.8G / e4b 3G / 12b 8G / MiniCPM-o 11G。
 _PERCEPTION_CANDIDATES: List[str] = [
     "openbmb/minicpm-o4.5",  # 默认:唯一能原生"说"的
     "gemma4:12b",
@@ -589,17 +600,12 @@ _PERCEPTION_CANDIDATES: List[str] = [
 #: 门槛差着一整个级别:35B 的显存账建立在专家卸载之上,9B 稠密不欠这张票。
 #: 塞进同一个槽位,推荐器就永远说不出"这台机器能跑 9B 那版、跑不了 35B 那版"。
 #:
-#: 加候选时注意:不同型号的专家卸载拆分结果不一样,换完必须重走 ``_split_moe``,
-#: 不能沿用上一位的分配 —— ``reconcile_tier`` 已经是每位单独算,天然满足。
+#: 加候选时注意:不同型号的专家卸载拆分结果不一样,换完要重走 ``_split_moe``(``reconcile_tier`` 每位单独算)。
 _REASONING_CANDIDATES: List[str] = [
-    # **第一个是默认**(见 BrainSlot.tag)。现任排在前,所以加入第二候选不改变
-    # 任何既有行为 —— 只有用户显式选过(main_brain())才会换人。
+    # **第一个是默认**(见 BrainSlot.tag):只有用户显式选过(main_brain())才会换人。
     "qwen3.6:35b-a3b",
     # 智能体专精版,底座 Qwen3.5-35B-A3B。与现任同架构、同专家卸载、同 262144,
-    # 所以是**同一位的另一个候选**,不是新的一档。
-    #
-    # 加候选时那句"不同型号的专家卸载拆分结果不一样,换完必须重走 _split_moe"
-    # 在这里第一次真的生效:在此之前这张表只有一个元素,那句话没有对手。
+    # 是**同一位的另一个候选**。
     "agents-a1:35b-a3b",
 ]
 
@@ -620,9 +626,9 @@ _TIERS: Dict[str, Tier] = {
     "B": Tier(
         "B",
         "B 档 · 全模态单模型",
-        "MiniCPM-o 4.5：看/听/说 全原生(需显卡)",
+        "MiniCPM-o：看/听/说 全原生(需显卡)。装好并测过速的机器用 5.5（scripts/setup_omni_talk.py），其余用 4.5",
         "single",
-        [_single("openbmb/minicpm-o4.5")],
+        [_single("openbmb/minicpm-o4.5", "openbmb/minicpm-o5.5")],
     ),
     "C": Tier(
         "C",
@@ -786,7 +792,9 @@ def model_for_role(role: str, tier_key: str = "") -> str:
     slot = tier.slot_for(role)
     if slot is None:
         return ""
-    chosen = perception_brain() if slot.role == SLOT_PERCEPTION else main_brain()
+    talker = perception_brain()  # 单模型档选了 5.5:它只管听看说,文字还是主脑那个
+    splits = talker == omni_engine.TAG and role != SLOT_REASONING
+    chosen = talker if slot.role == SLOT_PERCEPTION or splits else main_brain()
     if chosen:
         spec = get_model(chosen)
         real = spec.tag if spec is not None else chosen
@@ -1220,9 +1228,7 @@ def default_main_brain_for_tier(tier_key: str = "") -> str:
         return ""
     if tier.kind == "composite":
         reasoning = tier.slot_for(SLOT_REASONING)
-        # 空 tag 要**继续往下找**，不能返回空串:那样调用方会误以为"这一档没有主脑"，
-        # 而它其实只是没配推理位。与重构前 `if main_brain: … elif local_in_tier: …`
-        # 的落法一致。
+        # 空 tag 要**继续往下找**:返回空串,调用方会误以为"这一档没有主脑",而它只是没配推理位。
         if reasoning and reasoning.tag:
             return reasoning.tag
     for spec in tier_models(key):
@@ -1236,26 +1242,20 @@ def save_tier(key: str, *, main_brain: Optional[str] = None) -> str:
 
     - single 档：主脑取 main_brain(显式一律尊重,即便是 HF 回退装的自定义 tag)
       否则档内第一个本地模型。
-    - 不再分别写 .galaxy_tier / .galaxy_model / 联动 save_choice —— 全收敛到一条记录。
     """
     key = (key or "").strip().upper()
     if key not in _TIERS:
         key = _DEFAULT_TIER
     tier = _TIERS[key]
-    if main_brain:
-        # 显式指定 → 一律尊重(此前"不在档内候选就替换成档内第一个"会把用户刚选定的
-        # 自定义模型静默改回 gemma4:e2b —— 真实的静默数据丢失路径)。
+    talker = omni_engine.talker_for(
+        tier.slot_for(SLOT_PERCEPTION), main_brain, _read_state().get("perception_brain", "")
+    )
+    if main_brain and main_brain != omni_engine.TAG:
+        # 显式指定 → 一律尊重:替换成档内第一个,会把用户刚选定的自定义模型静默改回 gemma4:e2b。
         chosen = main_brain
     else:
         chosen = default_main_brain_for_tier(key) or _read_state().get("main_brain", "")
-    # 感知位:换档时若现选不属于新档的候选,落回新档默认。不这么做的话,从 C 档
-    # (感知位可能选了 Gemma)切到 B 档,那个选择会**留在记录里**,下次切回 C 档
-    # 时冒出来 —— 用户不记得自己选过。
-    perception = _read_state().get("perception_brain", "")
-    pslot = tier.slot_for(SLOT_PERCEPTION)
-    if pslot is None or not pslot.accepts(perception):
-        perception = pslot.tag if pslot is not None else ""
-    _write_state(key, chosen, perception)
+    _write_state(key, chosen, talker)
     # 档位联动:感知位是 MiniCPM-o → 去接它的全模态服务(没起来就在后台等);不是 → 断开走桥。
     try:
         from core.native_modal import on_tier_changed

@@ -474,3 +474,20 @@ def test_missing_dependency_returns_a_readable_reason(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", fake_import)
     reason = webrtc_available()
     assert reason and "aiortc" in reason, "依赖缺失时必须说清是缺什么,而不是只给一个 False"
+
+
+def test_the_sound_going_up_carries_nothing_that_was_not_said() -> None:
+    """一秒就是一秒,安静就是安静。重采样后的缓冲区末尾有对齐用的空位,带上它等于每 20 毫秒塞一截杂音。"""
+    import fractions
+
+    import av
+    import numpy as np
+
+    from core.voice_call_bridge import _Resampler
+
+    resampler, sent = _Resampler(16000), b""
+    for i in range(50):
+        frame = av.AudioFrame.from_ndarray(np.zeros((1, 1920), "i2"), format="s16", layout="stereo")
+        frame.sample_rate, frame.pts, frame.time_base = 48000, i * 960, fractions.Fraction(1, 48000)
+        sent += resampler.to_pcm16(frame)
+    assert 31000 <= len(sent) <= 32000 and not any(sent)

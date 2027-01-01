@@ -412,6 +412,7 @@ def test_catalog_tiers_and_models_unchanged() -> None:
         "gemma4:e4b",
         "gemma4:12b",
         "openbmb/minicpm-o4.5",
+        "openbmb/minicpm-o5.5",  # B 档的第二候选:装好并测过速的机器才用它实时对话
         "qwen3.6:35b-a3b",
         # C 档推理位的第二候选。加它是**显式动作**(见
         # tests/test_c_tier_has_a_second_reasoning_candidate.py)，与加 C 档同一性质：

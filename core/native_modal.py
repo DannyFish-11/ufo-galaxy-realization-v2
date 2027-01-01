@@ -261,8 +261,16 @@ def tier_wants_native(key: str) -> bool:
 
 
 def on_tier_changed(key: str, *, background: bool = True) -> None:
-    """这一档的感知位是 MiniCPM-o 就去接全模态服务,否则断开。换档、换感知位、开机时都走这里。"""
+    """这一档的感知位是 MiniCPM-o 就去接全模态服务,否则断开。换档、换感知位、开机时都走这里。
+
+    5.5 的引擎由我们自己起(:mod:`core.omni_engine`),也在这里跟着档位起停。
+    """
     try:
+        from core import omni_engine
+        from core.model_catalog import active_tags
+
+        wants_omni = omni_engine.TAG in active_tags(key) and _auto_activation_allowed()
+        omni_engine.follow(wants_omni, again=background, changed=_tell)
         if not tier_wants_native(key):
             deactivate()
         elif _auto_activation_allowed():

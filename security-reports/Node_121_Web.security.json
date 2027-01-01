@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2027-01-01T03:25:40.848006+00:00",
+  "node": "Node_121_Web",
+  "image": {
+    "ref": "galaxy-node-node-121-web:latest",
+    "digest": null,
+    "has_dockerfile": true
+  },
+  "sbom": {
+    "present": false,
+    "path": null,
+    "format": null
+  },
+  "signature": {
+    "verified": false,
+    "method": "cosign",
+    "error": "cosign binary not found; skipped"
+  },
+  "dependencies": {
+    "node_requirements_present": true,
+    "node_direct": 6,
+    "root_direct": 88
+  },
+  "hash_locked": true,
+  "supply_chain_checks": {
+    "sbom_present": false,
+    "signature_verified": false,
+    "hash_locked_deps": true
+  }
+}

@@ -50,10 +50,6 @@ _BACKGROUND_TASKS: set = set()
 #: 一段长回答的几百块声音会一下子全到,上限要装得下,不然话说到一半就缺字。
 _EVENT_QUEUE_MAX = 8192
 
-#: 建连后等对方确认会话配置的时长(秒)。
-_OPEN_CONFIRM_S = 3.0
-
-
 # 统一走 core.config_flags —— 这里原先是 5 份逐字相同的本地 _flag 副本,
 # 其中一个真 bug(空值把开关打开)因此要修 5 遍。详见该模块 docstring。
 from core.config_flags import flag as _flag  # noqa: E402  (保留 _flag 名字以免动全部调用点)
@@ -498,7 +494,10 @@ class DuplexSessionConfig:
     def _free(cls, *, omni: bool, say: Any, warn: Any) -> Optional["DuplexSessionConfig"]:
         """不花钱的那两种,先挑在应答的全模态服务。它说的是 OpenAI 兼容的 realtime 协议(见 native_realtime_url)。"""
         from core.voice_local_talk import local_config, why_not
+        from core.voice_omni_talk import omni_config
 
+        if omni and (own := omni_config()):
+            return own
         derived = native_realtime_url() if omni and _native_audio_on() else ""
         missing = why_not()
         if derived and (missing or _answers(derived)):  # 自己拼的拼不起来时,没应答也去试一次:试不通是安全的
@@ -644,7 +643,7 @@ class DuplexSession:
         _BACKGROUND_TASKS.add(self._reader)
         self._reader.add_done_callback(_BACKGROUND_TASKS.discard)
         try:
-            await asyncio.wait_for(self._answered.wait(), timeout=_OPEN_CONFIRM_S)
+            await asyncio.wait_for(self._answered.wait(), timeout=self.adapter.confirm_s)
         except asyncio.TimeoutError:  # 有的自建服务不回确认:连接还在就照用
             logger.info("双工:%s 没有回会话确认,连接还在,照用", self.adapter.name)
         if not self._connected or self._refused:
@@ -956,10 +955,11 @@ async def open_duplex_session(
         config = DuplexSessionConfig.from_env()
         if config is None:
             return None
-    if config.provider == "local_talk":
+    if config.provider in ("local_talk", "omni_talk"):
         from core.voice_local_talk import LocalTalk
+        from core.voice_omni_talk import OmniTalk
 
-        sess: DuplexSession = LocalTalk(config)
+        sess: DuplexSession = (LocalTalk if config.provider == "local_talk" else OmniTalk)(config)
     else:
         sess = DuplexSession(config, adapter=adapter)
     if not await sess.connect():
