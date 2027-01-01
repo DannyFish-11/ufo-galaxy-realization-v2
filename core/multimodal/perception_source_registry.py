@@ -71,6 +71,7 @@ class PerceptionSourceType(str, Enum):
 
     MICROPHONE = "microphone"
     WEBCAM = "webcam"
+    SCREEN = "screen"
     WEBRTC = "webrtc"
     REMOTE_CAMERA = "remote_camera"
     EXTERNAL_STREAM = "external_stream"

@@ -13,7 +13,7 @@ import pytest
 
 from core import agent_bus
 from core.agent.react_loop import run_react_tool_loop
-from core.agent_bus import SEND_TOOL, WAIT_TOOL, AgentMessageBus, Crew
+from core.agent_bus import CALL_TOOL, SEND_TOOL, WAIT_TOOL, AgentMessageBus, Crew
 from core.agent_factory import AgentFactory
 from core.agent_team import AgentTeam, TeamMember, TeamStrategy
 
@@ -187,7 +187,7 @@ async def test_specialists_in_a_team_hand_each_other_what_they_need(monkeypatch,
 
     assert "nats://host:4222" in out.member_results[1].result
     assert out.to_dict()["messages"] == [{"from": "研究专家-1", "to": "编码专家-2", "text": "端口是 4222"}]
-    assert all(names == ["web__search", SEND_TOOL, WAIT_TOOL] for names in router.tools_seen)
+    assert all(names == ["web__search", SEND_TOOL, WAIT_TOOL, CALL_TOOL] for names in router.tools_seen)
     assert used == [] and set(factory.message_bus._queues) == before, "说话不走外面的工具;用完信箱收走"
 
 

@@ -51,7 +51,7 @@ import platform
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.multimodal.portaudio import alone
+from core.multimodal.portaudio import alone, opened
 
 logger = logging.getLogger("Galaxy.SystemAudioIngest")
 
@@ -348,14 +348,16 @@ def open_loopback_stream(
     extra = None
     if target.needs_wasapi_loopback:
         extra = sd.WasapiSettings(loopback=True)
-    return sd.InputStream(
-        samplerate=sample_rate,
-        channels=target.channels,
-        dtype="float32",
-        blocksize=blocksize,
-        device=target.device,
-        callback=callback,
-        extra_settings=extra,
+    return opened(
+        sd.InputStream(
+            samplerate=sample_rate,
+            channels=target.channels,
+            dtype="float32",
+            blocksize=blocksize,
+            device=target.device,
+            callback=callback,
+            extra_settings=extra,
+        )
     )
 
 

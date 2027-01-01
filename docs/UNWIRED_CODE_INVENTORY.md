@@ -256,12 +256,12 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 <!-- BEGIN GENERATED: scripts/unwired_inventory.py --write -->
 
-未接线公开能力 **206** 条，分布在 **114** 个文件。
+未接线公开能力 **205** 条，分布在 **116** 个文件。
 
 | 维度 | 数 |
 |---|---|
-| 类方法 / 模块函数 | 148 / 58 |
-| 只有测试在引用（写了、测了、没接） | 156 |
+| 类方法 / 模块函数 | 146 / 59 |
+| 只有测试在引用（写了、测了、没接） | 155 |
 | 全仓连测试都没引用 | 50 |
 | 所在模块本身从入口不可达 | 0 |
 
@@ -269,30 +269,30 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 | 角色 | 合计 | 其中只有测试引用 | 其中连测试都没有 |
 |---|---|---|---|
-| 测试复位钩子 | 5 | 5 | 0 |
+| 测试复位钩子 | 6 | 6 | 0 |
 | 序列化/转换 | 12 | 6 | 6 |
 | 事件回调 | 3 | 3 | 0 |
 | 判定谓词 | 51 | 44 | 7 |
 | 只读查询 | 36 | 31 | 5 |
 | 计算/构造 | 21 | 19 | 2 |
-| 动作/变更 | 77 | 47 | 30 |
-| 其他 | 1 | 1 | 0 |
+| 动作/变更 | 74 | 44 | 30 |
+| 其他 | 2 | 2 | 0 |
 
 ### 按用途
 
 | 用途 | 条数 | 其中只有测试引用 | 其中连测试都没有 | 文件数 |
 |---|---|---|---|---|
-| 节点服务里的方法 | 12 | 0 | 12 | 4 |
+| 节点服务里的方法 | 11 | 0 | 11 | 3 |
 | 安卓协作的契约、治理与对账层 | 52 | 47 | 5 | 30 |
 | 持久化、重启恢复与断点续跑 | 13 | 13 | 0 | 3 |
 | 指标、可观测与审计记录 | 6 | 6 | 0 | 6 |
 | 架构治理：权威声明、边界断言与自检 | 11 | 10 | 1 | 6 |
-| 多设备编组、协同网络与拓扑 | 21 | 15 | 6 | 14 |
-| 设备与节点：注册、发现、连接、通信、传输 | 23 | 12 | 11 | 10 |
+| 多设备编组、协同网络与拓扑 | 19 | 14 | 5 | 13 |
+| 设备与节点：注册、发现、连接、通信、传输 | 23 | 12 | 11 | 11 |
 | 能力、模型与执行路由 | 22 | 16 | 6 | 13 |
-| 智能体、认知与记忆 | 23 | 19 | 4 | 13 |
-| 语音、桌面在场与感知 | 9 | 9 | 0 | 7 |
-| 配置、启动、安全、扩展与通用基础件 | 14 | 9 | 5 | 8 |
+| 智能体、认知与记忆 | 25 | 19 | 6 | 15 |
+| 语音、桌面在场与感知 | 7 | 7 | 0 | 6 |
+| 配置、启动、安全、扩展与通用基础件 | 16 | 11 | 5 | 10 |
 
 ### 每个函数放在哪里（安卓部分按所有者安排暂缓，不在其列）
 
@@ -303,26 +303,26 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | 接上（`wire`） | 24 | 该有人调它：写明调用点（文件、第几行附近、在做什么的时候） |
 | 挂出来（`surface`） | 0 | 该有人读它：写明挂到哪个端点 / 面板 / 诊断输出 |
 | 删掉（`delete`） | 0 | 已被别的实现取代或根本没有用途：写明被什么取代 |
-| 随对象走（`object`） | 126 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
-| 测试钩子（`testhook`） | 0 | 只为测试或断言存在（复位、注入、不变量断言），不该进生产路径 |
+| 随对象走（`object`） | 128 | 对象上的判定 / 查询 / 扩展点：对象被用到那一处时自然会用，单独接没有意义 |
+| 测试钩子（`testhook`） | 1 | 只为测试或断言存在（复位、注入、不变量断言），不该进生产路径 |
 | 框架回调（`framework`） | 0 | 由第三方框架按名字回调（zeroconf、asyncio），清单误报 |
-| 产品决定（`product`） | 4 | 接不接是功能取舍，不是技术问题：等所有者定 |
-| 合计 | 154 | |
+| 产品决定（`product`） | 0 | 接不接是功能取舍，不是技术问题：等所有者定 |
+| 合计 | 153 | |
 
 按用途 × 去处：
 
 | 用途 | 接上 | 挂出来 | 删掉 | 随对象走 | 测试钩子 | 框架回调 | 产品决定 | 合计 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 节点服务里的方法 | 0 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
+| 节点服务里的方法 | 0 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
 | 持久化、重启恢复与断点续跑 | 12 | 0 | 0 | 1 | 0 | 0 | 0 | 13 |
 | 指标、可观测与审计记录 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | 架构治理：权威声明、边界断言与自检 | 0 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
-| 多设备编组、协同网络与拓扑 | 6 | 0 | 0 | 13 | 0 | 0 | 2 | 21 |
-| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 0 | 16 | 0 | 0 | 1 | 23 |
+| 多设备编组、协同网络与拓扑 | 6 | 0 | 0 | 13 | 0 | 0 | 0 | 19 |
+| 设备与节点：注册、发现、连接、通信、传输 | 6 | 0 | 0 | 17 | 0 | 0 | 0 | 23 |
 | 能力、模型与执行路由 | 0 | 0 | 0 | 22 | 0 | 0 | 0 | 22 |
-| 智能体、认知与记忆 | 0 | 0 | 0 | 23 | 0 | 0 | 0 | 23 |
-| 语音、桌面在场与感知 | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 9 |
-| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
+| 智能体、认知与记忆 | 0 | 0 | 0 | 25 | 0 | 0 | 0 | 25 |
+| 语音、桌面在场与感知 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
+| 配置、启动、安全、扩展与通用基础件 | 0 | 0 | 0 | 15 | 1 | 0 | 0 | 16 |
 
 <details><summary>接上（wire）— 24 条</summary>
 
@@ -338,12 +338,14 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>随对象走（object）— 126 条</summary>
+<details><summary>随对象走（object）— 128 条</summary>
 
 - `core/adapters/tcp_adapter.py`
   - `TCPAdapter.connect_to_peer`：send() 已按需临时建连；长连接没有读循环，主动连局域网里所有 _galaxy 广播方也不是该默认做的事
 - `core/agent/policy_loader.py`
   - `reload_policies`：策略文件缓存本身带 60 秒 TTL，改了会自己读到；进程里没有任何地方写这几个 .md，显式重载只给手工改文件后想立即生效的人用
+- `core/agent_factory.py`
+  - `AgentFactory.register_template`：临时加一种队员模板；现有的都写在 AGENT_TEMPLATES 里
 - `core/agent_manifest.py`
   - `AgentManifest.create_multi_step_agent`：随 core/routes/nodes.py 创建 Agent 的端点：需要多步顺序 Agent 时从那里调
 - `core/canonical_ownership_truth_bridge.py` — `is_recovery_eligible`、`build_ownership_aware_replay_execution_record`：唯一导入方是 core/android_participant_truth_ingress.py：安卓参与方真相那一侧，按所有者安排暂缓
@@ -412,12 +414,13 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/model_topology/provider_inventory.py` — `ProviderInventory.unavailable_entries`、`ProviderInventory.top_by_quality`、`ProviderInventory.top_by_speed`、`ProviderInventory.top_by_composite`：清单只能由 runtime/config.json 的 provider 维度（没有运行时读取方、是座孤岛，tests/test_config_json_dims_have_no_runtime_reader.py 钉着）或已退役的 dashboard 快照构造，接进只读视图会让面板拿没人遵守的数据当事实。要用它，先要有从运行中的路由器构造清单的来源；诊断面现在直接读路由器（/api/v1/diagnostics/internals/provider_inventory）
 - `core/multi_subject_closure_machine.py` — `ClosureTerminalKind.is_success_family`、`ClosureTerminalKind.is_partial_family`、`ClosureTerminalKind.is_failure_family`：枚举分族判定，随 galaxy_gateway/multi_subject_closure_surface.py 需要时用
 - `core/multimodal/perception_source_registry.py`
-  - `PerceptionSourceRegistry.mark_inactive`：感知源健康上报：由采集端在关闭时调，随 run_source_recovery_cycle 一起接
   - `PerceptionSourceRegistry.mark_degraded`：感知源健康上报：由采集端在读帧失败时调，随 run_source_recovery_cycle 一起接
   - `PerceptionSourceRegistry.sources_by_type`：按类型查询，随调用方需要时用
 - `core/network_topology_runtime.py`
   - `NetworkTopologyRuntime.remove_edge`：拓扑图的删边操作；断开现在按节点整体移除，单条边撤下时用
 - `core/node_cognition_activation.py` — `evaluate_activation_eligibility`、`transition_activation_state`：节点激活资格判定 + 状态迁移：随「节点按角色激活」这一对象一起接；core/routes/projection.py 已读本模块其余部分
+- `core/node_discovery.py`
+  - `NodeDiscoveryService.discover_by_capability`：按能力找节点并给出地址：节点分到别的机器上跑时用；眼下都在本进程里按需加载
 - `core/node_registry.py`
   - `NodeRegistry.register_node_class`：随 NodeRegistry 这一对象：若保留则由 launcher/node_startup.py 调用；与 NodeFabricRegistry 职责重叠，二选一时一起定
   - `NodeRegistry.start_health_monitor`：随 NodeRegistry 这一对象：若保留则由 launcher/node_startup.py 调用；与 NodeFabricRegistry 职责重叠，二选一时一起定；健康监控目前由 NodeFabricRegistry 心跳超时承担
@@ -435,6 +438,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `SessionMemoryManager.record_turn`：openclawd 已持有 SessionMemoryManager；对话轮次写入目前走 session_manager，二者重叠，定一个
 - `core/perception/desktop_perception_store.py`
   - `DesktopPerceptionStore.take_fresh_system_audio_for_autoinject`：系统播放声已经经 build_multimodal_context 作为原生模态注入请求；转写式注入目前只给麦克风开（GALAXY_DESKTOP_AUDIO_AUTOINJECT，默认关）。系统播放声比麦克风更敏感（会议、私信语音），要不要另开一道转写注入由所有者决定，不替你打开
+- `core/policy/hitl_policy.py`
+  - `HITLPolicy.decision_history`：最近批过什么：面板的批准记录走 approval 那一份，要看原始决定时用
 - `core/presence/presence_director.py` — `PresenceDirector.on_phase_transition`、`PresenceDirector.refresh_presence`：跨设备在场投射只产出 PRESENCE_PROJECTED 事件，全仓没有把这类事件送到设备的传输 —— 唯一的通配订阅方是本机面板桥（只会触发本机面板重推）。接上只会在每次相位切换时产生没人收的事件。等设备侧有在场渲染通道再接（按「只有电脑发起的进三态」，也只在电脑发起的跨设备任务里触发）
 - `core/reliability_contract/retry_policy.py`
   - `RetryPolicy.has_retries`：值对象判定，随重试策略被消费时用
@@ -442,6 +447,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `ModeResolutionResult.as_remote_execution_mode`：结果对象上的转换方法，调用方需要枚举时用
 - `core/runtime_readiness_matrix.py`
   - `is_release_blocked`：core/routes/operator.py 已读就绪矩阵；需要布尔时用
+- `core/session_manager.py`
+  - `SessionManager.record_tool_call`：会话证据里专记一次工具调用的便捷写法；证据统一走 record_evidence
 - `core/slo_metrics.py`
   - `SLOMetrics.startup_duration_ms`：启动耗时已在 snapshot() 的 startup.duration_ms 里经 GET /api/v1/slo/metrics 给出；属性本身只是对象访问器
 - `core/streaming_speech.py`
@@ -476,8 +483,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `VoiceLoop.process_once`：所有者决定保留：VoiceLoop 的非流式一次性处理入口（预录音频）。实时路径 VoiceLoop.start() → AudioCaptureService.add_whisper_callback 已改走 modality_bridge.transcribe_pcm（原生听优先、回落 Whisper）；一次性转写的 HTTP 面是 /v1/audio/transcriptions
 - `launcher/nodes.py`
   - `equivalent_legacy_command`：存在只为让「每种老用法都有新写法」可测（docstring 写明，tests/test_launcher_nodes.py 在用）；旧 system_manager.py 已退役，运行期不该再提示老写法
-- `nodes/Node_116_ExternalToolWrapper/main.py`
-  - `ExternalToolWrapper.register_custom_handler`：扩展点：随 execute_custom 一起
 - `nodes/Node_43_MAVLink/universal_drone_controller.py` — `UniversalDroneController.start_recording`、`UniversalDroneController.stop_recording`、`UniversalDroneController.execute_waypoint_mission`：无人机航点任务与录像：设备能力，等有真实无人机接入时由节点 app 挂出；误删后已恢复
 - `nodes/Node_71_MultiDeviceCoordination/core/canonical_device_view_adapter.py`
   - `CoordinationDeviceView.mark_task_assigned`：节点内部的本地占用标记；派活走 core/device_orchestrator，这里只在节点自己排队时用
@@ -486,16 +491,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>产品决定（product）— 4 条</summary>
+<details><summary>测试钩子（testhook）— 1 条</summary>
 
-- `core/control_plane/swarm_scaler.py`
-  - `SwarmScaler.autoscale`：core/master_brain.py 已持有 SwarmScaler 但没驱动；要蜂群自动扩缩就放在 master_brain 的周期循环里 —— 这是产品决定
-- `core/desktop_presence_runtime.py`
-  - `DesktopPresenceRuntime.run_source_recovery_cycle`：主音视频源失效后重新选主；要不要自动跑由所有者定
-- `core/device_orchestrator.py`
-  - `DeviceOrchestrator.sync_clipboard`：跨设备剪贴板是产品功能：要不要做由所有者决定；做就挂 core/routes/devices.py
-- `core/proxy_relay.py`
-  - `ProxyRelay.relay_agent_manifest`：把 Agent 从一台设备迁到另一台 —— 依赖端侧执行沙盒（不可达模块 local_agent_runtime），要做就和它一起定
+- `core/served_engine_facts.py`
+  - `clear_cache`：测试之间清掉问来的结果；运行时按时间自己过期
 
 </details>
 
@@ -503,10 +502,10 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 | 子系统 | 条数 | 文件数 |
 |---|---|---|
-| `core/（其余单文件）` | 37 | 25 |
+| `core/（其余单文件）` | 38 | 26 |
 | `core/android_*` | 20 | 13 |
 | `core/cognitive/` | 14 | 6 |
-| `core/node_*` | 11 | 3 |
+| `core/node_*` | 12 | 4 |
 | `core/unified/` | 11 | 5 |
 | `core/attached_runtime_*` | 10 | 5 |
 | `galaxy_gateway/` | 10 | 4 |
@@ -515,34 +514,34 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 | `core/flow_*` | 7 | 1 |
 | `core/mesh/` | 7 | 3 |
 | `core/delegated_*` | 6 | 2 |
-| `core/device_*` | 6 | 4 |
+| `core/device_*` | 5 | 4 |
 | `core/capability_*` | 4 | 4 |
 | `core/nodes/` | 4 | 1 |
 | `core/canonical_*` | 3 | 2 |
 | `core/continuum/` | 3 | 2 |
-| `core/control_plane/` | 3 | 2 |
 | `core/execution_observability/` | 3 | 3 |
-| `core/multimodal/` | 3 | 1 |
 | `core/orchestration/` | 3 | 2 |
 | `nodes/Node_43_MAVLink/` | 3 | 1 |
 | `core/capability_runtime/` | 2 | 2 |
+| `core/control_plane/` | 2 | 2 |
 | `core/cross_device_policy/` | 2 | 1 |
+| `core/multimodal/` | 2 | 1 |
 | `core/presence/` | 2 | 1 |
 | `core/task_*` | 2 | 2 |
 | `core/adapters/` | 1 | 1 |
 | `core/agent/` | 1 | 1 |
 | `core/cross_*` | 1 | 1 |
-| `core/desktop_*` | 1 | 1 |
 | `core/device_formation/` | 1 | 1 |
 | `core/execution/` | 1 | 1 |
 | `core/operator_*` | 1 | 1 |
 | `core/perception/` | 1 | 1 |
+| `core/policy/` | 1 | 1 |
 | `core/reliability_contract/` | 1 | 1 |
 | `core/runtime_*` | 1 | 1 |
+| `core/session_*` | 1 | 1 |
 | `core/ugcp_*` | 1 | 1 |
 | `core/v2_*` | 1 | 1 |
 | `launcher/` | 1 | 1 |
-| `nodes/Node_116_ExternalToolWrapper/` | 1 | 1 |
 
 ### 从真实入口不可达的模块
 
@@ -556,10 +555,8 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 按用途分组，每个函数后面是它**自己的说明**（docstring 第一行，原文照录；没写说明的标「无说明」）。
 标记：`T` 只有测试在引用；`—` 连测试都没有。
 
-<details><summary>节点服务里的方法 — 12 条</summary>
+<details><summary>节点服务里的方法 — 11 条</summary>
 
-- `nodes/Node_116_ExternalToolWrapper/main.py`
-  - `ExternalToolWrapper.register_custom_handler` — — 注册自定义处理器
 - `nodes/Node_43_MAVLink/universal_drone_controller.py`
   - `UniversalDroneController.start_recording` — — 开始录像
   - `UniversalDroneController.stop_recording` — — 停止录像
@@ -724,7 +721,7 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>多设备编组、协同网络与拓扑 — 21 条</summary>
+<details><summary>多设备编组、协同网络与拓扑 — 19 条</summary>
 
 - `core/capability_network_bridge.py`
   - `explain_joint_selection` T — Produce a full human-readable explanation for a :class:`JointSelectionResult`.
@@ -733,7 +730,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/control_plane/swarm_manifest.py`
   - `SwarmAgentManifest.to_agent_execute_payload` T — Convert to an ``agent_execute`` command payload dict.
 - `core/control_plane/swarm_scaler.py`
-  - `SwarmScaler.autoscale` T — Evaluate + act in a single call.
   - `SwarmScaler.managed_workers` — — Return the list of worker agent IDs managed by the scaler for *team_id*.
 - `core/cross_device_policy/routing_policy.py`
   - `RoutingPolicy.source_assignment` T — Return the SOURCE assignment entry, if any.
@@ -756,8 +752,6 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 - `core/presence/presence_director.py`
   - `PresenceDirector.on_phase_transition` T — React to a cognitive phase transition.
   - `PresenceDirector.refresh_presence` T — Unconditionally project *cognitive_state* to all mesh devices.
-- `core/proxy_relay.py`
-  - `ProxyRelay.relay_agent_manifest` — — Agent Manifest 中继 — 从一台设备迁移 Agent 到另一台
 - `core/swarm_coordinator.py`
   - `SwarmCoordinator.build_execution_plan_for_orchestration` — — PR-11: Build a canonical :class:`~core.schemas.execution_plan.ExecutionPlan`
   - `SwarmCoordinator.device_candidates_from_canonical` T — Build a ``DeviceScoreInput`` list from canonical device projections.
@@ -773,12 +767,13 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `DeviceAgentManager.connect_all` — — 连接所有设备
 - `core/device_orchestrator.py`
   - `DeviceOrchestrator.parallel_commands` T — 并行向多台设备发送命令。
-  - `DeviceOrchestrator.sync_clipboard` T — 跨设备剪贴板同步。
 - `core/device_registry.py`
   - `DeviceRegistry.project_to_contract` T — Project a registry-local record into the canonical ``RegisteredRuntimeDevice`` contract.
 - `core/node_cognition_activation.py`
   - `evaluate_activation_eligibility` T — Evaluate whether *node_id* is eligible to be activated for *role*.
   - `transition_activation_state` T — Validate and apply an activation-state transition.
+- `core/node_discovery.py`
+  - `NodeDiscoveryService.discover_by_capability` T — 按能力发现节点，返回可直接使用的 URL 列表（service discovery 接口）
 - `core/node_protocol.py`
   - `MessageRouter.send_request` — — 发送请求并等待响应
   - `ProtocolAdapter.to_android_format` — — 转换为 Android 端格式
@@ -842,10 +837,12 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>智能体、认知与记忆 — 23 条</summary>
+<details><summary>智能体、认知与记忆 — 25 条</summary>
 
 - `core/agent/policy_loader.py`
   - `reload_policies` T — 强制重新从磁盘加载所有策略文件。
+- `core/agent_factory.py`
+  - `AgentFactory.register_template` — — 动态注册新的 Agent 模板（运行时扩展）
 - `core/agent_manifest.py`
   - `AgentManifest.create_multi_step_agent` T — 创建多步骤顺序执行 Agent
 - `core/cognitive/cognitive_activation_budget.py`
@@ -878,19 +875,18 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
   - `LifecycleManager.finalise_plan` T — Thin delegation to _finalise_plan_lifecycle logic.
 - `core/orchestration/state.py`
   - `SessionMemoryManager.record_turn` T — Append a conversation turn to *session_id*'s history.
+- `core/session_manager.py`
+  - `SessionManager.record_tool_call` — — 记录一次工具调用（入参 / 结果 / 状态 / 时延）。
 - `core/vector_backend.py`
   - `_QdrantBackend.add_document_vector` — — 带向量的索引（Qdrant 专用）
 
 </details>
 
-<details><summary>语音、桌面在场与感知 — 9 条</summary>
+<details><summary>语音、桌面在场与感知 — 7 条</summary>
 
-- `core/desktop_presence_runtime.py`
-  - `DesktopPresenceRuntime.run_source_recovery_cycle` T — PR-31: Run a source recovery cycle on the shell-owned source registry.
 - `core/duplex_presence_bridge.py`
   - `DuplexPresenceBridge.presence_handle` T — 常驻在场句柄;未开启时为 None。
 - `core/multimodal/perception_source_registry.py`
-  - `PerceptionSourceRegistry.mark_inactive` T — Mark a source as no longer delivering signal.
   - `PerceptionSourceRegistry.mark_degraded` T — Mark a source as degraded but potentially still usable.
   - `PerceptionSourceRegistry.sources_by_type` T — Return all records with the given ``source_type``.
 - `core/perception/desktop_perception_store.py`
@@ -904,14 +900,18 @@ ADB 集群并行执行、知识库导入导出、自愈节点注册恢复处理�
 
 </details>
 
-<details><summary>配置、启动、安全、扩展与通用基础件 — 14 条</summary>
+<details><summary>配置、启动、安全、扩展与通用基础件 — 16 条</summary>
 
 - `core/canonical_task.py`
   - `CanonicalTaskRuntime.list_allocation_records` T — Return per-task allocation truth records for operator/runtime surfaces.
 - `core/config_service.py`
   - `ConfigService.is_provider_ready` T — Return ``True`` if *provider* is enabled and has an API key.
+- `core/policy/hitl_policy.py`
+  - `HITLPolicy.decision_history` T — Return the most recent *n* completed decisions.
 - `core/reliability_contract/retry_policy.py`
   - `RetryPolicy.has_retries` T — Return ``True`` if this policy defines more than one attempt.
+- `core/served_engine_facts.py`
+  - `clear_cache` T — 丢掉缓存 —— 换档、重建 cache pool 之后该叫一次。
 - `core/unified/command_envelope.py`
   - `CommandEnvelope.make_cancel` T — Create a CANCEL envelope targeting *task_id*.
   - `CommandEnvelope.make_interrupt` T — Create an INTERRUPT envelope targeting *task_id*.

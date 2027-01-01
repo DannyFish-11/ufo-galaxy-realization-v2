@@ -33,7 +33,9 @@ import os
 import shutil
 import subprocess
 import threading
-from typing import Callable, Dict, List, Optional
+import time
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from .platform_api import (
     AppLaunchResult,
@@ -86,6 +88,42 @@ except AttributeError:
     _user32 = None
     _kernel32 = None
     _shell32 = None
+
+
+# ---------------------------------------------------------------------------
+# Helper: clipboard
+# ---------------------------------------------------------------------------
+
+_CF_UNICODETEXT = 13
+_GMEM_MOVEABLE = 0x0002
+
+
+@contextmanager
+def _clipboard_open() -> Iterator[Tuple[Any, Any]]:
+    """打开剪贴板,给出声明好类型的 user32 / kernel32。
+
+    句柄和指针是 64 位的;不声明,ctypes 当 32 位整数收,高位丢了,读写就落在别处。用自己的一份 DLL 对象声明,
+    不动别的库共用的 ``ctypes.windll``。剪贴板一次只许一个程序开着,别人正占着就等一小会儿。
+    """
+    user32 = ctypes.WinDLL("user32")  # type: ignore[attr-defined]
+    kernel32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+    handle, ptr = ctypes.c_void_p, ctypes.c_void_p
+    user32.OpenClipboard.argtypes = [handle]
+    user32.GetClipboardData.argtypes, user32.GetClipboardData.restype = [ctypes.c_uint], handle
+    user32.SetClipboardData.argtypes, user32.SetClipboardData.restype = [ctypes.c_uint, handle], handle
+    kernel32.GlobalAlloc.argtypes, kernel32.GlobalAlloc.restype = [ctypes.c_uint, ctypes.c_size_t], handle
+    kernel32.GlobalLock.argtypes, kernel32.GlobalLock.restype = [handle], ptr
+    kernel32.GlobalUnlock.argtypes = kernel32.GlobalFree.argtypes = [handle]
+    for _ in range(20):
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        raise OSError("another program is holding the clipboard")
+    try:
+        yield user32, kernel32
+    finally:
+        user32.CloseClipboard()
 
 
 # ---------------------------------------------------------------------------
@@ -636,61 +674,42 @@ class WindowsAdapter(SystemAPI):
 
     def get_clipboard(self) -> ClipboardResult:
         """Read plain-text content from the Windows clipboard."""
-        _CF_UNICODETEXT = 13
         if not _WIN32_AVAILABLE:
             return ClipboardResult(success=False, error="Win32 not available")
         try:
-            if not _user32.OpenClipboard(None):
-                return ClipboardResult(success=False, error="OpenClipboard failed")
-            try:
-                h_mem = _user32.GetClipboardData(_CF_UNICODETEXT)
+            with _clipboard_open() as (user32, kernel32):
+                h_mem = user32.GetClipboardData(_CF_UNICODETEXT)
                 if not h_mem:
                     return ClipboardResult(success=True, text="")
-                _kernel32.GlobalLock.restype = ctypes.c_void_p
-                ptr = _kernel32.GlobalLock(h_mem)
+                ptr = kernel32.GlobalLock(h_mem)
                 if not ptr:
                     return ClipboardResult(success=False, error="GlobalLock failed")
                 try:
-                    text = ctypes.wstring_at(ptr)
+                    return ClipboardResult(success=True, text=ctypes.wstring_at(ptr))
                 finally:
-                    _kernel32.GlobalUnlock(h_mem)
-                return ClipboardResult(success=True, text=text)
-            finally:
-                _user32.CloseClipboard()
+                    kernel32.GlobalUnlock(h_mem)
         except Exception as exc:
             logger.debug("get_clipboard error: %s", exc)
             return ClipboardResult(success=False, error=str(exc))
 
     def set_clipboard(self, text: str) -> ClipboardResult:
         """Write *text* to the Windows clipboard as CF_UNICODETEXT."""
-        _CF_UNICODETEXT = 13
-        _GMEM_MOVEABLE = 0x0002
         if not _WIN32_AVAILABLE:
             return ClipboardResult(success=False, error="Win32 not available")
         try:
             encoded = (text + "\x00").encode("utf-16-le")
-            size = len(encoded)
-            h_mem = _kernel32.GlobalAlloc(_GMEM_MOVEABLE, size)
-            if not h_mem:
-                return ClipboardResult(success=False, error="GlobalAlloc failed")
-            _kernel32.GlobalLock.restype = ctypes.c_void_p
-            ptr = _kernel32.GlobalLock(h_mem)
-            if not ptr:
-                _kernel32.GlobalFree(h_mem)
-                return ClipboardResult(success=False, error="GlobalLock failed")
-            try:
-                ctypes.memmove(ptr, encoded, size)
-            finally:
-                _kernel32.GlobalUnlock(h_mem)
-            if not _user32.OpenClipboard(None):
-                _kernel32.GlobalFree(h_mem)
-                return ClipboardResult(success=False, error="OpenClipboard failed")
-            try:
-                _user32.EmptyClipboard()
-                _user32.SetClipboardData(_CF_UNICODETEXT, h_mem)
+            with _clipboard_open() as (user32, kernel32):
+                h_mem = kernel32.GlobalAlloc(_GMEM_MOVEABLE, len(encoded))
+                ptr = kernel32.GlobalLock(h_mem) if h_mem else None
+                if not ptr:
+                    return ClipboardResult(success=False, error="out of memory")
+                ctypes.memmove(ptr, encoded, len(encoded))
+                kernel32.GlobalUnlock(h_mem)
+                user32.EmptyClipboard()
+                if not user32.SetClipboardData(_CF_UNICODETEXT, h_mem):  # 成了以后这块内存归系统管
+                    kernel32.GlobalFree(h_mem)
+                    return ClipboardResult(success=False, error="SetClipboardData failed")
                 return ClipboardResult(success=True)
-            finally:
-                _user32.CloseClipboard()
         except Exception as exc:
             logger.debug("set_clipboard error: %s", exc)
             return ClipboardResult(success=False, error=str(exc))

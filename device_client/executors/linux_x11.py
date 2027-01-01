@@ -32,7 +32,8 @@ class LinuxX11Executor(DesktopExecutor):
         "drag",
         "scroll",
         "screenshot",
-        "clipboard",
+        "get_clipboard",
+        "set_clipboard",
         "window",
         "active_window",
         "screen_size",
@@ -71,8 +72,11 @@ class LinuxX11Executor(DesktopExecutor):
             return x.scroll(str(p.get("direction", "down")), int(p.get("amount", 5)), p.get("x"), p.get("y"))
         if action == "screenshot":
             return x.screenshot()
-        if action == "clipboard":
-            return x.clipboard(str(p.get("action", "get")), p.get("content"))
+        if action == "get_clipboard":
+            r = x.clipboard("get")
+            return {"success": True, "text": r["content"]} if r["success"] else r
+        if action == "set_clipboard":
+            return x.clipboard("set", str(p["text"]))
         if action == "window":
             return x.window(
                 str(p.get("action", "list")),

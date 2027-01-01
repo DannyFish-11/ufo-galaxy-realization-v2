@@ -50,7 +50,9 @@ def has(tool: str) -> bool:
     return _which(tool) is not None
 
 
-def _x(argv: List[str], input: Optional[str] = None, timeout: float = 10.0, capture: bool = True) -> Dict[str, Any]:
+def _x(
+    argv: List[str], input: Optional[str] = None, timeout: float = 10.0, capture: bool = True, raw: bool = False
+) -> Dict[str, Any]:
     try:
         r = _run(argv, input=input, timeout=timeout, capture=capture)
     except subprocess.TimeoutExpired:
@@ -59,7 +61,8 @@ def _x(argv: List[str], input: Optional[str] = None, timeout: float = 10.0, capt
         return {"success": False, "error": f"没装 {argv[0]}"}
     if r.returncode != 0:
         return {"success": False, "error": (r.stderr or r.stdout or f"{argv[0]} 失败").strip()[:300]}
-    return {"success": True, "stdout": (r.stdout or "").strip()}
+    out = r.stdout or ""
+    return {"success": True, "stdout": out if raw else out.strip()}
 
 
 def _need(tool: str, pkg: str = "") -> Optional[Dict[str, Any]]:
@@ -174,7 +177,7 @@ def clipboard(action: str = "get", content: Optional[str] = None) -> Dict[str, A
     if e := _need("xclip"):
         return e
     if action == "get":
-        r = _x(["xclip", "-selection", "clipboard", "-o"])
+        r = _x(["xclip", "-selection", "clipboard", "-o"], raw=True)
         return {"success": True, "action": "clipboard_get", "content": r.get("stdout", "")} if r["success"] else r
     if action == "set" and content is not None:
         r = _x(["xclip", "-selection", "clipboard"], input=content, capture=False)

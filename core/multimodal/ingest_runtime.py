@@ -205,7 +205,6 @@ def start_ingest_bus(
     # ── Register sources in the shell-owned PerceptionSourceRegistry ──────
     _register_ingest_sources(
         audio_available=audio_available,
-        video_available=video_available,
         registry=source_registry,
     )
 
@@ -303,6 +302,45 @@ def stop_ingest_bus() -> list:
 # ---------------------------------------------------------------------------
 
 
+MICROPHONE, SHELL_MICROPHONE = "builtin:microphone", "shell:microphone"
+WEBCAM, SCREEN = "builtin:webcam", "builtin:screen"
+
+
+def _note_what_arrives(snap: Dict[str, Any], before: Dict[str, bool]) -> Dict[str, bool]:
+    """哪几路真的在送东西,照实记进来源登记表;有一路断了或回来了,就重新选主来源。返回这一刻的情形。
+
+    断开的那一路由采集的一方自己接(麦克风见 ``AudioIngestPipeline``,画面见 ``perception-capture.js``),
+    这里只认结果。人暂停了感知不算断。
+    """
+    from core.desktop_presence_runtime import get_desktop_presence_runtime
+    from core.multimodal.audio_ingest import get_shared_audio_pipeline
+
+    mic = get_shared_audio_pipeline()
+    now = {
+        MICROPHONE: mic.delivering,
+        SHELL_MICROPHONE: bool(snap.get("audio_b64")),
+        WEBCAM: bool(snap.get("camera_b64")),
+        SCREEN: bool(snap.get("screen_b64")),
+    }
+    if now == before:
+        return now
+    runtime = get_desktop_presence_runtime()
+    registry, paused = runtime.source_registry, bool(snap.get("privacy_paused"))
+    for source_id, arriving in now.items():
+        if arriving == before.get(source_id, False):
+            continue
+        if arriving and registry.get(source_id).degradation_reasons:
+            registry.mark_recovered(source_id)
+        elif arriving:
+            registry.mark_active(source_id)
+        else:  # 麦克风被关掉(没在跑)和断了(在跑却没声音)是两回事
+            broke = mic.lost if source_id == MICROPHONE else not paused
+            registry.mark_inactive(source_id, "stopped delivering" if broke else None)
+    if not paused:
+        runtime.run_source_recovery_cycle()
+    return now
+
+
 async def _desktop_perception_bridge_loop(bus, period_s: float) -> None:
     """周期把【桌面覆盖层】采集的屏幕/摄像头/麦克风帧从 DesktopPerceptionStore
     推进 MultimodalIngressBus —— 让主动持续感知 bus 真正“看到屏幕、看到摄像头、听到麦克风”。
@@ -335,9 +373,11 @@ async def _desktop_perception_bridge_loop(bus, period_s: float) -> None:
     # 而慢节拍消费方靠 change_seq 判断"我上次看之后换过没有"。
     sys_audio_gate = FrameGate()
     perception_epoch = getattr(store, "epoch", None)
+    arriving: Dict[str, bool] = {}
     while True:
         try:
             snap = store.snapshot_media()
+            arriving = _note_what_arrives(snap, arriving)
             # 隐私世代变更（暂停→恢复）后必须丢弃暂停前的指纹：否则恢复后的第一帧
             # 会与"被遮住之前"那帧做差，等于让变化量泄露被遮住期间发生了什么。
             _epoch = getattr(store, "epoch", None)
@@ -492,7 +532,6 @@ def _emit_ingest_active(
 def _register_ingest_sources(
     *,
     audio_available: bool,
-    video_available: bool,
     registry: Any = None,
 ) -> None:
     """PR-17: Register microphone and local camera sources in the shell registry.
@@ -517,42 +556,25 @@ def _register_ingest_sources(
             SourceModality,
         )
 
-        # -- Microphone source --------------------------------------------
-        mic_id = registry.register(
-            source_type=PerceptionSourceType.MICROPHONE,
-            modality=SourceModality.AUDIO,
-            source_id="builtin:microphone",
-            display_name="System Microphone",
-            transport="local",
-            priority=10,
-            health=(SourceHealthStatus.HEALTHY if audio_available else SourceHealthStatus.UNAVAILABLE),
-        )
-        if audio_available:
-            registry.mark_active(mic_id)
-            registry.set_primary_audio(mic_id)
-        else:
-            registry.mark_unavailable(mic_id, "sounddevice library unavailable or no microphone hardware")
-
-        # -- Local webcam / camera source ---------------------------------
-        cam_id = registry.register(
-            source_type=PerceptionSourceType.WEBCAM,
-            modality=SourceModality.VIDEO,
-            source_id="builtin:webcam",
-            display_name="Local Webcam",
-            transport="local",
-            priority=10,
-            health=(SourceHealthStatus.HEALTHY if video_available else SourceHealthStatus.UNAVAILABLE),
-        )
-        if video_available:
-            registry.mark_active(cam_id)
-            registry.set_primary_video(cam_id)
-        else:
-            registry.mark_unavailable(cam_id, "aiortc or OpenCV (cv2) unavailable, or no camera hardware detected")
-
-        logger.debug(
-            "_register_ingest_sources: microphone=%s webcam=%s",
-            "active" if audio_available else "unavailable",
-            "active" if video_available else "unavailable",
-        )
+        # 登记时都还没有东西进来:在不在收,由 _note_what_arrives 按真的收到的说
+        mic, screen, webcam = PerceptionSourceType.MICROPHONE, PerceptionSourceType.SCREEN, PerceptionSourceType.WEBCAM
+        sound, picture = SourceModality.AUDIO, SourceModality.VIDEO
+        for source_id, kind, modality, name, priority in (
+            (MICROPHONE, mic, sound, "System Microphone", 10),
+            (SHELL_MICROPHONE, mic, sound, "Microphone (desktop shell)", 20),
+            (WEBCAM, webcam, picture, "Local Webcam", 10),
+            (SCREEN, screen, picture, "Screen", 20),
+        ):
+            registry.register(
+                source_type=kind,
+                modality=modality,
+                source_id=source_id,
+                display_name=name,
+                transport="local",
+                priority=priority,
+                health=SourceHealthStatus.UNKNOWN,
+            )
+        if not audio_available:
+            registry.mark_unavailable(MICROPHONE, "sounddevice library unavailable or no microphone hardware")
     except Exception as _err:
         logger.debug("_register_ingest_sources: skipped (non-fatal): %s", _err)

@@ -27,7 +27,8 @@ DESCRIPTIONS: Dict[str, str] = {
     "drag": "从一个位置拖到另一个位置",
     "scroll": "滚动当前界面",
     "screenshot": "截一张当前屏幕",
-    "clipboard": "读或写剪贴板",
+    "get_clipboard": "读剪贴板里的文字",
+    "set_clipboard": "把一段文字放进剪贴板",
     "window": "切换、最小化、关闭窗口",
     "active_window": "看当前前台是哪个窗口",
     "screen_size": "读屏幕分辨率",
@@ -42,6 +43,7 @@ READS = frozenset(
     {
         "screenshot",
         "active_window",
+        "get_clipboard",
         "screen_size",
         "mouse_position",
         "get_screen_state",
@@ -50,6 +52,12 @@ READS = frozenset(
         "list_files",
     }
 )
+
+
+#: 执行插件没给格式的动作里,参数少了就做不了的那几个。
+PARAMS: Dict[str, Dict[str, Any]] = {
+    "set_clipboard": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+}
 
 
 def effect_for(action: str) -> str:
@@ -63,7 +71,7 @@ def _actions(executor: Any, actions: List[str]) -> List[Dict[str, Any]]:
     out = []
     for a in actions:
         s = by_action.get(a, {})
-        params = s.get("params") or s.get("parameters") or {"type": "object", "properties": {}}
+        params = s.get("params") or s.get("parameters") or PARAMS.get(a) or {"type": "object", "properties": {}}
         out.append(
             {
                 "name": a,

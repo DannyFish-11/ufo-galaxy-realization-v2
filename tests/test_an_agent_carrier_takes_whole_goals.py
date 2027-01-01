@@ -177,6 +177,75 @@ def test_a_goal_in_plain_words_runs_a_reasoning_loop_on_the_carrier_with_the_cen
     assert (carrier.executor.locate("hello.txt")).read_text(encoding="utf-8") == "你好"
 
 
+def _two_carriers(gateway):
+    first, _ = _joined_carrier(gateway, _NoSandbox.make())
+    second, _ = _joined_carrier(gateway, _NoSandbox.make())
+    for carrier, name in ((first, "书房的"), (second, "机房的")):
+        assert gateway.agent("rename", {"device_id": carrier.device_id, "name": name})["success"]
+    return first, second
+
+
+def _hands(device, goal):
+    args = json.dumps({"device": device, "goal": goal}, ensure_ascii=False)
+    return SimpleNamespace(content="", tool_calls=[{"function": {"name": "hand_to_device", "arguments": args}}])
+
+
+def test_an_agent_on_one_device_hands_a_part_to_the_agent_on_another(gateway, monkeypatch):
+    import core.multi_llm_router as mlr
+
+    first, second = _two_carriers(gateway)
+    heard = []
+
+    class _Router:
+        async def chat(self, messages, tools=None, **kw):
+            said = "\n".join(m["content"] for m in messages)
+            heard.append(said)
+            if "查机房温度" in messages[1]["content"]:
+                if "[工具 write_file 的结果]" in said:
+                    return SimpleNamespace(content="机房 23 度,记在 temp.txt", tool_calls=None)
+                args = json.dumps({"path": "temp.txt", "content": "23"})
+                return SimpleNamespace(content="", tool_calls=[{"function": {"name": "write_file", "arguments": args}}])
+            if "23 度" in said:
+                return SimpleNamespace(content="日报写好了:机房 23 度", tool_calls=None)
+            if "现在能接活的设备:机房的" in said:
+                return _hands("机房的", "查机房温度,记下来")
+            return _hands("", "查机房温度")
+
+    monkeypatch.setattr(mlr, "get_llm_router", lambda: _Router())
+    out = gateway.agent("delegate", {"device_id": first.device_id, "goal": "写日报", "timeout_s": 60})
+    assert out["success"] is True and out["summary"] == "日报写好了:机房 23 度", (out, heard[-1])
+    assert second.executor.locate("temp.txt").read_text(encoding="utf-8") == "23", "真的是另一台做的"
+
+    from core.proxy_relay import get_proxy_relay
+
+    last = get_proxy_relay().get_history(1)[0]
+    assert (last["source_device"], last["target_device"]) == (first.device_id, second.device_id)
+    assert "23" not in json.dumps(last["reply_payload"]), "中转记录里不留设备回的内容"
+
+
+def test_two_devices_never_end_up_waiting_for_each_other(gateway, monkeypatch):
+    import core.multi_llm_router as mlr
+
+    first, _second = _two_carriers(gateway)
+
+    class _Router:
+        async def chat(self, messages, tools=None, **kw):
+            said = "\n".join(m["content"] for m in messages)
+            if "你来做" in messages[1]["content"]:
+                if "接不了" in said:
+                    return SimpleNamespace(content="那边在等我,我自己做完了", tool_calls=None)
+                return _hands("书房的", "还是你做吧")
+            if "我自己做完了" in said:
+                return SimpleNamespace(content="做完", tool_calls=None)
+            return _hands("机房的", "你来做")
+
+    monkeypatch.setattr(mlr, "get_llm_router", lambda: _Router())
+    began = time.time()
+    out = gateway.agent("delegate", {"device_id": first.device_id, "goal": "整件事", "timeout_s": 60})
+    assert out["success"] is True and out["summary"] == "做完", out
+    assert time.time() - began < 20
+
+
 def test_when_the_center_has_no_model_the_carrier_says_so_instead_of_claiming_success(gateway, monkeypatch):
     import core.multi_llm_router as mlr
 

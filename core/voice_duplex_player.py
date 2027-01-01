@@ -15,7 +15,7 @@ import threading
 from collections import deque
 from typing import Any, Dict, Optional
 
-from core.multimodal.portaudio import alone
+from core.multimodal.portaudio import alone, opened
 
 # 与拆出之前同一个 logger 名：日志里的来源不因为搬了文件而变。
 logger = logging.getLogger("Galaxy.VoiceDuplex")
@@ -149,11 +149,13 @@ class PcmPlayer:
                     pass
                 self._fill(outdata, frames)
 
-            self._stream = sd.OutputStream(
-                samplerate=self.sample_rate,
-                channels=1,
-                dtype="float32",
-                callback=_cb,
+            self._stream = opened(
+                sd.OutputStream(
+                    samplerate=self.sample_rate,
+                    channels=1,
+                    dtype="float32",
+                    callback=_cb,
+                )
             )
             self._stream.start()
             logger.info("双工下行播放器已启动(回调驱动, sr=%d)", self.sample_rate)

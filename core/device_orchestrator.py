@@ -107,6 +107,34 @@ def _resolve_device_type(raw: str):
         return None
 
 
+#: 智能体所在的这台电脑。它不在设备名册里(名册是别的设备),动作在本机直接做。
+THIS_COMPUTER = "computer"
+
+
+async def _on_device(device_id: str, action: str, params: Dict[str, Any], session_id: str) -> Dict[str, Any]:
+    if device_id == THIS_COMPUTER:
+        from device_client.executors import select_executor
+
+        executor = select_executor()
+        ready, why = executor.available()
+        if not ready:
+            return {"success": False, "error": why}
+        return await asyncio.to_thread(executor.execute, action, params)
+    from core.device_onboarding.agent_tools import dispatch_devices_tool
+
+    call = {"device_id": device_id, "action": action, "params": params}
+    return await dispatch_devices_tool("invoke", call, session_id=session_id)
+
+
+def _clipboard_text(reply: Any) -> str:
+    """设备回的那段文字。一路上可能包了一两层信封(``result`` / ``payload``)。"""
+    while isinstance(reply, dict):
+        if isinstance(reply.get("text"), str):
+            return reply["text"]
+        reply = reply.get("result") or reply.get("payload")
+    return ""
+
+
 # ===========================================================================
 # DeviceOrchestrator
 # ===========================================================================
@@ -413,61 +441,28 @@ class DeviceOrchestrator:
     # sync_clipboard
     # ------------------------------------------------------------------
 
-    async def sync_clipboard(
-        self,
-        source_device: str,
-        target_device: str,
-    ) -> Dict[str, Any]:
-        """跨设备剪贴板同步。
+    async def sync_clipboard(self, source_device: str, target_device: str, *, session_id: str = "") -> Dict[str, Any]:
+        """把一台设备剪贴板里的文字放进另一台的剪贴板。``computer`` 是智能体所在的这台电脑。
 
-        从源设备获取剪贴板内容，写入目标设备。
-
-        Args:
-            source_device: 源设备 ID。
-            target_device: 目标设备 ID。
-
-        Returns:
-            同步结果。
+        每台设备用它自己报的 ``get_clipboard`` / ``set_clipboard``,和 ``devices__invoke`` 走同一条路(在不在线、
+        要不要先问人、一台设备一次一件事)。文字不进返回值 —— 剪贴板里可能是密码,也可能很长,模型用不着看。
         """
-        start = time.monotonic()
-
+        if source_device == target_device:
+            return {"success": False, "error": "两边是同一台设备"}
         try:
-            # 读取源剪贴板
-            read_result = await self.send_command(source_device, "clipboard_read", {})
-            if read_result.get("status") != "success":
-                return {
-                    "status": "error",
-                    "error": f"源设备剪贴板读取失败: {read_result.get('result')}",
-                    "elapsed_ms": round((time.monotonic() - start) * 1000, 2),
-                }
-
-            clipboard_data = read_result.get("result", "")
-
-            # 写入目标剪贴板
-            write_result = await self.send_command(target_device, "clipboard_write", {"content": clipboard_data})
-            elapsed_ms = round((time.monotonic() - start) * 1000, 2)
-
-            if write_result.get("status") != "success":
-                return {
-                    "status": "error",
-                    "error": f"目标设备剪贴板写入失败: {write_result.get('result')}",
-                    "elapsed_ms": elapsed_ms,
-                }
-
-            return {
-                "status": "success",
-                "source_device": source_device,
-                "target_device": target_device,
-                "content_length": len(str(clipboard_data)),
-                "elapsed_ms": elapsed_ms,
-            }
-        except Exception as exc:
-            logger.error(f"剪贴板同步失败: {exc}")
-            return {
-                "status": "error",
-                "error": str(exc),
-                "elapsed_ms": round((time.monotonic() - start) * 1000, 2),
-            }
+            got = await _on_device(source_device, "get_clipboard", {}, session_id)
+            if not got.get("success"):
+                return {**got, "success": False, "error": f"读不到「{source_device}」的剪贴板:{got.get('error') or ''}"}
+            text = _clipboard_text(got)
+            if not text:
+                return {"success": False, "error": f"「{source_device}」的剪贴板里没有文字,没有动「{target_device}」的"}
+            put = await _on_device(target_device, "set_clipboard", {"text": text}, session_id)
+            if not put.get("success"):
+                return {**put, "success": False, "error": f"放不进「{target_device}」的剪贴板:{put.get('error') or ''}"}
+            return {"success": True, "from": source_device, "to": target_device, "characters": len(text)}
+        except Exception as exc:  # noqa: BLE001
+            logger.error("剪贴板同步失败: %s", exc)
+            return {"success": False, "error": str(exc)}
 
     # ------------------------------------------------------------------
     # get_telemetry

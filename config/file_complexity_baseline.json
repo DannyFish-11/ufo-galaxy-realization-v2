@@ -3,7 +3,7 @@
   "files": {
     "core/agent/execution_planner.py": 1188,
     "core/agent_factory.py": 1620,
-    "core/agent_team.py": 1423,
+    "core/agent_team.py": 1461,
     "core/android_delegated_runtime_lifecycle_coordinator.py": 1158,
     "core/android_device_state_store.py": 1653,
     "core/android_mode_gate_policy.py": 1251,

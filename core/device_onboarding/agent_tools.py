@@ -10,6 +10,7 @@ MCP/技能/节点;资源表里从没放进过设备。这里不把几百个 ``de
     devices__rename          给设备起你平时叫它的名字
     devices__remove          移除成员(该收回的都收回)
     devices__invoke          调某台设备的一个动作(按它是原生/桥接/驱动节点/MCP 驱动分别路由)
+    devices__clipboard       把一台设备剪贴板里的文字放进另一台(含这台电脑)
     devices__delegate        把一整段目标交给装了桥接 Agent 的设备(它自己的本地循环)去做,等它的结果
     devices__plan            多步计划:每步用哪台设备、依赖哪几步 → 分层执行(同层并行、同一台设备串行)
     devices__invite          邀请一台新设备,按那台设备上跑什么分:App(配对码)/ 电脑客户端、载体、worker(配对码 + 一条命令)
@@ -111,6 +112,18 @@ DEVICES_BUILTIN_TOOLS: List[Dict[str, Any]] = [
             "timeout_s": {"type": "number", "description": "How long the action may take (default 30, max 600)"},
         },
         ["device_id", "action"],
+    ),
+    _fn(
+        "devices__clipboard",
+        "Copy the text on one device's clipboard onto another device's clipboard, e.g. 'put what I just copied on "
+        "the computer onto my phone'. Use 'computer' for the computer you are running on. Both devices must offer "
+        "get_clipboard / set_clipboard. The text itself is not returned; to look at it, use devices__invoke "
+        "get_clipboard.",
+        {
+            "from": {"type": "string", "description": "device_id, or 'computer'"},
+            "to": {"type": "string", "description": "device_id, or 'computer'"},
+        },
+        ["from", "to"],
     ),
     _fn(
         "devices__delegate",
@@ -724,6 +737,12 @@ async def dispatch_devices_tool(action: str, arguments: Dict[str, Any], *, sessi
             limit = _action_limit(args)  # 设备回话的期限在里层;队列这层只多留一点
             return await one_at_a_time(
                 did, lambda: _invoke(args, session_id), timeout=max(DEFAULT_TIMEOUT_S, limit + 10) if limit else None
+            )
+        if action == "clipboard":
+            from core.device_orchestrator import get_device_orchestrator
+
+            return await get_device_orchestrator().sync_clipboard(
+                str(args.get("from") or ""), str(args.get("to") or ""), session_id=session_id
             )
         if action == "delegate":
             from core.phone_bridge import DEFAULT_DELEGATE_TIMEOUT_S, delegate

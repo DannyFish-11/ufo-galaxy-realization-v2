@@ -72,6 +72,17 @@ PIECES = {
                 ImageGrab.grab()
         print(da.summary_line())
     """,
+    # 剪贴板:别的设备发来的字要放得进去、一字不差地读得出来
+    "clipboard": """
+        if sys.platform == "win32":
+            from core.system_api.windows_adapter import WindowsAdapter
+            api = WindowsAdapter()
+            for text in ("你好,🙂 中文", "  two\\nlines  ", "x" * 200000) * 5:
+                put = api.set_clipboard(text)
+                assert put.success, put
+                got = api.get_clipboard()
+                assert got.success and got.text == text, (got.success, len(got.text or ""), got)
+    """,
     # 事件循环
     "loop": """
         import asyncio, importlib

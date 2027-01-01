@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import threading
+import weakref
 from typing import Any, Callable, TypeVar
 
 _one_at_a_time = threading.RLock()
@@ -26,4 +27,26 @@ def alone(func: F) -> F:
     return one  # type: ignore[return-value]
 
 
-__all__ = ["alone"]
+_streams: "weakref.WeakSet[Any]" = weakref.WeakSet()
+
+
+def opened(stream: Any) -> Any:
+    """记下经 ``sounddevice`` 开的这条流,:func:`look_again` 要知道还有没有人在用。"""
+    _streams.add(stream)
+    return stream
+
+
+@alone
+def look_again(sd: Any) -> bool:
+    """重新数一遍有哪些声音设备。PortAudio 只在启动时数一次,后来插上的它不知道。
+
+    重数会关掉所有开着的流,所以还有别的流在用就不重数,返回 ``False``。
+    """
+    if any(not getattr(s, "closed", False) for s in _streams):
+        return False
+    sd._terminate()
+    sd._initialize()
+    return True
+
+
+__all__ = ["alone", "look_again", "opened"]

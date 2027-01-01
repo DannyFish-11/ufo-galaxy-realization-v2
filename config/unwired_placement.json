@@ -144,10 +144,6 @@
    ]
   },
   "core/control_plane/swarm_scaler.py": {
-   "SwarmScaler.autoscale": [
-    "product",
-    "core/master_brain.py 已持有 SwarmScaler 但没驱动；要蜂群自动扩缩就放在 master_brain 的周期循环里 —— 这是产品决定"
-   ],
    "SwarmScaler.managed_workers": [
     "object",
     "随 autoscale 一起"
@@ -177,12 +173,6 @@
     "安卓设备带着在途委托流重连时（galaxy_gateway/android/handlers/registration.py 的重连分支）：先 decide_recovery，再 begin / complete。整个协调器在生产里没有驱动方；安卓相关，按你的意思先放着"
    ]
   },
-  "core/desktop_presence_runtime.py": {
-   "DesktopPresenceRuntime.run_source_recovery_cycle": [
-    "product",
-    "主音视频源失效后重新选主；要不要自动跑由所有者定"
-   ]
-  },
   "core/device_agent_manager.py": {
    "DeviceAgentManager.connect_all": [
     "object",
@@ -203,10 +193,6 @@
    "DeviceOrchestrator.parallel_commands": [
     "object",
     "已被 POST /api/v1/devices/parallel 取代：那条路走 CommandRouter.route_envelope() 规范入口；这个方法直发各设备、绕过规范准入，不再挂出来"
-   ],
-   "DeviceOrchestrator.sync_clipboard": [
-    "product",
-    "跨设备剪贴板是产品功能：要不要做由所有者决定；做就挂 core/routes/devices.py"
    ]
   },
   "core/device_registry.py": {
@@ -323,10 +309,6 @@
    "PerceptionSourceRegistry.mark_degraded": [
     "object",
     "感知源健康上报：由采集端在读帧失败时调，随 run_source_recovery_cycle 一起接"
-   ],
-   "PerceptionSourceRegistry.mark_inactive": [
-    "object",
-    "感知源健康上报：由采集端在关闭时调，随 run_source_recovery_cycle 一起接"
    ]
   },
   "core/network_topology_runtime.py": {
@@ -423,12 +405,6 @@
    "*": [
     "object",
     "跨设备在场投射只产出 PRESENCE_PROJECTED 事件，全仓没有把这类事件送到设备的传输 —— 唯一的通配订阅方是本机面板桥（只会触发本机面板重推）。接上只会在每次相位切换时产生没人收的事件。等设备侧有在场渲染通道再接（按「只有电脑发起的进三态」，也只在电脑发起的跨设备任务里触发）"
-   ]
-  },
-  "core/proxy_relay.py": {
-   "ProxyRelay.relay_agent_manifest": [
-    "product",
-    "把 Agent 从一台设备迁到另一台 —— 依赖端侧执行沙盒（不可达模块 local_agent_runtime），要做就和它一起定"
    ]
   },
   "core/reliability_contract/retry_policy.py": {

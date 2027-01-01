@@ -14,7 +14,7 @@
  *
  * 三路最终在后端 DesktopPerceptionStore 合并为单个 MultiModalContext（摄像头+屏幕+音频
  * 一体化），由 OpenClawd 在下一次请求时按 TTL 一并注入——模型同时看到摄像头、看到屏幕、
- * 听到麦克风。全程容错：任一模态拿不到权限/设备就降级关闭该路，绝不影响主覆盖层渲染。
+ * 听到麦克风。全程容错：任一模态拿不到、或中途断了，只影响它自己那一路，接回来就继续，不影响主覆盖层渲染。
  */
 (function () {
   'use strict';
@@ -38,14 +38,41 @@
     } catch (e) { /* non-fatal */ }
   }
 
-  // 通用：把一个 MediaStream 的视频轨周期性抓帧成 JPEG 发往后端（摄像头/屏幕共用）。
-  async function pumpVideoFrames(stream, intervalMs, source, label) {
+  // 一路断了（拔掉、被别的程序占走、系统收回）就接着等它回来：设备一有变化就试，没动静也隔一会儿试一次。
+  const RETRY_FIRST_MS = 2000, RETRY_AT_MOST_MS = 60000;
+
+  async function keep(label, acquire, pump) {
+    if (!navigator.mediaDevices) { console.warn(`[Perception] ${label} unavailable: no media devices`); return; }
+    for (let wait = RETRY_FIRST_MS; ; wait = Math.min(wait * 2, RETRY_AT_MOST_MS)) {
+      try {
+        const stream = await acquire();
+        const ended = new Promise((done) => stream.getTracks().forEach((t) => t.addEventListener('ended', done)));
+        const stop = await pump(stream);
+        console.log(`[Perception] ${label} capture started`);
+        await ended;
+        stop();
+        stream.getTracks().forEach((t) => t.stop());
+        console.warn(`[Perception] ${label} stopped delivering; waiting for it to come back`);
+        wait = RETRY_FIRST_MS;
+      } catch (e) {
+        console.warn(`[Perception] ${label} unavailable:`, e && e.message);
+      }
+      await new Promise((again) => {
+        const go = () => { clearTimeout(timer); navigator.mediaDevices.removeEventListener('devicechange', go); again(); };
+        const timer = setTimeout(go, wait);
+        navigator.mediaDevices.addEventListener('devicechange', go);
+      });
+    }
+  }
+
+  // 把一个 MediaStream 的视频轨周期性抓帧成 JPEG 发往后端（摄像头/屏幕共用）。返回停下来的办法。
+  const framesTo = (source, intervalMs) => async (stream) => {
     const video = document.createElement('video');
     video.srcObject = stream;
     video.muted = true;
     await video.play().catch(() => {});
     const canvas = document.createElement('canvas');
-    setInterval(() => {
+    const timer = setInterval(() => {
       try {
         const w = video.videoWidth, h = video.videoHeight;
         if (!w || !h) return;
@@ -55,21 +82,14 @@
         if (b64) send({ type: 'frame', image_base64: b64, mime: 'image/jpeg', source });
       } catch (e) { /* skip this frame */ }
     }, Math.max(500, intervalMs));
-    console.log(`[Perception] ${label} capture started`);
-  }
+    return () => { clearInterval(timer); video.srcObject = null; };
+  };
 
-  async function startCamera(intervalMs) {
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-    } catch (e) {
-      console.warn('[Perception] camera unavailable:', e && e.message);
-      return;
-    }
-    await pumpVideoFrames(stream, intervalMs, 'desktop_camera', 'camera');
-  }
+  const startCamera = (intervalMs) => keep('camera',
+    () => navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } }),
+    framesTo('desktop_camera', intervalMs));
 
-  async function startScreen(intervalMs) {
+  function startScreen(intervalMs) {
     // Tauri：屏幕由 Rust 原生截屏负责，前端不再 getDisplayMedia（免选择器、免重复）。
     if (isTauri()) {
       console.log('[Perception] screen capture handled natively by Tauri shell; skipping getDisplayMedia');
@@ -79,30 +99,18 @@
       console.warn('[Perception] getDisplayMedia unavailable; screen capture skipped');
       return;
     }
-    let stream;
-    try {
-      // Electron 侧需 main.js 的 setDisplayMediaRequestHandler 自动提供主屏（无选择器弹窗）。
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: false });
-    } catch (e) {
-      console.warn('[Perception] screen unavailable:', e && e.message);
-      return;
-    }
-    await pumpVideoFrames(stream, intervalMs, 'desktop_screen', 'screen');
+    // Electron 侧需 main.js 的 setDisplayMediaRequestHandler 自动提供主屏（无选择器弹窗）。
+    keep('screen',
+      () => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: false }),
+      framesTo('desktop_screen', intervalMs));
   }
 
-  async function startAudio(intervalMs) {
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (e) {
-      console.warn('[Perception] microphone unavailable:', e && e.message);
-      return;
-    }
+  function startAudio(intervalMs) {
     if (typeof MediaRecorder === 'undefined') {
       console.warn('[Perception] MediaRecorder unavailable; audio capture skipped');
       return;
     }
-    try {
+    keep('microphone', () => navigator.mediaDevices.getUserMedia({ audio: true }), (stream) => {
       const rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
       rec.ondataavailable = (ev) => {
         if (!ev.data || ev.data.size === 0) return;
@@ -114,13 +122,11 @@
         reader.readAsDataURL(ev.data);
       };
       rec.start();
-      setInterval(() => {
+      const timer = setInterval(() => {
         try { if (rec.state === 'recording') rec.requestData(); } catch (e) { /* ignore */ }
       }, Math.max(1000, intervalMs * 2));
-      console.log('[Perception] microphone capture started');
-    } catch (e) {
-      console.warn('[Perception] audio recorder failed:', e && e.message);
-    }
+      return () => { clearInterval(timer); if (rec.state !== 'inactive') rec.stop(); };
+    });
   }
 
   // 一体化启动：三路一起拉起（幂等，只启动一次）。

@@ -85,6 +85,7 @@ class _Bridge:
     seen_turns: Set[str] = field(default_factory=set)
     delegations: Dict[str, "asyncio.Future[Dict[str, Any]]"] = field(default_factory=dict)
     progress: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    until: Dict[str, float] = field(default_factory=dict)  # 交给它的每件事最晚什么时候要结果(monotonic)
     talking: Dict[str, str] = field(default_factory=dict)  # 还没回话的那几句:消息编号 → 原话
     returned_at: float = 0.0
 
@@ -643,6 +644,27 @@ async def _llm_chat_for(device_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+async def _hand_to_another(b: _Bridge, body: Dict[str, Any]) -> Dict[str, Any]:
+    """这台设备上的 Agent 把自己这件事里的一段,交给另一台设备上的 Agent;等到结果再回给它接着做。"""
+    from core.device_boundaries import _name
+    from core.proxy_relay import get_proxy_relay
+
+    others = {d: _name(d) for d, o in _bridges.items() if o.installed and d != b.device_id}
+    wanted = str(body.get("target") or "").strip()
+    target = wanted if wanted in others else next((d for d, n in others.items() if n == wanted), "")
+    if not target:
+        there = "、".join(others.values())
+        return {"success": False, "error": f"现在能接活的设备:{there}" if there else "现在没有别的设备能接活,自己做"}
+    left = max(b.until.values(), default=time.monotonic() + DEFAULT_DELEGATE_TIMEOUT_S) - time.monotonic() - 10
+    if left < 10:
+        return {"success": False, "error": "这件事剩的时间不够再交给别的设备了,把已经做到的报回去"}
+    manifest = {**(body.get("manifest") or {}), "timeout_seconds": left}  # 对方要赶在这边到点之前做完
+    done = await get_proxy_relay().relay_agent_manifest(b.device_id, target, manifest)
+    if done.error:
+        return {"success": False, "error": f"「{others[target]}」:{done.error}"}
+    return {"success": True, "from": others[target], "summary": str(done.reply_payload.get("summary") or "")}
+
+
 async def _answer_tool_call(device_id: str, env: a2a.Envelope) -> None:
     b = _bridge(device_id)
     tool = str(env.body.get("tool") or "")
@@ -650,8 +672,10 @@ async def _answer_tool_call(device_id: str, env: a2a.Envelope) -> None:
         res: Dict[str, Any] = {"success": False, "error": "这台设备上没有装桥接 Agent"}
     elif tool == "llm.chat":
         res = await _llm_chat_for(device_id, env.body)
+    elif tool == "agent.relay":
+        res = await _hand_to_another(b, env.body)
     else:
-        res = {"success": False, "error": f"中心不提供 {tool!r}(可用:llm.chat)"}
+        res = {"success": False, "error": f"中心不提供 {tool!r}(可用:llm.chat、agent.relay)"}
     await a2a.send(
         device_id,
         a2a.Kind.TOOL_RESULT,
@@ -663,7 +687,7 @@ async def _answer_tool_call(device_id: str, env: a2a.Envelope) -> None:
 
 
 async def _on_tool_call(device_id: str, env: a2a.Envelope) -> None:
-    """派出去的 Agent 调中心的能力(现在只有 ``llm.chat``)。在后台答,不挡这台设备后面的帧。"""
+    """派出去的 Agent 调中心的能力(``llm.chat`` 问模型,``agent.relay`` 把一段活交给另一台设备)。在后台答,不挡这台设备后面的帧。"""
     task = asyncio.get_running_loop().create_task(_answer_tool_call(device_id, env))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
@@ -715,6 +739,7 @@ async def delegate(
     task_id = f"dlg_{uuid.uuid4().hex[:12]}"
     fut: "asyncio.Future[Dict[str, Any]]" = asyncio.get_running_loop().create_future()
     b.delegations[task_id] = fut
+    b.until[task_id] = time.monotonic() + timeout
     graph_task = record_dispatch(device_id, "delegate_goal", session_id, title=goal)
     _env, sent = await a2a.send(
         device_id,
@@ -739,6 +764,8 @@ async def delegate(
             "error": f"{timeout:.0f} 秒内没有结果{hint}",
             "progress": b.progress.pop(task_id, []),
         }
+    finally:
+        b.until.pop(task_id, None)
     ok = bool(result.get("success"))
     record_result(graph_task, ok, summary=str(result.get("summary") or ""), error=str(result.get("error") or ""))
     return {**result, "success": ok, "task_id": task_id, "progress": b.progress.pop(task_id, [])}

@@ -30,7 +30,7 @@ from dataclasses import replace as _dc_replace
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from core.agent_bus import Crew
+from core.agent_bus import SEND_TOOL, Crew
 from core.agent_handover import (
     HAND_OVER,
     PASS_ON,
@@ -43,10 +43,14 @@ from core.agent_handover import (
     split_facts,
 )
 from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains, with_eyes
+from core.control_plane.swarm_scaler import ScalingPolicy, SwarmScaler
 from core.local_brain_policy import who_answers
 from core.tool_result_text import tool_result_text
 
 logger = logging.getLogger("Galaxy.AgentTeam")
+
+#: 分头干一件事,前后一共最多叫多少人(开工时的加上中途叫来的)
+MAX_PEOPLE = 10
 
 
 def _soul_prefix(soul: str) -> str:
@@ -310,7 +314,7 @@ class AgentTeam:
                     nonlocal total_tokens
                     r = await self._router.chat(
                         messages=msgs,
-                        tools=[*self._tools, *crew_tools],
+                        tools=[*self._tools, *(desk.tools if desk is not None else [])],  # 中途会来新同事
                         provider=member.provider,
                         model=member.model,
                         max_tokens=2048,
@@ -491,31 +495,63 @@ class AgentTeam:
 
         # Step 2: 每个子任务定角色、按角色的活排出最优云端 API（含备选）
         complexity = max(0.6, self.complexity_score)
-        plans = []
-        for i, st in enumerate(subtasks):
-            task_type = self._router.classify_task([{"role": "user", "content": st["description"]}])
-            role = self._specialist_role(st, task_type)
+        crew = Crew(getattr(self._factory, "message_bus", None))
+        scaler = SwarmScaler(ScalingPolicy(min_workers=1, max_workers=MAX_PEOPLE, scale_step=1))
+        spawned: List[Any] = []
+        working: List[asyncio.Task] = []
+
+        def _seat(subtask: Dict) -> tuple:
+            """给这份活叫一个人、坐好：``(活, 成员, 提示词, 候选的脑)``。"""
+            task_type = self._router.classify_task([{"role": "user", "content": subtask["description"]}])
+            role = self._specialist_role(subtask, task_type)
             # 任务类型按**角色的活**定（编码专家就按编码选脑），分类结果只用来兜底推断角色
             brains = _rank_cloud_brains(self._router, _SPECIALIST_ROLES[role].task_type, complexity)
-            plans.append((i, st, role, brains))
-
-        # 先把人都叫齐、坐好,再一起开工:每个人才知道同事都有谁(core/agent_bus.py)
-        crew = Crew(getattr(self._factory, "message_bus", None))
-        spawned = [self._spawn_specialist(role, i) for i, _, role, _ in plans]
-        for (_, st, _, _), (member, _, _) in zip(plans, spawned):
-            crew.join(member.agent_name, member.agent_id, f"{st['title']} —— {st['description']}")
-
-        async def _exec_subtask(i: int, subtask: Dict, role: str, brains: List[Any]) -> MemberResult:
-            member, _, agent_prompt = spawned[i]
-            desk = crew.desks[member.agent_name]
-            title = subtask["title"]
-
+            member, agent, prompt = self._spawn_specialist(role, len(spawned))
             # 候选 = 最优云端在前、备选在后；智能路由给不出脑时沿用名册里的成员
             candidates = [_dc_replace(member, provider=b.provider, model=b.model) for b in brains]
             if not candidates and self.members:
-                roster = self.members[i % len(self.members)]
+                roster = self.members[len(spawned) % len(self.members)]
                 candidates = [_dc_replace(member, provider=roster.provider, model=roster.model)]
+            spawned.append(agent)
+            crew.join(member.agent_name, member.agent_id, f"{subtask['title']} —— {subtask['description']}")
+            return subtask, member, agent, prompt, candidates
 
+        def _dismiss(agent: Any) -> None:
+            """现场生成的 Agent 做完就收：不留在单例工厂里占名额。"""
+            try:
+                if agent is not None:
+                    self._factory.terminate_agent(agent.id, recursive=False)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("回收特种部队 Agent 失败 %s: %s", agent.id, exc)
+
+        def _hire(part: Dict[str, str]) -> Dict[str, Any]:
+            """有人开口要帮手：有同事正闲着等，就让那个人接；都在忙才再叫一个，总人数有上限。"""
+            still = [d for d in crew.desks.values() if d.outcome is None]
+            idle = [d.name for d in still if d.waiting]
+
+            def _spawn() -> str:
+                seat = _seat(part)
+                working.append(asyncio.ensure_future(_exec_subtask(*seat)))
+                return seat[1].agent_name
+
+            change = scaler.autoscale(
+                self.team_id, list(crew.desks), None, (len(still) - len(idle)) / len(still), spawn=_spawn
+            )
+            if change["added"]:
+                name = change["added"][0]
+                return {"success": True, "result": f"「{name}」来了,已经开始做。你接着做别的,他的结论会自动送到"}
+            if len(crew.desks) >= MAX_PEOPLE:
+                return {
+                    "success": False,
+                    "error": f"这件事已经叫过 {MAX_PEOPLE} 个人,不能再加。自己做,或者分给还在做的人",
+                }
+            return {"success": False, "error": f"「{'、'.join(idle)}」正闲着等消息,用 {SEND_TOOL} 把这一份交给他"}
+
+        async def _exec_subtask(
+            subtask: Dict, member: TeamMember, agent: Any, agent_prompt: str, candidates: List[TeamMember]
+        ) -> MemberResult:
+            desk = crew.desks[member.agent_name]
+            title = subtask["title"]
             role_line = (
                 f"{agent_prompt}\n\n本次子任务: {title}。你的产出会交给总协调综合，请把结论写清楚。"
                 if agent_prompt
@@ -536,12 +572,17 @@ class AgentTeam:
             # 前缀子任务标题
             ok = result.success and bool(result.result)
             await desk.leave(result.result if ok else result.error or "", ok=ok)
+            _dismiss(agent)
             result.result = f"[{title}]\n{result.result}" if ok else f"[{title}] 失败"
             return result
 
+        crew.hire = _hire
         try:
-            # Step 3: 并行执行 (带工具)
-            member_results = list(await asyncio.gather(*[_exec_subtask(i, st, role, b) for i, st, role, b in plans]))
+            # Step 3: 先把人都叫齐、坐好,再一起开工:每个人才知道同事都有谁(core/agent_bus.py)
+            working += [asyncio.ensure_future(_exec_subtask(*seat)) for seat in [_seat(st) for st in subtasks]]
+            member_results: List[MemberResult] = []
+            while len(member_results) < len(working):  # 做着做着可能又叫来人
+                member_results.append(await working[len(member_results)])
 
             # Step 4: 综合 —— 用推理档最强的云端
             top = _rank_cloud_brains(self._router, "reasoning", complexity, limit=1)
@@ -553,14 +594,11 @@ class AgentTeam:
                 mm=mm,
             )
         finally:
-            # 这次现场生成的 Agent 用完即收：不留在单例工厂里占名额
+            for one in working:
+                one.cancel()  # 被叫停时,还在做的人一起停
             crew.close()
-            for _, agent, _ in spawned:
-                try:
-                    if agent is not None:
-                        self._factory.terminate_agent(agent.id, recursive=False)
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("回收特种部队 Agent 失败 %s: %s", agent.id, exc)
+            for agent in spawned:
+                _dismiss(agent)
 
         return TeamResult(
             team_id=self.team_id,

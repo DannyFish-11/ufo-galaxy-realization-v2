@@ -14,12 +14,12 @@ import logging
 import threading as _threading
 import time
 from dataclasses import dataclass
-from typing import AsyncIterator, Callable, List, Optional
+from typing import Any, AsyncIterator, Callable, List, Optional
 
 import numpy as np
 
 from .audio_features import AudioState, extract_audio_features
-from .portaudio import alone
+from .portaudio import alone, look_again, opened
 from .signal_quality import SignalQuality
 from .vad import VADConfig, VoiceActivityDetector
 
@@ -66,6 +66,12 @@ def _resolve_input_device(sd, configured, sample_rate: int, channels: int):
         if _ok(dev):
             return dev
     return configured
+
+
+#: 开着的麦克风每 0.1 秒来一块;这么久一块都没有,就是断了(拔掉了,或被别的程序占走),不是安静
+LOST_AFTER_S = 3.0
+#: 断了以后隔多久再试一次:每次加倍,最多隔这么久
+RETRY_AT_MOST_S = 30.0
 
 
 # ---------------------------------------------------------------------------
@@ -115,6 +121,8 @@ class AudioIngestPipeline:
         self._latest_state: Optional[AudioState] = None
         self._callbacks: List[Callable[[AudioState, SignalQuality], None]] = []
         self._last_update_ts: Optional[float] = None
+        #: 本来在收音、后来断了,正在想办法接回来
+        self.lost = False
         self._aec_cancelled = False  # 上一块是否真的过了回声消除(而非旁通)
         self._aec_db = 0.0  # 上一块的总回声抑制量(dB)
         # 这条管线是不是已经有人在驱动了。共享实例化之后，两个订阅方（常驻感知 bus 与
@@ -140,6 +148,11 @@ class AudioIngestPipeline:
     def is_available(self) -> bool:
         """True if sounddevice is importable on this host."""
         return _SOUNDDEVICE_AVAILABLE
+
+    @property
+    def delivering(self) -> bool:
+        """此刻真有声音进来(不只是开着)。"""
+        return self._running and not self.lost and self._latest_state is not None
 
     def add_callback(self, cb: Callable[[AudioState, SignalQuality], None]) -> None:
         """Register a callback invoked with each new AudioState."""
@@ -223,25 +236,7 @@ class AudioIngestPipeline:
         # 「在跑」从这里就算：线程里的等待会让出循环，第二个 run() 此时进来若看到 _running 还是 False，
         # 会以为没人驱动、再开一路流（共享管线的可重入闸就是靠它判断）。
         self._running = True
-        try:
-            _device = await asyncio.to_thread(
-                _resolve_input_device, sd, self.config.device, self.config.sample_rate, self.config.channels
-            )
-        except BaseException:
-            self._running = False
-            raise
-        if _device != self.config.device:
-            logger.warning(
-                "默认录音设备不可用,已回退到输入设备 index=%s(原 device=%s)。"
-                "如非预期,Windows 声音设置→录制里确认默认麦克风。",
-                _device,
-                self.config.device,
-            )
-
-        chunk_size = max(
-            1,
-            int(self.config.sample_rate * self.config.chunk_duration_ms / 1000),
-        )
+        self.lost, self._latest_state = False, None
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -275,7 +270,6 @@ class AudioIngestPipeline:
             except RuntimeError:
                 pass  # loop closed during shutdown — drop
 
-        self._running = True
         self._quality = SignalQuality.ok()
 
         # AEC 要有参考信号才有意义,而参考信号来自系统播放声回环采集。在这里顺手确保
@@ -289,30 +283,22 @@ class AudioIngestPipeline:
             logger.debug("回环采集自启跳过(麦克风链路不受影响): %s", exc)
 
         try:
-            stream = await asyncio.to_thread(
-                alone(sd.InputStream),
-                samplerate=self.config.sample_rate,
-                channels=self.config.channels,
-                dtype="float32",
-                blocksize=chunk_size,
-                device=_device,
-                callback=_sd_callback,
+            stream = await self._open_stream(sd, _sd_callback)
+            logger.info(
+                "Audio ingest started (sr=%d, chunk_ms=%d)",
+                self.config.sample_rate,
+                self.config.chunk_duration_ms,
             )
-            await asyncio.to_thread(alone(stream.__enter__))  # 与 `with` 同一件事(启动流)，只是不在循环线程上做
-            try:
-                logger.info(
-                    "Audio ingest started (sr=%d, chunk_ms=%d)",
-                    self.config.sample_rate,
-                    self.config.chunk_duration_ms,
-                )
-                while self._running:
-                    try:
-                        chunk = await asyncio.wait_for(queue.get(), timeout=1.0)
-                        await self._process_chunk(chunk)
-                    except asyncio.TimeoutError:
-                        pass
-            finally:
-                await asyncio.to_thread(alone(stream.__exit__), None, None, None)
+            wait = 1.0
+            while stream is not None:
+                try:
+                    heard = await self._listen(queue)
+                finally:
+                    await self._close_stream(stream)
+                if not self._running:
+                    break
+                wait = 1.0 if heard else min(wait * 2, RETRY_AT_MOST_S)
+                stream = await self._reopen(sd, _sd_callback, wait)
 
         except PermissionError:
             self._quality = SignalQuality.permission_denied()
@@ -348,8 +334,79 @@ class AudioIngestPipeline:
                 _diag,
             )
         finally:
-            self._running = False
+            self._running = self.lost = False
             logger.info("Audio ingest stopped")
+
+    async def _open_stream(self, sd: Any, callback: Callable[..., None]) -> Any:
+        """挑一个打得开的输入设备,开流。打不开就抛。全在工作线程里,不占事件循环。"""
+        cfg = self.config
+        device = await asyncio.to_thread(_resolve_input_device, sd, cfg.device, cfg.sample_rate, cfg.channels)
+        if device != cfg.device:
+            logger.warning(
+                "默认录音设备不可用,已回退到输入设备 index=%s(原 device=%s)。"
+                "如非预期,Windows 声音设置→录制里确认默认麦克风。",
+                device,
+                cfg.device,
+            )
+
+        @alone
+        def _open() -> Any:
+            return opened(
+                sd.InputStream(
+                    samplerate=cfg.sample_rate,
+                    channels=cfg.channels,
+                    dtype="float32",
+                    blocksize=max(1, int(cfg.sample_rate * cfg.chunk_duration_ms / 1000)),
+                    device=device,
+                    callback=callback,
+                )
+            )
+
+        stream = await asyncio.to_thread(_open)
+        await asyncio.to_thread(alone(stream.__enter__))  # 与 `with` 同一件事(启动流)，只是不在循环线程上做
+        return stream
+
+    async def _close_stream(self, stream: Any) -> None:
+        try:
+            await asyncio.to_thread(alone(stream.__exit__), None, None, None)
+        except Exception as exc:  # noqa: BLE001 — 设备已经没了,关不掉是常事
+            logger.debug("关麦克风的流失败: %s", exc)
+
+    async def _listen(self, queue: asyncio.Queue) -> bool:
+        """收音,直到叫停或断了才返回。返回这一次有没有收到过声音。"""
+        heard, last = False, time.monotonic()
+        while self._running:
+            try:
+                chunk = await asyncio.wait_for(queue.get(), timeout=1.0)
+            except asyncio.TimeoutError:
+                if time.monotonic() - last < LOST_AFTER_S:
+                    continue
+                if not self.lost:
+                    logger.warning("麦克风没有声音进来了(拔掉了,或被别的程序占走),接回来之前会一直试")
+                self.lost = True
+                self._quality = SignalQuality.degraded("microphone stopped delivering")
+                break
+            if self.lost:
+                logger.warning("麦克风接回来了")
+                self.lost = False
+            heard, last = True, time.monotonic()
+            await self._process_chunk(chunk)
+        return heard
+
+    async def _reopen(self, sd: Any, callback: Callable[..., None], wait: float) -> Any:
+        """一直试到重新开出一条流;中途叫停返回 ``None``。"""
+        while True:
+            until = time.monotonic() + wait
+            while self._running and time.monotonic() < until:
+                await asyncio.sleep(0.2)
+            if not self._running:
+                return None
+            try:
+                await asyncio.to_thread(look_again, sd)
+                return await self._open_stream(sd, callback)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("麦克风还接不回来: %s", exc)
+                wait = min(wait * 2, RETRY_AT_MOST_S)
 
     def _cancel_echo(self, chunk: np.ndarray) -> np.ndarray:
         """把扬声器正在放的内容从麦克风信号里减掉(AEC)。降级安全,永不抛出。

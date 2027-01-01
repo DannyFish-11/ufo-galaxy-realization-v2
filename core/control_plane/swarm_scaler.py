@@ -29,7 +29,9 @@ Load scoring
 ------------
 A float in ``[0.0, 1.0]`` representing the fraction of workers that are
 currently busy.  Values above ``policy.scale_up_load`` trigger scale-up
-regardless of complexity.
+regardless of complexity.  Callers that only know who is busy pass
+``complexity=None`` and the load alone decides — that is how a running team
+(:mod:`core.agent_team`) answers a member who asks for another pair of hands.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("Galaxy.SwarmScaler")
 
@@ -180,7 +182,7 @@ class SwarmScaler:
         self,
         team_id: str,
         current_worker_count: int,
-        complexity: float,
+        complexity: Optional[float],
         load: float,
     ) -> str:
         """Decide whether to scale up, scale down, or do nothing.
@@ -192,7 +194,7 @@ class SwarmScaler:
         current_worker_count:
             How many workers the team currently has.
         complexity:
-            Task complexity score in ``[0.0, 1.0]``.
+            Task complexity score in ``[0.0, 1.0]``; ``None`` = unknown, go by load.
         load:
             Current load ratio in ``[0.0, 1.0]`` (fraction of workers busy).
 
@@ -201,6 +203,8 @@ class SwarmScaler:
         str
             One of ``"scale_up"``, ``"scale_down"``, or ``"no_change"``.
         """
+        if complexity is None:
+            complexity = self.policy.scale_up_complexity  # neither complex nor simple
         if (
             complexity > self.policy.scale_up_complexity or load > self.policy.scale_up_load
         ) and current_worker_count < self.policy.max_workers:
@@ -224,8 +228,9 @@ class SwarmScaler:
         agent_factory=None,
         n: Optional[int] = None,
         trace_id: Optional[str] = None,
-        complexity: float = 0.0,
+        complexity: Optional[float] = None,
         load: float = 0.0,
+        spawn: Optional[Callable[[], str]] = None,
     ) -> List[str]:
         """Spawn additional Swarm workers.
 
@@ -244,6 +249,9 @@ class SwarmScaler:
             Optional trace identifier for audit correlation.
         complexity, load:
             Scores that triggered the scale-up (recorded in audit payload).
+        spawn:
+            Puts one worker to work and returns its agent ID.  Takes the place
+            of *agent_factory* when the caller knows what the worker is for.
 
         Returns
         -------
@@ -258,6 +266,9 @@ class SwarmScaler:
 
         new_workers: List[str] = []
         for _ in range(add_count):
+            if spawn is not None:
+                new_workers.append(spawn())
+                continue
             if agent_factory is not None:
                 try:
                     agent = agent_factory.create_from_template("research")
@@ -271,7 +282,7 @@ class SwarmScaler:
         tracked = self._managed_workers.setdefault(team_id, [])
         tracked.extend(new_workers)
 
-        msg = f"scale_up: +{add_count} workers for team {team_id} " f"(complexity={complexity:.2f}, load={load:.2f})"
+        msg = f"scale_up: +{add_count} workers for team {team_id} (complexity={complexity}, load={load:.2f})"
         logger.info(msg)
         self._emit(
             "scheduler_decision",
@@ -368,10 +379,11 @@ class SwarmScaler:
         self,
         team_id: str,
         current_workers: List[str],
-        complexity: float,
+        complexity: Optional[float],
         load: float,
         agent_factory=None,
         trace_id: Optional[str] = None,
+        spawn: Optional[Callable[[], str]] = None,
     ) -> Dict[str, Any]:
         """Evaluate + act in a single call.
 
@@ -386,6 +398,7 @@ class SwarmScaler:
                 trace_id=trace_id,
                 complexity=complexity,
                 load=load,
+                spawn=spawn,
             )
             return {"action": action, "added": added, "retired": []}
         if action == ScalingAction.SCALE_DOWN:

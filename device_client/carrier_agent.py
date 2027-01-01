@@ -6,7 +6,8 @@
 * ``delegate_goal`` → 在本机把整段目标做完,每一步报 ``delegate_progress``,做完报 ``delegate_result``。
   两种做法:目标里给了 ``steps``(一串动作)就按顺序做;只给了一句话,就跑推理加行动的循环
   (``core.local_agent_runtime`` 的 ReAct),**模型经中心**:每一轮用 ``tool_call``(``llm.chat``)
-  问中心,钥匙只在中心,载体上不放任何模型钥匙;
+  问中心,钥匙只在中心,载体上不放任何模型钥匙。里面有一段要在别的设备上做的,同样用 ``tool_call``
+  (``agent.relay``)经中心交给那台设备上的 Agent,等它的结果再接着做;
 * ``recall`` / ``context_return`` → 停下手上的目标、卸下 Agent;
 * ``tool_result`` → 交给在等它的那一轮模型调用。
 
@@ -27,7 +28,24 @@ logger = logging.getLogger("galaxy-device-client.carrier")
 BRIDGE_VERSION = "bridge/1"
 #: 一轮模型调用最多等中心多久(秒)。
 LLM_CALL_TIMEOUT_S = 120.0
+#: 交给别的设备的一段最多等多久(秒);真正的期限由中心按这件事剩的时间定,总会先到。
+RELAY_TIMEOUT_S = 620.0
 MAX_SUMMARY_CHARS = 2000
+
+HAND_OVER = "hand_to_device"
+_HAND_OVER_TOOL = {
+    "name": HAND_OVER,
+    "description": "这件事里有一段只能在别的设备上做(用那台的应用、文件、屏幕)时,交给那台设备上的 Agent,等它做完拿回结果。"
+    "本机做得了的不要交。不知道有哪些设备,device 留空会告诉你",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": {"type": "string", "description": "设备的名字"},
+            "goal": {"type": "string", "description": "要它做成什么、交回什么。它看不到你这边,需要的内容写全"},
+        },
+        "required": ["device", "goal"],
+    },
+}
 
 
 class CarrierAgent:
@@ -148,6 +166,11 @@ class CarrierAgent:
         await self._emit(a2a.Kind.DELEGATE_RESULT, result, task_id=env.task_id, trace_id=env.trace_id)
 
     async def _tool(self, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        if action == HAND_OVER:
+            goal = str(params.get("goal") or "")
+            manifest = {"agent_name": a2a.agent_id_for(self._device_id()), "tasks": [{"instruction": goal}]}
+            ask = {"target": str(params.get("device") or ""), "manifest": manifest}
+            return await self._ask_center("agent.relay", ask, RELAY_TIMEOUT_S)
         return await asyncio.get_running_loop().run_in_executor(None, self.executor.execute, action, params)
 
     def _tools(self) -> List[Dict[str, Any]]:
@@ -182,7 +205,10 @@ class CarrierAgent:
                 ack_required=False,
             )
 
-        manifest: Dict[str, Any] = {"manifest_id": env.task_id or uuid.uuid4().hex, "tools": self._tools()}
+        manifest: Dict[str, Any] = {
+            "manifest_id": env.task_id or uuid.uuid4().hex,
+            "tools": [*self._tools(), _HAND_OVER_TOOL],
+        }
         if steps:
             manifest["execution_mode"] = "sequential"
             manifest["tasks"] = [
@@ -209,19 +235,21 @@ class CarrierAgent:
         return out
 
     async def _llm_chat(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """推理加行动的每一轮问中心的模型(钥匙只在中心):``tool_call``(``llm.chat``)→ 等 ``tool_result``。"""
-        call_id = uuid.uuid4().hex
-        fut: "asyncio.Future[Dict[str, Any]]" = asyncio.get_running_loop().create_future()
-        self._calls[call_id] = fut
-        await self._emit(
-            a2a.Kind.TOOL_CALL, {"call_id": call_id, "tool": "llm.chat", "messages": messages, "tools": tools}
-        )
-        try:
-            res = await asyncio.wait_for(fut, timeout=LLM_CALL_TIMEOUT_S)
-        except asyncio.TimeoutError:
-            raise RuntimeError(f"中心的模型 {LLM_CALL_TIMEOUT_S:.0f} 秒没答") from None
-        finally:
-            self._calls.pop(call_id, None)
+        """推理加行动的每一轮问中心的模型(钥匙只在中心)。"""
+        res = await self._ask_center("llm.chat", {"messages": messages, "tools": tools}, LLM_CALL_TIMEOUT_S)
         if not res.get("success"):
             raise RuntimeError(f"中心的模型没答上:{res.get('error') or '原因不明'}")
         return {"content": str(res.get("content") or ""), "tool_calls": res.get("tool_calls") or None}
+
+    async def _ask_center(self, tool: str, body: Dict[str, Any], timeout: float) -> Dict[str, Any]:
+        """``tool_call`` → 等 ``tool_result``。"""
+        call_id = uuid.uuid4().hex
+        fut: "asyncio.Future[Dict[str, Any]]" = asyncio.get_running_loop().create_future()
+        self._calls[call_id] = fut
+        await self._emit(a2a.Kind.TOOL_CALL, {"call_id": call_id, "tool": tool, **body})
+        try:
+            return await asyncio.wait_for(fut, timeout=timeout)
+        except asyncio.TimeoutError:
+            return {"success": False, "error": f"中心 {timeout:.0f} 秒没答"}
+        finally:
+            self._calls.pop(call_id, None)

@@ -352,8 +352,8 @@ def test_real_x_mouse_clipboard_and_screenshot(xvfb):
     assert ex.execute("move", {"x": 123, "y": 45})["success"]
     pos = ex.execute("mouse_position", {})
     assert (pos["x"], pos["y"]) == (123, 45)
-    assert ex.execute("clipboard", {"action": "set", "content": "剪贴板'测试"})["success"]
-    assert ex.execute("clipboard", {"action": "get"})["content"] == "剪贴板'测试"
+    assert ex.execute("set_clipboard", {"text": "  剪贴板'测试\n"})["success"]
+    assert ex.execute("get_clipboard")["text"] == "  剪贴板'测试\n"
     shot = ex.execute("screenshot", {})
     assert base64.b64decode(shot["image_base64"])[:8] == b"\x89PNG\r\n\x1a\n"
     assert ex.execute("screen_size", {}) == {"success": True, "width": 800, "height": 600}

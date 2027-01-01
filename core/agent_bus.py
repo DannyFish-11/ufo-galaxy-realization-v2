@@ -9,6 +9,8 @@
   - ``crew__send``:告诉同事一件事,或者问他;
   - ``crew__wait``:等消息。
 
+  能加人的小组(:attr:`Crew.hire`)还有 ``crew__call_in``:活比想的大,再叫一个人来。
+
   来信不用自己去查:下一次调模型之前自动放进对话(``run_react_tool_loop`` 的 ``inbox``)。谁做完了,结论自动送到
   还在干的人手里;给已经做完的人发消息,当场拿到他的结论。
 
@@ -24,14 +26,16 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from core.agent_handover import SPEAK
+from core.agent_specialists import SPECIALIST_ROLE_NAMES
 
 logger = logging.getLogger("Galaxy.AgentBus")
 
 SEND_TOOL = "crew__send"
 WAIT_TOOL = "crew__wait"
+CALL_TOOL = "crew__call_in"
 
 #: 一条消息最长多少字;做完时送给同事的结论也按这个截。
 MAX_TEXT = 2000
@@ -46,7 +50,7 @@ class AgentMessage:
     id: str
     sender_id: str
     receiver_id: str
-    msg_type: str  # note(同事说的话)、task_result(做完了,这是结论)
+    msg_type: str  # note(同事说的话)、task_result(做完了,这是结论)、joined(刚叫来的)
     payload: Dict = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
 
@@ -132,6 +136,8 @@ class Crew:
         self.bus = bus or get_message_bus()
         self.desks: Dict[str, Desk] = {}
         self.log: List[Dict[str, Any]] = []  # 谁对谁说了什么,跟着结果交回去
+        #: 再叫一个人来接一份活;由派活的一方给,没给就是不能加人
+        self.hire: Optional[Callable[[Dict[str, str]], Dict[str, Any]]] = None
 
     def join(self, name: str, agent_id: str, doing: str) -> "Desk":
         self.bus.register(agent_id)
@@ -175,8 +181,9 @@ class Desk:
     @property
     def tools(self) -> List[Dict[str, Any]]:
         others = [d.name for d in self.crew.desks.values() if d is not self]
+        call_in = [_CALL_IN] if self.crew.hire is not None else []
         if not others:
-            return []
+            return call_in
         return [
             _tool(
                 SEND_TOOL,
@@ -193,16 +200,19 @@ class Desk:
                 {"for_what": {"type": "string", "description": "在等谁的什么"}},
                 ["for_what"],
             ),
+            *call_in,
         ]
 
     # ── 用工具 ──────────────────────────────────────────────────
 
     def handles(self, tool: str) -> bool:
-        return tool in (SEND_TOOL, WAIT_TOOL)
+        return tool in (SEND_TOOL, WAIT_TOOL, CALL_TOOL)
 
     async def dispatch(self, tool: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if tool == WAIT_TOOL:
             return await self._wait()
+        if tool == CALL_TOOL:
+            return await self._call_in(args)
         return await self._send(str(args.get("to") or ""), _clip(args.get("text")))
 
     async def _send(self, to: str, text: str) -> Dict[str, Any]:
@@ -220,6 +230,20 @@ class Desk:
         if not targets:
             return {"success": True, "result": "没有人还在做,没有发出去"}
         return {"success": True, "result": f"已送到:{'、'.join(d.name for d in targets)}。他们下一步动手前会看到"}
+
+    async def _call_in(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        part = {k: str(args.get(k) or "").strip() for k in ("title", "description", "role")}
+        if self.crew.hire is None:
+            return {"success": False, "error": "这个小组不能加人,把自己这一份做完"}
+        if not (part["title"] and part["description"]):
+            return {"success": False, "error": "title 和 description 都要写"}
+        there = set(self.crew.desks)
+        out = self.crew.hire(part)
+        for name in set(self.crew.desks) - there:
+            for desk in self.crew.working(but=self.name):
+                if desk.name != name:
+                    await self.crew.post(self.crew.desks[name], desk, "joined", self.crew.desks[name].doing)
+        return out
 
     async def _wait(self) -> Dict[str, Any]:
         if not (self._mail or self.crew.bus.pending(self.agent_id)):
@@ -251,10 +275,8 @@ class Desk:
         self._mail += self.crew.bus.drain(self.agent_id)
         if closing and not any(m.msg_type == "note" for m in self._mail):
             return ""
-        lines = [
-            f"「{m.payload.get('from')}」{'做完了,他的结论' if m.msg_type == 'task_result' else '说'}:{m.payload.get('text')}"
-            for m in self._mail
-        ]
+        says = {"task_result": "做完了,他的结论", "joined": "刚被叫来帮忙,他做的是"}
+        lines = [f"「{m.payload.get('from')}」{says.get(m.msg_type, '说')}:{m.payload.get('text')}" for m in self._mail]
         self._mail = []
         if not lines:
             return ""
@@ -275,4 +297,19 @@ def _tool(name: str, about: str, properties: Dict[str, Any], required: List[str]
     return {"type": "function", "function": {"name": name, "description": about, "parameters": schema}}
 
 
-__all__ = ["AgentMessage", "AgentMessageBus", "Crew", "Desk", "SEND_TOOL", "WAIT_TOOL", "get_message_bus"]
+_CALL_IN = _tool(
+    CALL_TOOL,
+    "再叫一个人来接一份活,他和你同时做,做完结论自动送到你那里。你这一份比想的大、里面有一块能单独交出去时用;"
+    "自己几步就能做完的、要一步扣一步跟着你做的,不要叫。",
+    {
+        "title": {"type": "string"},
+        "description": {
+            "type": "string",
+            "description": "这一份要做什么、交出什么。他看不到你的对话,你已经查到的也写上。" + SPEAK,
+        },
+        "role": {"type": "string", "enum": list(SPECIALIST_ROLE_NAMES)},
+    },
+    ["title", "description"],
+)
+
+__all__ = ["CALL_TOOL", "AgentMessage", "AgentMessageBus", "Crew", "Desk", "SEND_TOOL", "WAIT_TOOL", "get_message_bus"]

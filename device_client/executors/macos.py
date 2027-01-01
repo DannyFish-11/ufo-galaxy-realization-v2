@@ -103,7 +103,8 @@ class MacOSExecutor(DesktopExecutor):
         return True, ""
 
     def supported_actions(self) -> List[str]:
-        acts = ["type", "press_key", "screenshot", "clipboard", "active_window", "open_app", "open_url"]
+        acts = ["type", "press_key", "screenshot", "get_clipboard", "set_clipboard", "active_window"]
+        acts += ["open_app", "open_url"]
         if self._mouse_backend():
             acts += ["click", "move", "drag"]
         if self._has_pyautogui():  # cliclick 不会滚动
@@ -112,7 +113,9 @@ class MacOSExecutor(DesktopExecutor):
 
     # ── 执行 ─────────────────────────────────────────────────────────────────
 
-    def _x(self, argv: List[str], input: Optional[str] = None, timeout: float = 15.0) -> Dict[str, Any]:
+    def _x(
+        self, argv: List[str], input: Optional[str] = None, timeout: float = 15.0, raw: bool = False
+    ) -> Dict[str, Any]:
         try:
             r = self._run(argv, input=input, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -124,7 +127,8 @@ class MacOSExecutor(DesktopExecutor):
             if "not allowed" in err or "1002" in err or "assistive" in err.lower():
                 return {"success": False, "error": err, "how_to_fix": PERMISSION_HINT}
             return {"success": False, "error": err}
-        return {"success": True, "stdout": (r.stdout or "").strip()}
+        out = r.stdout or ""
+        return {"success": True, "stdout": out if raw else out.strip()}
 
     def _osa(self, lines: List[str], argv: List[str]) -> Dict[str, Any]:
         cmd = ["osascript"]
@@ -195,11 +199,11 @@ class MacOSExecutor(DesktopExecutor):
                     }
             finally:
                 shutil.rmtree(tmpdir, ignore_errors=True)
-        if action == "clipboard":
-            if p.get("action", "get") == "get":
-                r = self._x(["pbpaste"])
-                return {"success": True, "content": r.get("stdout", "")} if r["success"] else r
-            return self._x(["pbcopy"], input=str(p.get("content", "")))
+        if action == "get_clipboard":
+            r = self._x(["pbpaste"], raw=True)
+            return {"success": True, "text": r.get("stdout", "")} if r["success"] else r
+        if action == "set_clipboard":
+            return self._x(["pbcopy"], input=str(p["text"]))
         if action == "active_window":
             r = self._osa(
                 ['tell application "System Events" to get name of first application process whose frontmost is true'],

@@ -10,7 +10,8 @@ ProxyRelay 利用服务端作为中继, 实现任意设备 A → 设备 B 的指
 核心功能:
 1. device_to_device: A → Server → B (指令转发)
 2. device_to_device_with_reply: A → Server → B → Server → A (带回复)
-3. relay_agent: 将 AgentManifest 从一台设备迁移到另一台
+3. relay_agent_manifest: 一台设备上的 Agent 把一段活(AgentManifest)交给另一台设备上的 Agent,等结果。
+   不发 relay_forward:走现有的对外 A2A(core/phone_bridge.py 的委派),边界、排队、进度、补发都是那一套
 4. relay_broadcast: 从一台设备广播到所有其他设备
 5. relay_chain: A → B → C 链式转发
 
@@ -39,6 +40,9 @@ logger = logging.getLogger("Galaxy.ProxyRelay")
 # direct WS = primary; relay = fallback; mesh = overlay only.
 # ---------------------------------------------------------------------------
 RELAY_TRANSPORT_ROLE: str = "RELAY::FALLBACK_TRANSPORT"
+
+#: 载荷是一份 AgentManifest:交给目标设备上的 Agent 去做
+AGENT_DEPLOY = "agent_deploy"
 
 
 class RelayStatus(str, Enum):
@@ -131,6 +135,8 @@ class ProxyRelay:
         self._pending_relays: Dict[str, RelayRequest] = {}
         self._reply_futures: Dict[str, asyncio.Future] = {}
         self._relay_history: List[Dict] = []  # 最近 200 条
+        #: 交出去了、正等结果的设备 → 交给了谁
+        self._handing: Dict[str, str] = {}
         self._stats = {"total": 0, "success": 0, "failed": 0, "timeout": 0}
 
     def set_sender(self, sender: DeviceSender):
@@ -156,6 +162,9 @@ class ProxyRelay:
         5. 返回结果
         """
         start = time.time()
+        if request.payload_type == AGENT_DEPLOY:
+            self._stats["total"] += 1
+            return await self._hand_over(request, start)
 
         # Phase 5: Mesh P2P delivery optimisation (transport hierarchy note)
         # This block attempts a mesh P2P shortcut when the target has a known
@@ -329,23 +338,52 @@ class ProxyRelay:
         return results
 
     async def relay_agent_manifest(self, source_device: str, target_device: str, manifest_dict: Dict) -> RelayResult:
-        """Agent Manifest 中继 — 从一台设备迁移 Agent 到另一台"""
-        from core.agent_manifest import AgentManifest
-
-        manifest = AgentManifest.from_dict(manifest_dict)
-
-        req = RelayRequest(
-            source_device=source_device,
-            target_device=target_device,
-            payload_type="agent_deploy",
-            payload={
-                "manifest": manifest.to_dict(),
-                "checksum": manifest.checksum(),
-            },
-            expect_reply=True,
-            timeout_seconds=60.0,
+        """一台设备上的 Agent 把一段活交给另一台设备上的 Agent,等它做完;``reply_payload`` 是那边报的结果。"""
+        return await self.relay(
+            RelayRequest(
+                source_device=source_device,
+                target_device=target_device,
+                payload_type=AGENT_DEPLOY,
+                payload={"manifest": manifest_dict},
+                expect_reply=True,
+            )
         )
-        return await self.relay(req)
+
+    async def _hand_over(self, request: RelayRequest, start: float) -> RelayResult:
+        from core.agent_manifest import AgentManifest, ExecutionMode
+        from core.device_onboarding.agent_tools import dispatch_devices_tool
+
+        source, target = request.source_device, request.target_device
+        # 对方自己也在等别人时,这一份排在它后面,它又(隔着几台)等着这边:谁都做不完
+        if source == target or target in self._handing:
+            return self._fail(request, f"「{target}」正等着别的设备交回结果,接不了;自己做或换一台", start)
+        manifest = AgentManifest.from_dict(request.payload.get("manifest") or {})
+        tasks = [t for t in manifest.tasks if isinstance(t, dict)]
+        steps = [{"action": t["action"], "params": t.get("params") or {}} for t in tasks if t.get("action")]
+        in_order = manifest.execution_mode == ExecutionMode.SEQUENTIAL.value and len(steps) == len(tasks)
+        goal = "\n".join(str(t["instruction"]) for t in tasks if t.get("instruction")) or manifest.description
+        self._handing[source] = target
+        try:
+            out = await dispatch_devices_tool(
+                "delegate",
+                {
+                    "device_id": target,
+                    "goal": goal,
+                    "steps": steps if in_order else [],
+                    "constraints": [manifest.system_prompt] if manifest.system_prompt else [],
+                    "timeout_s": manifest.timeout_seconds,
+                },
+            )
+        finally:
+            self._handing.pop(source, None)
+        if not out.get("success"):
+            return self._fail(request, str(out.get("error") or out.get("summary") or "没做成"), start)
+        self._stats["success"] += 1
+        result = RelayResult(
+            request.relay_id, RelayStatus.REPLIED, source, target, out, latency_ms=(time.time() - start) * 1000
+        )
+        self._record(result)
+        return result
 
     # ================================================================
     # 接收端回调
@@ -407,7 +445,10 @@ class ProxyRelay:
         return result
 
     def _record(self, result: RelayResult):
-        self._relay_history.append(result.to_dict())
+        kept = result.to_dict()
+        if result.reply_payload:
+            kept["reply_payload"] = {"success": result.reply_payload.get("success")}  # 设备回的内容不留副本
+        self._relay_history.append(kept)
         if len(self._relay_history) > 200:
             self._relay_history = self._relay_history[-200:]
 

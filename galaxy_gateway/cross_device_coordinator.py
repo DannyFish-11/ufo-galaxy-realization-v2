@@ -681,83 +681,18 @@ class CrossDeviceCoordinator:
         """
         try:
             logger.info("📋 执行剪贴板同步")
+            from core.device_orchestrator import THIS_COMPUTER, get_device_orchestrator
 
-            # 解析源设备和目标设备
-            source_type, target_type = self._parse_devices_from_command(command)
-
-            # 步骤 1: 从源设备获取剪贴板内容
-            source_task = {"task_type": "query", "action": "get_clipboard", "target": "", "params": {}}
-
-            # PR-6: resolve source devices from canonical projections
-            source_devices = self._get_canonical_devices_by_type(source_type)
-            if not source_devices:
-                return {"success": False, "error": f"没有可用的{source_type}设备"}
-
-            # Dispatch uses the router (transport substrate); identity from canonical device
-            source_device_id = source_devices[0].device_id
-            source_router_device = device_router.devices.get(source_device_id)
-            if source_router_device is None:
-                return {"success": False, "error": f"没有可用的{source_type}设备"}
-
-            # 发送查询任务到源设备
-            source_result = await device_router.dispatch_task(
-                {"task_id": "clipboard_get", "payload": source_task}, source_router_device
+            ends = []
+            for kind in self._parse_devices_from_command(command):
+                devices = self._get_canonical_devices_by_type(kind)
+                if not devices and kind != DeviceType.WINDOWS:
+                    return {"success": False, "error": f"没有可用的{kind}设备"}
+                # 说「电脑」而没有别的电脑连着,就是智能体所在的这一台
+                ends.append(devices[0].device_id if devices else THIS_COMPUTER)
+            return await get_device_orchestrator().sync_clipboard(
+                *ends, session_id=str((context or {}).get("session_id") or "")
             )
-
-            if not source_result.get("success"):
-                return {"success": False, "error": "获取剪贴板内容失败"}
-
-            # dispatch_task 从不产出 "data" 键 —— 全文 grep device_router.py 无一处
-            # 写 "data";规范信封用的是 "result"(galaxy_gateway/routing/dispatch.py
-            # 第 145/204/225 行,以及第 200 行直接回传设备自己的 result dict)。
-            # 原来写成 source_result.get("data", {}) 永远拿到空 dict,于是
-            # clipboard_content 恒为空串 —— 剪贴板同步"成功"了,但同步过去的是空内容,
-            # 而且因为上一步 success 为真,不会有任何报错。
-            _payload = source_result.get("result")
-            if _payload is None:
-                _payload = source_result.get("data")  # 兼容:万一有实现走 data 键
-            if isinstance(_payload, dict):
-                clipboard_content = _payload.get("clipboard", "") or ""
-            elif isinstance(_payload, str):
-                clipboard_content = _payload  # 设备直接回传文本
-            else:
-                clipboard_content = ""
-            if not clipboard_content:
-                logger.warning(
-                    "剪贴板同步:源设备 %s 未返回可用内容(result=%r),不做空内容覆盖",
-                    source_device_id,
-                    _payload,
-                )
-                return {"success": False, "error": "源设备未返回剪贴板内容"}
-
-            # 步骤 2: 将内容设置到目标设备剪贴板
-            target_task = {
-                "task_type": "system_control",
-                "action": "set_clipboard",
-                "target": "",
-                "params": {"content": clipboard_content},
-            }
-
-            # PR-6: resolve target devices from canonical projections
-            target_devices = self._get_canonical_devices_by_type(target_type)
-            if not target_devices:
-                return {"success": False, "error": f"没有可用的{target_type}设备"}
-
-            target_device_id = target_devices[0].device_id
-            target_router_device = device_router.devices.get(target_device_id)
-            if target_router_device is None:
-                return {"success": False, "error": f"没有可用的{target_type}设备"}
-
-            target_result = await device_router.dispatch_task(
-                {"task_id": "clipboard_set", "payload": target_task}, target_router_device
-            )
-
-            return {
-                "success": target_result.get("success", False),
-                "message": "剪贴板同步完成",
-                "content_length": len(clipboard_content),
-            }
-
         except Exception as e:
             logger.error(f"❌ 剪贴板同步失败: {e}")
             return {"success": False, "error": str(e)}
