@@ -555,6 +555,41 @@ async def test_the_speed_test_also_sees_whether_it_hands_work_over(acting, monke
     assert "没把这件事交出去" in setup.verdict({**lazy, "behind": 1, "slow_unit_s": 0.01, "silent_s": 0})
 
 
+async def test_one_run_loads_the_engine_talks_and_puts_it_away(acting, monkeypatch):
+    made, url = [], engine._engine.url
+
+    class Loaded:
+        error = ""
+
+        def __init__(self, n, tool_tokens):
+            self.url, self.asked, self.stopped = url, (n, tool_tokens), False
+            made.append(self)
+
+        def start(self):
+            return not self.error
+
+        def stop(self):
+            self.stopped = True
+
+    async def question(text):
+        assert "打开记事本" in text
+        return np.zeros(0, "f4")
+
+    monkeypatch.setattr(setup, "UNIT_S", 0.05)
+    monkeypatch.setattr(setup.talk, "__defaults__", (0, 60))
+    monkeypatch.setattr(setup, "_question", question)
+    monkeypatch.setattr(setup, "gpu", lambda: {"free": 6000, "total": 8192})
+    monkeypatch.setattr(setup, "_layers_on_gpu", lambda free: 30)
+    monkeypatch.setattr(engine, "OmniEngine", Loaded)
+    acting.plan = [{"call": {"name": "agent_do", "arguments": {"what": "打开记事本"}}}] + ["讲"] * 59
+    run, n_next = await asyncio.to_thread(setup._one_run, engine.ALL_EXPERTS, 45)
+    assert run["handed"] and not run["error"] and run["vram_free_mb"] == 6000 and n_next == 30
+    assert made[0].asked == (engine.ALL_EXPERTS, 45) and made[0].stopped
+    Loaded.error = "显存不够"
+    run, _ = await asyncio.to_thread(setup._one_run, 30, 0)
+    assert "显存不够" in run["why_not"] and made[1].stopped
+
+
 def test_it_tries_handing_over_first_then_gives_it_less_to_write_then_goes_without(monkeypatch):
     tried = []
 
