@@ -21,9 +21,9 @@
        │  与你在面板/克隆界面选好的主脑一致 —— 循环本身模型无关。
        ▼
     三选一路由:
-       SPEAK    → speak_response（与 handle_request 同一条 canonical TTS 路径）
-       DELEGATE → handle_request(source="ambient") 正门 → LIMINAL 执行分支
-                  （OpenClawd 内部可调用 Node_107 工具链）
+       SPEAK    → core.speaking_up:面板 + 说出来（你让它先别说话时只上面板）
+       DELEGATE → 在旁边走 handle_request(source="ambient") 正门去做,循环接着看;
+                  做完 / 没做成用一两句话告诉你
        SILENT   → 只记录理由,不打扰（无请求进门,主体留在 SILENT）
        ▼
     观察+决策写回记忆（选择性摄入,不全存）:
@@ -34,12 +34,12 @@
 --------
 1. 不新建采集,只消费 ``DesktopPerceptionStore``。
 2. 不新建记忆层,只接线已有 ``WorkingMemory`` / ``UnifiedMemory``。
-3. SILENT = 无请求进门；SPEAK 用 canonical TTS；DELEGATE 走 ``handle_request`` 正门。
+3. SILENT = 无请求进门；SPEAK 和 DELEGATE 的结果都经 ``core.speaking_up`` 说给你；DELEGATE 走 ``handle_request`` 正门。
 4. 循环不选模型,决策脑走系统统一路由。
 5. 默认开启(``GALAXY_AMBIENT_LOOP=0`` 显式关闭),隐私跟随现有感知授权 —— 没授权就没有帧,门控在零模型开销处跳过。
 6. 冷却 + 场景去重兜住"话痨";全路径优雅降级,任何子步失败都不影响主流程。
 7. 治理(:mod:`core.ambient_governance`):每小时的自发开口 / 委托额度、决策 / 转写 / 委托的期限、
-   失败留痕。超额与超时都**说得出原因**,不静默;只有 SPEAK 会出声、进对话 —— 其余一概不会。
+   失败留痕。超额与超时都**说得出原因**,不静默;只有 SPEAK 和 DELEGATE 的结果会出声、进对话 —— 其余一概不会。
 """
 
 from __future__ import annotations
@@ -49,13 +49,14 @@ import hashlib
 import logging
 import os
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 # 数据类型（三选一决策 / 一拍观察 / 决策脑协议）与默认决策脑原先写在本文件里；本文件逼近体量线，
 # 而治理层（core.ambient_governance）要接进来，所以搬到了叶子模块。这里原样再导出，既有的
 # ``from core.ambient_attention_loop import AmbientAction, LLMRouterDecider, parse_decision`` 不用改。
 from core.ambient_decider import _DECISION_FORMAT, LLMRouterDecider, parse_decision  # noqa: F401
-from core.ambient_governance import OUTCOME_OK, AmbientGovernor
+from core.ambient_governance import OUTCOME_OK, OUTCOME_TIMEOUT, AmbientGovernor
 from core.ambient_types import RECENT_MEMORY_N as _RECENT_MEMORY_N
 from core.ambient_types import AmbientAction, AmbientDecider, AmbientDecision, AmbientObservation
 from core.ambient_yield import AmbientYieldMixin
@@ -156,8 +157,8 @@ def _apply_interruptibility_gate(decision: AmbientDecision) -> AmbientDecision:
     这是提示词之外的**硬闸**:提示词只是建议,模型可能无视它;
     用户开着勿扰或正在睡觉时,主动开口是不可接受的失败模式。
 
-    刻意**不拦 DELEGATE**:委托是后台静默干活,不发出声音、不占用户注意力,
-    正是"此刻别说话"时最该做的事。拦掉它等于把"别吵我"误读成"别干活"。
+    刻意**不拦 DELEGATE**:它在后台干活,正是"此刻别说话"时最该做的事,拦掉等于把"别吵我"
+    误读成"别干活"。这时做完的结果只写在面板上(``core.speaking_up.be_quiet``)。
 
     也刻意**不拦用户显式发起的请求** —— 那条路根本不经过本函数
     (走 handle_request 正门)。这里管的只有自发注意力。
@@ -238,6 +239,7 @@ class AmbientAttentionLoop(AmbientYieldMixin):
         self.session_id = session_id
 
         self._task: Optional[asyncio.Task] = None
+        self._working: Optional[asyncio.Task] = None  # 它自己定下、正在旁边做的那一件
         self._running = False
         self._last_action_ts = 0.0
         self._last_audio_hash = ""
@@ -416,7 +418,7 @@ class AmbientAttentionLoop(AmbientYieldMixin):
             audio_mime=media.get("audio_mime", "audio/webm"),
             audio_transcript=None,  # 由 tick() 异步补上
             screen_meta=media.get("screen_meta"),
-            recent_memory=list(self._recent_rationales[-_RECENT_MEMORY_N:]),
+            recent_memory=self._recent_rationales[-_RECENT_MEMORY_N:],
             interruptibility_note=_interruptibility_note(),
         )
 
@@ -484,132 +486,62 @@ class AmbientAttentionLoop(AmbientYieldMixin):
 
     async def _route(self, decision: AmbientDecision, obs: AmbientObservation) -> None:
         if decision.action == AmbientAction.SPEAK:
-            # hold 闸(对话政策唯一属主):用户说了"等一下别说话",自发开口同样闭嘴。
-            try:
-                from core.voice_dialog_policy import get_dialog_policy
+            from core.speaking_up import be_quiet, in_live_talk, tell_person
 
-                if get_dialog_policy().is_holding():
-                    logger.debug("ambient SPEAK 被 hold 抑制")
-                    return
-            except Exception:  # noqa: BLE001 — 政策不可用不拦自发开口
-                pass
-            self.governor.charge(decision.action)  # 动手的这一刻才记额度：被 hold 压下的不扣
+            self.governor.charge(decision.action)
             self._last_action_ts = time.time()
-            from core.speaking_up import in_live_talk
-
-            if await in_live_talk(f"【开口】{decision.utterance}"):
+            if not be_quiet("ambient") and await in_live_talk(f"【开口】{decision.utterance}"):
                 return  # 正开着实时对话:由那同一个声音说,说出口的它自己记
-            try:
-                from core.speech_output import speak_response
-
-                # 与 handle_request 内部同一条 canonical TTS 路径。source="ambient"
-                # 让 speak_response 的去重/开关策略统一生效。
-                speak_response(decision.utterance, source="ambient")
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Ambient SPEAK 朗读失败(非致命): %s", exc)
-            await self._record_spoken(decision.utterance)
+            await tell_person(decision.utterance, source="ambient")  # 让它先别说话时,只写在面板上
         elif decision.action == AmbientAction.DELEGATE:
-            # 关键:委托要走完整 OpenClawd 认知(可能几十秒),而 _delegate 是被 await
-            # 的、会阻塞本拍直到返回。若在这里(委托【开始】时)打冷却时间戳,等委托
-            # 几十秒后返回,20 秒冷却早已过期 → 场景持续变化时(如屏幕在放视频)下
-            # 一拍立刻又委托 → 背靠背全认知委托风暴。故冷却时间戳必须在委托
-            # 【返回后】再打,保证两次委托之间真有冷却间隔。
-            #
-            # 委托带确认期限:到点叫停的是**这一次委托**(经 @stoppable 的取消通道),不是整条循环。
-            # 没做完的写进下一拍的「最近注意到」,让决策脑知道上一次没成,而不是当它成了。
-            outcome = await self.governor.run_delegate(self._delegate(decision, obs), decision)
-            if outcome != OUTCOME_OK:
-                self._recent_rationales.append(f"[delegate] 上一次委托没做完（{outcome}）：{decision.task[:60]}")
+            # 在旁边做,循环接着看:做十几分钟的时候,看到要紧的照样能提醒他。一次只做一件(governor.gate 挡着)。
+            self._working = asyncio.create_task(self._work(decision, obs))
             self._last_action_ts = time.time()
+            await asyncio.sleep(0)  # 让它先占住「手头有事」
         # SILENT：无请求进门，主体留在 SILENT，仅记录（在 _record 里做）。
 
-    async def _record_spoken(self, utterance: str) -> None:
-        """它自己开口说的话,进面板那份上下文 —— 此刻看得见,面板重开也在。
+    async def _work(self, decision: AmbientDecision, obs: AmbientObservation) -> None:
+        """做完自己定下的一件事:带确认期限,到点叫停的只是这一件。结果怎么说见 :meth:`_delegate`。
 
-        此前自发开口只进工作记忆的滚动日志(``_record`` 里那条 role="ambient"):
-        人听见它说了一句话,面板上一个字都没有;人接着回它一句,模型拿到的对话
-        上下文里也没有它自己刚说过的那句 —— 同一个主体,对自己的话失忆。
-
-        所以两件事:实时推给面板(与语音回合同一条对话通道),并作为一轮助手发言
-        记进当前对话主线(判据见 core/conversation_mainline.py)。任何一步失败都
-        只记日志 —— 记不上不该让它下次不敢开口。
+        结局写进下一拍的「最近注意到」:做完了不重做,没成的不当它成了。冷却从**做完**算起,
+        画面一直在变时也不会一件接一件地做。
         """
-        text = (utterance or "").strip()
-        if text:
-            from core.speaking_up import put_in_conversation
+        outcome = await self.governor.run_delegate(self._delegate(decision, obs), decision)
+        how = "上一次委托做完了" if outcome == OUTCOME_OK else f"上一次委托没做完（{outcome}）"
+        self._recent_rationales.append(f"[delegate] {how}：{decision.task[:60]}")
+        self._last_action_ts = time.time()
+        if outcome == OUTCOME_TIMEOUT:
+            from core.speaking_up import tell_outcome
 
-            await put_in_conversation(text)
+            out = {"success": False, "error": "太久没有做完，先停下了；已经动过手的部分不确定成没成。"}
+            await tell_outcome(out, source="ambient", about=decision.task)
 
     async def _delegate(self, decision: AmbientDecision, obs: AmbientObservation) -> bool:
-        """DELEGATE → handle_request 正门（source="ambient"）→ LIMINAL 执行分支。
+        """DELEGATE → ``core.speaking_up.do_and_tell``:和到点的事同一处,做完告诉他,没做成也说。返回成没成。
 
-        携带当前帧作为 multimodal_context,让主体带着"它看到的东西"去执行,
-        OpenClawd 内部可自主调用 Node_107 工具链完成委托。
-
-        返回 ``True`` = 走完了；``False`` = 出了异常（已吞掉、记日志）。治理层靠这一位分清
-        「做完了」和「根本没做成」。期限由 :meth:`AmbientGovernor.run_delegate` 在外面加。
+        带着当时那一帧去做。默认续在当前对话主线上(自发做的事也在同一份上下文里);
+        ``GALAXY_AMBIENT_SHARE_SESSION=0`` 时另起一段。
         """
-        try:
-            from core.desktop_presence_runtime import get_desktop_presence_runtime
+        from core.speaking_up import do_and_tell
 
-            mm_context = None
-            if obs.frame_b64:
-                try:
-                    from core.schemas.multimodal import MultiModalContext, MultiModalImage
+        seen = None
+        if obs.frame_b64:
+            try:
+                from core.schemas.multimodal import MultiModalContext, MultiModalImage
 
-                    mm_context = MultiModalContext(
-                        images=[
-                            MultiModalImage(
-                                mime=obs.frame_mime,
-                                data=obs.frame_b64,
-                                source=obs.frame_source,
-                            )
-                        ]
-                    )
-                except Exception:  # noqa: BLE001
-                    mm_context = None
-
-            # 委托会话的选择:
-            #  - 默认(GALAXY_AMBIENT_SHARE_SESSION=1):续到用户**当前对话主线**上,
-            #    让自发动作共享真实上下文(跨设备统一上下文的一部分:自发在场不再是
-            #    一座孤岛)。仍不复用 self.session_id——那是 ambient 观察理由的滚动日志。
-            #  - 无主线(刚启动、还没对话)或显式关闭 → 退回一次性隔离会话(旧行为),
-            #    避免把理由日志与委托认知混在一起。
-            import os as _os
-            import uuid as _uuid
-
-            session_id = f"ambient-delegate-{_uuid.uuid4().hex[:12]}"
-            user_id = "ambient"
-            if _os.getenv("GALAXY_AMBIENT_SHARE_SESSION", "1").strip().lower() not in (
-                "0",
-                "false",
-                "no",
-                "off",
-            ):
-                try:
-                    from core.session_manager import get_session_manager
-
-                    _sm = get_session_manager()
-                    _primary = _sm.get_primary_session_id()
-                    if _primary:
-                        session_id = _primary
-                        _sess = _sm.get_session(_primary)
-                        user_id = getattr(_sess, "user_id", "") or "ambient"
-                except Exception as exc:  # noqa: BLE001 — 解析失败退回隔离会话
-                    logger.debug("Ambient 主线解析失败,退回隔离会话: %s", exc)
-            runtime = get_desktop_presence_runtime()
-            await runtime.handle_request(
-                message=decision.task,
-                source="ambient",
-                session_id=session_id,
-                user_id=user_id,
-                multimodal_context=mm_context,
-                entry_mode="local",
-            )
-            return True
-        except Exception as exc:  # noqa: BLE001 — 委托失败不影响循环
-            logger.debug("Ambient DELEGATE 经正门失败(非致命): %s", exc)
-            return False  # 异常照旧吞掉，但让治理层分得出「做完了」和「根本没做成」
+                image = MultiModalImage(mime=obs.frame_mime, data=obs.frame_b64, source=obs.frame_source)
+                seen = MultiModalContext(images=[image])
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Ambient: 当时那一帧没带上: %s", exc)
+        apart = not _bool_env("GALAXY_AMBIENT_SHARE_SESSION", True)
+        ok, _ = await do_and_tell(
+            f"[你自己看到后决定做的，不是他交代的；做完用一两句话告诉他结果] {decision.task}",
+            source="ambient",
+            session_id=f"ambient-delegate-{uuid.uuid4().hex[:12]}" if apart else "",
+            about=decision.task,
+            seen=seen,
+        )
+        return ok
 
     def _record(self, decision: AmbientDecision, obs: AmbientObservation) -> None:
         """写回记忆:工作记忆(滚动,喂面板/下次决策/对话注入) + 终身记忆(仅 salient)。"""
@@ -726,13 +658,14 @@ class AmbientAttentionLoop(AmbientYieldMixin):
 
     async def stop(self) -> None:
         self._running = False
-        if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-            self._task = None
+        for task in (self._task, self._working):
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+        self._task = self._working = None
         logger.info("AmbientAttentionLoop 已停止 | ticks=%d decisions=%d", self.ticks, self.decisions)
 
     @property

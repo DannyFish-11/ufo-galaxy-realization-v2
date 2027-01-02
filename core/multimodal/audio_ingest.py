@@ -119,6 +119,7 @@ class AudioIngestPipeline:
         self._running = False
         self._quality: SignalQuality = SignalQuality.missing("Not started")
         self._latest_state: Optional[AudioState] = None
+        self.device_name = ""  # 正在听的是哪个麦克风,给人看的
         self._callbacks: List[Callable[[AudioState, SignalQuality], None]] = []
         self._last_update_ts: Optional[float] = None
         #: 本来在收音、后来断了,正在想办法接回来
@@ -364,6 +365,10 @@ class AudioIngestPipeline:
 
         stream = await asyncio.to_thread(_open)
         await asyncio.to_thread(alone(stream.__enter__))  # 与 `with` 同一件事(启动流)，只是不在循环线程上做
+        try:
+            self.device_name = str((await asyncio.to_thread(alone(sd.query_devices), stream.device))["name"])
+        except Exception as exc:  # noqa: BLE001 — 只是给人看的名字
+            logger.debug("问不出麦克风的名字: %s", exc)
         return stream
 
     async def _close_stream(self, stream: Any) -> None:

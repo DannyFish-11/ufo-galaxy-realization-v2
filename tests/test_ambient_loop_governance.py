@@ -106,6 +106,14 @@ def _loop(decider, *, governor: AmbientGovernor | None = None, wm=None, bus=None
     )
 
 
+async def _tick_and_work(loop) -> AmbientDecision:
+    """走一拍;这一拍定下要做的事在旁边做,等它做完。"""
+    decision = await loop.tick()
+    if loop._working is not None:
+        await loop._working
+    return decision
+
+
 def _limits(**kw) -> AmbientLimits:
     return AmbientLimits(**kw)
 
@@ -165,20 +173,29 @@ async def test_an_over_budget_remark_is_silent_and_the_reason_is_on_record(spoke
     assert (s["used"], s["limit"], s["suppressed"]) == (1, 1, 1)
 
 
-async def test_a_remark_held_back_by_the_user_is_not_charged(spoken):
-    """用户说了「等一下别说话」—— 这期间判出的 SPEAK 没出声，不能扣额度。"""
+async def test_when_asked_to_be_quiet_it_only_writes_on_the_panel(spoken):
+    """用户说了「先别说话」—— 想说的写在面板上、进对话，不出声；自己做完的事也一样。写了就算一句，面板不会被写满。"""
 
     class Holding:
         def is_holding(self) -> bool:
             return True
 
-    loop = _loop(Scripted(*[_speak() for _ in range(5)]), governor=AmbientGovernor(_limits(speak_per_hour=2)))
-    with patch("core.voice_dialog_policy.get_dialog_policy", lambda: Holding()):
-        for _ in range(5):
-            await loop.tick()
+    class Runtime:
+        async def handle_request(self, **kw):
+            return {"success": True, "response": "日志查完了，没有新错误。"}
+
+    script = Scripted(_delegate(), *[_speak() for _ in range(5)])
+    loop = _loop(script, governor=AmbientGovernor(_limits(speak_per_hour=2)))
+    with (
+        patch("core.voice_dialog_policy.get_dialog_policy", lambda: Holding()),
+        patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Runtime()),
+    ):
+        for _ in range(6):
+            await _tick_and_work(loop)
 
     assert spoken["tts"] == []
-    assert loop.status()["budget"]["speak"]["used"] == 0
+    assert [a[1] for a, _ in spoken["panel"]] == ["日志查完了，没有新错误。", "要帮忙吗？", "要帮忙吗？"]
+    assert loop.status()["budget"]["speak"]["used"] == 2
 
 
 async def test_a_remark_a_device_blocked_is_not_a_budget_suppression(spoken):
@@ -209,10 +226,10 @@ async def test_an_over_budget_delegate_is_silent_and_explained(spoken):
         wm=wm,
     )
     with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Runtime()):
-        await loop.tick()
+        await _tick_and_work(loop)
         second = await loop.tick()
 
-    assert ran == ["任务一"], "第二个委托没有真的派出去"
+    assert len(ran) == 1 and "任务一" in ran[0], "第二个委托没有真的派出去"
     assert second.action == AmbientAction.SILENT and "已用完（1/1）" in wm.adds[-1]["content"]
 
 
@@ -227,9 +244,10 @@ async def test_a_delegate_that_never_returns_is_stopped_and_the_loop_lives_on(sp
     decider = Scripted(_delegate("整理下载文件夹"))
     loop = _loop(decider, governor=AmbientGovernor(_limits(delegate_deadline_s=0.1)))
     with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Hanging()):
-        decision = await asyncio.wait_for(loop.tick(), 5)
+        decision = await asyncio.wait_for(_tick_and_work(loop), 5)
 
     assert decision.action == AmbientAction.DELEGATE
+    assert "整理下载文件夹" in spoken["tts"][0][0] and "先停下了" in spoken["tts"][0][0], "没做完也要说"
     (incident,) = loop.status()["incidents"]
     assert incident["kind"] == "delegate_timeout" and incident["task"] == "整理下载文件夹"
     assert loop.governor.delegate_in_flight is False
@@ -247,7 +265,7 @@ async def test_a_delegate_that_fails_is_told_to_the_next_decision(spoken):
     decider = Scripted(_delegate("查错误日志"))
     loop = _loop(decider)
     with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Broken()):
-        await loop.tick()
+        await _tick_and_work(loop)
     await loop.tick()
 
     (incident,) = loop.status()["incidents"]
@@ -382,7 +400,7 @@ async def test_a_delegate_cut_off_at_the_deadline_leaves_the_runtime_clean_and_t
     rt._dispatch = _dispatch
     loop = _loop(Scripted(_delegate("点一下确定")), governor=AmbientGovernor(_limits(delegate_deadline_s=0.3)))
     with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: rt):
-        ticking = asyncio.create_task(loop.tick())
+        ticking = asyncio.create_task(_tick_and_work(loop))
         await asyncio.wait_for(reached.wait(), 5)
         await asyncio.wait_for(ticking, 5)
 
@@ -421,7 +439,7 @@ async def test_running_is_only_true_while_the_task_is_alive_and_start_revives_a_
     assert loop.running is False
 
 
-# ── 4. 唤醒规则：只有 SPEAK 会出声、进对话 ────────────────────────────────
+# ── 4. 唤醒规则：只有 SPEAK 和自己做完的事会出声、进对话 ────────────────────
 
 
 async def test_quiet_beats_touch_nothing_the_user_can_see(spoken):
@@ -447,16 +465,76 @@ async def test_the_beats_governance_suppresses_are_just_as_quiet(spoken):
     assert len(spoken["tts"]) == len(spoken["panel"]) == len(spoken["mainline"]) == 1
 
 
-async def test_a_delegate_is_silent_work_it_never_speaks_or_pushes_conversation(spoken):
+async def test_it_keeps_watching_while_it_works_and_tells_the_result_once(spoken):
+    """自己去做事时照样看、照样能提醒；一次只做一件；做完说一遍结果。"""
+    done, asked = asyncio.Event(), []
+
     class Runtime:
         async def handle_request(self, **kw):
+            asked.append(kw)
+            await done.wait()
             return {"success": True, "response": "已经查完了，一切正常"}
 
-    loop = _loop(Scripted(_delegate(), _delegate()))
+    loop = _loop(Scripted(_delegate(), _speak("会议要开始了"), _delegate("再查一遍")))
     with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Runtime()):
+        await asyncio.wait_for(loop.tick(), 5)
+        assert (await asyncio.wait_for(loop.tick(), 5)).action == AmbientAction.SPEAK
+        busy = await asyncio.wait_for(loop.tick(), 5)
+        assert spoken["tts"] == [("会议要开始了", "ambient")]
+        done.set()
+        await loop._working
+    assert busy.action == AmbientAction.SILENT and "还没做完" in busy.rationale and len(asked) == 1
+    assert asked[0]["session_id"] == "main-1", "和你的对话是同一份上下文"
+    assert [t for t, _ in spoken["tts"]] == ["会议要开始了", "已经查完了，一切正常"]
+
+
+async def test_a_result_stays_on_the_panel_when_a_device_says_do_not_disturb(spoken):
+    class Runtime:
+        async def handle_request(self, **kw):
+            return {"success": True, "response": "查完了"}
+
+    loop = _loop(Scripted(_delegate()))
+    with (
+        patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Runtime()),
+        patch("core.interruptibility_registry.InterruptibilityRegistry.is_blocked", lambda self: True),
+    ):
+        await _tick_and_work(loop)
+    assert spoken["tts"] == [] and len(spoken["panel"]) == 1
+
+
+async def test_what_it_does_on_its_own_never_makes_you_wait(journal):
+    """它自己在做一件长事，你说一句：马上轮到你，不排在它后面（两件用的是同一段对话）。"""
+    from core.conversation_mainline import mainline_session_id
+
+    rt, done = DesktopPresenceRuntime(), asyncio.Event()
+
+    async def _dispatch(*_a, **kw):
+        if kw.get("source") == "ambient":
+            await done.wait()
+        return {"success": True, "response": "在"}
+
+    rt._dispatch = _dispatch
+    sid = mainline_session_id(create=True)
+    with patch("core.speech_output.speak_response", lambda *a, **k: None):
+        own = asyncio.create_task(rt.handle_request("整理下载文件夹", source="ambient", session_id=sid))
+        await asyncio.sleep(0.3)
+        assert not own.done()
+        assert (await asyncio.wait_for(rt.handle_request("你好", source="chat", session_id=sid), 5))["success"]
+        done.set()
+        await own
+
+
+async def test_stopping_the_loop_stops_what_it_was_doing(spoken):
+    class Hanging:
+        async def handle_request(self, **kw):
+            await asyncio.sleep(3600)
+
+    loop = _loop(Scripted(_delegate()))
+    with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Hanging()):
         await loop.tick()
-        await loop.tick()
-    assert spoken == {"tts": [], "panel": [], "mainline": []}
+        working = loop._working
+        await loop.stop()
+    assert working.cancelled() and loop.governor.delegate_in_flight is False
 
 
 async def test_the_real_runtime_does_not_read_an_ambient_reply_aloud():
@@ -484,7 +562,7 @@ async def test_every_incident_is_logged_not_swallowed(spoken, caplog):
     loop = _loop(Scripted(_delegate()))
     with caplog.at_level(logging.WARNING, logger="Galaxy.Ambient"):
         with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", lambda: Broken()):
-            await loop.tick()
+            await _tick_and_work(loop)
     assert any("后台任务没跑完" in r.getMessage() for r in caplog.records), "失败只在状态里、日志里没有"
 
 

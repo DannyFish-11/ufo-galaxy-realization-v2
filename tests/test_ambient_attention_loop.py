@@ -355,11 +355,19 @@ class TestTickRouting:
                 return {"success": True, "response": "在查了"}
 
         with patch("core.desktop_presence_runtime.get_desktop_presence_runtime", return_value=FakeRuntime()):
-            d = asyncio.run(loop.tick())
+
+            async def go():
+                decision = await loop.tick()
+                await loop._working  # 在旁边做,循环不等它
+                return decision
+
+            with _patch_speak() as spoken:
+                d = asyncio.run(go())
         assert d.action == AmbientAction.DELEGATE
-        assert calls["message"] == "查错误日志"
+        assert "查错误日志" in calls["message"]
+        assert spoken == [("在查了", "ambient")]  # 结果告诉他
         assert calls["source"] == "ambient"  # 走正门,来源标记 ambient
-        assert calls["mm"] is not None  # 携带当前帧
+        assert calls["mm"].images[0].data == _BLACK  # 带着它当时看到的画面去做
 
     def test_non_salient_skips_longterm_memory(self):
         store = FakeStore({"camera_b64": _BLACK})

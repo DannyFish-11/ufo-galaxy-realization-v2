@@ -373,9 +373,16 @@ def _alive() -> List[Turn]:
 
 
 @contextlib.asynccontextmanager
-async def turn(lanes: Any, session_id: str, *, control_session_id: str) -> AsyncIterator[tuple]:
-    """排进这段对话的车道,轮到了给出 ``(车道, 怎么派发)``。没人交代的事(自发注意力……)照旧只排车道。"""
+async def turn(lanes: Any, session_id: str, *, control_session_id: str, source: str = "") -> AsyncIterator[tuple]:
+    """排进这段对话的车道,轮到了给出 ``(车道, 怎么派发)``。
+
+    没人交代、它自己要做的事走旁边一条:同一段上下文,但你开口时不用排在它后面等它做完。
+    """
+    from core.presence_line import BACKGROUND_SOURCES
+
     entry = carry_on.now()
+    if source in BACKGROUND_SOURCES:
+        session_id = f"{session_id}#own"
     if entry is None or _turn.get() is not None:
         async with lanes.acquire(session_id, control_session_id=control_session_id) as lane:
             yield lane, lambda dispatch: dispatch

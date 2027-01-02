@@ -1370,7 +1370,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "20",
         "type": "number",
         "category": "voice",
-        "description": "麦克风自检的延迟(秒,启动后多久做一次采集自检;0=关闭自检 · 默认 20)",
+        "description": "麦克风自检每隔多久看一次(秒,听清你一句为止;0=关闭自检 · 默认 20)",
     },
     # --- 回话时序(core/routes/chat.py)---
     "GALAXY_CHAT_TIMEOUT_S": {

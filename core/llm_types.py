@@ -80,6 +80,7 @@ class ProviderConfig:
     # 运行时状态
     status: ProviderStatus = ProviderStatus.HEALTHY
     latency_avg_ms: float = 0.0
+    talks_slow_until: float = 0.0  # 说话时第一个字出得太慢,这之前说话先找别家(core/routing_tail.py)
     error_count: int = 0
     success_count: int = 0
     last_error: Optional[str] = None

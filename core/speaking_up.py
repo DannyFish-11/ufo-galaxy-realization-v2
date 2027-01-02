@@ -63,7 +63,7 @@ async def tell_person(
         return
     if (
         aloud
-        and not _holding()
+        and not be_quiet(source)
         and not await in_live_talk(f"【提醒】用一两句话告诉他(全文已经在他面板上了):{text[:600]}")
     ):
         _aloud(text, source)
@@ -101,7 +101,8 @@ async def tell_outcome(
         return False, "被停下了"
     ok, text, why = bool(out.get("success")), str(out.get("response") or "").strip(), str(out.get("error") or "")
     if ok:
-        await tell_person(text, source=source, device_id=device_id, recorded=True, aloud=aloud)
+        said = text or f"「{about}」做完了。"
+        await tell_person(said, source=source, device_id=device_id, recorded=bool(text), aloud=aloud)
     else:
         why = why or text or "没说原因"
         await tell_person(f"「{about}」没做成:{why}", source=source, device_id=device_id, aloud=aloud)
@@ -120,13 +121,18 @@ async def in_live_talk(note: str) -> bool:
         return False
 
 
-def _holding() -> bool:
-    """你说了「先别说话」:面板上有,就不出声。"""
-    try:
-        from core.voice_dialog_policy import get_dialog_policy
+def be_quiet(source: str) -> bool:
+    """此刻只写在面板上、不出声:你说了「先别说话」;或者有设备报「别打扰」,而这件事是它自己要做的。"""
+    from core.interruptibility_registry import get_interruptibility_registry
+    from core.presence_line import BACKGROUND_SOURCES
+    from core.voice_dialog_policy import get_dialog_policy
 
-        return get_dialog_policy().is_holding()
-    except Exception:  # noqa: BLE001
+    try:
+        if get_dialog_policy().is_holding():
+            return True
+        return source in BACKGROUND_SOURCES and get_interruptibility_registry().is_blocked()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("查不到此刻该不该出声(按可以处理): %s", exc)
         return False
 
 
@@ -160,4 +166,4 @@ def _aloud(text: str, source: str) -> None:
         logger.debug("没念出来: %s", exc)
 
 
-__all__ = ["do_and_tell", "in_live_talk", "put_in_conversation", "tell_outcome", "tell_person"]
+__all__ = ["be_quiet", "do_and_tell", "in_live_talk", "put_in_conversation", "tell_outcome", "tell_person"]

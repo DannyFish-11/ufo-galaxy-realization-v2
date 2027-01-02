@@ -126,7 +126,7 @@ def test_other_empty_frames_are_still_dropped(frames):
 
 
 async def test_what_it_says_on_its_own_reaches_the_panel_and_the_mainline(monkeypatch):
-    from core.ambient_attention_loop import AmbientAttentionLoop
+    from core.speaking_up import tell_person
 
     emitted = []
     recorded = []
@@ -140,8 +140,8 @@ async def test_what_it_says_on_its_own_reaches_the_panel_and_the_mainline(monkey
     monkeypatch.setattr(facade, "record_session_turn", fake_record)
     monkeypatch.setattr(mainline, "mainline_session_id", lambda create=False: "chat-7" if create else "")
 
-    loop = AmbientAttentionLoop.__new__(AmbientAttentionLoop)
-    await loop._record_spoken("  你刚才那个文件还没存  ")
+    monkeypatch.setattr("core.speech_output.speak_response", lambda *a, **k: None)
+    await tell_person("  你刚才那个文件还没存  ", source="ambient")
 
     assert emitted == [("ai", "你刚才那个文件还没存", {"source": "ambient"})]
     assert len(recorded) == 1
@@ -153,12 +153,11 @@ async def test_what_it_says_on_its_own_reaches_the_panel_and_the_mainline(monkey
 
 
 async def test_nothing_is_recorded_for_an_empty_utterance(monkeypatch):
-    from core.ambient_attention_loop import AmbientAttentionLoop
+    from core.speaking_up import tell_person
 
     emitted = []
     monkeypatch.setattr(bridge_mod, "emit_conversation", lambda *a, **k: emitted.append(a))
-    loop = AmbientAttentionLoop.__new__(AmbientAttentionLoop)
-    await loop._record_spoken("   ")
+    await tell_person("   ", source="ambient")
     assert emitted == []
 
 

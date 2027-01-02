@@ -1130,7 +1130,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
                     metadata={"conversation_session_id": conversation_session_id},
                 ) as _preemption_signal:
                     async with _side_talk.turn(
-                        lane_manager, conversation_session_id, control_session_id=control_session_id
+                        lane_manager, conversation_session_id, control_session_id=control_session_id, source=source
                     ) as (lane, through):
                         # 抢占的**消费点**。等会话车道这一段可能很长（同会话的上一个
                         # 请求还在跑 LLM），而抢占恰恰会发生在这段等待里：槽位已经被
@@ -1338,10 +1338,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         result["entrypoint_source"] = source
         # PR-SPEAK: "说"默认启用——任何渠道(语音/面板)产出回复都在此集中朗读一次。
         # 非阻塞、去重、缺 edge-tts 优雅降级;GALAXY_SPEAK=0 可关。语音回路不再各自 TTS(避免双声)。
-        # 例外:source="ambient" 只会由自发注意力循环的 DELEGATE 分支进来——委托是
-        # "不出声、后台派活儿"的动作(三选一里 SPEAK 才该出声,且那条已在 ambient
-        # 循环内直接朗读)。若这里也把委托的完整认知回复念出来,等于每次委托都多一句
-        # 冗余 TTS,违背 DELEGATE"闭嘴干活"的语义。故对 ambient 抑制自动朗读;别的设备发起的也不念。
+        # 例外:它自己去做的事由 core.speaking_up 告诉你,这里再念就是两遍;别的设备发起的也不念。
         # 修订挂进结果;念的是改过的版本(只念实质更正);别的设备发起的拿到改过的文字
         await _live_check.attach_revisions(result, desktop=rsession.desktop_originated)
         _live_check.late_check(result, session_id=conversation_session_id, source=source, asked=message)  # 在后台核
@@ -1349,9 +1346,10 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         # 实时语音(voice_duplex)交过来的也不念:结果作为【回报】插回实时会话,由那个声音说
         # (core.voice_call_agent),这里再念一遍就是两个声音。
         try:
+            from core.presence_line import BACKGROUND_SOURCES
             from core.speech_output import speak_response
 
-            if source not in ("ambient", "voice_duplex") and rsession.desktop_originated:
+            if source not in BACKGROUND_SOURCES | {"voice_duplex"} and rsession.desktop_originated:
                 speak_response(result.get("response_spoken") or result.get("response", ""), source=source)
         except Exception:  # noqa: BLE001
             pass

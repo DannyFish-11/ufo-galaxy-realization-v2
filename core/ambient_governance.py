@@ -13,8 +13,8 @@ Comma 的规矩               这里对应的东西                         此�
 事件有上限、有体积上限     失败留痕最多 32 条；决策文字有字数上限   决策文字是模型自由输出，没有上限
 超过确认期限就判失败        决策 / 转写 / 委托各有期限，到点叫停      **没有期限**：一次委托卡住，整条循环就此无声
 并说清楚、不静默重试        并如实写下原因；不自动重试              地死掉 —— ``running`` 仍是 True，什么迹象都没有
-只有显式 notify 才唤醒      只有 SPEAK 会出声 / 进对话；其余一概    （本来就是这个设计，这里把它写成测试钉住）
-会话                      不出声、不进对话、不动三态
+只有显式 notify 才唤醒      只有 SPEAK 和委托的结果会出声 / 进对话   （本来就是这个设计，这里把它写成测试钉住）
+会话                      其余一概不出声、不进对话、不动三态
 ========================  ====================================  ==========================================
 
 **不重造已有的东西。** 「同时跑几个、按来源配额、抢占」是 :mod:`core.request_admission` /
@@ -201,8 +201,8 @@ class AmbientGovernor:
     def charge(self, action: AmbientAction) -> None:
         """**动手的那一刻**记一笔（不是决策的那一刻）。
 
-        放在决策时记的话：用户说了「等一下别说话」的那几分钟里，每一拍判出的 SPEAK 都被 hold 闸压下、
-        一句没说，额度却被一笔笔扣光 —— hold 一解除就哑一个小时。所以只记真正发生了的。
+        被设备报的「别打扰」压下的没有发生，不记。用户说了「先别说话」时只写在面板上，那也是对他说了一句，照记 ——
+        不记的话，让它安静的这段时间里面板会被写满。
         """
         kind = _KIND_OF.get(action)
         if kind is not None:
@@ -214,6 +214,9 @@ class AmbientGovernor:
         kind = _KIND_OF.get(decision.action)
         if kind is None:
             return decision
+        if kind == "delegate" and self.delegate_in_flight:  # 一次只做一件;做着的时候开口照常
+            why = f"上一件自己定下的事还没做完；原拟：{decision.task[:60]}"
+            return AmbientDecision(action=AmbientAction.SILENT, rationale=why, salient=False)
         limit = self.limits.limit_of(kind)
         used = self._used(kind)
         if used < limit:

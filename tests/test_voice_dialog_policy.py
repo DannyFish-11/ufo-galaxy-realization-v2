@@ -246,4 +246,4 @@ class TestAmbientHoldGate:
         loop = AmbientAttentionLoop()
         decision = AmbientDecision(action=AmbientAction.SPEAK, utterance="我注意到你在写代码")
         asyncio.run(loop._route(decision, None))
-        assert spoken == []  # hold 中,自发开口被抑制
+        assert spoken == []  # hold 中不出声(写在面板上见 test_ambient_loop_governance)

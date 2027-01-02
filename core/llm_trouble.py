@@ -27,10 +27,13 @@ PASSING = frozenset({408, 429, 500, 502, 503, 504, 529})
 WAIT_WITH_BACKUP_S, WAIT_ALONE_S = 3.0, 60.0
 #: 有别家时,逐字输出中间最多停多久(秒)就换
 SILENT_WITH_BACKUP_S = 30.0
+#: 人说完话在等着听:本机的模型这么久(秒)还没出第一个字,有别家就换;这家接下来这么久(秒)说话先不找它
+FIRST_WORD_S, TALK_ELSEWHERE_S = 6.0, 600.0
 #: 钥匙不对、额度用完的,隔这么久(秒)再试;限流的歇到对方说的时候,最多歇这么久
 REST_S, MAX_REST_S = 600.0, 3600.0
 
-QUOTA, KEY, LIMITED, OFFLINE, SLOW, BLANK, OTHER = "quota", "key", "limited", "offline", "slow", "blank", "other"
+QUOTA, KEY, LIMITED, OFFLINE, SLOW = "quota", "key", "limited", "offline", "slow"
+BLANK, LATE, OTHER = "blank", "late", "other"
 SAY = {
     QUOTA: "额度用完了",
     KEY: "钥匙不对或没有权限",
@@ -38,6 +41,7 @@ SAY = {
     OFFLINE: "连不上",
     SLOW: "太久没有回话",
     BLANK: "回答是空的",
+    LATE: "说话时出第一个字太慢",
     OTHER: "出错了",
 }
 _NO_MONEY = (
@@ -60,6 +64,26 @@ class Blank(RuntimeError):
     """正常收尾,但既没有话也没有工具调用。"""
 
 
+class NoWordYet(RuntimeError):
+    """人在等着听,它一直没出第一个字。"""
+
+
+async def first_word(call: Awaitable[Any], sink: Any) -> Any:
+    """等这一次回答,但第一个字要在 :data:`FIRST_WORD_S` 里出来;出来了就不再催。"""
+    answering = asyncio.ensure_future(call)
+    try:
+        until = time.monotonic() + FIRST_WORD_S
+        while not sink.chars and time.monotonic() < until:
+            if (await asyncio.wait({answering}, timeout=0.1))[0]:
+                break
+        else:
+            if not sink.chars:
+                raise NoWordYet(f"{FIRST_WORD_S:.0f} 秒没出第一个字")
+        return await answering
+    finally:
+        answering.cancel()
+
+
 def _said(resp: Any) -> str:
     try:
         return str(resp.text).lower()
@@ -71,6 +95,8 @@ def kind_of(exc: BaseException) -> str:
     """哪一类毛病。"""
     if isinstance(exc, Blank):
         return BLANK
+    if isinstance(exc, NoWordYet):
+        return LATE
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         if code == 402 or (code in (400, 403, 429) and any(w in _said(exc.response) for w in _NO_MONEY)):
@@ -258,12 +284,14 @@ class ProviderCircuitBreaker:
 
 __all__ = [
     "Blank",
+    "NoWordYet",
     "NotWhole",
     "ProviderCircuitBreaker",
     "SAY",
     "asked_to_wait",
     "backed",
     "before_asking_whole",
+    "first_word",
     "insist",
     "kind_of",
     "must_say_something",

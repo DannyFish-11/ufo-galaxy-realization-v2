@@ -69,10 +69,10 @@ def service():
 @pytest.fixture
 def ask(service, monkeypatch):
     monkeypatch.setattr(OpenAIAdapter, "RETRY_BASE_DELAY", 0.01)
-    monkeypatch.setattr("core.multi_llm_router.right_seat", lambda _self, candidates, *_a: candidates)
+    monkeypatch.setattr("core.routing_tail.right_seat", lambda _self, candidates, *_a: candidates)
     router = MultiLLMRouter()
 
-    def _ask(*names, stream=False, timeout=5.0):
+    def _ask(*names, stream=False, timeout=5.0, said="你好", **more):
         if set(names) != set(router.providers):
             router.providers.clear(), router.adapters.clear(), router.circuit_breakers.clear()
             for name in names:
@@ -90,15 +90,16 @@ def ask(service, monkeypatch):
             monkeypatch.setattr(router, "route", a_first)
 
         async def go():
-            kw = {"stream": TokenStream(lambda *_a: None)} if stream else {}
+            kw = more | {"stream": TokenStream(lambda *_a: None)} if stream else more
             try:
-                return await router.chat([{"role": "user", "content": "你好"}], **kw)
+                return await router.chat([{"role": "user", "content": said}], **kw)
             finally:
                 for adapter in router.adapters.values():
                     await (await adapter._get_client()).aclose()
 
         return asyncio.run(go())
 
+    _ask.router = router
     return _ask
 
 
@@ -111,6 +112,30 @@ def test_one_that_hangs_is_left_for_the_next_soon(service, ask, monkeypatch):
     service.asked.clear()
     assert ask("a", "b", "c", timeout=0.3).provider == "b"
     assert service.asked == ["a", "b"]
+
+
+def test_when_he_is_waiting_to_hear_it_a_slow_local_model_hands_over(service, ask, monkeypatch):
+    """说话时本机的模型几秒没出第一个字,换别家答;接下来说话先找别家。做事、带画面的照旧先问本机 —— 慢不是坏。"""
+    monkeypatch.setattr(llm_trouble, "FIRST_WORD_S", 0.4)
+    monkeypatch.setattr("core.multi_llm_router.is_local_provider", lambda name, *_a: name == "a")
+    service.a = lambda n, stream: "hang" if n == 1 else "whole"
+    talk = {"stream": True, "task_type": "fast_response"}
+    began = time.monotonic()
+    assert ask("a", "b", **talk).provider == "b" and time.monotonic() - began < 3
+    assert ask("a", "b", **talk).provider == "b" and service.asked == ["a", "b", "b"]
+    assert ask("a", "b", stream=True, task_type="reasoning").provider == "a"
+    picture = [{"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}]
+    assert ask("a", "b", said=picture, **talk).provider == "a", "画面不因为本机慢就发出去"
+    a = ask.router.providers["a"]
+    assert a.error_count == 0 and ask.router.circuit_breakers["a"].allow_request()
+    a.talks_slow_until = 0.0  # 过一阵再试它
+    assert ask("a", "b", **talk).provider == "a"
+
+
+def test_a_slow_local_model_is_waited_for_when_there_is_no_other(service, ask, monkeypatch):
+    monkeypatch.setattr(llm_trouble, "FIRST_WORD_S", 0.0)
+    monkeypatch.setattr("core.multi_llm_router.is_local_provider", lambda *_a: True)
+    assert ask("a", stream=True, task_type="fast_response").provider == "a"
 
 
 def test_half_a_reply_is_not_a_reply(service, ask):

@@ -59,6 +59,17 @@ logger = logging.getLogger(__name__)
 
 #: 人声的大致响度(浮点样本的均方根)。安静房间的底噪在 0.001–0.005,说话在 0.02 以上。
 _VOICE_LEVEL_RMS = 0.02
+#: 比这还安静,就不是「没人说话」:真麦克风总有一点底噪,一点都没有是被静音了,或者系统没让用。
+_DEAD_SILENT_RMS = 1e-5
+#: 一直这样到这么久(秒)才说。
+_SILENT_FOR_S = 60.0
+_DEAD_SILENT = (
+    "麦克风({mic})开着,但 {s:.0f} 秒里收到的全是静音,连底噪都没有。要是你说过话它没反应,先看这两处:"
+    "键盘上的麦克风静音键;Windows 设置 → 隐私和安全性 → 麦克风(Privacy & security → Microphone)"
+    "→「允许桌面应用访问麦克风」(Let desktop apps access your microphone)。"
+)
+#: 听到这么多块(约两秒)说话声还没出一个字,就是听写那一步的毛病。
+_SPEECH_CHUNKS_TO_WARN = 20
 #: 这么多块(约半秒)人声级别的响动都没被判成说话,才值得告诉人「说了没听见」。
 _LOUD_CHUNKS_TO_WARN = 5
 
@@ -136,11 +147,13 @@ class AudioCaptureService:
         # 语音输入链路诊断计数(供可见的一次性诊断看门狗判断"死在哪一步"):
         #   收到音频块 / 其中被 VAD 判为"说话"的块 / 成功转写出文字的次数。
         self._chunks_seen: int = 0
-        self._has_asr = False  # 在这台机器上转写;实时语音不转写,直接把声音送出去
         self._speech_chunks: int = 0
         self._transcripts: int = 0
         #: 有人声那么响、VAD 却没判成「说话」的块 —— 区分「这 20 秒没人说话」和「说了没听见」。
         self._loud_unspoken: int = 0
+        self._loudest: float = 0.0
+        #: 听清过几句。一问一答由本服务自己转写;实时对话由对话那边数(``core/voice_loop.py`` 换上)。
+        self.words_heard: Callable[[], int] = lambda: self._transcripts
         self._diag_task: Optional[asyncio.Task] = None
 
         # Voice input callback — invoked when ASR produces text
@@ -214,7 +227,6 @@ class AudioCaptureService:
             asr = WhisperASR(model_size="small")
             service.add_whisper_callback(asr, language="zh")
         """
-        self._has_asr = True
         cutter = UtteranceCutter()
         peeked = 0
 
@@ -260,12 +272,6 @@ class AudioCaptureService:
             # Skip if audio quality is not usable or no samples
             if not quality.is_usable or len(state.samples) == 0:
                 return
-
-            if not state.is_speaking and _rms(state.samples) >= _VOICE_LEVEL_RMS:
-                self._loud_unspoken += 1  # 诊断:有人声那么响,VAD 却没判成说话
-
-            if state.is_speaking:
-                self._speech_chunks += 1  # 诊断:VAD 判定为"说话"
 
             audio_np = cutter.feed(state.samples.copy(), state.sample_rate, state.is_speaking)
             if audio_np is not None:
@@ -339,6 +345,7 @@ class AudioCaptureService:
         self._speech_chunks = 0
         self._transcripts = 0
         self._loud_unspoken = 0
+        self._loudest = 0.0
 
         if not self.is_available:
             logger.warning("AudioCaptureService: sounddevice unavailable; skipping start")
@@ -362,62 +369,56 @@ class AudioCaptureService:
         )
 
     async def _voice_input_watchdog(self) -> None:
-        """一次性【可见】诊断:启动 N 秒后按计数如实说清语音输入链路死在哪一步。
+        """说了话没反应时,说清断在哪一步。实时对话和一问一答都看;听清过一句就不再看。
 
-        真机排查痛点:整条链路只在 INFO/DEBUG 打日志,而用户控制台是 WARNING 级 →
-        麦克风就算在工作也【看不到】,坏了更是"死得不明不白"。这里用 WARNING 级打一条
-        (用户一定看得见),把黑盒变白盒:
-          - 一个音频块都没收到 → 采集没打开(默认录音设备/权限/独占)。
-          - 收到音频但 VAD 从未判"说话" → 麦克风增益太低/选错设备/环境太静。
-          - 判过"说话"但没转写出文字 → Whisper 模型/语言问题。
-          - 有转写 → 语音输入正常(如实报一次,消除"到底通没通"的疑虑)。
-        GALAXY_VOICE_DIAG_S=0 可关;默认 20 秒。
+        默认每 20 秒看一次(``GALAXY_VOICE_DIAG_S``,0 = 不看),同一个毛病只说一遍。
         """
         try:
-            delay = float(os.environ.get("GALAXY_VOICE_DIAG_S", "20") or "20")
+            every = float(os.environ.get("GALAXY_VOICE_DIAG_S", "20") or "20")
         except (TypeError, ValueError):
-            delay = 20.0
-        if delay <= 0:
-            return
+            every = 20.0
+        waited, told = 0.0, ""
+        while every > 0 and not self.words_heard():
+            await asyncio.sleep(every)
+            waited += every
+            if self.words_heard():
+                break
+            kind, text = self._where_it_stops(waited)
+            if kind and kind != told:
+                told = kind
+                logger.warning("🎙️ %s", text)
+                if kind != "silent":  # 一直全是静音,也可能只是没人说话、麦克风自己降噪:不去面板上打扰
+                    self._tell(text)
+        if self.words_heard():
+            logger.info("🎙️ 语音输入正常:已经听清 %d 句。", self.words_heard())
+
+    def _where_it_stops(self, waited: float) -> tuple:
+        """(哪一步, 给人看的话);没看出毛病是两个空串。"""
+        mic = getattr(self._pipeline, "device_name", "") or "系统默认麦克风"
+        if self._chunks_seen == 0:
+            return "no_sound", (
+                f"麦克风没打开({mic}),对它说话不会有反应。看一下 Windows 声音设置里的麦克风是不是被禁用、"
+                "拔掉了,或被别的程序占着。"
+            )
+        if self._loudest < _DEAD_SILENT_RMS:
+            return ("silent", _DEAD_SILENT.format(mic=mic, s=waited)) if waited >= _SILENT_FOR_S else ("", "")
+        if self._speech_chunks >= _SPEECH_CHUNKS_TO_WARN:
+            return "no_words", "听到有人在说话,但没能转成文字:听写模型没就绪,或者声音太小听不清。"
+        if self._speech_chunks == 0 and self._loud_unspoken >= _LOUD_CHUNKS_TO_WARN:
+            return "not_voice", (
+                f"麦克风({mic})有声音进来,但不像有人在说话:多半是选错了麦克风,或者环境太吵。"
+                "可以在 Windows 声音设置里换一个麦克风,或把它的输入音量调高。"
+            )
+        return "", ""
+
+    @staticmethod
+    def _tell(text: str) -> None:
         try:
-            await asyncio.sleep(delay)
-        except asyncio.CancelledError:
-            return
-        if self._transcripts > 0:
-            logger.warning(
-                "🎙️ 语音输入正常:%.0fs 内已转写 %d 段(收到音频块 %d、其中说话 %d)。",
-                delay,
-                self._transcripts,
-                self._chunks_seen,
-                self._speech_chunks,
-            )
-        elif self._chunks_seen == 0:
-            logger.warning(
-                "🎙️ 语音输入无效:%.0fs 内【麦克风一个音频块都没收到】——采集未打开。"
-                "检查 Windows 声音设置→录制→默认麦克风(是否被禁用/拔出/被其它程序独占),"
-                "或授予麦克风权限后重启。",
-                delay,
-            )
-        elif not self._has_asr:
-            logger.info("🎙️ 麦克风在收音(%.0fs 内 %d 块),直接送给实时语音。", delay, self._chunks_seen)
-        elif self._speech_chunks == 0 and self._loud_unspoken < _LOUD_CHUNKS_TO_WARN:
-            # 一直很安静 —— 这 20 秒没人说话,是正常的,不在控制台上念一遍(所有者真机日志里每次开机一条 WARNING)。
-            logger.info("🎙️ 麦克风在收音,%.0fs 内(%d 块)都很安静,没人说话。", delay, self._chunks_seen)
-        elif self._speech_chunks == 0:
-            logger.warning(
-                "🎙️ 麦克风收到了人声那么响的声音(%d 块),但 %.0fs 内【VAD 从未判定为说话】——"
-                "多半是选错了输入设备或增益太低。VAD 已自适应噪声底,若仍不触发,"
-                "请在系统里调高该麦克风输入音量,或设 GALAXY_VAD_MIN_FLOOR=0.001(更灵敏)后重跑。",
-                self._loud_unspoken,
-                delay,
-            )
-        else:
-            logger.warning(
-                "🎙️ 语音输入卡在转写:%.0fs 内检测到说话(%d 块)但【没转写出文字】——"
-                "Whisper 模型/语言问题。可试 GALAXY_WHISPER_MODEL=small 提升准确度。",
-                delay,
-                self._speech_chunks,
-            )
+            from core.lumiv_websocket_bridge import emit_conversation
+
+            emit_conversation("ai", text, source="voice")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("麦克风的毛病没推到面板: %s", exc)
 
     async def stop(self) -> None:
         """Stop microphone capture and await the background task.
@@ -497,6 +498,12 @@ class AudioCaptureService:
         # Forward to registered ASR / agent consumers
         if len(state.samples):
             self._chunks_seen += 1  # 诊断:确有音频块流进来(麦克风采集在工作)
+            level = _rms(state.samples)
+            self._loudest = max(self._loudest, level)
+            if state.is_speaking:
+                self._speech_chunks += 1
+            elif level >= _VOICE_LEVEL_RMS:
+                self._loud_unspoken += 1  # 有人声那么响,却没判成说话
         for cb in list(self._asr_callbacks):
             try:
                 cb(state, quality)

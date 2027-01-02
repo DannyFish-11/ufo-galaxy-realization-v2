@@ -10,7 +10,8 @@
 * **说**:出一句念一句(``core.speech_output`` 选好的那个引擎)。
 
 什么时候算他说完了:一停顿就先听写。话明显没说完(「然后」「帮我把」)就多等一会儿;看着说完了就开始想。
-还没出声他又接着说 —— 这次作废,两截合成一句重新答。所以可以接话接得快,又不会抢话。
+还没出声他又接着说 —— 这次作废,两截合成一句重新答。所以可以接话接得快,又不会抢话。已经想了一会儿的不作废:
+慢的机器上,他等急了再喊一声就从头想,永远答不出来;让它答完,后说的那句接着答。
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ URL = "inproc://localhost/talk"
 _FRAME_S = 0.1
 #: 检测要连着听到几块才认定开口,把前面这么久(秒)也算进来,第一个字不丢。
 _LEAD_S = 0.5
+#: 开始想了这么久(秒)以内他又开口,是刚才那句没说完;再晚就是另一句了。
+_SAME_BREATH_S = 3.0
 #: 一口气说到这么长(秒)就先交出去听写。
 _LONGEST_S = 28.0
 #: 第一句短一点也先念,早点出声;头一句很长时,到了这么多字后面的第一个逗号就先念前半句。
@@ -86,6 +89,9 @@ class LocalTalk(DuplexSession):
         self._history: List[Dict[str, str]] = []
         self._pictures: Deque[Tuple[bytes, str]] = deque(maxlen=2)
         self._reply: Optional[asyncio.Task] = None
+        self._asked_at = 0.0  # 什么时候开始想的
+        self._same_breath = True  # 他这次开口,是接着刚才那句说的
+        self._next: List[str] = []  # 它还在想上一句时他又说的:那句答完接着答
         self._spoken: List[str] = []  # 这一段回答已经出声的几句
         self._sounds_until = 0.0  # 交出去的声音大约放到什么时候
         self._one_voice = asyncio.Lock()
@@ -141,7 +147,8 @@ class LocalTalk(DuplexSession):
                 self._said = list(self._before)
                 self._before.clear()
                 self._over_speech = time.monotonic() < self._sounds_until
-                if not self._spoken:  # 还在想、没出声:他没说完,这次不算
+                self._same_breath = time.monotonic() - self._asked_at < _SAME_BREATH_S
+                if not self._spoken and self._same_breath:  # 还在想、没出声:他没说完,这次不算
                     await self._drop_reply()
                 await self._out(DuplexEventType.USER_SPEECH_STARTED)
             return
@@ -172,8 +179,12 @@ class LocalTalk(DuplexSession):
         await self._out(DuplexEventType.USER_SPEECH_STOPPED)
         await self._out(DuplexEventType.FINAL_TRANSCRIPT, text=text)
         if self._worth_answering(text):
+            if self._reply is not None and not self._spoken and not self._same_breath:
+                self._next.append(text)
+                return
             await self._drop_reply()
-            self._remember("user", text)
+            waiting, self._next = self._next, []
+            self._remember("user", "\n".join([*waiting, text]))
             self._answer()
         elif self._reply is None and self._history and self._history[-1]["role"] == "user":
             self._answer()  # 刚才停下来等他,原来只是咳了一声
@@ -210,6 +221,7 @@ class LocalTalk(DuplexSession):
         if answer is not None and answer != self.answers:
             return False  # 已经换成新的回答了
         self._sounds_until = 0.0
+        self._next = []
         if not self.responding:
             return False
         await self._drop_reply()
@@ -227,6 +239,7 @@ class LocalTalk(DuplexSession):
     # ── 想和说 ────────────────────────────────────────────────────────────
 
     def _answer(self) -> None:
+        self._asked_at = time.monotonic()
         self._reply = asyncio.ensure_future(self._speak())
 
     async def _drop_reply(self) -> None:
@@ -261,6 +274,10 @@ class LocalTalk(DuplexSession):
             raise
         self._reply = None
         await self._close_answer()
+        if self._next:
+            waiting, self._next = self._next, []
+            self._remember("user", "\n".join(waiting))
+            self._answer()
 
     async def _think(self, lines: Any, *, look: bool) -> bool:
         """让快档模型答,出一句交一句去念。返回 True = 它说要先看画面。"""
@@ -356,6 +373,8 @@ class LocalTalk(DuplexSession):
             except Exception as exc:  # noqa: BLE001 — 这一句念不出来,接着下一句
                 logger.warning("本机实时对话:有一句没念出来: %s", exc)
                 pcm = b""
+            while self._said and not self._spoken:  # 想好了他正说着:等他说完再出声
+                await asyncio.sleep(_FRAME_S)
             # 前一句快放完了才交下一句:被打断时,没说出口的就真的没说,也不会记成说过
             await asyncio.sleep(max(0.0, self._sounds_until - time.monotonic() - _AHEAD_S))
             self._note_spoken(text)

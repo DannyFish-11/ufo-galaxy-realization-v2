@@ -270,6 +270,7 @@ class VoiceLoop:
 
         self._duplex_loop = asyncio.get_running_loop()
         capture.add_asr_callback(_uplink)
+        capture.words_heard = lambda: dialog.words_heard
         self.capture = capture
         await capture.start()
 

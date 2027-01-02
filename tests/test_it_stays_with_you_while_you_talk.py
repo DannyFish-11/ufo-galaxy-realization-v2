@@ -89,7 +89,7 @@ async def test_what_it_wants_to_say_goes_through_the_same_voice(talk, monkeypatc
 
 async def test_asked_to_keep_quiet_it_only_writes(talk, monkeypatch):
     monkeypatch.setattr(su, "put_in_conversation", lambda *a, **k: asyncio.sleep(0))
-    monkeypatch.setattr(su, "_holding", lambda: True)
+    monkeypatch.setattr(su, "be_quiet", lambda source: True)
     await su.tell_person("文件收好了", source="schedule")
     assert talk.session.notes == []
 

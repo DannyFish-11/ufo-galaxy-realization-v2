@@ -83,8 +83,7 @@ def test_an_exhausted_speak_budget_downgrades_to_silent_and_says_why():
 
 
 def test_the_budget_is_charged_when_it_acts_not_when_it_is_decided():
-    """用户说了「等一下别说话」的那几分钟里，每一拍判出的 SPEAK 都被压下、一句没说 ——
-    若在决策时扣额度，hold 一解除就哑一个小时。"""
+    """判出来却没有真的开口的（比如被「别打扰」压下）不扣 —— 否则一解除就哑一个小时。"""
     g = _gov(speak_per_hour=2)
     for _ in range(50):
         assert g.gate(_speak()).action == AmbientAction.SPEAK  # 只过闸、没有真的开口

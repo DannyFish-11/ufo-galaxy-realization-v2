@@ -119,6 +119,7 @@ class DuplexDialog:
         self._voice = asyncio.Event()  # 有声音排上队了
         self._watch: Optional[asyncio.Task] = None  # 人开了口:一直说下去就停
         self._look = asyncio.Event()
+        self.words_heard = 0  # 听清过他几句
         self._talked_at = 0.0  # 上次有人(人或它)说话
         self._shown: dict = {}  # 画面来源 → 上次给它看的那一张(缩小的灰度图)
 
@@ -290,6 +291,7 @@ class DuplexDialog:
         if not text or classify_asr_text(text)[0] == VERDICT_SELF_ECHO:  # 咳嗽、噪声,或自己的声音绕了回来
             await self._settle(turn, interrupt=False)
             return
+        self.words_heard += 1
         nod = (
             turn.over_speech
             and backchannel_tolerance_enabled()

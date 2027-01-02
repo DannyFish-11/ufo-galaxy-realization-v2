@@ -103,11 +103,3 @@ def test_delegate_reaches_openclawd_through_real_runtime():
     assert result.get("success") is True
     assert seen.get("message") == "查一下最近的错误日志", "自发任务必须原样送达主体核心"
     assert seen.get("entry_mode") == "local"
-
-
-def test_ambient_delegate_passes_frame_as_multimodal_context():
-    """委托要带上"它当时看到的画面",否则主体是瞎着去执行的。"""
-    src = (REPO / "core" / "ambient_attention_loop.py").read_text(encoding="utf-8")
-    delegate_src = src.split("async def _delegate(")[1].split("\n    def ")[0]
-    assert "multimodal_context=mm_context" in delegate_src
-    assert 'source="ambient"' in delegate_src

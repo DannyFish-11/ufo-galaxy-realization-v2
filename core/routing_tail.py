@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+import time
 from contextvars import ContextVar
 from typing import Any, Dict, List, Set
 
@@ -135,6 +136,49 @@ def seeing_first(router: Any, candidates: List[str], messages: List[Any]) -> Lis
     if first not in router.providers or is_local_provider(first, router.providers[first]):
         return candidates
     return sorted(candidates, key=blind) if IMAGE in modalities_in(messages) else candidates
+
+
+def _only_words_to_say(messages: List[Any], task_type: Any) -> bool:
+    """人在等着听的一句话,而且没带画面、声音(那些不因为本机慢就发出去)。"""
+    from core.modality import TEXT, modalities_in
+
+    spoken = getattr(task_type, "value", task_type) == "fast_response" and not talking_aside.get()
+    return spoken and not set(modalities_in(messages)) - {TEXT}
+
+
+def keeps_up(router: Any, candidates: List[str], messages: List[Any], task_type: Any) -> List[str]:
+    """本机那个刚刚慢得接不上话的(``talks_slow_until``),说话时排到别家后面;过一阵再试它。"""
+    if not _only_words_to_say(messages, task_type):
+        return candidates
+
+    def slow(candidate: str) -> bool:
+        cfg = router.providers.get(candidate.partition(":")[0])
+        return cfg is not None and time.time() < cfg.talks_slow_until
+
+    return sorted(candidates, key=slow)
+
+
+def in_order(router: Any, candidates: List[str], messages: List[Any], task_type: Any) -> List[str]:
+    """没点名要哪一家时,先问谁。"""
+    candidates = right_seat(router, seeing_first(router, candidates, messages), messages, task_type)
+    return keeps_up(router, candidates, messages, task_type)
+
+
+async def in_time(
+    asked: Any, router: Any, name: str, messages: List[Any], task_type: Any, others: bool, sink: Any
+) -> Any:
+    """等 *name* 答完。它在本机、人在等着听、又有别家能接时,限它几秒内出第一个字。"""
+    from core import llm_trouble
+    from core.multi_llm_router import is_local_provider
+
+    cfg = router.providers[name]
+    if sink is None or not others or not is_local_provider(name, cfg) or not _only_words_to_say(messages, task_type):
+        return await asked
+    try:
+        return await llm_trouble.first_word(asked, sink)
+    except llm_trouble.NoWordYet:
+        cfg.talks_slow_until = time.time() + llm_trouble.TALK_ELSEWHERE_S
+        raise
 
 
 def last_resort(router: Any, listed: List[str]) -> List[str]:

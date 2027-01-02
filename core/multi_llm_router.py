@@ -23,7 +23,7 @@ from core.llm_unavailable_reply import note_nothing_configured
 from core.local_brain_policy import has_cloud, local_brain_wanted, local_only, who_answers
 from core.model_catalog import SLOT_REASONING
 from core.model_openness import treat_as_open_source as _treat_as_open_source
-from core.routing_tail import is_talk, last_resort, quick_stays_here, right_seat, seeing_first, unlisted_available
+from core.routing_tail import in_order, in_time, is_talk, last_resort, quick_stays_here, unlisted_available
 
 logger = logging.getLogger("Galaxy.LLMRouter")
 
@@ -3014,9 +3014,8 @@ class MultiLLMRouter:
         tried_providers = []
         candidates = [f"{decision.provider}:{decision.model}", *decision.alternatives]
         if not provider and not model:
-            candidates = right_seat(self, seeing_first(self, candidates, messages), messages, classified)
-        # 真流式:failover 换 provider 前作废已流出的半截内容(消费端清屏重来)。
-        _sink = kwargs.get("stream")
+            candidates = in_order(self, candidates, messages, classified)
+        _sink = kwargs.get("stream")  # 真流式:换 provider 前作废已流出的半截内容(消费端清屏重来)
         troubles: Dict[str, str] = {}
 
         for position, candidate in enumerate(candidates):
@@ -3041,7 +3040,7 @@ class MultiLLMRouter:
             llm_trouble.backed.set(others)
 
             try:
-                response = await adapter.chat(
+                asked = adapter.chat(
                     messages=messages,
                     model=mdl,
                     tools=tools,
@@ -3051,6 +3050,7 @@ class MultiLLMRouter:
                     quick=classified is TaskType.FAST_RESPONSE and not tools,
                     **kwargs,
                 )
+                response = await in_time(asked, self, prov_name, messages, classified, others, _sink)
                 llm_trouble.must_say_something(response)
 
                 # 更新状态 + 断路器
@@ -3143,7 +3143,7 @@ class MultiLLMRouter:
                 self.providers[prov_name].last_error = str(e)
                 if kind == llm_trouble.QUOTA:
                     spare_model.running_out(prov_name, "的额度用完了", others_work=others)
-                if kind != llm_trouble.BLANK:  # 答了一句空的,不等于它坏了
+                if kind not in (llm_trouble.BLANK, llm_trouble.LATE):  # 答了一句空的、说话慢,都不等于它坏了
                     self.providers[prov_name].error_count += 1
                     if cb:
                         cb.record_failure()

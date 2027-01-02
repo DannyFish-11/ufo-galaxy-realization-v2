@@ -177,6 +177,35 @@ async def test_going_on_before_it_has_spoken_makes_one_sentence(parts):
     await sess.close()
 
 
+async def test_calling_again_while_it_thinks_does_not_start_it_over(parts, monkeypatch):
+    """慢的机器上想一句要半分钟:他等急了再喊一声,不把想了一半的扔掉 —— 扔了就永远没有回答。答完接着答后一句。"""
+    monkeypatch.setattr(vlt, "_SAME_BREATH_S", 0.1)
+    parts.heard, parts.replies, parts.slow = ["今天星期几?", "听得见吗?"], ["今天星期天。", "听得见。"], 0.6
+    sess, ear = await _open()
+    await ear.hears(0.6, True)
+    await ear.hears(0.3, False, fast=0.06)
+    await ear.hears(0.6, True)
+    await ear.hears(0.3, False, fast=0.02)
+    for _ in range(2):
+        await _until(sess, T.RESPONSE_DONE)
+    assert [m["content"] for m in sess._history] == ["今天星期几?", "今天星期天。", "听得见吗?", "听得见。"]
+    assert len(parts.asked) == 2
+    await sess.close()
+
+
+async def test_it_does_not_start_talking_while_he_is_talking(parts, monkeypatch):
+    monkeypatch.setattr(vlt, "_SAME_BREATH_S", 0.1)
+    parts.heard, parts.replies, parts.slow = ["今天星期几?", "听得见吗?"], ["今天星期天。", "听得见。"], 0.4
+    sess, ear = await _open()
+    await ear.hears(0.6, True)
+    await ear.hears(0.3, False, fast=0.06)
+    await ear.hears(1.0, True, fast=0.06)  # 它想好的时候他正说着
+    await ear.hears(0.3, False, fast=0.02)
+    kinds = [e.type for e in await _until(sess, T.RESPONSE_DONE)]
+    assert kinds.index(T.ASSISTANT_AUDIO_DELTA) > [i for i, k in enumerate(kinds) if k is T.USER_SPEECH_STOPPED][1]
+    await sess.close()
+
+
 async def test_it_waits_when_he_is_obviously_not_done(parts, monkeypatch):
     monkeypatch.setattr("core.voice_dialog_policy.end_of_turn_wait", lambda _t: 0.3)
     parts.heard, parts.replies = ["帮我把。", "帮我把灯打开。"], ["好,我去开。"]
