@@ -59,6 +59,7 @@ from core.computer_use_planner import (
     controls_text,
     on_control,
     pressed_name,
+    pressed_on_the_way,
     script_messages,
     way_of,
     what_it_gets,
@@ -68,6 +69,7 @@ from core.computer_use_thought import Headway, Thought
 from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS, controls_in_front, foreground_app
 from core.desktop_run import run_as_step
 from core.desktop_simple import may_press
+from core.desktop_timed import wrong_with
 from core.llm_stream import TokenStream
 from core.perception.screen_now import ScreenNow, news
 
@@ -100,6 +102,7 @@ ALLOWED_ACTIONS = {
     "cursor_position",
     "zoom",
     "run",
+    "together",
 }
 
 # 规范动作 → Node_36_UIAWindows 的动作名:只有一份,在桌面自动化登记表里(其它节点的别名映射
@@ -929,9 +932,16 @@ class ComputerUseLoop:
                 thought.drop()
                 thought = None  # 后面怎么做,得看脚本打印了什么
             else:
-                if not why_not and pressed:
-                    why_not = await may_press(pressed, self._front.root.label)
-                out = {"error": why_not} if why_not else await self._journaled_act(*by_control(action, params))
+                if action == "together":
+                    why_not = wrong_with(params.get("moves"))
+                for name in [] if why_not else pressed_on_the_way(action, params, self._front):
+                    why_not = why_not or await may_press(name, self._front.root.label)
+                out: Any = {"error": why_not}
+                if not why_not:
+                    doing = self._journaled_act(*by_control(action, params))  # 做得久的,他改口就当场停
+                    out = await (self._ear.unless_changed(doing) if action == "together" else doing)
+                if out is None:
+                    out = {"error": "他改口了,做到一半停下了"}
                 rec.dispatched = not why_not
                 rec.success = bool(out.get("success"))
                 rec.error = str(out.get("error", ""))

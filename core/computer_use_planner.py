@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.desktop_automation import DESKTOP_NODE
+from core.desktop_timed import pressed_at
 from core.schemas.ui_element import UIGraph
 
 logger = logging.getLogger("Galaxy.ComputerUse")
@@ -57,7 +58,7 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
 [{"action": "<动作>", ...动作参数, "reason": "<正在做什么,几个字,如「打开设置」>"}, ...]
 
 可用动作与参数:
-%(open)s%(run)s  click / double_click / right_click: {"x": <int>, "y": <int>}
+%(open)s%(run)s%(together)s  click / double_click / right_click: {"x": <int>, "y": <int>}
   type: {"text": "<要输入的文字>"}          (先 click 目标输入框再 type)
   press_key: {"key": "<enter|tab|esc|...>"}
   hotkey: {"keys": ["ctrl","s"]}
@@ -90,14 +91,23 @@ _RUN_LINE = """  run: {"script": "<一小段 Python>"}         (整批改文件�
 """
 
 
+_TOGETHER_LINE = """  together: {"moves": [{"at": 0, "for": 1500, "key": "w"}, {"at": 300, "click": [<x>,<y>]}, ...]}
+        (要按住不放、几样同时做、踩准时间才用:游戏、长按、按住 ctrl 点好几个。"at" 第几毫秒开始,"for" 做多久(毫秒),
+        可以重叠。一条写一样:"key": "w" 或 "ctrl+c";"click": [x,y];"path": [[x,y],[x,y],...] 沿着移过去,加 "button": "left"
+        就是按着拖;"turn": [<dx>,<dy>] 从现在的地方挪这么多(游戏里转视角);"scroll": <格数>;只写 "button": "right" 是原地按住。
+        途中看不到新画面,只排现在就看得准的;最多 30 秒,最前面换了窗口会自己停)
+"""
+
+
 def _planner_system(node_id: str) -> str:
-    """能直接打开东西的地方(本机、系统接口可用)才告诉模型有这一招。"""
+    """能直接打开东西、排好时间一起做的地方(本机 Windows)才告诉模型有这两招。"""
     from core.system_api import get_system_api  # noqa: PLC0415
 
     can_open = node_id == DESKTOP_NODE and get_system_api().is_available
     return _PLANNER_SYSTEM % {
         "open": _OPEN_LINE if can_open else "",
         "run": _RUN_LINE if node_id == DESKTOP_NODE else "",
+        "together": _TOGETHER_LINE if can_open else "",
     }
 
 
@@ -158,6 +168,13 @@ def pressed_name(action: str, params: Dict[str, Any], front: Optional[UIGraph]) 
         if b.x <= x < b.x + b.width and b.y <= y < b.y + b.height
     ]
     return min(hit)[1] if hit else ""
+
+
+def pressed_on_the_way(action: str, params: Dict[str, Any], front: Optional[UIGraph]) -> List[str]:
+    """这一步会按到的全部按钮(``together`` 一步里能点好几个)。"""
+    steps = [{"x": x, "y": y} for x, y in pressed_at(params["moves"])] if action == "together" else [params]
+    names = [pressed_name("click" if action == "together" else action, step, front) for step in steps]
+    return [name for name in dict.fromkeys(names) if name]
 
 
 def by_control(action: str, params: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
@@ -245,6 +262,7 @@ _WAY_WORDS = {
     "scroll": "翻页",
     "drag": "拖",
     "run": "用脚本",
+    "together": "连着做",
 }
 #: 这几样做了画面不变也可能有用(复制、保存)。
 _MAY_NOT_SHOW = ("press_key", "hotkey", "type", "run")

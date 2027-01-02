@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 import time
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="要真的 Windo
 WINDOW = r"""
 param($out)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$s = [ordered]@{ saved = 0; wrong = 0; asked = 0; menu = 0; text = ''; top = 0; key = ''; ready = $false }
+$s = [ordered]@{ saved = 0; wrong = 0; asked = 0; menu = 0; text = ''; top = 0; key = ''; picked = ''; log = ''; ready = $false }
 $below = New-Object Windows.Forms.Form -Property @{
   Text = '旁边的窗口'; Left = 700; Top = 60; Width = 260; Height = 200; StartPosition = 'Manual' }
 $b0 = New-Object Windows.Forms.Button -Property @{ Text = '保存'; Left = 20; Top = 20; Width = 100 }
@@ -38,12 +39,14 @@ $q = New-Object Windows.Forms.Button -Property @{ Text = '问一句'; Left = 140
 $q.add_Click({ $s.asked++; [void][Windows.Forms.MessageBox]::Show($f, '真的吗', '问') }); $f.Controls.Add($q)
 $t = New-Object Windows.Forms.TextBox -Property @{ Left = 20; Top = 90; Width = 500; AccessibleName = '标题' }
 $f.Controls.Add($t)
-$l = New-Object Windows.Forms.ListBox -Property @{ Left = 20; Top = 130; Width = 500; Height = 280 }
+$l = New-Object Windows.Forms.ListBox -Property @{ Left = 20; Top = 130; Width = 500; Height = 280; SelectionMode = 'MultiExtended' }
 1..300 | % { [void]$l.Items.Add("第 $_ 行") }; $f.Controls.Add($l)
-$f.add_KeyDown({ $s.key = "$($_.KeyCode)" })
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$f.add_KeyDown({ $s.key = "$($_.KeyCode)"; $s.log += "$($_.KeyCode)+$($clock.ElapsedMilliseconds) " })
+$f.add_KeyUp({ $s.log += "$($_.KeyCode)-$($clock.ElapsedMilliseconds) " })
 $tick = New-Object Windows.Forms.Timer -Property @{ Interval = 100 }
 $tick.add_Tick({
-  $s.text = $t.Text; $s.top = $l.TopIndex; $s.ready = $true
+  $s.text = $t.Text; $s.top = $l.TopIndex; $s.picked = @($l.SelectedIndices) -join ','; $s.ready = $true
   try { [IO.File]::WriteAllText($out, ($s | ConvertTo-Json -Compress)) } catch {}
 })
 $tick.Start(); $f.add_Shown({ $f.Activate() }); [Windows.Forms.Application]::Run($f)
@@ -256,6 +259,66 @@ def test_double_click_shortcut_and_drag(window, monkeypatch):
     assert act("drag", from_x=at.x + 300, from_y=middle, **end)["success"]
     act("type", text="third")
     assert window.until(lambda s: s["text"] == "third")["text"] == "third"
+
+
+@pytest.fixture()
+def he_agrees(monkeypatch):
+    from core import approval_gate
+
+    async def yes(*_a):
+        return approval_gate.NodeGateVerdict(True)
+
+    monkeypatch.setattr(approval_gate, "gate_node_call", yes)
+
+
+def edges(log: str) -> dict:
+    """那个窗口自己记的:哪个键第几毫秒按下、第几毫秒松开。"""
+    found: dict = {}
+    for name, sign, ms in re.findall(r"(\w+)([+-])(\d+)", log):
+        found.setdefault(name + sign, int(ms))
+    return found
+
+
+def test_two_keys_held_over_each_other(window, he_agrees):
+    out = act(
+        "together",
+        moves=[{"at": 0, "for": 900, "key": "w"}, {"at": 300, "for": 300, "key": "d"}, {"at": 0, "key": "left"}],
+    )
+    assert out["success"], out
+    seen = edges(window.until(lambda s: "W-" in s["log"])["log"])
+    print(seen)
+    assert seen["W+"] < seen["D+"] < seen["D-"] < seen["W-"] and "Left-" in seen
+    assert 800 <= seen["W-"] - seen["W+"] <= 1200 and 200 <= seen["D+"] - seen["W+"] <= 500
+
+
+def test_ctrl_held_while_it_clicks_three_rows(window, he_agrees):
+    clicks = [{"at": 100 + 250 * n, "click": [200, 60 + 31 + 130 + 8 + 16 * row]} for n, row in enumerate((0, 2, 5))]
+    out = act("together", moves=[{"at": 0, "for": 900, "key": "ctrl"}, *clicks])
+    picked = window.until(lambda s: s["picked"].count(",") == 2)["picked"].split(",")
+    assert out["success"] and len(picked) == 3, picked
+
+
+def test_dragging_along_a_path_selects_what_it_passes(window, he_agrees):
+    act("click", x=300, y=191)
+    act("type", text="hello world")
+    y = one(read(), "edit", "标题").bounds.center()[1]
+    out = act("together", moves=[{"for": 300, "path": [[400, y], [200, y], [60 + 8 + 21, y]], "button": "left"}])
+    act("type", text="x")
+    assert out["success"] and window.until(lambda s: s["text"] == "x")["text"] == "x"
+
+
+def test_another_window_in_front_stops_it_and_lets_go(window, he_agrees):
+    """点出一个框来了:后面的回车不能按到那个框上,按着的键要松开。"""
+    import ctypes
+
+    ask = one(read(), "button", "问一句").bounds.center()
+    out = act(
+        "together",
+        moves=[{"at": 0, "for": 3000, "key": "shift"}, {"at": 100, "click": list(ask)}, {"at": 2000, "key": "enter"}],
+    )
+    assert not out["success"] and "换了别的窗口" in out["error"], out
+    assert window.now()["asked"] == 1 and read() is not None and read().app == "问"  # 那个框还在
+    assert not ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000
 
 
 def test_a_whole_job_remembers_what_it_saw_and_how_it_went(window, monkeypatch):

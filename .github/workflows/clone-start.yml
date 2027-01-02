@@ -20,6 +20,7 @@ on:
       - core/desktop_automation.py
       - core/desktop_run.py
       - core/desktop_run_guard.py
+      - core/desktop_timed.py
       - tests/test_hands_on_a_real_window.py
       - tests/test_a_script_on_the_way.py
       - .github/workflows/clone-start.yml

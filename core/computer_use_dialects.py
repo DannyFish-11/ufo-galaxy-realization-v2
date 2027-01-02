@@ -941,6 +941,23 @@ COORD_SPACE_SCREEN = "screen"
 _COORD_FIELDS = (("x", "y"), ("from_x", "from_y"), ("to_x", "to_y"))
 
 
+def _scaled(move: Any, fx: float, fy: float) -> Any:
+    """排好时间一起做的其中一条:点的那一点、沿着移的那几点换成屏幕坐标。写得不对的原样留着,动手前会说。"""
+    if not isinstance(move, dict):
+        return move
+
+    def there(value: Any) -> Any:
+        point = _coord_pair(value)
+        return [round(point[0] * fx), round(point[1] * fy)] if point else value
+
+    out = dict(move)
+    if "click" in out:
+        out["click"] = there(out["click"])
+    if isinstance(out.get("path"), list):
+        out["path"] = [there(p) for p in out["path"]]
+    return out
+
+
 def map_action_to_screen(
     action: Dict[str, Any],
     *,
@@ -983,6 +1000,8 @@ def map_action_to_screen(
             except (TypeError, ValueError):
                 out[COORD_SPACE_FIELD] = COORD_SPACE_SCREENSHOT
                 return out, f"坐标字段 {kx}/{ky} 不是数字,整条都没换算"
+    if isinstance(out.get("moves"), list):
+        out["moves"] = [_scaled(move, fx, fy) for move in out["moves"]]
     return out, f"截图 {sw}x{sh} → 屏幕 {dw}x{dh}(x×{fx:.4f}, y×{fy:.4f})"
 
 

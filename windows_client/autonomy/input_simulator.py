@@ -36,6 +36,10 @@ class KEYBDINPUT(Structure):
     ]
 
 
+class POINT(Structure):
+    _fields_ = [("x", c_long), ("y", c_long)]
+
+
 class _Either(Union):
     _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
 
@@ -46,7 +50,7 @@ class INPUT(Structure):
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 
-KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x0001, 0x0002, 0x0004
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, KEYEVENTF_SCANCODE = 0x0001, 0x0002, 0x0004, 0x0008
 
 MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL = 0x0001, 0x0800
 #: 坐标按所有显示器拼起来的那一整块算
@@ -94,6 +98,10 @@ class InputSimulator:
 
     def __init__(self) -> None:
         self.user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+        for name in ("GetForegroundWindow", "WindowFromPoint", "GetAncestor"):  # 窗口号说全了,不截成 32 位
+            getattr(self.user32, name).restype = c_size_t
+        self.user32.WindowFromPoint.argtypes = [POINT]
+        self.user32.GetAncestor.argtypes = [c_size_t, c_ulong]
 
     # ── 往系统里送 ────────────────────────────────────────────────────────
 
@@ -125,10 +133,13 @@ class InputSimulator:
 
     # ── 鼠标 ──────────────────────────────────────────────────────────────
 
-    def _go_to(self, x: int, y: int) -> None:
+    def point_at(self, x: int, y: int) -> None:
         left, top, width, height = (self.user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
         dx, dy = (round((v - v0) * 65535 / max(1, size - 1)) for v, v0, size in ((x, left, width), (y, top, height)))
         self._send(self._mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx=dx, dy=dy))
+
+    def _go_to(self, x: int, y: int) -> None:
+        self.point_at(x, y)
         time.sleep(0.05)
 
     def move_mouse(self, x: int, y: int) -> bool:
@@ -165,7 +176,7 @@ class InputSimulator:
 
     # ── 键盘 ──────────────────────────────────────────────────────────────
 
-    def _codes(self, key: str) -> List[int]:
+    def codes(self, key: str) -> List[int]:
         """一个键要按下哪几个键码(大写字母、上排符号带着 Shift)。"""
         name = str(key)
         if len(name) != 1:
@@ -184,7 +195,7 @@ class InputSimulator:
         """一起按住,再倒着松开,例如 ``["ctrl", "c"]``。"""
 
         def do() -> None:
-            codes = list(dict.fromkeys(code for key in keys for code in self._codes(key)))
+            codes = list(dict.fromkeys(code for key in keys for code in self.codes(key)))
             held: List[int] = []
             try:
                 for code in codes:
@@ -216,3 +227,36 @@ class InputSimulator:
                 time.sleep(interval)
 
         return self._try("打字", do)
+
+    # ── 一下一下的(``core.desktop_timed`` 按时间表用)。没收下抛 ``OSError`` ───────────────
+
+    def edge(self, what: str, one: Any, down: bool) -> None:
+        """一个键(:meth:`codes` 给的键码)或鼠标的一个键:按下,或者松开。"""
+        if what == "button":
+            self._send(self._mouse(_BUTTONS[one][0 if down else 1]))
+            return
+        up = 0 if down else KEYEVENTF_KEYUP
+        # 说的是键盘上的位置:不少游戏只认这个,不认虚拟键码
+        place = self.user32.MapVirtualKeyW(one, 0)
+        if place:
+            extended = KEYEVENTF_EXTENDEDKEY if one in _EXTENDED else 0
+            self._send(self._key(scan=place, flags=KEYEVENTF_SCANCODE | extended | up))
+        else:
+            self._send(self._key(one, flags=up))
+
+    def nudge(self, dx: int, dy: int) -> None:
+        """从现在的地方挪一点(游戏里转视角)。"""
+        self._send(self._mouse(MOUSEEVENTF_MOVE, dx=dx, dy=dy))
+
+    def wheel(self, notches: int) -> None:
+        self._send(self._mouse(MOUSEEVENTF_WHEEL, notches * WHEEL_NOTCH))
+
+    def front(self) -> int:
+        """最前面的窗口;正在切换的那一瞬间没有,是 0。"""
+        return self.user32.GetForegroundWindow() or 0
+
+    def under_pointer(self) -> int:
+        """鼠标底下的窗口(整个窗口,不是里面的按钮)。"""
+        at = POINT()
+        self.user32.GetCursorPos(ctypes.byref(at))
+        return self.user32.GetAncestor(self.user32.WindowFromPoint(at), 2) or 0

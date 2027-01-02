@@ -5,14 +5,14 @@
 整合成一个整体,交给 Computer Use;而且**按实际的现场情况,哪一个更合适用哪一个**。本模块就是这个整体:
 有哪几级、每一级有哪几个后端、这一步该按什么顺序试、在这台机器上谁能用、用不了是为什么。
 
-四级、五个后端
---------------
+四级
+----
 1. **系统接口**(``system_api``):``win32`` —— 启动 / 聚焦 / 关窗口、剪贴板、文件、进程。「打开记事本」一个调用就够,
    不该被规划成点坐标。
 2. **控件**(``uia``):按控件身份操作(名字 / automation_id),不经过鼠标,窗口挪了也点得准。
    ``windows_uia``(本仓,comtypes)。
 3. **坐标**(``gui``):按屏幕坐标模拟键鼠。``pyautogui``(本进程 ``core.device_control_service``)与
-   ``desktop_node``(桌面操作节点 ``Node_36_UIAWindows``)。
+   ``desktop_node``(桌面操作节点 ``Node_36_UIAWindows``);排好时间一起做的几下归 ``timed_hands``(``core.desktop_timed``)。
 4. **视觉**(``vlm``):截屏 → 视觉模型 → 一步一步做,即 Computer Use 闭环本身(``core.computer_use_loop``)。
 
 按现场挑
@@ -167,6 +167,8 @@ def backend_can(name: str, action: str, params: Dict[str, Any]) -> Optional[str]
     if name == "desktop_node":
         # 节点自己处理没给坐标的情况(在当前光标处),这里不替它判
         return None if act in NODE_ACTIONS else f"{DESKTOP_NODE} 不管这个动作"
+    if name == "timed_hands":
+        return None if act == "together" else "只管排好时间一起做的"
     return None
 
 
@@ -382,6 +384,14 @@ _uia_thread = ThreadPoolExecutor(max_workers=1, thread_name_prefix="uia")
 _uia_manager: Any = None
 
 
+def _in_real_pixels() -> None:
+    """显示缩放不是 100% 时,这条线程里说的坐标也都是真像素,跟截图同一套。"""
+    try:
+        ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # type: ignore[attr-defined]
+    except (AttributeError, OSError):  # Windows 10 1703 之前没有
+        pass
+
+
 def _uia_open() -> Any:
     """(在那条线程里)建一次,以后一直用它。"""
     global _uia_manager
@@ -391,10 +401,7 @@ def _uia_open() -> Any:
         from windows_client.autonomy.autonomy_manager import WindowsAutonomyManager
 
         comtypes.CoInitialize()
-        try:  # 显示缩放不是 100% 时,这条线程里说的坐标也都是真像素,跟截图同一套
-            ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # type: ignore[attr-defined]
-        except (AttributeError, OSError):  # Windows 10 1703 之前没有
-            pass
+        _in_real_pixels()
         _uia_manager = WindowsAutonomyManager()
     return _uia_manager
 
@@ -503,11 +510,21 @@ def _make_desktop_node() -> Tuple[Optional[Runner], str]:
     return run, ""
 
 
+def _make_timed_hands() -> Tuple[Optional[Runner], str]:
+    if sys.platform != "win32":
+        return None, "排好时间一起做只在 Windows 上能做"
+    from core.desktop_timed import runner
+    from windows_client.autonomy.input_simulator import InputSimulator
+
+    return runner(InputSimulator(), _in_real_pixels), ""
+
+
 BACKENDS: Tuple[Backend, ...] = (
     Backend("win32", LEVEL_SYSTEM_API, "Win32 系统接口", _make_win32),
     Backend("windows_uia", LEVEL_UIA, "Windows UIA(本仓)", _make_windows_uia),
     Backend("pyautogui", LEVEL_GUI, "桌面自动化节点 Node_45(pyautogui)", _make_pyautogui),
     Backend("desktop_node", LEVEL_GUI, f"桌面操作节点 {DESKTOP_NODE}", _make_desktop_node),
+    Backend("timed_hands", LEVEL_GUI, "排好时间一起做的几下", _make_timed_hands),
 )
 
 

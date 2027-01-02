@@ -270,7 +270,7 @@ def test_the_desktop_node_is_part_of_the_coordinate_level() -> None:
     """「今天能跑的不得跑不了」:节点派发没有丢,只是挪进了整体的坐标级。"""
     from core.desktop_automation import BACKENDS, DESKTOP_NODE, LEVEL_GUI
 
-    assert [b.name for b in BACKENDS if b.level == LEVEL_GUI] == ["pyautogui", "desktop_node"]
+    assert [b.name for b in BACKENDS if b.level == LEVEL_GUI] == ["pyautogui", "desktop_node", "timed_hands"]
     assert DESKTOP_NODE == "Node_36_UIAWindows"
 
 

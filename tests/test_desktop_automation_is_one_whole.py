@@ -205,7 +205,7 @@ def test_the_status_says_what_each_level_has_here(auth_headers):
     assert list(levels) == ["system_api", "uia", "gui", "vlm"]
     (uia,) = levels["uia"]["backends"]
     assert uia["name"] == "windows_uia" and (uia["available"] or uia["reason"]), "用不了要说为什么"
-    assert [b["name"] for b in levels["gui"]["backends"]] == ["pyautogui", "desktop_node"]
+    assert [b["name"] for b in levels["gui"]["backends"]] == ["pyautogui", "desktop_node", "timed_hands"]
 
 
 def test_the_node_path_says_not_here_for_a_device_it_does_not_know(monkeypatch):

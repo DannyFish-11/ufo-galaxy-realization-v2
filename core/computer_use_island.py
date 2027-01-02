@@ -20,6 +20,7 @@ _ACTION_WORD = {
     "drag": "拖动",
     "wait": "等一下",
     "run": "跑一段脚本",
+    "together": "连着做几下",
 }
 
 
