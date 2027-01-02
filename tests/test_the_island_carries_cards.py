@@ -171,7 +171,8 @@ def test_a_fresh_overlay_gets_the_cards_already_up(fresh_island, monkeypatch):
         await asyncio.sleep(0.05)
 
     asyncio.run(run())
-    assert [m["type"] for m in sent] == ["island"]
+    sent = [m for m in sent if m["type"] == "island"]
+    assert len(sent) == 1
     assert sent[0]["payload"]["cards"][0]["id"] == "cu"
 
 

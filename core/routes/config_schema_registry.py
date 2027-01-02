@@ -1551,7 +1551,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
     # 没登记。**这不是"新代码还没来得及登记"** —— 它们大多是从旧启动器原样搬过来的,
     # 也就是说旧启动器时代就一直没接进面板,只是这次把守卫范围扩到 launcher/ 才扫出来。
     #
-    # 其中 GALAXY_VOICE 是**语音总开关**:它决定语音循环起不起来。整条语音链路的开关
+    # 其中 GALAXY_VOICE 是**语音总开关**:它决定听不听。整条语音链路的开关
     # 都已在面板上,唯独最上面那个总闸只能手改 .env —— 这一条尤其不该漏。
     #
     # --- 语音总闸与识别规格(launcher/services.py)---
@@ -1559,7 +1559,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "true",
         "type": "boolean",
         "category": "voice",
-        "description": "启用语音（关掉则启动时完全不起语音循环,麦克风也不占用 · 默认开）",
+        "description": "听你说话（面板上的话筒键、空格改的也是它;关掉就放开麦克风,当场生效 · 默认开）",
     },
     "GALAXY_WHISPER_MODEL": {
         "default": "base",

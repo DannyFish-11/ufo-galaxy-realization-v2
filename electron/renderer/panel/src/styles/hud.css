@@ -957,6 +957,22 @@ a.up-btn { text-decoration: none; }
   font: inherit; font-size: var(--t-ui); color: var(--ink);
 }
 .field input::placeholder { color: var(--ink-3); }
+/* 话筒键:开着是实的,声音多大外面那圈就多宽;关着划一道。 */
+.mic {
+  flex: none; width: 30px; height: 30px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  display: grid; place-items: center;
+  color: var(--ink-3); background: none;
+  transition: color 0.2s var(--ease), box-shadow 0.12s linear;
+}
+.mic[hidden] { display: none; }
+.mic:hover { color: var(--ink); }
+.mic:focus-visible { outline: 2px solid var(--a-deep); outline-offset: 2px; }
+.mic[aria-pressed='true'] {
+  color: var(--ink);
+  box-shadow: 0 0 0 calc(var(--lv, 0) * 1.1px) color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.mic[data-phase='opening'], .mic[data-phase='dead'], .mic[data-phase='paused'] { opacity: 0.5; }
 .send {
   flex: none; width: 32px; height: 32px;
   border: 0; border-radius: 999px; cursor: pointer;

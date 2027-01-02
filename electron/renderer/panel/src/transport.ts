@@ -83,7 +83,35 @@ function readPosture(raw: unknown): PostureFrame | null {
   return { posture: o as unknown as RenderPosture, missing };
 }
 
+/** 在不在听他说话、听到了什么(`core/voice_ears.py`)。 */
+export interface Hearing {
+  readonly on: boolean;
+  /** quiet 在听 / hearing 有人在说 / writing 说完了在写成字 / dead 开着但一点声音都没有 / paused 感知暂停着 */
+  readonly phase: 'off' | 'opening' | 'quiet' | 'hearing' | 'writing' | 'dead' | 'paused';
+  /** 此刻声音多大,0–4 格 */
+  readonly level: number;
+  /** 说到这儿的半句。整句作为一轮对话另外来 */
+  readonly words: string;
+  /** 开不了、收不到是为什么 */
+  readonly why: string;
+}
+
+const HEARING_PHASES = ['off', 'opening', 'quiet', 'hearing', 'writing', 'dead', 'paused'] as const;
+
+function readHearing(o: Record<string, unknown>): Hearing | null {
+  const phase = HEARING_PHASES.find((p) => p === o['phase']);
+  if (!phase) return null;
+  return {
+    on: o['on'] === true,
+    phase,
+    level: typeof o['level'] === 'number' ? o['level'] : 0,
+    words: typeof o['words'] === 'string' ? o['words'] : '',
+    why: typeof o['why'] === 'string' ? o['why'] : '',
+  };
+}
+
 export interface PresenceHandlers {
+  onHearing?(now: Hearing): void;
   onOpen?(): void;
   onClose?(): void;
   onPosture?(frame: PostureFrame): void;
@@ -186,6 +214,11 @@ export class PresenceSocket {
     if (m['type'] === 'rehearsal') {
       const step = readRehearsal(payload);
       if (step) this.#h.onRehearsal?.(step);
+      return;
+    }
+    if (m['type'] === 'hearing') {
+      const now = readHearing(payload);
+      if (now) this.#h.onHearing?.(now);
       return;
     }
     if (m['type'] === 'approvals') {

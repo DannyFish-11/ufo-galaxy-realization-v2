@@ -29,7 +29,6 @@ def test_every_listed_key_is_a_real_registered_key_with_a_reason():
 def test_the_reader_sites_that_are_known_to_be_startup_only_are_listed():
     """从读取位置核实过的几个：改了不会立刻生效。"""
     for key in (
-        "GALAXY_VOICE",
         "GALAXY_AMBIENT_LOOP",
         "GALAXY_CROSS_DEVICE_ENABLED",
         "GALAXY_MASTER_BRAIN_ENABLED",

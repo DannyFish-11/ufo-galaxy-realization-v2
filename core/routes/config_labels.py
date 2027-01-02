@@ -250,7 +250,7 @@ LABELS: Dict[str, str] = {
     # ── network ──
     "GALAXY_HF_ENDPOINT": "模型下载源地址",
     # ── voice ──
-    "GALAXY_VOICE": "启用语音",
+    "GALAXY_VOICE": "听你说话",
     "GALAXY_WHISPER_MODEL": "语音循环的识别规格",
     # ── advanced ──
     "GALAXY_DESKTOP_SHELL": "桌面外壳",

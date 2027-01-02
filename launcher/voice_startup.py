@@ -19,6 +19,8 @@ _WAIT_S = 4.0
 class VoiceStartup:
     """``GalaxyUnified`` 的语音部分。"""
 
+    _voice_input_disabled_reason = ""
+
     async def begin_voice(self) -> Tuple[str, str, None, Optional[str]]:
         """开起来,返回启动画面上那一行。第一次要下两百多兆的听写模型:不等它,好了再补一行。"""
         voice = asyncio.create_task(self.start_voice_interaction())
@@ -46,9 +48,16 @@ class VoiceStartup:
         缺语音依赖(faster-whisper / edge-tts / sounddevice)时优雅降级,不影响其余启动。
         GALAXY_VOICE=0 可关闭。
         """
-        if os.environ.get("GALAXY_VOICE", "1").strip().lower() in ("0", "false", "no", "off"):
+        from core import voice_ears
+
+        async def _start() -> Tuple[bool, str]:
+            return await self.start_voice_interaction(), self._voice_input_disabled_reason
+
+        voice_ears.starter = _start  # 面板上按一下「说话」,语音还没起来就由这里起
+        if not voice_ears.wanted():
             self._voice_input_disabled_reason = "GALAXY_VOICE=0(已手动关闭)"
             return False
+        self._voice_input_disabled_reason = ""
         # 麦克风采集依赖 sounddevice/PortAudio。它不就位时 AudioCaptureService.start()
         # 会【静默跳过】、mic 永不打开,而此前本函数照样 return True → 摘要谎报"语音交互
         # 已开启"(所有者反馈"对它说话没反应、不知为何")。这里显式探测并如实报因。
@@ -91,12 +100,12 @@ class VoiceStartup:
                         logger.warning("语音→主回路处理失败: %s", exc)
                         return {"response": ""}
 
-            self._voice_loop = VoiceLoop(
+            loop = VoiceLoop(
                 _VoiceGalaxyAdapter(),
                 model_size=os.environ.get("GALAXY_WHISPER_MODEL", "base"),
                 speak_responses=False,  # 朗读由 handle_request 经 speech_output 集中处理,避免双声
             )
-            await self._voice_loop.start()
+            await loop.start()
             return True
         except ImportError as exc:  # noqa: BLE001
             # 语音输入静默失效最常见的原因。醒目告知 + 给可直接照做的命令,
@@ -125,6 +134,7 @@ class VoiceStartup:
 
     def _voice_line(self, done: "asyncio.Task[bool]") -> Tuple[str, str, None, Optional[str]]:
         """语音那一行:(一句话, 状态, 明细, 怎么办)。"""
+        from core import voice_ears
         from launcher import later
 
         reason = repr(done.exception()) if done.exception() else getattr(self, "_voice_input_disabled_reason", None)
@@ -134,8 +144,8 @@ class VoiceStartup:
             return "在后台装,装好自动接上", "doing", None, None
         if getattr(self, "_voice_retry_task", None) is not None:
             return "听写模型没下下来,隔几分钟自动再试", "doing", None, None
-        if os.environ.get("GALAXY_VOICE", "1").strip().lower() in ("0", "false", "no", "off"):
-            return "关着(GALAXY_VOICE=0)", "info", None, None
+        if not voice_ears.wanted():
+            return "关着,在面板上按一下空格就能说话", "info", None, None
         return "没开起来", "warn", None, reason
 
     def _retry_voice_later(self, every_s: float = 180.0, tries: int = 10) -> None:

@@ -87,6 +87,6 @@ def test_realtime_talk_is_counted_like_any_other(told):
     quality = types.SimpleNamespace(freshness_ms=0.0, is_usable=True, flag=None)
     for loud, speaking in ((0.0, False), (0.1, True), (0.1, False)):
         samples = np.full(512, loud, dtype=np.float32)
-        svc._on_audio_chunk(types.SimpleNamespace(samples=samples, is_speaking=speaking), quality)
+        svc._on_audio_chunk(types.SimpleNamespace(samples=samples, sample_rate=16000, is_speaking=speaking), quality)
     assert len(heard) == svc._chunks_seen == 3
     assert svc._speech_chunks == svc._loud_unspoken == 1 and svc._loudest == pytest.approx(0.1)

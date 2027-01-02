@@ -16,7 +16,6 @@ from typing import Dict, Iterable, Optional
 
 RESTART_REQUIRED: Dict[str, str] = {
     # ── 声音 ──
-    "GALAXY_VOICE": "语音循环与麦克风在启动时才决定起不起（语音输出的静音是即时的）",
     "GALAXY_LOCAL_AUDIO": "音频管线创建时读一次",
     # ── 感知与在场 ──
     "GALAXY_AMBIENT_LOOP": "常驻注意力循环在启动时决定起不起",

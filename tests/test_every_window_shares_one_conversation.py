@@ -162,13 +162,13 @@ def test_what_devices_said_before_the_change_is_adopted_into_the_same_memory(sm,
         assert not [k for k in json.load(f)["user_active_session"] if k == "device::phone-1"]
 
 
-def test_ambient_work_and_the_panel_read_the_same_selector(sm):
-    import inspect
+def test_what_it_says_by_itself_lands_where_the_panel_reads(sm):
+    from core.speaking_up import tell_person
 
-    from core import ambient_attention_loop
-
-    assert "get_primary_session_id" in inspect.getsource(ambient_attention_loop)
-    assert sm.get_primary_session_id() == mainline_session_id()
+    desk = _desktop_chat(sm)
+    asyncio.run(tell_person("会议还有十分钟", source="ambient", aloud=False))
+    assert sm.get_primary_session_id() == mainline_session_id() == desk.id
+    assert "会议还有十分钟" in _texts(sm, desk.id)
 
 
 def test_when_only_a_side_thread_exists_the_phone_opens_a_real_conversation(sm):

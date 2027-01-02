@@ -181,6 +181,7 @@ function mount(host: HTMLElement): void {
     onSend: (text, pictures) => void send(text, pictures),
     onNotice: (text) => pushNotice(text),
     onStop: () => void stop(),
+    onListen: (on) => void listen(on),
     onFeed: (files) => void feedFiles(files),
     onTogglePopover: (which) =>
       store.patch({ popover: store.state.popover === which ? null : which }),
@@ -308,7 +309,7 @@ function mount(host: HTMLElement): void {
     renderThread(s.turns, s.lockstep, s.lockstepReason);
     renderRehearsal(s.rehearsal);
     // 停止键:面板自己发起的那一轮在跑,或者它此刻正在动手(可能是一句语音让它动的)。
-    renderDock(s.bundles, s.tiers, s.tierGaps, s.popover, s.chatBusy || Boolean(s.posture?.acting));
+    renderDock(s.bundles, s.tiers, s.tierGaps, s.popover, s.chatBusy || Boolean(s.posture?.acting), s.hearing);
     // 目录拉到了,细调页就不再重复列卡片已认领的那些键;没拉到则全列 —— 不让任何键因此无处可填。
     renderSettings(s.config, s.settingsOpen, s.configBusy, s.vendors ? s.vendors.ownedKeys : NO_KEYS);
     vendors.render(s.vendors, s.vendorsBusy, s.vendorNotice, s.vendorChecks, s.vendorChecking);
@@ -338,6 +339,13 @@ function mount(host: HTMLElement): void {
    * 不做乐观更新:写失败时界面会停在一个后端并不认同的状态上,而那正是
    * 「看起来接上了,其实没有」最常见的形态。后端返回什么,界面就是什么。
    */
+  /** 开始听他说话 / 不听了。开没开以后端推回来的为准,这里只负责说一声。 */
+  async function listen(on: boolean): Promise<void> {
+    if (!(await saveConfig(BASE, { GALAXY_VOICE: String(on) }))) {
+      pushNotice(on ? '麦克风没打开：后端没接下' : '麦克风没关上：后端没接下');
+    }
+  }
+
   async function flipBundle(key: string): Promise<void> {
     const current = store.state.bundles.find((b) => b.key === key);
     if (!current) return;
@@ -1121,6 +1129,7 @@ function mount(host: HTMLElement): void {
     },
     onTurn: (role, text, final) => appendTurn(role, text, final),
     onDevices: (devices, works) => store.patch({ devices, works }),
+    onHearing: (hearing) => store.patch({ hearing }),
     onRehearsal: (step) => store.patch({ rehearsal: mergeStep(store.state.rehearsal, step) }),
     onApprovals: () => void loadApprovals(),
     onLateRevise: (sessionId, revs) => lateRevise(sessionId, revs),

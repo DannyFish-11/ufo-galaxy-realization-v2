@@ -377,6 +377,12 @@ async def update_config(req: ConfigUpdateRequest):
         except Exception as exc:  # noqa: BLE001
             logger.debug("ambient 循环即时开关失败(非致命): %s", exc)
 
+    # 听不听他说话(面板上的话筒键、空格改的也是它)→ 当场开关麦克风;第一次开可能要等模型,放后台。
+    if "GALAXY_VOICE" in final:
+        from core.voice_ears import follow_switch
+
+        _bringing_up.append(asyncio.create_task(follow_switch()))
+
     # 「只用本地模型」刚打开 → 本地模型没在跑就当场拉起来(放后台,保存不等它);关掉 → 分工每次现问,只叫醒在等模型的事。
     if "GALAXY_LOCAL_ONLY" in final:
         from core.local_brain_policy import local_only

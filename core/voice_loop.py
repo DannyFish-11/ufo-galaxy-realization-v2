@@ -181,7 +181,7 @@ class VoiceLoop:
         self.capture.on_talking_over = self._on_talking_over
 
         # 6. 启动捕获
-        await self.capture.start()
+        await self._open_ears(self.capture)
         self._running = True
         logger.info("VoiceLoop started — listening for voice input")
 
@@ -272,11 +272,38 @@ class VoiceLoop:
         capture.add_asr_callback(_uplink)
         capture.words_heard = lambda: dialog.words_heard
         self.capture = capture
-        await capture.start()
+        await self._open_ears(capture)
 
         self._running = True
         logger.info("VoiceLoop 已以【双工】模式启动(持续上行 + 持续下行)")
         return True
+
+    # ── 听不听他说话 ──────────────────────────────────────────────────────
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    async def _open_ears(self, capture: Any) -> None:
+        """他要它听才开麦克风(``core.voice_ears``)。对话那头照样起着:关着麦克风它也能开口。"""
+        from core import voice_ears
+
+        voice_ears.opened(self, capture.is_available)
+        if voice_ears.wanted():
+            await capture.start()
+
+    async def listen(self, on: bool) -> None:
+        """开始听 / 不听了。不听了也把正说着的那句听完、答完。"""
+        from core import voice_ears
+
+        if self.capture is None:
+            return
+        if on:
+            await self._open_ears(self.capture)
+            return
+        await self.capture.stop()
+        self.capture.end_sentence()
+        voice_ears.closed()
 
     def _omni_changed(self) -> None:
         """全模态服务接上或断开了(后台线程里来的):一问一答和边听边说之间该换就换。"""
@@ -598,6 +625,9 @@ class VoiceLoop:
                 logger.debug("关闭双工对话失败(忽略): %s", exc)
 
         self._duplex_loop = None
+        from core import voice_ears
+
+        voice_ears.closed()
         logger.info("VoiceLoop stopped")
 
     async def say(self, text: str) -> None:

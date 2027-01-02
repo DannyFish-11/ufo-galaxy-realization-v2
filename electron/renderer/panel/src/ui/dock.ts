@@ -16,12 +16,15 @@ import type { Bundle, TierView } from '../types';
 import { platform } from '../platform';
 import { MAX_PICTURES, isPicture, toPicture, type Picture } from '../pictures';
 import { modelLabel } from './model_name';
+import type { Hearing } from '../transport';
 
 const ICONS = {
   plus: 'M12 5v14M5 12h14',
   send: 'M12 19V5M5 12l7-7 7 7',
   // 停:一个实心的方块。线框方块在 15px 上读起来像一个空的复选框。
   stop: 'M8 8h8v8H8z',
+  mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+  micOff: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16',
   // 喂入口那三块。图要认得出是什么,字就不用解释它是什么。
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8.5 9.5h.01',
   file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5',
@@ -71,6 +74,7 @@ export interface DockHandles {
     tierGaps: readonly string[],
     popover: 'feed' | 'settings' | null,
     stoppable: boolean,
+    hearing: Hearing | null,
   ): void;
 }
 
@@ -80,6 +84,8 @@ export interface DockCallbacks {
   onNotice(text: string): void;
   /** 让它现在住手。只在发送键变成停止键的时候按得到(见 render 的 stoppable)。 */
   onStop(): void;
+  /** 开始听他说话 / 不听了。 */
+  onListen(on: boolean): void;
   onTogglePopover(which: 'feed' | 'settings'): void;
   onToggleBundle(key: Bundle['key']): void;
   /** 打开那 332 个键的细调面。这个按钮从前不接任何东西 —— 一个死键。 */
@@ -94,6 +100,26 @@ export interface DockCallbacks {
    * 反复要躲的那类失效里最难察觉的一种:操作有反馈(浮层关了),结果没有。
    */
   onFeed(files: readonly File[]): void;
+}
+
+const HINT = '说点什么';
+/** 半句太长时只留最后这么多个字:他要看的是刚说的那几个。 */
+const TAIL = 26;
+
+/** 输入框空着时写什么:它在不在听、听到了什么。 */
+function hint(h: Hearing | null): string {
+  if (!h) return HINT;
+  if (h.why) return h.why;
+  const words = h.words.length > TAIL ? `…${h.words.slice(-TAIL)}` : h.words;
+  switch (h.phase) {
+    case 'off': return '打字，或按一下空格说话';
+    case 'opening': return '正在打开麦克风…';
+    case 'quiet': return '在听，直接说 · 再按空格就不听了';
+    case 'hearing': return words || '听到你在说…';
+    case 'writing': return words || '正在写成字…';
+    case 'dead': return '麦克风开着，但一点声音都没有：看看是不是按了静音键';
+    case 'paused': return '感知暂停着，听不到你说话';
+  }
 }
 
 export function createDock(cb: DockCallbacks): DockHandles {
@@ -118,7 +144,7 @@ export function createDock(cb: DockCallbacks): DockHandles {
   field.className = 'field';
   const input = document.createElement('input');
   input.type = 'text';
-  input.placeholder = '说点什么，或者直接说话';
+  input.placeholder = HINT;
   // 输入条上不再重复一遍"现在用的是哪个模型"。
   //
   // 上一版在这儿放了「A 档 · Gemma 4 · E4B」。所有者的原话:「对话栏没有必要
@@ -178,7 +204,41 @@ export function createDock(cb: DockCallbacks): DockHandles {
   }
   input.addEventListener('input', paintSend);
   paintSend();
-  field.append(input, send);
+
+  /**
+   * 话筒键:按一下开始听,再按一下不听了。**空格是同一个键** —— 输入框空着的时候按空格本来就没有意义。
+   *
+   * 键跟着声音动、说的字写在输入框里:它听没听见,看一眼就知道。
+   */
+  const mic = document.createElement('button');
+  mic.className = 'mic';
+  mic.type = 'button';
+  const micOn = icon(ICONS.mic, 16, 1.8);
+  const micOff = icon(ICONS.micOff, 16, 1.8);
+  let hearing: Hearing | null = null;
+  const talk = (): void => cb.onListen(!hearing?.on);
+  function paintMic(): void {
+    const on = Boolean(hearing?.on);
+    mic.hidden = hearing === null;
+    mic.dataset['phase'] = hearing?.phase ?? 'off';
+    mic.style.setProperty('--lv', String(hearing?.level ?? 0));
+    mic.setAttribute('aria-pressed', String(on));
+    mic.setAttribute('aria-label', '跟它说话');
+    mic.title = on ? '不听了（空格）' : '跟它说话（空格）';
+    const want = on ? micOn : micOff;
+    if (mic.firstChild !== want) mic.replaceChildren(want);
+    input.placeholder = hint(hearing);
+  }
+  paintMic();
+  mic.addEventListener('click', talk);
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !hearing) return;
+    const at = e.target instanceof Element ? e.target : null;
+    if (at === input ? input.value : at?.closest('input,textarea,select,button,a,summary,[contenteditable]')) return;
+    e.preventDefault();
+    if (!e.repeat) talk();
+  });
+  field.append(input, mic, send);
 
   const tray = document.createElement('div');
   tray.className = 'pics';
@@ -462,7 +522,12 @@ export function createDock(cb: DockCallbacks): DockHandles {
     tierGaps: readonly string[],
     popover: 'feed' | 'settings' | null,
     canStop: boolean,
+    heard: Hearing | null,
   ): void {
+    if (heard !== hearing) {
+      hearing = heard;
+      paintMic();
+    }
     if (canStop !== stoppable) {
       stoppable = canStop;
       paintSend();

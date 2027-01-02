@@ -1007,6 +1007,14 @@ def set_ai_speaking(speaking: bool) -> None:
         logger.debug("set_ai_speaking 跳过(非致命): %s", exc)
 
 
+def emit_frame(kind: str, payload: Dict[str, Any]) -> None:
+    """往面板那条通道上推一帧。非阻塞、永不抛出。"""
+    try:
+        _schedule(GalaxyPresenceBridge.get_instance()._broadcast_conversation({"type": kind, "payload": payload}))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("%s 没推到面板: %s", kind, exc)
+
+
 def emit_conversation(
     role: str,
     text: str,

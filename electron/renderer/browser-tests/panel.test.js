@@ -614,3 +614,50 @@ test('我的设备：改名、移除在面板上就办完；私有网络登录�
     await ctx.close();
   }
 });
+
+test('按一下空格就开始听，说的字边说边出来，再按一下就不听了；打字时空格还是空格', async (t) => {
+  if (skipped) return;
+  const asked = [];
+  const { ctx, page, ws } = await openPanel(browser, {
+    'GET /api/v1/sessions/primary': () => ({ json: { success: true, session_id: '' } }),
+    'POST /api/config': ({ body }) => {
+      asked.push(body.config);
+      return { json: { success: true } };
+    },
+  });
+  const hear = (now) =>
+    ws.server.send(JSON.stringify({ type: 'hearing', payload: { on: true, level: 0, words: '', why: '', ...now } }));
+  const hint = (want) => until(page, (w) => document.querySelector('.field input').placeholder.includes(w), want);
+  try {
+    await waitWs(ws);
+    assert.ok(await page.$eval('.mic', (b) => b.hidden), '后端还没说在不在听，就不能画成「关着」');
+    hear({ on: false, phase: 'off' });
+    await hint('按一下空格说话');
+
+    await page.focus('.field input');
+    await page.keyboard.press('Space');
+    await until(page, () => true);
+    assert.deepEqual(asked, [{ GALAXY_VOICE: 'true' }]);
+    assert.equal(await page.inputValue('.field input'), '', '按空格说话，不能在框里留一个空格');
+
+    hear({ phase: 'hearing', level: 3, words: '明天早上八点' });
+    await hint('明天早上八点');
+    assert.equal(await page.getAttribute('.mic', 'aria-pressed'), 'true');
+    assert.notEqual(await page.$eval('.mic', (b) => getComputedStyle(b).boxShadow), 'none', '听见声音，键要看得出来');
+    hear({ phase: 'dead' });
+    await hint('静音键');
+
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Space');
+    await page.click('.mic');
+    await until(page, () => true);
+    assert.deepEqual(asked.slice(1), [{ GALAXY_VOICE: 'false' }, { GALAXY_VOICE: 'false' }]);
+
+    await page.fill('.field input', '你好');
+    await page.press('.field input', 'Space');
+    assert.equal(await page.inputValue('.field input'), '你好 ', '框里有字时，空格就是空格');
+    assert.equal(asked.length, 3);
+  } finally {
+    await ctx.close();
+  }
+});

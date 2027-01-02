@@ -108,6 +108,8 @@ class AudioCaptureConfig:
 
 
 _PEEK_EVERY_S = 2.0
+#: 各家判定「说完了」要的安静都比这短(秒)。
+_END_OF_SENTENCE_S = 1.5
 
 
 def _it_is_speaking() -> bool:
@@ -377,12 +379,16 @@ class AudioCaptureService:
             every = float(os.environ.get("GALAXY_VOICE_DIAG_S", "20") or "20")
         except (TypeError, ValueError):
             every = 20.0
+        from core import voice_ears
+
         waited, told = 0.0, ""
         while every > 0 and not self.words_heard():
             await asyncio.sleep(every)
             waited += every
             if self.words_heard():
                 break
+            if voice_ears.paused():
+                continue
             kind, text = self._where_it_stops(waited)
             if kind and kind != told:
                 told = kind
@@ -460,6 +466,14 @@ class AudioCaptureService:
             duration_s,
         )
 
+    def end_sentence(self) -> None:
+        """不听了:补一小段安静,正说着的那句就算说完了,照常听写、回答。"""
+        rate = self.config.sample_rate
+        for _ in range(round(_END_OF_SENTENCE_S / 0.1)):
+            quiet = AudioState(samples=np.zeros(rate // 10, dtype=np.float32), sample_rate=rate)
+            for cb in list(self._asr_callbacks):
+                cb(quiet, SignalQuality.ok())
+
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
@@ -481,6 +495,11 @@ class AudioCaptureService:
 
     def _on_audio_chunk(self, state: AudioState, quality: SignalQuality) -> None:
         """Internal callback: update metrics, check latency, forward to ASR."""
+        from core import voice_ears
+
+        if voice_ears.paused():  # 按了「暂停感知」,就是真的不听
+            voice_ears.set_paused()
+            return
         self._chunks_processed += 1
 
         # Latency / quality check
@@ -504,6 +523,7 @@ class AudioCaptureService:
                 self._speech_chunks += 1
             elif level >= _VOICE_LEVEL_RMS:
                 self._loud_unspoken += 1  # 有人声那么响,却没判成说话
+            voice_ears.feed(state.samples, state.sample_rate, state.is_speaking, level)
         for cb in list(self._asr_callbacks):
             try:
                 cb(state, quality)

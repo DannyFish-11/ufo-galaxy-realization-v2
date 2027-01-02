@@ -142,7 +142,7 @@ class OutputOrchestrator:
         mode = _extract_mode(interaction_envelope)
 
         ui_surface: str = op.get("ui_surface", "chat_panel") if isinstance(op, dict) else "chat_panel"
-        # 语音默认开关：OutputPlan 显式指定则尊重之；否则按全局 GALAXY_VOICE（默认开）/模式判定，
+        # 语音默认开关：OutputPlan 显式指定则尊重之；否则按全局 GALAXY_SPEAK（默认开）/模式判定，
         # 让 AI 起来就会用本地 edge-tts 说话。
         if isinstance(op, dict) and "voice" in op:
             voice_enabled = bool(op.get("voice"))

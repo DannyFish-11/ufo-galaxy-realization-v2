@@ -152,9 +152,18 @@ async def _send_approvals(websocket: Any, timeout: float) -> None:
         logger.debug("给新客户端补发待批清单失败(非致命): %s", exc)
 
 
+async def _send_hearing(websocket: Any, timeout: float) -> None:
+    from core.voice_ears import view
+
+    try:
+        await asyncio.wait_for(websocket.send_json({"type": "hearing", "payload": view()}), timeout)
+    except Exception:  # noqa: BLE001 — 这一个断了,由桥下一次广播时清掉
+        logger.debug("在不在听没补发过去", exc_info=True)
+
+
 def welcome(websocket: Any, timeout: float) -> None:
-    """给刚连上的这一个客户端补一份设备名册、灵动岛上的卡、等人批准的操作(后台发,不拖住注册)。"""
-    for send in (_send_feed, _send_island, _send_approvals):
+    """给刚连上的这一个客户端补一份设备名册、灵动岛上的卡、等人批准的操作、在不在听他说话(后台发,不拖住注册)。"""
+    for send in (_send_feed, _send_island, _send_approvals, _send_hearing):
         task = asyncio.create_task(send(websocket, timeout))
         _TASKS.add(task)
         task.add_done_callback(_TASKS.discard)

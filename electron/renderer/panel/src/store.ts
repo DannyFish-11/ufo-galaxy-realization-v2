@@ -22,6 +22,7 @@ import type {
   ConfigItem,
   GitHubAddon,
   GitHubAddonStatus,
+  Hearing,
   IsolatedResult,
   PendingApproval,
   NearbyDevice,
@@ -180,6 +181,9 @@ export interface HudState {
   /** 上一次「批准 / 不要」的结论。空 = 没有要说的。 */
   readonly approvalsNotice: string;
 
+  /** 在不在听他说话、听到了什么。null = 还没收到过(不画成「关着」) */
+  readonly hearing: Hearing | null;
+
   /** 右上那块岛展开了没有 */
   readonly islandOpen: boolean;
   /** 底下两个浮层,同一时刻最多开一个 */
@@ -239,6 +243,7 @@ export const initialState: HudState = {
   approvals: null,
   approvalsBusy: false,
   approvalsNotice: '',
+  hearing: null,
   islandOpen: false,
   popover: null,
 };
