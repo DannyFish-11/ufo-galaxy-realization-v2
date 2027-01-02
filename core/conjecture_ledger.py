@@ -1,7 +1,8 @@
 """core/conjecture_ledger.py —— 猜想账本：说出口的「猜」记成类型化的一条，核完记结论，事后能算准不准。
 
 设计见 ``docs/GROUNDED_AGENT_DESIGN.md`` §4。开放问题才猜，猜要说出来（「我猜……」「可能……」）；
-说出来的那一句在这里记一条（``said``），后台联网 + 换一个模型核完再记一条（``settled``：证实 / 驳倒 / 查不到）。
+说出来的那一句在这里记一条（``said``，连同它前后说的依据、别的可能、看到什么算想错），后台对着查到的原文核完再记一条
+（``settled``：证实 / 驳倒 / 查不到，带原文里的那一截）。同一句还没核出结论时再说一遍，接着用那一条，不另记。
 
 **校准**（:func:`calibration`）= 后来核得出结论的猜想里，被证实的占多少。它告诉人「它说『可能』的时候有几成是对的」。
 
@@ -55,14 +56,21 @@ def _trim(path: str) -> None:
             fh.writelines(lines[-MAX_LINES:])
 
 
-def record(text: str, *, session_id: str = "") -> str:
-    """记一条说出口的猜想，返回它的编号。同步写盘（调用方在工作线程里调）。"""
+def record(text: str, *, session_id: str = "", around: str = "") -> str:
+    """记一条说出口的猜想，返回它的编号。``around``：它所在的那一段（依据写在里面）。同步写盘（调用方在工作线程里调）。"""
+    text = text.strip()[:400]
+    for row in entries(limit=50):
+        if row["verdict"] is None and row.get("text") == text and row.get("session_id") == session_id:
+            return str(row["id"])
     gid = f"cj_{uuid.uuid4().hex[:12]}"
-    _append({"event": "said", "id": gid, "at": time.time(), "session_id": session_id, "text": text.strip()[:400]})
+    row = {"event": "said", "id": gid, "at": time.time(), "session_id": session_id, "text": text}
+    if around.strip() != text:
+        row["around"] = around.strip()[:600]
+    _append(row)
     return gid
 
 
-def settle(gid: str, verdict: str, *, note: str = "", source: str = "", judge: str = "") -> None:
+def settle(gid: str, verdict: str, *, note: str = "", source: str = "", basis: str = "") -> None:
     """记它核出来的结论（``supported`` / ``refuted`` / ``unverified``）。"""
     _append(
         {
@@ -72,7 +80,7 @@ def settle(gid: str, verdict: str, *, note: str = "", source: str = "", judge: s
             "verdict": verdict,
             "note": note[:200],
             "source": source[:300],
-            "judge": judge,
+            "basis": basis[:300],
         }
     )
 
@@ -93,7 +101,7 @@ def entries(limit: Optional[int] = None) -> List[Dict[str, Any]]:
             folded[gid] = {**row, "verdict": None}
         elif gid in folded:
             folded[gid].update(
-                {k: row.get(k) for k in ("verdict", "note", "source", "judge")}, settled_at=row.get("at")
+                {k: row.get(k) for k in ("verdict", "note", "source", "basis")}, settled_at=row.get("at")
             )
     out = sorted(folded.values(), key=lambda r: r.get("at") or 0, reverse=True)
     return out[:limit] if limit else out

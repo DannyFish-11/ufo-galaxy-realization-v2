@@ -261,7 +261,9 @@ async def test_the_agent_tool_loop_records_what_really_happened():
             max_iterations=4,
         )
         (rev,) = await lc.settle_current("已经帮你设置好了。")
-    assert ledger.outcomes() == [lc.ToolOutcome("tuning__set", False, "这个参数不存在")]
+    (did,) = ledger.outcomes()
+    assert (did.name, did.success, did.error) == ("tuning__set", False, "这个参数不存在")
+    assert "这个参数不存在" in did.text, "工具返回的原文也留着:事后核对、交活前对一遍都拿它当依据"
     assert rev.verdict == lc.REFUTED
 
 

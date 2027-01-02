@@ -127,7 +127,7 @@ async def run_react_tool_loop(
     dispatch_tool: Callable[[str, Dict[str, Any]], Awaitable[Dict[str, Any]]],
     max_iterations: int,
     on_tool_result: Optional[Callable[[str, Dict[str, Any], Dict[str, Any], int], None]] = None,
-    reflect: Optional[Callable[[str], Awaitable[Optional[Dict[str, Any]]]]] = None,
+    reflect: Optional[Callable[[str], Awaitable[str]]] = None,
     max_reflection_rounds: int = 0,
     loop_detection_window: int = 2,
     tools: Optional[List[Dict[str, Any]]] = None,
@@ -144,9 +144,9 @@ async def run_react_tool_loop(
         dispatch_tool: ``async (name, args) -> dict``；调用方在闭包内处理单工具
             超时等差异；约定返回 ``{"success","result"/"error",...}``。
         on_tool_result: 可选副作用回调（记录 ToolCallRecord / 累计 token 等）。
-        reflect: 可选反思回调 ``async (final_content) -> {"sufficient","critique"} | None``；
-            返回 None 即放行（反思绝不阻断交付）。
-        max_reflection_rounds: 反思最多触发轮数（消耗同一 max_iterations 预算）。
+        reflect: 可选回调 ``async (final_content) -> str``：交活前拿工具返回的原文对一遍，返回对不上的、还缺的
+            （``core.grounds.as_text``）；空串即放行（出错也放行，绝不挡交付）。
+        max_reflection_rounds: 最多对几遍（消耗同一 max_iterations 预算）。
         loop_detection_window: 连续相同 tool-call 签名达此次数即终止（0 关闭）。
         tools: 这一轮提供给模型的工具表。给了就在派发前做规则校验(``core.tool_call_validator``:工具在不在表里、
             参数合不合 schema),不合格不派发、把原因回喂 —— 与主循环同一道校验。
@@ -191,24 +191,24 @@ async def run_react_tool_loop(
             if fix is not None and iteration < max_iterations:
                 messages.extend(fix)
                 continue
-            # 候选最终答案 —— 反思自检（有界；任何 None/异常都放行）
+            # 候选最终答案 —— 和工具返回的原文对一遍（有界；对得上 / 出错都放行）
             if reflect is not None and reflection_rounds < max_reflection_rounds and iteration < max_iterations:
                 content = full_answer(sink, getattr(resp, "content", "") or "")
                 try:
-                    verdict = await reflect(content)
-                except Exception as exc:  # noqa: BLE001 — 反思失败必须放行
+                    points = await reflect(content)
+                except Exception as exc:  # noqa: BLE001 — 对不成必须放行
                     logger.debug("reflect callback failed (released): %s", exc)
-                    verdict = None
-                if verdict and not verdict.get("sufficient", True):
+                    points = ""
+                if points:
                     reflection_rounds += 1
                     if sink is not None:
                         sink.reset()  # 已经流出去的那份不作数了,重新说
-                    critique = verdict.get("critique", "") or "结果可能不完整，请补全并复核后再给出最终答案。"
                     messages.append({"role": "assistant", "content": content})
                     messages.append(
                         {
                             "role": "user",
-                            "content": f"[自检] 上述回答存在不足：{critique}\n请据此修正或补全，然后给出最终结果。",
+                            "content": f"[和查到的原文对过] 这几处对不上或还缺：\n{points}\n"
+                            "能查的现在就去查，能补做的补做；查不到、做不成的照实说。然后把完整的回答重说一遍。",
                         }
                     )
                     continue
@@ -266,7 +266,8 @@ async def run_react_tool_loop(
             from core.live_check import note_tool_outcome
 
             ok = isinstance(result, dict) and result.get("success", True) is not False
-            note_tool_outcome(tc_name, ok, str(result.get("error") or "") if isinstance(result, dict) else "")
+            why = str(result.get("error") or "") if isinstance(result, dict) else ""
+            note_tool_outcome(tc_name, ok, why, tc_args, result)
             if on_tool_result is not None:
                 try:
                     on_tool_result(tc_name, tc_args, result, iteration - 1)

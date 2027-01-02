@@ -8460,9 +8460,8 @@ class OpenClawd:
                     _outcome = classify_tool_outcome(result)
                     from core.live_check import note_tool_outcome  # 这一轮真实做了什么(核「做好了」用)
 
-                    note_tool_outcome(
-                        tc_name, _outcome.is_success, result.get("error", "") if isinstance(result, dict) else ""
-                    )
+                    _why = str(result.get("error") or "") if isinstance(result, dict) else ""
+                    note_tool_outcome(tc_name, _outcome.is_success, _why, tc_args, result)
                     if _outcome is ToolOutcome.CONTRACT_VIOLATION:
                         logger.warning(
                             "工具 %s 的返回体不含 success 键(违反 _dispatch_tool_call 返回契约),按失败处理",
@@ -8661,7 +8660,7 @@ class OpenClawd:
             elif hasattr(router, "_compute_complexity_vector"):
                 cv = router._compute_complexity_vector(messages, tools if tools else None)
 
-            # 动手前先推演(复杂任务才做,零真实副作用);推演走通的轨迹写进 messages 指导真正的执行
+            # 动手前先推演(复杂任务才做,零真实副作用);真跑过的、模拟的、还缺的写进 messages
             from core.liminal_rehearsal import rehearse_first
 
             _rehearsal_meta = await rehearse_first(
@@ -8706,7 +8705,7 @@ class OpenClawd:
                     "complexity_vector": cv.model_dump() if cv else {},
                     "layers_used": layers_used,
                     "hit_max_iterations": result.get("hit_max_iterations", False),
-                    # Gecko 阶段二:预演观测(是否预演/是否跑通/几轮几步)
+                    # 动手前推演过没有、几条路子、几步、还缺几样
                     **_rehearsal_meta,
                 },
             }

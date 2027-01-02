@@ -31,6 +31,8 @@ class _FakeHA:
     def __init__(self, token: str = "ha-token"):
         self.calls = []
         self.token = token
+        self.states = [dict(s) for s in STATES]
+        self.obeys = True  # False:照样回成功,可是灯没动
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -52,7 +54,7 @@ class _FakeHA:
                 outer.calls.append(("GET", self.path, None))
                 if not self._authed():
                     return self._reply({"message": "unauthorized"}, 401)
-                self._reply(STATES if self.path == "/api/states" else {})
+                self._reply(outer.states if self.path == "/api/states" else {})
 
             def do_POST(self):
                 n = int(self.headers.get("Content-Length", 0))
@@ -60,6 +62,12 @@ class _FakeHA:
                 outer.calls.append(("POST", self.path, body))
                 if not self._authed():
                     return self._reply({"message": "unauthorized"}, 401)
+                service = self.path.rsplit("/", 1)[-1]
+                for st in outer.states if outer.obeys else []:
+                    if st["entity_id"] == body.get("entity_id"):
+                        st["state"] = {"turn_off": "off", "toggle": "off" if st["state"] == "on" else "on"}.get(
+                            service, "on"
+                        )
                 self._reply([])
 
         self.server = HTTPServer(("127.0.0.1", 0), H)
@@ -73,6 +81,7 @@ class _FakeHA:
 @pytest.fixture
 def ha(monkeypatch, tmp_path):
     fake = _FakeHA()
+    monkeypatch.setattr(sht, "_LOOK_AGAIN_S", (0.01, 0.01))
     monkeypatch.setenv("HOME_ASSISTANT_URL", fake.url)
     monkeypatch.setenv("HOME_ASSISTANT_TOKEN", "ha-token")
     monkeypatch.setenv("GALAXY_AUTONOMY", "guided")
@@ -165,6 +174,45 @@ def test_turning_on_a_light_by_name_reaches_home_assistant_after_watch_approval(
     assert out["entity_id"] == "light.living_room"
     assert ha.posts() == [("/api/services/homeassistant/turn_on", {"entity_id": "light.living_room"})]
     assert len(asked) == 1 and "客厅灯" in asked[0]["tool_name"]
+
+
+def test_after_acting_it_reads_the_device_again(ha, monkeypatch):
+    _approve_on_watch(monkeypatch, True, [])
+    out = _agent_call("home__control", {"device": "客厅灯", "action": "on"})
+    assert out["success"] and out["now"] == {"state": "on"}
+
+
+def test_a_command_taken_but_not_carried_out_is_not_a_success(ha, monkeypatch):
+    """HA 回成功、灯没亮:读回来还是 off,就不能说已经打开。"""
+    _approve_on_watch(monkeypatch, True, [])
+    ha.obeys = False
+    out = _agent_call("home__control", {"device": "客厅灯", "action": "on"})
+    assert out["success"] is False and "还是 off" in out["error"] and out["now"] == {"state": "off"}
+
+
+def test_a_state_that_cannot_be_read_is_said_as_such(ha, monkeypatch):
+    _approve_on_watch(monkeypatch, True, [])
+    ha.obeys = False
+    ha.states[0]["state"] = "unavailable"
+    out = _agent_call("home__control", {"device": "客厅灯", "action": "on"})
+    assert out["success"] and "读不到" in out["now"]
+
+
+@pytest.mark.parametrize(
+    "action, state, want",
+    [
+        ("turn_on", "on", True),
+        ("turn_on", "heat", True),
+        ("turn_on", "off", False),
+        ("turn_off", "on", False),
+        ("lock", "unlocked", False),
+        ("close_cover", "closing", True),
+        ("toggle", "on", None),
+        ("turn_off", "unavailable", None),
+    ],
+)
+def test_what_counts_as_done(action, state, want):
+    assert sht.landed(action, state) is want
 
 
 def test_turning_it_off_is_a_different_action_and_is_asked_again(ha, monkeypatch):

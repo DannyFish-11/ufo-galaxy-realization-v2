@@ -54,7 +54,7 @@ CHECK_AFTER_TOOL_CALLS = 3
 
 
 def worth_checking(answer: str, tool_records: List[Any]) -> bool:
-    """这个回答值不值得再请模型审一遍:没动手就说完了、有哪一步没成、步子多容易漏、或没说出话来。"""
+    """这个回答值不值得再和原文对一遍:没动手就说完了、有哪一步没成、步子多容易漏、或没说出话来。"""
     return (
         not (answer or "").strip()
         or not tool_records
@@ -1106,8 +1106,8 @@ class AgentFactory:
 
             async def _reflect_cb(content):
                 if not worth_checking(content, tool_records):
-                    return None
-                return await self._reflect_on_result(task, content, tool_records)
+                    return ""
+                return await self._against_what_was_found(task, content, tool_records)
 
             loop = await run_react_tool_loop(
                 messages=messages,
@@ -1145,92 +1145,36 @@ class AgentFactory:
                 "status": "simulated",
             }
 
-    async def _reflect_on_result(self, task: Dict, answer: str, tool_records: list) -> Optional[Dict[str, Any]]:
-        """对 ReAct 候选最终答案做一次 LLM 自检（Reflexion 式）。
+    async def _against_what_was_found(self, task: Dict, answer: str, tool_records: list) -> str:
+        """交活前拿工具返回的原文对一遍(:mod:`core.grounds`):哪句对不上、还缺什么。都对得上、对不成都是空串。
 
-        返回 ``{"sufficient": bool, "critique": str}``；任何失败/无法解析时返回
-        ``None``（调用方据此放行原答案，反思绝不阻断交付）。
-
-        设计约束：
-          - 一次性、低成本（temperature=0、max_tokens 小）。
-          - 不调用工具，只做结果质量判断。
-          - 最佳努力地把反思 thought 记入元认知引擎（可观测，失败忽略）。
+        不问「充分吗、正确吗」:实测(Qwen2.5-7B,12 题)那样问一处真错也没抓到,还教它编原文里没有的明细。
         """
-        if not self.llm_router or not hasattr(self.llm_router, "chat"):
-            return None
         from core.agent.task_context import EARLIER_KEY  # 局部 import:见 _execute_single_task 的循环导入说明
+        from core.grounds import as_text, compare, texts_of
+        from core.local_brain_policy import cloud_thinks
+
+        if not cloud_thinks(self.llm_router)[0]:
+            return ""
+        if not (answer or "").strip():
+            return "- 还没说出话来:把做到哪、查到什么说清楚"
+        context = task.get("context") if isinstance(task, dict) else None
+        earlier = (context or {}).get(EARLIER_KEY) or []  # 要知道前文,否则「把刚才那条改短」怎么对都对不上
+        asked = str(task.get("description") or "") if isinstance(task, dict) else str(task)
+        found = [("前面说过的", json.dumps(earlier[-4:], ensure_ascii=False))] if earlier else []
+        for r in tool_records:
+            found.append((r.tool_name, f"没成:{r.error}" if r.error else str(r.result or "")))
+
+        async def _ask(system: str, content: str) -> str:
+            messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+            raw = await self.llm_router.chat(messages=messages, temperature=0.0, max_tokens=800, task_type="reasoning")
+            return str(getattr(raw, "content", "") or "")
 
         try:
-            crit_messages = [
-                {
-                    "role": "system",
-                    "content": (
-                        "你是严格的结果审查员。判断给定回答是否充分且正确地完成了任务。"
-                        "只输出 JSON，不要任何额外文字："
-                        '{"sufficient": true 或 false, "critique": "若不足，简述缺什么/如何改；若充分则留空"}'
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "task": task.get("description", task) if isinstance(task, dict) else task,
-                            # 审查员也要知道前文,否则「把刚才那条改短」怎么答都像没答对
-                            EARLIER_KEY: (
-                                ((task.get("context") or {}).get(EARLIER_KEY) or [])[-4:]
-                                if isinstance(task, dict)
-                                else []
-                            ),
-                            "answer": answer,
-                            "tools_used": [getattr(r, "tool_name", "") for r in tool_records],
-                        },
-                        ensure_ascii=False,
-                    )[:6000],
-                },
-            ]
-            raw = await self.llm_router.chat(
-                messages=crit_messages,
-                temperature=0.0,
-                max_tokens=300,
-                task_type="reasoning",
-            )
-            if hasattr(raw, "content"):
-                content = raw.content
-            elif isinstance(raw, dict):
-                content = raw.get("content") or raw.get("response") or ""
-            else:
-                content = str(raw)
-
-            verdict = self._extract_json_object(content)
-            if not isinstance(verdict, dict) or "sufficient" not in verdict:
-                return None
-
-            result = {
-                "sufficient": bool(verdict.get("sufficient", True)),
-                "critique": str(verdict.get("critique", "")).strip(),
-            }
-            return result
-        except Exception as exc:
-            logger.debug("reflection skipped (non-fatal): %s", exc)
-            return None
-
-    @staticmethod
-    def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
-        """从可能夹带散文/代码块的文本中提取第一个 JSON 对象。"""
-        if not text:
-            return None
-        try:
-            return json.loads(text)
-        except (ValueError, TypeError):
-            pass
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            try:
-                return json.loads(text[start : end + 1])
-            except (ValueError, TypeError):
-                return None
-        return None
+            return as_text(await compare(_ask, asked, answer, texts_of(found)))
+        except Exception as exc:  # noqa: BLE001 — 对不成就放行
+            logger.debug("没和原文对成: %s", exc)
+            return ""
 
     # ─────── 内部工具 ─────────
 

@@ -22,6 +22,7 @@ from core.carry_on import seen_now, words_now
 from core.collaboration_mode_policy import TEAM_MODES
 from core.human_wait import run_within, waiting_on_team
 from core.session_memory_facade import with_earlier_pictures
+from core.tool_call_validator import is_read_only_tool
 
 logger = logging.getLogger("Galaxy.TeamTool")
 
@@ -41,7 +42,8 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
         "function": {
             "name": TOOL,
             "description": (
-                "叫几个 Agent 一起做一件事,做完拿回合成好的结论。\n"
+                "叫几个 Agent 一起做一件事,做完拿回合成好的结论。结论里写着「还分不清」「还没弄清」的,能查的你接着查,"
+                "查不到就把几种可能照实告诉他。\n"
                 "用:① 用户的意思是要多个人 / 多个 Agent / 多个角度一起上,怎么说都算(「找几个人分头查」「派个小队」"
                 "「让几个模型各说各的」「做完找人挑挑毛病」);② 你自己判断这件事能拆成几份互不依赖的活、每份都不小,"
                 "或者对错很要紧、值得另一个人复核。\n"
@@ -52,11 +54,15 @@ TEAM_TOOLS: List[Dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "goal": {"type": "string", "description": "整件事要做成什么样,写到不看对话也懂"},
+                    "goal": {
+                        "type": "string",
+                        "description": "这是件什么事、他要的是什么,写到不看对话也懂。"
+                        "他没说死的别替他定死,写成「还没弄清」",
+                    },
                     "mode": {"type": "string", "enum": list(TEAM_MODES), "description": "哪种方式"},
                     "known": {
                         "type": "string",
-                        "description": "交底:你查到的事实和出处、文件或链接在哪、图里看到的。只写用户说过的和你真查到的,没有就不写,"
+                        "description": "交底:你查到的事实和出处、文件或链接在哪、图里看到的;还有哪些没弄清。只写用户说过的和你真查到的,没有就不写,"
                         "不要替用户编数字和要求。用户这次的原话会自动带给每个人,不用重复。" + SPEAK,
                     },
                     "screen": {
@@ -98,10 +104,12 @@ def give_tools(team: Any, session_id: str) -> None:
     from core.agent.toolbox import Toolbox
     from core.openclawd import get_openclawd
 
-    if team.strategy.value not in ("specialized", "pipeline"):
+    if team.strategy.value not in ("specialized", "pipeline", "critic"):
         return
     clawd = get_openclawd()
     catalogue = [t for t in clawd._collect_tools() if (t.get("function") or {}).get("name") != TOOL]
+    if team.strategy.value == "critic":  # 改稿子会来回好几轮:只给能查的,要动手的由叫队的人做,免得做两遍
+        catalogue = [t for t in catalogue if is_read_only_tool(t["function"]["name"])]
     box = Toolbox(catalogue, session_id)
     team.set_tools(box.tools, dispatch_fn=box.through(clawd._dispatch_tool_call))
 

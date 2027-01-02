@@ -121,6 +121,14 @@ class LLMRouterDecider:
         if obs.interruptibility_note:
             text_lines.append(obs.interruptibility_note)
 
+        # 和对话的「此刻」是同一份:各设备自己报的状态、后台还在做的事
+        from core.device_state import reported
+        from core.side_talk import under_way
+
+        known = [*reported(), *under_way()]
+        if known:
+            text_lines += ["手头的事实（没写的就是不知道）：", *(f"- {k}" for k in known)]
+
         # 融合看:屏幕 + 摄像头两路都发给模型(此前只发一路)。仅当统一模态协商层
         # 判定当前模型【看得见】(vision 可用)时才附图——换到无视觉模型自动省掉图像,
         # 不给瞎子发图、不白烧 token。协商层不可用时保守按"能看"处理,不回退视觉。

@@ -8,7 +8,7 @@
 ``/ws/desktop-presence``、同一个广播（不走 IPC presence-state，理由同 ``_broadcast_conversation``：那条通道
 被当作在场状态，塞别的 type 会污染它）。面板那侧见 ``electron/renderer/panel/src/ui/rehearsal.ts``。
 
-payload 只放**类型化字段**，且每一项都截断：步骤名、第几轮、工具名、是否模拟、步数、未通过原因、任务摘要。
+payload 只放**类型化字段**，且每一项都截断：步骤名、第几条路子、工具名、是否模拟、走了几步、几步是真查的、还缺什么、任务摘要。
 工具参数与模拟出的响应**不推** —— 那是推演的内部状态，推出去既无必要也可能带着用户数据。
 
 非阻塞、永不抛出：推不出去只是面板少一行，预演本身照常。
@@ -22,9 +22,9 @@ from typing import Any, Dict, Optional, Set
 
 logger = logging.getLogger("Galaxy.RehearsalPanelPush")
 
-REHEARSAL_STEPS = ("attempt_start", "validation_reject", "tool_simulated", "attempt_success", "attempt_failed")
+REHEARSAL_STEPS = ("attempt_start", "validation_reject", "tool_simulated", "attempt_done")
 
-_TEXT_LIMITS = {"tool": 80, "feedback": 200, "task": 120}
+_TEXT_LIMITS = {"tool": 80, "missing": 200, "task": 120}
 
 _BACKGROUND: Set["asyncio.Task[Any]"] = set()
 
@@ -37,9 +37,9 @@ def rehearsal_frame(step: str, payload: Dict[str, Any]) -> Optional[Dict[str, An
     attempt = payload.get("attempt")
     if isinstance(attempt, int):
         body["attempt"] = attempt
-    steps = payload.get("steps")
-    if isinstance(steps, int):
-        body["steps"] = steps
+    for key in ("steps", "real"):
+        if isinstance(payload.get(key), int):
+            body[key] = payload[key]
     for key, limit in _TEXT_LIMITS.items():
         value = payload.get(key)
         if isinstance(value, str) and value:

@@ -27,8 +27,8 @@ def test_frame_carries_only_typed_truncated_fields() -> None:
         "payload": {"step": "tool_simulated", "simulated": True, "attempt": 2, "tool": "send_mail"},
     }, "工具参数与模拟响应不推"
 
-    long = rehearsal_frame("attempt_failed", {"attempt": 1, "feedback": "x" * 500})
-    assert len(long["payload"]["feedback"]) == 200
+    long = rehearsal_frame("attempt_done", {"attempt": 1, "steps": 3, "real": 1, "missing": "x" * 500})
+    assert len(long["payload"]["missing"]) == 200 and long["payload"]["real"] == 1
 
 
 def test_read_only_passthrough_is_marked_not_simulated() -> None:
@@ -42,8 +42,7 @@ def test_unknown_step_is_not_pushed() -> None:
         "attempt_start",
         "validation_reject",
         "tool_simulated",
-        "attempt_success",
-        "attempt_failed",
+        "attempt_done",
     }
 
 

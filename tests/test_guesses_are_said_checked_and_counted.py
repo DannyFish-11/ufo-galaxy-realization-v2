@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -27,8 +26,8 @@ def test_said_then_settled_then_counted():
     a = ledger.record("我猜明天会下雨。", session_id="s")
     b = ledger.record("它可能是 2019 年发布的。", session_id="s")
     c = ledger.record("大概有 300 人。", session_id="s")
-    ledger.settle(a, "supported", source="https://w.example", judge="other")
-    ledger.settle(b, "refuted", note="是 2020 年", source="https://w.example", judge="other")
+    ledger.settle(a, "supported", source="https://w.example")
+    ledger.settle(b, "refuted", note="是 2020 年", source="https://w.example")
     after = ledger.calibration()
     assert after["said"] - before["said"] == 3
     assert after["supported"] - before["supported"] == 1 and after["refuted"] - before["refuted"] == 1
@@ -53,38 +52,42 @@ def test_the_ledger_is_trimmed():
         assert sum(1 for _ in fh) == ledger.MAX_LINES
 
 
-def test_a_spoken_guess_is_recorded_and_checked(monkeypatch):
-    monkeypatch.setenv("BRAVE_API_KEY", "k")
+def _checked_by(monkeypatch, reply, *, able=True):
+    from types import SimpleNamespace
 
     async def fake_search(query):
-        return [{"title": "t", "url": "https://w.example/1", "text": "x"}], ""
-
-    class _Cfg:
-        def is_available(self):
-            return True
+        return [{"title": "t", "url": "https://w.example/1", "description": "2020 年发布"}]
 
     class _Router:
-        providers = {"answerer": _Cfg(), "other": _Cfg()}
-        adapters = {"answerer": 1, "other": 1}
-        call_history = [{"provider": "answerer", "timestamp": time.time()}]
-
-        async def chat(self, messages, provider=None, **kw):
-            from types import SimpleNamespace
-
-            return SimpleNamespace(
-                content='{"verdict": "refuted", "correct": "是 2020 年", "source": "https://w.example/1"}'
-            )
+        async def chat(self, messages, **kw):
+            return SimpleNamespace(content=reply)
 
     monkeypatch.setattr(late, "_search", fake_search)
     monkeypatch.setattr(late, "_router", lambda: _Router())
-    asyncio.run(late.check_turn("它可能是 2019 年发布的。", session_id="s9", started_at=time.time() - 5))
+    monkeypatch.setattr(late, "ready", lambda: (able, ""))
+
+
+def test_a_spoken_guess_is_recorded_with_its_grounds_and_checked(monkeypatch):
+    _checked_by(monkeypatch, '{"basis": "2020 年发布", "relation": "冲突", "fix": "它是 2020 年发布的"}')
+    said = "你好。\n它可能是 2019 年发布的,因为说明书上印着 2019;要是官网写的不是,就是我想错了。"
+    asyncio.run(late.check_turn(said, session_id="s9"))
     row = next(r for r in ledger.entries() if r.get("session_id") == "s9")
-    assert (row["verdict"], row["judge"], row["source"]) == ("refuted", "other", "https://w.example/1")
+    assert (row["verdict"], row["source"]) == ("refuted", "web:https://w.example/1")
+    assert "2020 年发布" in row["basis"] and row["note"] == "它是 2020 年发布的"
+
+
+def test_the_reasons_said_around_a_guess_are_kept_with_it():
+    gid = ledger.record(
+        "它可能是 2019 年发布的。", session_id="s11", around="说明书上印着 2019。它可能是 2019 年发布的。"
+    )
+    assert ledger.record("它可能是 2019 年发布的。", session_id="s11") == gid, "还没核出结论的同一句接着用,不另记"
+    row = next(r for r in ledger.entries() if r["id"] == gid)
+    assert "说明书上印着" in row["around"]
 
 
 def test_an_unchecked_guess_stays_open(monkeypatch):
-    """没配联网搜索时猜想记下、但留在「没核」—— 不把「没去核」记成「查不到」。"""
-    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+    """没有云端模型来核时猜想记下、但留在「没核」—— 不把「没去核」记成「查不到」。"""
+    _checked_by(monkeypatch, "", able=False)
     asyncio.run(late.check_turn("我猜它在 2019 年发布。", session_id="s10"))
     row = next(r for r in ledger.entries() if r.get("session_id") == "s10")
     assert row["verdict"] is None

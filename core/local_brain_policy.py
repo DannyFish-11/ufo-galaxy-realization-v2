@@ -112,6 +112,17 @@ def has_cloud(providers: Mapping[str, Any]) -> bool:
     return any(not is_local_provider(n, c) and not getattr(c, "spare", False) for n, c in providers.items())
 
 
+def cloud_thinks(router: Any) -> Tuple[bool, str]:
+    """动手前推演、对着原文核、几个人商讨这几样做不做得了:它们归做事的云端模型,本地模型只管交互、不参与。"""
+    if local_only():
+        return False, "打开了「只用本地模型」"
+    backend = getattr(router, "get_execution_backend", None)  # 主线传进来的是门面,厂商表在它后面的执行层
+    providers = getattr(backend() if backend else router, "providers", None)
+    if providers is not None and not has_cloud(providers):
+        return False, "没配云端模型"
+    return True, "做事的云端模型"
+
+
 def local_brain_wanted(
     *, has_cloud: Optional[bool] = None, has_gpu: Optional[Callable[[], bool]] = None
 ) -> Tuple[bool, str]:
@@ -147,6 +158,7 @@ __all__ = [
     "ENV",
     "ENV_ONLY",
     "cloud_key_configured",
+    "cloud_thinks",
     "has_cloud",
     "local_brain_wanted",
     "local_only",

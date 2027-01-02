@@ -121,17 +121,17 @@ async def test_just_talking_is_not_acting(session):
 
 
 class _Router:
-    """推演用的假模型:走一步工具,然后说做完了;裁判说完成。"""
+    """推演用的假模型:走一步工具,然后说还缺什么。"""
 
     def __init__(self):
         self.steps = 0
 
     async def chat_with_tools(self, messages, tools=None, **_kw):
         self.steps += 1
-        return _call() if self.steps == 1 else SimpleNamespace(content="完成", tool_calls=None)
+        return _call() if self.steps == 1 else SimpleNamespace(content="还缺:桌面上有什么", tool_calls=None)
 
     async def chat(self, messages, **_kw):
-        return SimpleNamespace(content='{"complete": true}')
+        return SimpleNamespace(content="{}")
 
 
 async def _mainline(monkeypatch, *, speaks):
@@ -172,7 +172,7 @@ async def test_forced_rehearsal_really_happens_on_the_path_people_use(monkeypatc
     messages, router = await _mainline(monkeypatch, speaks=True)
     assert router.steps == 2
     assert session.seen[:3] == ["understanding", "thinking", "rehearsing"] and session.seen[-1] == "thinking"
-    assert messages[-1]["role"] == "system" and "t" in messages[-1]["content"]
+    assert messages[-1]["role"] == "system" and "还缺:\n- 桌面上有什么" in messages[-1]["content"]
 
 
 async def test_everyday_requests_are_not_slowed_down_by_it(monkeypatch, session):

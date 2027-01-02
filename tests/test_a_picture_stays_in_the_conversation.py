@@ -214,6 +214,9 @@ async def test_the_team_sees_a_picture_from_an_earlier_turn(sm, monkeypatch):
         strategy = type("S", (), {"value": "critic"})
         team_id, parts = "t", []
 
+        def set_tools(self, *_a, **_kw):
+            pass
+
         async def execute(self, brief, context, multimodal_context=None):
             got["mm"] = multimodal_context
             return type("R", (), {"member_results": [], "synthesized": "ok", "messages": [], "success": True})()
@@ -230,7 +233,12 @@ async def test_the_team_sees_a_picture_from_an_earlier_turn(sm, monkeypatch):
 
     monkeypatch.setattr("core.agent_team.TeamManager", Manager)
     monkeypatch.setattr("core.agent_factory.get_agent_factory", lambda *_a: None)
-    monkeypatch.setattr("core.openclawd.get_openclawd", lambda: type("C", (), {"_get_router": lambda self: None})())
+    monkeypatch.setattr(
+        "core.openclawd.get_openclawd",
+        lambda: type(
+            "C", (), {"_get_router": lambda self: None, "_collect_tools": lambda self: [], "_dispatch_tool_call": None}
+        )(),
+    )
     await said(sm, "看这张", ctx("猫"))
     out = await team_tool.dispatch_team_tool("work", {"goal": "看看刚才那张", "mode": "critic"}, session_id=SID)
     assert out["success"] and [i.data for i in got["mm"].images] == [picture("猫").data]

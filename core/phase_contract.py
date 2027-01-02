@@ -421,7 +421,7 @@ class SimulationSummary:
     """正在评估的候选执行路径标签。这就是「阈限态在权衡什么」的可视内容。"""
 
     committed_path: Optional[str]
-    """已提交的那条；仍在推演/全部失败时为 ``None``。"""
+    """已提交的那条；动手前的推演不替做事的模型挑，这时是 ``None``。"""
 
     is_committed: bool
     """``committed_path is not None``。单独给一位，省得前端各自判空。"""

@@ -210,3 +210,48 @@ def current(metadata: Any, *, online: bool, now: Optional[float] = None) -> Dict
     if (now if now is not None else time.time()) - at > STALE_AFTER_S:
         return {}
     return {k: s[k] for k in KEYS if k in s}
+
+
+_FLAG_WORDS = {
+    "charging": ("在充电", ""),
+    "screen_on": ("屏幕亮着", "屏幕关着"),
+    "worn": ("戴着", "没戴着"),
+    "in_call": ("在通话", ""),
+}
+_BAND_WORDS = {"blocked": "现在别打扰", "busy": "正忙着", "neutral": "", "free": "方便打扰"}
+
+
+def words(state: Dict[str, Any]) -> str:
+    """一份状态 → 一句话。设备没报的不写。"""
+    out = [f"电量 {state['battery']:.0%}"] if "battery" in state else []
+    out += [_FLAG_WORDS[k][0 if state[k] else 1] for k in FLAGS if k in state]
+    out += [_BAND_WORDS.get(str(state.get("interruptible")), ""), str(state.get("note") or "")]
+    return "、".join(x for x in out if x)
+
+
+def _ago(seconds: float) -> str:
+    return "刚刚" if seconds < 60 else f"{seconds / 60:.0f} 分钟前"
+
+
+def reported(now: Optional[float] = None) -> List[str]:
+    """在线设备各自报的状态,一台一行:谁报的、多久以前、报了什么。给对话(「此刻」)和注意力循环看的是同一份。
+
+    只有设备自己测到、报上来的;没报、报得太久的不在里面 —— 没写就是不知道。
+    """
+    now = now if now is not None else time.time()
+    lines: List[str] = []
+    try:
+        from core.device_onboarding.service import get_onboarding_service
+        from core.unified.device_manager import get_unified_device_manager
+
+        for device in get_unified_device_manager().list_devices():
+            metadata = device.metadata or {}
+            if not words(current(metadata, online=True, now=now)):
+                continue  # 家里的灯和插座不走这条;先按手头的记录筛,在不在线才去问
+            member = get_onboarding_service().member_view(device)
+            if member.get("online"):
+                ago = _ago(now - float(metadata[METADATA_KEY].get("reported_at") or now))
+                lines.append(f"{member['name']}({ago}自己报的): {words(current(metadata, online=True, now=now))}")
+    except Exception as exc:  # noqa: BLE001 — 读不到就不写,不挡对话
+        logger.debug("设备状态没读到: %s", exc)
+    return lines

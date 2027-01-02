@@ -14,15 +14,16 @@
   - Task State Estimator    → :class:`ShadowState`(纯内存影子状态,
                               每次重试从同一初始快照开始——失败尝试绝不
                               污染后续,更绝不触碰真实世界)
-  - Task Feedback Generator → :meth:`LiminalRehearsal._judge`(任务级完成度
-                              判断,未完成给出原因反馈进下一轮)
+  - Task Feedback Generator → 不照搬。原作让一个模型判「任务完成没有」;这里不设裁判
+                              (docs/GROUNDED_AGENT_DESIGN.md §8),由代码列出三样:
+                              哪几步是真跑出来的、哪几步只是模拟、动手前还缺什么
   - Hybrid Adaptation       → 只读工具直通真实派发(信息一致性),写状态
                               工具一律模拟(安全);风险分层复用既有
                               tool_call_validator 的只读/高风险判定,与
                               HITL 审批门同一语义家族。
 
-产出:预演成功的轨迹作为 in-context 指导注入真实 ReAct(GATS 思路),
-让真实执行"按剧本走,遇偏差再自调"。
+产出:上面那三样原样交给做事的模型。两条候选路子都交,走哪条它自己定 —— 模拟出来的
+「成功」不是证据,不拿它排名次。没配云端模型时不推演(本地模型只管交互)。
 
 可打断(阶段三):预演跑在请求任务里,面板 barge-in/超时取消即
 asyncio.CancelledError,预演立即终止且零真实副作用;每步发 StateEventBus
@@ -31,7 +32,7 @@ core.rehearsal_panel_push 推一帧 WS type="rehearsal" 到面板 —— 推演�
 
 成本闸门:GALAXY_LIMINAL_REHEARSAL = 0(关) | 1(凡有工具即预演) |
 auto(默认:复杂度 ≥ GALAXY_REHEARSAL_COMPLEXITY_FLOOR 且有工具才预演)。
-预演的模拟器/裁判走路由级联便宜档,不占本地 CPU 主脑。
+预演的模拟器走路由级联便宜档,不占本地 CPU 主脑。
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ import copy
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -203,41 +205,53 @@ class ShadowToolSimulator:
         return {"simulated": True, "result": sim_result}
 
 
+#: 推演完那几句里说还没弄清的(别的话,比如「完成了」,不算)
+_GAP = re.compile(r"还缺\s*[::]\s*(.+)")
+
+
+def _short(value: Any, limit: int) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)[:limit]
+
+
 @dataclass
 class RehearsalOutcome:
-    success: bool
-    attempts: int
-    trajectory: List[Dict[str, Any]] = field(default_factory=list)  # 成功轨迹
-    feedback_history: List[str] = field(default_factory=list)
+    """推演一遍之后知道的:走过的步骤(每步带着是真跑的还是模拟的)、还缺什么。不含「成没成」。"""
+
+    trajectory: List[Dict[str, Any]] = field(default_factory=list)
+    missing: List[str] = field(default_factory=list)
     final_state: Dict[str, Any] = field(default_factory=dict)
 
-    def guidance_text(self, max_chars: int = 2000) -> str:
-        """成功轨迹 → 真实执行的 in-context 指导(GATS)。"""
-        if not self.success or not self.trajectory:
-            return ""
-        lines = []
-        for i, step in enumerate(self.trajectory, 1):
-            lines.append(
-                f"{i}. {step['tool']}({json.dumps(step['args'], ensure_ascii=False)[:200]})"
-                f" → {json.dumps(step.get('result', ''), ensure_ascii=False)[:150]}"
+    @property
+    def real(self) -> List[Dict[str, Any]]:
+        return [s for s in self.trajectory if not s["simulated"]]
+
+    def account(self) -> str:
+        """三样:真跑出来的、只是模拟的、还缺的。"""
+        parts = []
+        if self.real:
+            rows = "\n".join(
+                f"- {s['tool']}({_short(s['args'], 200)}) → {_short(s.get('result', ''), 600)}" for s in self.real
             )
-        body = "\n".join(lines)
-        return (
-            "[阈限态预演·成功轨迹] 以下计划已在模拟环境中验证可完成任务,"
-            "请按此顺序执行;若真实返回与预演不符,再自行调整:\n" + body
-        )[:max_chars]
+            parts.append(f"真跑过的(只读,结果可以直接用):\n{rows}")
+        planned = [s for s in self.trajectory if s["simulated"]]
+        if planned:
+            rows = "\n".join(f"{i}. {s['tool']}({_short(s['args'], 200)})" for i, s in enumerate(planned, 1))
+            parts.append(f"只是模拟的(一步都还没做,别当成做过了):\n{rows}")
+        if self.missing:
+            parts.append("动手前还缺:\n" + "\n".join(f"- {m}" for m in self.missing))
+        return "\n".join(parts)
 
 
 def n_candidates() -> int:
     """多方案模拟的候选数(选择模式/做各种决策并模拟)。
 
     **默认 2**（此前是 1）。改默认的理由不是"多点更好"，而是 1 会让阈限态的可视
-    内容整条链路失效：``candidate_paths`` / ``committed_path`` 只在多候选分支里产出
+    内容整条链路失效：``candidate_paths`` 只在多候选分支里产出
     （见 openclawd 的 ``_ncand > 1`` 判断），默认 1 时 ``simulation_summary`` 事件
     **从不发出**，面板即便订阅了也永远收不到东西——那等于接了一根没有信号的线。
 
-    2 是"能看见权衡"的最小值：有两条候选才谈得上"在评估多个 vs 已提交哪个"。
-    代价是复杂任务多跑一轮沙盘模拟（模拟器/裁判走路由级联的便宜档，不占本地主脑）。
+    2 是"能看见权衡"的最小值：有两条候选才谈得上"在评估多个"。
+    代价是复杂任务多跑一轮沙盘模拟（模拟器走路由级联的便宜档，不占本地主脑）。
 
     GALAXY_REHEARSAL_CANDIDATES=1 可退回单方案；2..5 按需调高。整条预演仍受
     GALAXY_LIMINAL_REHEARSAL 与复杂度门槛把关——简单任务本来就不进这条路径。
@@ -250,99 +264,42 @@ def n_candidates() -> int:
 
 @dataclass
 class CandidatePlan:
-    """一个候选策略(模式)及其在沙盘里模拟出的结果。"""
+    """一条路子,和它在沙盘里走出来的账。"""
 
-    label: str  # 简短模式标签(供 LIMINAL 投影展示候选路径)
-    approach: str  # 该策略的一句话描述(注入预演)
+    label: str  # 简短标签(供 LIMINAL 投影展示候选路径)
+    approach: str  # 该路子的一句话描述(注入预演)
     outcome: RehearsalOutcome
 
-    def rank_key(self):
-        """排序键:成功优先 → 步数少优先 → 尝试次数少优先。"""
-        return (0 if self.outcome.success else 1, len(self.outcome.trajectory), self.outcome.attempts)
 
-
-@dataclass
-class MultiCandidateOutcome:
-    """多方案模拟的合并结果:所有候选 + 选中项(= 在第二态里"做出的决策")。"""
-
-    candidates: List[CandidatePlan] = field(default_factory=list)
-    selected_index: int = -1
-
-    @property
-    def selected(self) -> Optional[CandidatePlan]:
-        if 0 <= self.selected_index < len(self.candidates):
-            return self.candidates[self.selected_index]
-        return None
-
-    @property
-    def outcome(self) -> RehearsalOutcome:
-        """选中候选的预演结果(供既有 guidance 注入沿用);无则空结果。"""
-        s = self.selected
-        return s.outcome if s is not None else RehearsalOutcome(success=False, attempts=0)
-
-    def simulation_summary_kwargs(
-        self, *, is_active: bool = False, scenario_label: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """转成 build_simulation_summary 的 kwargs —— 喂 LIMINAL 投影,展示
-        "在评估的多个候选 vs 已提交的那个"。committed_path 仅在选中且成功时给出。"""
-        sel = self.selected
-        committed = sel.label if (sel is not None and sel.outcome.success) else None
-        return {
-            "is_active": is_active,
-            "simulation_kind": "sandbox",
-            "candidate_paths": [c.label for c in self.candidates],
-            "committed_path": committed,
-            "scenario_label": scenario_label,
-            "step_count": len(sel.outcome.trajectory) if sel is not None else 0,
-        }
+def handed_over(plans: List[CandidatePlan], limit: int = 5000) -> str:
+    """交给做事的模型的那一段:几条路子各自的账。什么都没走出来就是空的。"""
+    said = [(p, p.outcome.account()) for p in plans]
+    said = [(p, text) for p, text in said if text]
+    if not said:
+        return ""
+    each = limit // len(said)
+    body = "\n\n".join((f"【{p.label}】{p.approach}\n" if len(said) > 1 else "") + text[:each] for p, text in said)
+    which = "走哪条、要不要都不走,你看着事实定。" if len(said) > 1 else ""
+    return f"[动手前推演过一遍] {which}缺的能查就先查;模拟的只是打算,真动手之后以真实返回为准。\n\n{body}"
 
 
 class LiminalRehearsal:
-    """预演循环:影子 ReAct → 校验/模拟/状态更新 → 任务级裁判 → 反馈重试。"""
+    """预演:影子 ReAct → 校验/模拟/状态更新 → 列出真跑的、模拟的、还缺的。"""
 
     def __init__(
         self,
         router: Any,
         real_dispatch=None,
         tools: Optional[List[Dict[str, Any]]] = None,
-        max_attempts: int = 2,
         max_steps: int = 6,
     ) -> None:
         self._router = router
         self._real_dispatch = real_dispatch
         self._tools = tools or []
-        self._max_attempts = max(1, max_attempts)
         self._max_steps = max(1, max_steps)
 
-    async def _judge(self, task: str, trajectory: List[Dict[str, Any]], state: ShadowState) -> Dict[str, Any]:
-        """任务级反馈(不是单次调用报错,而是"目标完成了吗、差什么")。"""
-        prompt = (
-            "你是任务完成度裁判。根据任务目标、已执行的(模拟)工具调用轨迹和"
-            "当前任务状态,判断任务是否已经完成。只回 JSON: "
-            '{"complete": true} 或 {"complete": false, "feedback": "还差什么/哪里不对"}\n'
-            f"任务: {task[:400]}\n"
-            f"轨迹: {json.dumps(trajectory, ensure_ascii=False)[:1500]}\n"
-            f"任务状态: {state.render()}"
-        )
-        try:
-            resp = await self._router.chat(
-                [{"role": "user", "content": prompt}],
-                temperature=0.0,
-                max_tokens=200,
-            )
-            text = (getattr(resp, "content", "") or "").strip()
-            start, end = text.find("{"), text.rfind("}")
-            return (
-                json.loads(text[start : end + 1])
-                if start >= 0 <= end
-                else {"complete": False, "feedback": "裁判输出不可解析"}
-            )
-        except Exception as exc:  # noqa: BLE001 — 裁判失败视为未完成(保守)
-            return {"complete": False, "feedback": f"裁判不可用: {exc}"[:200]}
-
-    async def rehearse(self, task: str, approach_hint: Optional[str] = None) -> RehearsalOutcome:
-        """在影子沙盘里预演一个计划。approach_hint 非空时,把该"策略角度"作为系统提示注入,
-        用于多方案模拟(rehearse_options)时让各候选走不同路子。"""
+    async def rehearse(self, task: str, approach_hint: str = "", *, nth: int = 1) -> RehearsalOutcome:
+        """在影子沙盘里把一条路子走一遍。``approach_hint``:按这个路子走;``nth``:第几条(给面板看)。"""
         from core.tool_call_validator import (
             is_high_risk_tool,
             semantic_check,
@@ -350,102 +307,84 @@ class LiminalRehearsal:
         )
 
         state = ShadowState()
-        initial_snap = state.snapshot()
-        outcome = RehearsalOutcome(success=False, attempts=0)
+        sim = ShadowToolSimulator(self._real_dispatch, self._router, state, self._tools)
+        trajectory: List[Dict[str, Any]] = []
+        missing: Dict[str, str] = {}  # 工具 → 为什么没走通;后来走通了就划掉
+        _emit_rehearsal_event("attempt_start", {"attempt": nth, "task": task[:120]})
 
-        for attempt in range(1, self._max_attempts + 1):
-            outcome.attempts = attempt
-            state.restore(initial_snap)  # 失败尝试不污染后续:同一初始快照
-            sim = ShadowToolSimulator(self._real_dispatch, self._router, state, self._tools)
-            trajectory: List[Dict[str, Any]] = []
-            _emit_rehearsal_event("attempt_start", {"attempt": attempt, "task": task[:120]})
+        messages: List[Dict[str, Any]] = [
+            {
+                "role": "system",
+                "content": (
+                    "你正在【模拟环境】中预演工具调用计划(不会产生真实副作用)。"
+                    "逐步调用工具,把这件事走一遍;先用只读的工具把动手要用到的都查清楚。走完不再调用工具,"
+                    "只写动手前还没弄清的,一条一行,每行以「还缺:」开头;都清楚了就写「还缺:没有」。"
+                ),
+            },
+            {"role": "user", "content": task},
+        ]
+        if approach_hint:
+            messages.insert(1, {"role": "system", "content": f"[这一遍按这个路子走] {approach_hint[:300]}"})
 
-            messages: List[Dict[str, Any]] = [
+        unclear = [f"推演走了 {self._max_steps} 步还没走完"]
+        for _step in range(self._max_steps):
+            resp = await self._router.chat_with_tools(
+                messages=messages,
+                tools=self._tools,
+                max_tokens=1024,
+            )
+            if not getattr(resp, "tool_calls", None):
+                unclear = _GAP.findall(resp.content or "")
+                break
+            messages.append(
                 {
-                    "role": "system",
-                    "content": (
-                        "你正在【模拟环境】中预演工具调用计划(不会产生真实副作用)。"
-                        "逐步调用工具完成任务;完成后不再调用工具,直接说明结果。"
-                    ),
-                },
-                {"role": "user", "content": task},
-            ]
-            if approach_hint:
-                messages.insert(1, {"role": "system", "content": f"[本次预演采用的策略/模式] {approach_hint[:300]}"})
-            for fb in outcome.feedback_history[-2:]:
-                messages.append({"role": "system", "content": f"[上一轮预演反馈] {fb[:400]}"})
+                    "role": "assistant",
+                    "content": resp.content or "",
+                    "tool_calls": resp.tool_calls,
+                }
+            )
+            for tc in resp.tool_calls:
+                fn = tc.get("function", {})
+                name = fn.get("name", "")
+                tc_id = tc.get("id", f"sim_{name}")
+                try:
+                    args = json.loads(fn.get("arguments", "{}"))
+                except (ValueError, TypeError):
+                    args = {}
 
-            for _step in range(self._max_steps):
-                resp = await self._router.chat_with_tools(
-                    messages=messages,
-                    tools=self._tools,
-                    max_tokens=1024,
-                )
-                if not getattr(resp, "tool_calls", None):
-                    break  # 模型认为完成 → 交给裁判
+                check = validate_tool_call(name, args, self._tools)
+                if check.valid and is_high_risk_tool(name):
+                    check = await semantic_check(name, args, task, router=self._router)
+                if not check.valid:
+                    why = check.feedback_text()
+                    missing[name] = why[:200]
+                    messages.append({"role": "tool", "tool_call_id": tc_id, "content": why[:1500]})
+                    _emit_rehearsal_event("validation_reject", {"attempt": nth, "tool": name})
+                    continue
+
+                sim_out = await sim.simulate_call(name, args, task)
+                result, simulated = sim_out.get("result"), bool(sim_out.get("simulated", True))
+                if not simulated and isinstance(result, dict) and result.get("success") is False:
+                    missing[name] = str(result.get("error") or "没查成")[:200]
+                else:
+                    missing.pop(name, None)
+                    trajectory.append({"tool": name, "args": args, "result": result, "simulated": simulated})
+                _emit_rehearsal_event("tool_simulated", {"attempt": nth, "tool": name, "simulated": simulated})
                 messages.append(
                     {
-                        "role": "assistant",
-                        "content": resp.content or "",
-                        "tool_calls": resp.tool_calls,
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": json.dumps(result, ensure_ascii=False, default=str)[:2000],
                     }
                 )
-                for tc in resp.tool_calls:
-                    fn = tc.get("function", {})
-                    name = fn.get("name", "")
-                    tc_id = tc.get("id", f"sim_{name}")
-                    try:
-                        args = json.loads(fn.get("arguments", "{}"))
-                    except (ValueError, TypeError):
-                        args = {}
 
-                    check = validate_tool_call(name, args, self._tools)
-                    if check.valid and is_high_risk_tool(name):
-                        check = await semantic_check(name, args, task, router=self._router)
-                    if not check.valid:
-                        messages.append(
-                            {"role": "tool", "tool_call_id": tc_id, "content": check.feedback_text()[:1500]}
-                        )
-                        _emit_rehearsal_event("validation_reject", {"attempt": attempt, "tool": name})
-                        continue
-
-                    sim_out = await sim.simulate_call(name, args, task)
-                    trajectory.append(
-                        {
-                            "tool": name,
-                            "args": args,
-                            "result": sim_out.get("result"),
-                            "simulated": sim_out.get("simulated", True),
-                        }
-                    )
-                    _emit_rehearsal_event(
-                        "tool_simulated",
-                        {
-                            "attempt": attempt,
-                            "tool": name,
-                            "simulated": sim_out.get("simulated", True),
-                        },
-                    )
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": tc_id,
-                            "content": json.dumps(sim_out.get("result"), ensure_ascii=False)[:2000],
-                        }
-                    )
-
-            verdict = await self._judge(task, trajectory, state)
-            if verdict.get("complete"):
-                outcome.success = True
-                outcome.trajectory = trajectory
-                outcome.final_state = state.snapshot()
-                _emit_rehearsal_event("attempt_success", {"attempt": attempt, "steps": len(trajectory)})
-                return outcome
-            fb = str(verdict.get("feedback", ""))[:400]
-            outcome.feedback_history.append(fb)
-            _emit_rehearsal_event("attempt_failed", {"attempt": attempt, "feedback": fb[:200]})
-            logger.info("预演第 %d 轮未完成: %s", attempt, fb[:160])
-
+        gaps = [f"{name}: {why}" for name, why in missing.items()]
+        gaps += [u[:200] for u in unclear[:5] if u.strip("。. ") not in ("", "没有", "无")]
+        outcome = RehearsalOutcome(trajectory, gaps, state.snapshot())
+        _emit_rehearsal_event(
+            "attempt_done",
+            {"attempt": nth, "steps": len(trajectory), "real": len(outcome.real), "missing": ";".join(gaps)},
+        )
         return outcome
 
     async def _generate_candidate_approaches(self, task: str, n: int) -> List[Dict[str, str]]:
@@ -472,42 +411,15 @@ class LiminalRehearsal:
             logger.debug("候选策略生成失败(退回单方案): %s", exc)
         return [{"label": "直接", "approach": ""}]
 
-    async def rehearse_options(self, task: str, candidates: Optional[int] = None) -> MultiCandidateOutcome:
-        """多方案模拟(第二态"做各种决策并进行模拟"):生成多策略 → 各自沙盘预演 → 排名选优。
-
-        candidates<=1 时等价单方案 rehearse(零行为变化)。返回 MultiCandidateOutcome,
-        其 .selected 即"在阈限态做出的决策",供 MANIFEST 提交执行 + 喂 LIMINAL 投影展示候选。
-        """
+    async def rehearse_options(self, task: str, candidates: Optional[int] = None) -> List[CandidatePlan]:
+        """几条不同的路子各走一遍,都交回来。不排名次:哪条更好由做事的模型看着各自的账定。"""
         n = candidates if candidates is not None else n_candidates()
-        if n <= 1:
-            out = await self.rehearse(task)
-            return MultiCandidateOutcome(
-                candidates=[CandidatePlan(label="直接", approach="", outcome=out)],
-                selected_index=0,
-            )
-
-        approaches = await self._generate_candidate_approaches(task, n)
-        _emit_rehearsal_event(
-            "candidates_generated",
-            {"count": len(approaches), "labels": [a["label"] for a in approaches]},
-        )
-        plans: List[CandidatePlan] = []
-        for a in approaches:
-            oc = await self.rehearse(task, approach_hint=a["approach"])
-            plans.append(CandidatePlan(label=a["label"], approach=a["approach"], outcome=oc))
-            _emit_rehearsal_event(
-                "candidate_simulated",
-                {"label": a["label"], "success": oc.success, "steps": len(oc.trajectory)},
-            )
-        # 排名选优:成功优先 → 步数少 → 尝试少。全失败也选"最不坏"的一个。
-        best_idx = min(range(len(plans)), key=lambda i: plans[i].rank_key()) if plans else -1
-        result = MultiCandidateOutcome(candidates=plans, selected_index=best_idx)
-        sel = result.selected
-        _emit_rehearsal_event(
-            "candidate_selected",
-            {"label": sel.label if sel else None, "success": sel.outcome.success if sel else False},
-        )
-        return result
+        ways = await self._generate_candidate_approaches(task, n) if n > 1 else [{"label": "直接", "approach": ""}]
+        _emit_rehearsal_event("candidates_generated", {"count": len(ways), "labels": [w["label"] for w in ways]})
+        return [
+            CandidatePlan(w["label"], w["approach"], await self.rehearse(task, w["approach"], nth=i))
+            for i, w in enumerate(ways, 1)
+        ]
 
 
 def _publish_summary(summary: Dict[str, Any]) -> None:
@@ -530,7 +442,7 @@ async def rehearse_first(
     dispatch: Any,
     complexity: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """动手之前:该推演就先在沙盘里走一遍,走通的步骤(或没走通的教训)写进 ``messages``。返回观测信息。
+    """动手之前:该推演就先在沙盘里走一遍,把真跑的、模拟的、还缺的写进 ``messages``。返回观测信息。
 
     所有对着人说话的路都调这一个。不该推演时立刻返回;推演出错就当没推演过,绝不挡住正事。
     """
@@ -541,44 +453,33 @@ async def rehearse_first(
         if not should_rehearse(complexity, tools):
             return {}
         from core.liminal_activity import note_liminal_activity
+        from core.local_brain_policy import cloud_thinks
 
+        if not cloud_thinks(router)[0]:
+            return {}
         note_liminal_activity("rehearsing")
-        rehearsal = LiminalRehearsal(router=router, real_dispatch=dispatch, tools=tools)
-        label = task[:60]
-        meta: Dict[str, Any] = {"rehearsed": True}
-        if n_candidates() > 1:
-            options = await rehearsal.rehearse_options(task, candidates=n_candidates())
-            outcome, chosen = options.outcome, options.selected
-            meta["rehearsal_candidates"] = [c.label for c in options.candidates]
-            meta["rehearsal_committed"] = chosen.label if chosen and outcome.success else None
-            _publish_summary(options.simulation_summary_kwargs(is_active=True, scenario_label=label))
-        else:
-            outcome = await rehearsal.rehearse(task)
-            _publish_summary(
-                {
-                    "is_active": True,
-                    "simulation_kind": "sandbox",
-                    "candidate_paths": [],
-                    "committed_path": None,
-                    "scenario_label": label,
-                    "step_count": len(outcome.trajectory),
-                }
-            )
-        meta.update(
-            rehearsal_success=outcome.success,
-            rehearsal_attempts=outcome.attempts,
-            rehearsal_steps=len(outcome.trajectory),
+        plans = await LiminalRehearsal(router=router, real_dispatch=dispatch, tools=tools).rehearse_options(task)
+        steps = sum(len(p.outcome.trajectory) for p in plans)
+        _publish_summary(
+            {
+                "is_active": True,
+                "simulation_kind": "sandbox",
+                "candidate_paths": [p.label for p in plans] if len(plans) > 1 else [],
+                "committed_path": None,
+                "scenario_label": task[:60],
+                "step_count": steps,
+            }
         )
-        note_liminal_activity("thinking")  # 摘要留着:进表达期后面板仍要能显示「按哪条走的」
-        hint = outcome.guidance_text()
-        if not hint and outcome.feedback_history:
-            hint = (
-                "[阈限态预演·未跑通提示] 模拟推演未能确认任务完成,"
-                f"最后反馈: {outcome.feedback_history[-1][:300]}。真实执行时请特别核对这一点。"
-            )
+        note_liminal_activity("thinking")  # 摘要留着:进表达期后面板仍要能显示「推演过哪几条」
+        hint = handed_over(plans)
         if hint:
             messages.append({"role": "system", "content": hint})
-        return meta
+        return {
+            "rehearsed": True,
+            "rehearsal_candidates": [p.label for p in plans],
+            "rehearsal_steps": steps,
+            "rehearsal_missing": sum(len(p.outcome.missing) for p in plans),
+        }
     except Exception as exc:  # noqa: BLE001
         logger.debug("动手前的推演跳过(非致命): %s", exc)
         return {}

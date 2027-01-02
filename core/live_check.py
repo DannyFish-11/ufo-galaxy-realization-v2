@@ -28,6 +28,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import difflib
+import json
 import logging
 import re
 import time
@@ -50,6 +52,8 @@ MAX_CHECKS_PER_TURN = 12
 SETTLE_S = 1.0
 #: 一句话太短（「好的。」）不值得核。
 _MIN_SENTENCE = 4
+#: 每次工具调用的原文留多少字当依据
+_KEPT = 2000
 
 _SENT_END = SENTENCE_END  # 与生成收住的句界同一份(core/llm_stream.py)
 
@@ -103,6 +107,9 @@ class ToolOutcome:
     name: str
     success: bool
     error: str = ""
+    args: str = ""
+    #: 它返回的原文(截过)。事后核对、交活前对一遍时当依据的是它,不是模型的转述。
+    text: str = ""
 
 
 @dataclass
@@ -237,8 +244,11 @@ class TurnLedger:
 
     # -- 工具结果 --------------------------------------------------------
 
-    def note(self, name: str, success: bool, error: str = "") -> None:
-        self._outcomes.append(ToolOutcome(str(name or ""), bool(success), str(error or "")[:200]))
+    def note(self, name: str, success: bool, error: str = "", args: Any = None, text: str = "") -> None:
+        given = json.dumps(args, ensure_ascii=False, default=str) if args else ""
+        self._outcomes.append(
+            ToolOutcome(str(name or ""), bool(success), str(error or "")[:200], given[:300], str(text or "")[:_KEPT])
+        )
 
     def outcomes(self) -> List[ToolOutcome]:
         return list(self._outcomes)
@@ -361,12 +371,14 @@ def tools_used_this_turn() -> Optional[List[str]]:
     return None if ledger is None else [o.name for o in ledger.outcomes()]
 
 
-def note_tool_outcome(name: str, success: bool, error: str = "") -> None:
-    """工具循环每调一次工具记一笔。不在一轮里就什么都不做。永不抛出。"""
+def note_tool_outcome(name: str, success: bool, error: str = "", args: Any = None, result: Any = None) -> None:
+    """工具循环每调一次工具记一笔(连它返回的原文)。不在一轮里就什么都不做。永不抛出。"""
     ledger = _TURN.get()
     if ledger is not None:
         with contextlib.suppress(Exception):
-            ledger.note(name, success, error)
+            from core.tool_result_text import tool_result_text
+
+            ledger.note(name, success, error, args, tool_result_text(result) if result is not None else "")
 
 
 # ── 把修订用到文字上 ─────────────────────────────────────────────────────────
@@ -451,22 +463,69 @@ def finish_speaking(speaker: Any, ledger: Optional[TurnLedger]) -> None:
     speaker.finish()
 
 
-def late_check(result: Any, *, session_id: str, source: str) -> bool:
-    """一轮收尾之后:慢的两级(联网核、换一个模型裁决,``core/live_check_late.py``)交给后台。永不抛出。
+def late_check(result: Any, *, session_id: str, source: str, asked: str = "") -> bool:
+    """一轮收尾之后:慢的那一级(对着查到的原文和联网搜到的核,``core/live_check_late.py``)交给后台;试出来的做法记下。永不抛出。
 
-    在 :func:`close_turn` 之前调:要这一轮的起点(这之后的调用都是这一轮的,裁判不从里面挑)和快的两级已经核过的句子。
+    在 :func:`close_turn` 之前调:要这一轮工具返回的原文,和快的两级已经核过的句子。
     """
     ledger = _TURN.get()
     if ledger is None or not isinstance(result, dict):
         return False
+    keep_what_was_found_out(asked)
     try:
         from core.live_check_late import after_turn
 
         already = [r.original for r in ledger.revisions()]
         text = str(result.get("response_original") or result.get("response") or "")
-        return after_turn(text, session_id=session_id, source=source, started_at=ledger.started_at, already=already)
+        found = [(o.name, o.text) for o in ledger.outcomes() if o.text]
+        return after_turn(text, session_id=session_id, source=source, found=found, already=already)
     except Exception as exc:  # noqa: BLE001
         logger.debug("事后核对没交出去: %s", exc)
+        return False
+
+
+def tried_and_worked(outcomes: List[ToolOutcome]) -> List[Tuple[ToolOutcome, ToolOutcome]]:
+    """(没成的那次, 改了参数接着就成了的那次)。
+
+    只认紧接着的下一次、同一个工具、做的是同一件东西(参数有一半以上一样):读 A 没成、转头去读 B 成了,不算学到什么。
+    """
+    pairs = []
+    for i, bad in enumerate(outcomes):
+        again = next((o for o in outcomes[i + 1 :] if o.name == bad.name), None)
+        if bad.success or again is None or not again.success or again.args == bad.args:
+            continue
+        if difflib.SequenceMatcher(None, bad.args, again.args).ratio() >= 0.5:
+            pairs.append((bad, again))
+    return pairs
+
+
+def _keep(asked: str, pairs: List[Tuple[ToolOutcome, ToolOutcome]]) -> None:
+    from core.log_redaction import redact_text
+    from core.memory import get_unified_memory
+
+    for bad, good in pairs[:3]:
+        line = (
+            f"[试出来的] 要做「{asked[:120]}」时:{bad.name} 用 {bad.args} 没成({bad.error or '没说原因'});"
+            f"改用 {good.args} 就成了。"
+        )
+        get_unified_memory().remember(redact_text(line, max_len=600), tags=["found_out"])
+
+
+def keep_what_was_found_out(asked: str) -> bool:
+    """一轮收尾:这一轮里没成、改了一处就成了的做法,记进记忆 —— 下次说到相近的事,照旧随「相关的旧记录」带上。
+
+    成没成看的是工具返回,不是模型自己说的;没试出来的不记。记的是那一次的事实,不是规矩:用不用由做事的模型看情况。
+    永不抛出,不挡这一轮。
+    """
+    ledger = _TURN.get()
+    pairs = tried_and_worked(ledger.outcomes()) if ledger is not None else []
+    if not pairs or not asked.strip():
+        return False
+    try:
+        asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, _keep, asked.strip(), pairs)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("试出来的没记上: %s", exc)
         return False
 
 

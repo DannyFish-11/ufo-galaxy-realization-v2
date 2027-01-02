@@ -202,7 +202,7 @@ def create_router(service_manager=None, config=None) -> APIRouter:
 
     @router.post("/api/v1/agents/swarm")
     async def create_agent_swarm(req: SwarmCreateRequest):
-        """Agent Swarm 创建 — 批量同类 Agent 并行执行，投票/合并结果"""
+        """Agent Swarm 创建 — 批量同类 Agent 并行执行，看依据合并结果"""
         try:
             from core.agent_factory import get_agent_factory
             from core.agent_team import TeamManager, TeamStrategy

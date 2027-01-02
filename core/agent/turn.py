@@ -2,7 +2,7 @@
 
     [system]      固定不变的一段:你是谁 + 怎么做事 + 对方写的偏好 + 长期笔记
     [user/assistant …]  这段对话前面真实说过的话(core.session_memory_facade 给的)
-    [user]        这一轮的话;后面跟一小段「此刻」:时间、在用的窗口、画面说明、搁着的事、相关的旧记录
+    [user]        这一轮的话;后面跟一小段「此刻」:时间、在用的窗口、画面说明、各设备自己报的状态、搁着的事、相关的旧记录
 
 为什么会变的东西都放在最后:云端按**前缀**算缓存,前面一个字不同,后面全部重算重计价。时间、检索结果这些每轮都变,
 放在系统提示里等于每一轮都不命中 —— 又慢又贵。放在最后,系统提示、工具表和历史逐字不变,新增的只有末尾。
@@ -130,13 +130,14 @@ def build_turn(
 ) -> List[Dict[str, Any]]:
     """这一轮要发的完整消息。"""
     from core.agent.multimodal_messages import build_user_message_content
+    from core.device_state import reported
     from core.side_talk import notes_now
 
     notes, said, extra = _split(context)
     words, seen = _split_annotations(message)
     said = _with_gaps_marked(said, words)
     system = system_text(soul=soul, agents_policy=agents_policy, user_policy=user_policy, notes=notes)
-    tail = right_now(device_id=device_id, seen=seen, extra=[*extra, *notes_now()])
+    tail = right_now(device_id=device_id, seen=seen, extra=[*reported(), *extra, *notes_now()])
     return [
         {"role": "system", "content": system},
         *said,

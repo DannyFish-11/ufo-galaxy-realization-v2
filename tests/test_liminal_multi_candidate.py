@@ -1,75 +1,41 @@
-"""tests/test_liminal_multi_candidate.py
-==========================================
-阈限态(第二态)多方案模拟/决策回归(阶段1c)。
+"""阈限态里几条路子各推演一遍:都摆出来,不排名次、不替做事的模型挑(docs/GROUNDED_AGENT_DESIGN.md §8)。
 
-所有者要 LIMINAL 承载"做各种决策并进行模拟、选择模式",MANIFEST 做实际决策并执行。
-Gecko 预演(core/liminal_rehearsal)原只单方案预演+重试;这里扩展为【多候选:生成多策略
-→ 各自沙盘模拟 → 排名选优】,选中项即"在阈限态做出的决策",并可喂 LIMINAL 投影
-(SimulationSummary)展示"候选 vs 已提交"。默认候选数=1(零行为变化)。
+模拟器说「成功」不是证据。以前按「模拟成没成、步数多少」选出一条当剧本照着做;现在每条路子各带一份账
+(真跑过的、只是模拟的、还缺的)一起交给做事的模型,走哪条它自己定。
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
-from core.liminal_rehearsal import (
-    CandidatePlan,
-    LiminalRehearsal,
-    MultiCandidateOutcome,
-    RehearsalOutcome,
-    n_candidates,
-)
+from core import liminal_rehearsal
+from core.liminal_rehearsal import CandidatePlan, LiminalRehearsal, RehearsalOutcome, handed_over, n_candidates
 
 
-def _cp(label, *, success, steps, attempts=1):
-    oc = RehearsalOutcome(
-        success=success,
-        attempts=attempts,
-        trajectory=[{"tool": "t", "args": {}, "result": {}} for _ in range(steps)],
+def _step(tool, simulated=True):
+    return {"tool": tool, "args": {}, "result": {"ok": 1}, "simulated": simulated}
+
+
+def test_both_ways_are_handed_over_with_what_is_real_and_what_is_missing():
+    a = CandidatePlan("快", "直接写", RehearsalOutcome([_step("write")], ["不知道写到哪"]))
+    b = CandidatePlan("稳", "先看再写", RehearsalOutcome([_step("read", simulated=False), _step("write")]))
+    text = handed_over([a, b])
+    assert "【快】" in text and "【稳】" in text and "你看着事实定" in text
+    assert (
+        "不知道写到哪" in text and "真跑过的" in text.split("【稳】")[1] and "真跑过的" not in text.split("【稳】")[0]
     )
-    return CandidatePlan(label=label, approach=label, outcome=oc)
 
 
-# ── 决策/排名(纯逻辑,无 LLM)──────────────────────────────────────────────
-def test_selects_success_over_failure():
-    plans = [_cp("A", success=False, steps=1), _cp("B", success=True, steps=3), _cp("C", success=False, steps=2)]
-    best = min(range(len(plans)), key=lambda i: plans[i].rank_key())
-    mc = MultiCandidateOutcome(candidates=plans, selected_index=best)
-    assert mc.selected.label == "B", "成功候选必须优先于失败候选"
-
-
-def test_selects_fewer_steps_among_successes():
-    plans = [_cp("A", success=True, steps=5), _cp("B", success=True, steps=2), _cp("C", success=True, steps=4)]
-    best = min(range(len(plans)), key=lambda i: plans[i].rank_key())
-    assert plans[best].label == "B", "都成功时选步数最少的"
-
-
-def test_simulation_summary_kwargs_shows_candidates_and_committed():
-    plans = [_cp("快", success=True, steps=2), _cp("稳", success=False, steps=1)]
-    mc = MultiCandidateOutcome(candidates=plans, selected_index=0)
-    kw = mc.simulation_summary_kwargs(is_active=True, scenario_label="打开应用")
-    assert kw["candidate_paths"] == ["快", "稳"], "投影要展示所有候选路径"
-    assert kw["committed_path"] == "快", "选中且成功的候选 = 已提交路径"
-    assert kw["simulation_kind"] == "sandbox" and kw["is_active"] is True
-
-    # build_simulation_summary 能消费这些 kwargs(与投影层对接)
-    from core.liminal_space_mapping import build_simulation_summary
-
-    summ = build_simulation_summary(**kw)
-    assert summ.candidate_paths == ["快", "稳"] and summ.committed_path == "快" and summ.is_committed is True
-
-
-def test_committed_path_none_when_selected_failed():
-    plans = [_cp("A", success=False, steps=1)]
-    mc = MultiCandidateOutcome(candidates=plans, selected_index=0)
-    assert mc.simulation_summary_kwargs()["committed_path"] is None, "选中项都失败则未提交"
+def test_nothing_came_out_means_nothing_is_said():
+    assert handed_over([CandidatePlan("直接", "", RehearsalOutcome())]) == ""
 
 
 def test_n_candidates_env(monkeypatch):
     monkeypatch.delenv("GALAXY_REHEARSAL_CANDIDATES", raising=False)
-    # 默认 2 而不是 1。改默认的理由不是"多点更好"：candidate_paths / committed_path
-    # 只在多候选分支里产出（见 openclawd 的 _ncand > 1 判断），默认 1 时
-    # simulation_summary 从不产出，阈限态的可视内容整条链路失效——那等于接了一根
+    # 默认 2 而不是 1。改默认的理由不是"多点更好"：candidate_paths
+    # 只在多候选分支里产出，默认 1 时阈限态的可视内容整条链路失效——那等于接了一根
     # 没有信号的线。2 是"能看见权衡"的最小值：有两条候选才谈得上"在评估多个"。
     assert n_candidates() == 2, "默认多候选，否则阈限态的可视内容无从产出"
     monkeypatch.setenv("GALAXY_REHEARSAL_CANDIDATES", "1")
@@ -90,7 +56,7 @@ class _Resp:
 
 
 class _FakeRouter:
-    """按 prompt 内容路由:候选生成→JSON数组;裁判→complete;模拟器→response。
+    """按 prompt 内容路由:候选生成→JSON数组;模拟器→response。
     chat_with_tools 首轮给一个只读工具调用,次轮收手 → 每候选一步轨迹。"""
 
     def __init__(self, n_approaches=3):
@@ -103,8 +69,6 @@ class _FakeRouter:
             import json as _j
 
             return _Resp(content=_j.dumps(arr, ensure_ascii=False))
-        if "任务完成度裁判" in prompt:
-            return _Resp(content='{"complete": true}')
         return _Resp(content='{"response": {"ok": true}, "state_delta": {}}')
 
     async def chat_with_tools(self, messages, tools=None, max_tokens=0):
@@ -118,20 +82,34 @@ class _FakeRouter:
 
 
 @pytest.mark.asyncio
-async def test_rehearse_options_single_candidate_passthrough():
-    r = LiminalRehearsal(_FakeRouter(), real_dispatch=None, tools=_TOOLS)
-    mc = await r.rehearse_options("读取文件", candidates=1)
-    assert len(mc.candidates) == 1 and mc.selected is not None
+async def test_each_way_is_walked_once():
+    r = LiminalRehearsal(_FakeRouter(n_approaches=3), real_dispatch=None, tools=_TOOLS)
+    assert len(await r.rehearse_options("读取文件", candidates=1)) == 1
+    plans = await r.rehearse_options("读取文件并处理", candidates=3)
+    assert [p.label for p in plans] == ["方案1", "方案2", "方案3"]
 
 
 @pytest.mark.asyncio
-async def test_rehearse_options_multi_generates_and_selects():
-    r = LiminalRehearsal(_FakeRouter(n_approaches=3), real_dispatch=None, tools=_TOOLS)
-    mc = await r.rehearse_options("读取文件并处理", candidates=3)
-    assert len(mc.candidates) == 3, "应生成并模拟 3 个候选"
-    assert mc.selected is not None, "应选出一个决策"
-    kw = mc.simulation_summary_kwargs(is_active=False)
-    assert len(kw["candidate_paths"]) == 3
+async def test_the_panel_sees_the_ways_but_no_winner(monkeypatch):
+    shown = []
+    monkeypatch.setattr(liminal_rehearsal, "should_rehearse", lambda *_a: True)
+    monkeypatch.setattr(liminal_rehearsal, "_publish_summary", shown.append)
+    monkeypatch.setattr("core.local_brain_policy.cloud_thinks", lambda _r: (True, ""))
+    messages = []
+    meta = await liminal_rehearsal.rehearse_first(
+        "读取文件", messages, router=_FakeRouter(2), tools=_TOOLS, dispatch=None, complexity=0.9
+    )
+    assert shown[0]["candidate_paths"] == meta["rehearsal_candidates"] == ["方案1", "方案2"]
+    assert shown[0]["committed_path"] is None and len(messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_local_model_does_not_rehearse(monkeypatch):
+    monkeypatch.setattr(liminal_rehearsal, "should_rehearse", lambda *_a: True)
+    local = SimpleNamespace(providers={"ollama": SimpleNamespace(source_type="local_openai", base_url="")})
+    messages = []
+    assert await liminal_rehearsal.rehearse_first("x", messages, router=local, tools=_TOOLS, dispatch=None) == {}
+    assert messages == []
 
 
 _TOOLS = [

@@ -43,8 +43,11 @@ def test_without_the_device_table_it_still_tells_by_kind(ha, monkeypatch):
     assert "ha_sun.sun" not in ha.devices() and "ha_light.living" in ha.devices()
 
 
-def test_every_action_on_the_card_reaches_home_assistant(ha):
+def test_every_action_on_the_card_reaches_home_assistant(ha, monkeypatch):
     """此前窗帘、门锁、音箱的动作列在卡上,真去调却全被拒。"""
+    from core import smart_home_tools
+
+    monkeypatch.setattr(smart_home_tools, "_LOOK_AGAIN_S", (0,))
     from core.device_onboarding.agent_tools import _invoke_home_assistant
 
     async def go():
@@ -53,7 +56,8 @@ def test_every_action_on_the_card_reaches_home_assistant(ha):
         for d in ha.devices().values():
             for action in d.capabilities:
                 r = await _invoke_home_assistant(d, action, {}, "s")
-                assert r["success"], (d.device_id, action, r)
+                # 这个假服务器收下命令、设备不动:读回来对不上的照实说没做到,但命令都到了
+                assert r["success"] or "命令收下了" in r["error"], (d.device_id, action, r)
                 out[(d.device_id, action)] = r
         return out
 

@@ -5,9 +5,9 @@ Agent Team 协作引擎
 团队协作策略（借鉴 Octo 六模式）:
 1. PARALLEL (Perplexity 风格) — 同一任务分发给 N 个不同 LLM，综合回答
 2. SPECIALIZED (特种部队分工) — LLM 分解子任务，每个匹配最优 Agent+LLM
-3. SWARM (群体智能) — 批量同类 Agent 并行执行，投票/合并
-4. CRITIC (做/审分离) — executor(本地小模型)产出 → critic(开源大模型)审核，
-   不通过则打回重做，最多 N 轮。"大小模型配合"的核心落地。
+3. SWARM (群体智能) — 批量同类 Agent 并行执行，看依据合并（不投票）
+4. CRITIC (做/审分离) — 一个写，另一个对着任务和查到的原文看，指出哪一截凭什么不对、还缺什么；
+   写的人逐条核对后改，最多 N 轮，没说到一块的照实留给人看。没有谁判谁通过（core/grounds.py）。
 5. PIPELINE (流水线) — A→B→C 顺序交接，前一步产出为后一步输入，各步绑定合适的脑。
 6. MOA (Mixture of Agents 多层协作) — 本地 proposer 层扇出(persona 差异保多样性,
    零 token 成本) → 后续层每个成员读【上一层全部候选】纠错/精炼 → 独立 aggregator
@@ -44,6 +44,7 @@ from core.agent_handover import (
 )
 from core.agent_specialists import _SPECIALIST_ROLES, _TASK_TYPE_TO_ROLE, _rank_cloud_brains, with_eyes
 from core.control_plane.swarm_scaler import ScalingPolicy, SwarmScaler
+from core.grounds import REVIEW, read_remarks
 from core.local_brain_policy import who_answers
 from core.tool_result_text import tool_result_text
 
@@ -615,7 +616,7 @@ class AgentTeam:
     # ─────── 策略 3: SWARM (群体智能) ───────
 
     async def _execute_swarm(self, task: str, context: Optional[Dict], mm: Any = None) -> TeamResult:
-        """批量 Agent 并行执行同一任务，多数投票或综合合并"""
+        """批量 Agent 并行执行同一任务，看各自的依据综合（不数人头）"""
         soul_pfx = _background(context)
 
         async def _call_member(member: TeamMember) -> MemberResult:
@@ -646,10 +647,10 @@ class AgentTeam:
     # ─────── 策略 4: CRITIC (做/审分离) ───────
 
     async def _execute_critic(self, task: str, context: Optional[Dict], mm: Any = None) -> TeamResult:
-        """做/审分离：executor(本地小模型)产出 → critic(开源大模型)审核 → 不通过则打回重做。
+        """做/审分离：一个写，另一个对着任务和查到的原文看稿子，逐条说哪一截、凭什么；写的人核过再改。
 
-        这是"大小模型配合"的核心落地：用一个独立的、更强的审核者(而非小模型自评)
-        来把关质量，最多 GALAXY_CRITIC_MAX_ROUNDS 轮。
+        看的人不判通过。他指的那一截、他引的原文都由代码去找，找不到的那条作废（:func:`core.grounds.read_remarks`）。
+        最多 GALAXY_CRITIC_MAX_ROUNDS 轮；到头还没说到一块的，照实附在后面。
         """
         import os as _os
 
@@ -659,7 +660,7 @@ class AgentTeam:
         executor = self._member_by_role("executor") or (self.members[0] if self.members else None)
         critic = self._member_by_role("critic")
         if critic is None:
-            # 没有独立审核者 → 退回 parallel，避免自审失真
+            # 没有另一个人来看 → 退回 parallel，自己看自己的稿子看不出东西
             logger.debug("CRITIC: 无独立 critic 成员，退回 parallel")
             return await self._execute_parallel(task, context, mm)
         if executor is None:
@@ -672,11 +673,10 @@ class AgentTeam:
             )
 
         member_results: List[MemberResult] = []
-        draft = ""
-        feedback = ""
-        asked: List[str] = []  # 审核者每一轮提过的意见,复审时要还给他
-        passed = False
-        rounds_used = 0
+        draft = feedback = ""
+        remarks: List[str] = []
+        asked: List[str] = []  # 看稿子的人每一轮提过的,再看时要还给他
+        found: List[tuple] = []  # 两个人查到的原文,都摆在一起
 
         for rnd in range(max_rounds):
             rounds_used = rnd + 1
@@ -689,9 +689,10 @@ class AgentTeam:
             else:
                 exec_user = (
                     f"原始任务:\n{task}\n\n你上一版产出:\n{draft}\n\n"
-                    f"审核者的修改意见:\n{feedback}\n\n请据此修订，给出改进后的完整产出。"
+                    f"{originals(found)}{critic.agent_name} 看过以后指出:\n{feedback}\n\n"
+                    "逐条核对:说得对的就改;不对的不用改,在最后写一句为什么。给出改过的完整产出。"
                 )
-                exec_sys = soul_pfx + f"你是 {executor.agent_name}（执行者）。请根据审核意见修订你的产出。"
+                exec_sys = soul_pfx + f"你是 {executor.agent_name}（执行者）。和同事一起把你的产出弄对，以原文为准。"
             exec_msgs = [
                 {"role": "system", "content": exec_sys},
                 {"role": "user", "content": _seeing(exec_user, mm)},
@@ -703,16 +704,12 @@ class AgentTeam:
             if not exec_res.success or not exec_res.result:
                 break
             draft = exec_res.result
+            found += [(executor.agent_name, exec_res.found)]
 
-            # ── 审核者评审 ──
-            review_sys = soul_pfx + (
-                f"你是 {critic.agent_name}（独立审核者）。严格审核执行者的产出质量、"
-                f"正确性、完整性与是否满足任务要求。{SPEAK}"
-            )
-            review_user = (
-                f"任务:\n{task}\n\n{review_again(asked)}待审产出:\n{draft}\n\n"
-                '请只返回 JSON：{"verdict": "pass"或"revise", "feedback": "具体问题与改进建议；pass 时可为空"}。'
-            )
+            # ── 另一个人对着原文看 ──
+            review_sys = soul_pfx + f"你是 {critic.agent_name}。{REVIEW}{SPEAK}"
+            raw = originals(found)
+            review_user = f"【任务】\n{task}\n\n{raw}{review_again(asked)}【稿子】\n{draft}"
             review_msgs = [
                 {"role": "system", "content": review_sys},
                 {"role": "user", "content": _seeing(review_user, mm)},
@@ -721,17 +718,17 @@ class AgentTeam:
             review_res.member = _dc_replace(review_res.member, role_in_team=f"critic(r{rounds_used})")
             member_results.append(review_res)
 
-            verdict, feedback = self._parse_critic_verdict(review_res.result)
-            logger.info("CRITIC 第 %d 轮: verdict=%s", rounds_used, verdict)
-            if verdict == "pass":
-                passed = True
+            found += [(critic.agent_name, review_res.found)]
+            remarks = read_remarks(review_res.result or "", draft=draft, originals=f"{task}\n{originals(found)}")
+            logger.info("CRITIC 第 %d 轮: 指出 %d 处", rounds_used, len(remarks))
+            if not remarks:
                 break
-            if feedback:
-                asked.append(feedback)
+            feedback = "\n".join(remarks)
+            asked.append(feedback)
 
         synthesized = draft or "执行失败，无产出。"
-        if not passed and feedback:
-            synthesized += f"\n\n[审核备注｜已达最大 {max_rounds} 轮仍有改进点]\n{feedback}"
+        if remarks and draft:
+            synthesized += "\n\n[还没弄清的] 两个人对过，这几处没说到一块、或者还缺依据:\n" + "\n".join(remarks)
 
         return TeamResult(
             team_id=self.team_id,
@@ -740,39 +737,6 @@ class AgentTeam:
             member_results=member_results,
             synthesized=synthesized,
         )
-
-    @staticmethod
-    def _parse_critic_verdict(text: str) -> tuple:
-        """解析审核者返回 → (verdict, feedback)。JSON 优先，失败用关键词启发式。"""
-        if not text:
-            return "revise", ""
-        raw = text.strip()
-        # 尝试 JSON（含 markdown 代码块）
-        try:
-            t = raw
-            if "```" in t:
-                import re as _re
-
-                m = _re.search(r"```(?:json)?\s*([\s\S]*?)```", t)
-                if m:
-                    t = m.group(1).strip()
-            # 截取第一个 {...}
-            start, end = t.find("{"), t.rfind("}")
-            if start != -1 and end != -1 and end > start:
-                data = json.loads(t[start : end + 1])
-                verdict = str(data.get("verdict", "")).strip().lower()
-                feedback = str(data.get("feedback", "")).strip()
-                if verdict in ("pass", "revise"):
-                    return verdict, feedback
-        except Exception as exc:
-            logger.debug("CRITIC verdict JSON 解析失败，转启发式: %s", exc)
-        # 启发式
-        low = raw.lower()
-        pass_kw = ("pass", "通过", "合格", "无需修改", "approved", "lgtm")
-        revise_kw = ("revise", "打回", "不通过", "需要修改", "问题", "reject", "issue")
-        if any(k in low for k in pass_kw) and not any(k in low for k in revise_kw):
-            return "pass", ""
-        return "revise", raw
 
     # ─────── 策略 5: PIPELINE (流水线交接) ───────
 

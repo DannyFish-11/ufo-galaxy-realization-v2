@@ -168,9 +168,10 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
   快的两级：这一轮**真实的工具结果**、**成员视图**里的在线（名字取自设备登记，`OnboardingService.member_view`；连接管理器的元数据里没有名字）。
   结论四种去处：SSE `revise` 帧 + `done.revisions`（面板原地划掉跟更正，留原文）；会话与记忆写**改过的文字**；驳倒一句就请生成在**下一个句界**收住、带着更正接着说（每轮一次；`TokenStream.ready_to_stop()`，半句话不收）；
   语音只念实质更正、每轮最多两处、查不到的不念。**句子永远不触发动作**
-- `core/live_check_late.py` - 一轮结束后的慢两级：时效性的句子与标了「猜」的句子联网核（Brave，要 `BRAVE_API_KEY`；Google 只回链接，不用），**换一个模型**裁决
-  （这一轮用过的厂商不当裁判；指不出搜索结果里的出处 = 没核）。驳倒的改会话文字、推 WS `revise`、岛上一张卡。后台任务用空上下文起（裁判的字不流进人的对话）。
-  缺联网 / 缺第二个模型照实说：`GET /api/v1/agent/live-check`
+- `core/live_check_late.py` - 一轮结束后的慢一级：时效性的句子与标了「猜」的句子，先对这一轮工具返回的原文，没有才联网搜（`core/web_search.py`，不用钥匙；说他自己的事的句子不发出去）。
+  **不设裁判**：由做事的云端模型说是哪一条原文、支持还是冲突；指不出是哪一条、改出来的数原文里没有 = 没核。对不上的改会话文字、推 WS `revise`、岛上一张卡。
+  后台任务用空上下文起（核的字不流进人的对话）。没配云端时不核，照实说：`GET /api/v1/agent/live-check`
+- `core/grounds.py` - 不让模型当裁判的那一件：对着原文逐句对，模型引的原文、写的数由代码去找，找不到的作废。交活前自检、做审分离、事后核对共用
 - `core/conjecture_ledger.py` - 说出口的猜想与它后来的结论（类型化、落数据目录），校准 `hit_rate` 没有结论时是 null。**只给人看，不进任何决策模块**（测试扫描守着）
 - 有据回答的几条规矩在 Genome 里：`config/genomes/grounded/` 只声明 `instructions.grounding`，`core.genome` 把它接在系统提示词 / Agent 模板两处后面；
   `config/genomes/active.json` 指向它。默认 Genome 不动（指到 default 时逐字节等于旧硬编码）；人给的提示词（`GALAXY_SYSTEM_PROMPT`）原样用、不接规矩

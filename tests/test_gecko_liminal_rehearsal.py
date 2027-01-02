@@ -13,6 +13,7 @@
 """
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -334,7 +335,7 @@ class _RehearsalRouter:
 
     def __init__(self):
         self.react_rounds = 0
-        self.judge_rounds = 0
+        self.asked = []  # 模拟器那边被问了什么
         self.react_messages = []  # 每轮影子 ReAct 收到的 messages
 
     async def chat_with_tools(self, messages, tools=None, max_tokens=1024, **kwargs):
@@ -356,140 +357,89 @@ class _RehearsalRouter:
                 }
             ]
         else:
-            r.content = "完成了。"
+            r.content = "走完了。\n还缺:没查过 /a 原来有没有内容"
         return r
 
     async def chat(self, messages, temperature=0.0, max_tokens=500, **kwargs):
-        prompt = messages[-1]["content"]
+        self.asked.append(messages[-1]["content"])
 
         class _R:
             content = ""
 
         r = _R()
-        if "任务完成度裁判" in prompt:
-            self.judge_rounds += 1
-            if self.judge_rounds == 1:  # 第一轮判未完成,给任务级反馈
-                r.content = json.dumps({"complete": False, "feedback": "还差校验写入结果"}, ensure_ascii=False)
-            else:
-                r.content = json.dumps({"complete": True})
-        else:  # 工具执行模拟器
-            r.content = json.dumps(
-                {
-                    "response": {"success": True},
-                    "state_delta": {"file_written": "/a"},
-                },
-                ensure_ascii=False,
-            )
+        r.content = json.dumps(
+            {
+                "response": {"success": True},
+                "state_delta": {"file_written": "/a"},
+            },
+            ensure_ascii=False,
+        )
         return r
 
 
 class TestLiminalRehearsal:
     @pytest.mark.asyncio
-    async def test_fail_feedback_retry_success_and_guidance(self):
+    async def test_it_says_what_was_only_simulated_and_what_is_missing(self):
         from core.liminal_rehearsal import LiminalRehearsal
 
         router = _RehearsalRouter()
-        rl = LiminalRehearsal(router=router, real_dispatch=None, tools=TOOLS, max_attempts=2, max_steps=4)
-        outcome = await rl.rehearse("把 hi 写进 /a 并确认")
+        outcome = await LiminalRehearsal(router=router, tools=TOOLS, max_steps=4).rehearse("把 hi 写进 /a 并确认")
 
-        assert outcome.success
-        assert outcome.attempts == 2
-        assert outcome.feedback_history == ["还差校验写入结果"]
-        assert outcome.final_state == {"file_written": "/a"}
-        assert [s["tool"] for s in outcome.trajectory] == ["node__fs__write_file"]
-        assert outcome.trajectory[0]["simulated"] is True
+        assert [(s["tool"], s["simulated"]) for s in outcome.trajectory] == [("node__fs__write_file", True)]
+        assert outcome.real == [] and outcome.final_state == {"file_written": "/a"}
+        assert outcome.missing == ["没查过 /a 原来有没有内容"]
+        account = outcome.account()
+        assert "一步都还没做" in account and "真跑过的" not in account and "没查过 /a" in account
+        assert len(router.asked) == 1, "只问了模拟器一次:没有第二个模型来判「完成没有」"
 
-        # 第二次尝试的影子 ReAct 能看到上一轮的任务级反馈(反馈穿线)
-        second_attempt_first_round = router.react_messages[2]
-        assert any(
-            "上一轮预演反馈" in m.get("content", "") and "还差校验写入结果" in m.get("content", "")
-            for m in second_attempt_first_round
-        )
+    @pytest.mark.asyncio
+    async def test_a_real_lookup_is_kept_word_for_word_and_a_failed_one_is_missing(self):
+        from core.liminal_rehearsal import LiminalRehearsal
 
-        guidance = outcome.guidance_text()
-        assert "成功轨迹" in guidance and "node__fs__write_file" in guidance
+        class _Router(_RehearsalRouter):
+            async def chat_with_tools(self, messages, tools=None, **_kw):
+                done = sum(m.get("role") == "tool" for m in messages)
+                path = ["/a", "/gone"][done] if done < 2 else ""
+                call = {"function": {"name": "node__fs__read_file", "arguments": json.dumps({"path": path})}}
+                return SimpleNamespace(content="还缺:没有", tool_calls=[{"id": f"s{done}", **call}] if path else None)
+
+        async def dispatch(_name, args):
+            return (
+                {"success": True, "result": "三行字"}
+                if args["path"] == "/a"
+                else {"success": False, "error": "没这个文件"}
+            )
+
+        router = _Router()
+        outcome = await LiminalRehearsal(router=router, real_dispatch=dispatch, tools=TOOLS).rehearse("看看 /a")
+        assert [s["args"]["path"] for s in outcome.real] == ["/a"] and "三行字" in outcome.account()
+        assert outcome.missing == ["node__fs__read_file: 没这个文件"] and router.asked == []
 
     @pytest.mark.asyncio
     async def test_invalid_call_rejected_inside_rehearsal(self):
-        """预演里的非法调用同样不进模拟器,反馈回喂后自纠。"""
+        """预演里的非法调用同样不进模拟器,反馈回喂后自纠;纠过来了就不算缺。"""
         from core.liminal_rehearsal import LiminalRehearsal
 
         class _Router(_RehearsalRouter):
-            async def chat_with_tools(self, messages, tools=None, max_tokens=1024, **kwargs):
+            async def chat_with_tools(self, messages, tools=None, **_kw):
                 self.react_rounds += 1
-
-                class _R:
-                    content = ""
-                    tool_calls = None
-
-                r = _R()
-                if self.react_rounds == 1:  # 缺必填 content
-                    r.tool_calls = [
-                        {
-                            "id": "s1",
-                            "type": "function",
-                            "function": {"name": "node__fs__write_file", "arguments": '{"path": "/a"}'},
-                        }
-                    ]
-                elif self.react_rounds == 2:
+                args = {1: '{"path": "/a"}', 2: '{"path": "/a", "content": "hi"}'}.get(self.react_rounds)
+                if self.react_rounds == 2:
                     fb = [m for m in messages if m.get("role") == "tool"]
                     assert fb and "参数校验失败" in fb[0]["content"]
-                    r.tool_calls = [
-                        {
-                            "id": "s2",
-                            "type": "function",
-                            "function": {
-                                "name": "node__fs__write_file",
-                                "arguments": '{"path": "/a", "content": "hi"}',
-                            },
-                        }
-                    ]
-                else:
-                    r.content = "完成了。"
-                return r
+                call = {"id": "s", "function": {"name": "node__fs__write_file", "arguments": args}}
+                return SimpleNamespace(content="还缺:没有", tool_calls=[call] if args else None)
 
-            async def chat(self, messages, **kwargs):
-                prompt = messages[-1]["content"]
-
-                class _R:
-                    content = (
-                        json.dumps({"complete": True})
-                        if "任务完成度裁判" in prompt
-                        else json.dumps({"response": {"success": True}, "state_delta": {}})
-                    )
-
-                return _R()
-
-        rl = LiminalRehearsal(router=_Router(), real_dispatch=None, tools=TOOLS, max_attempts=1, max_steps=4)
-        outcome = await rl.rehearse("写文件")
-        assert outcome.success
-        # 轨迹只含自纠后的合法调用,非法那次没进模拟器
-        assert len(outcome.trajectory) == 1
-        assert outcome.trajectory[0]["args"] == {"path": "/a", "content": "hi"}
+        outcome = await LiminalRehearsal(router=_Router(), tools=TOOLS, max_steps=4).rehearse("写文件")
+        assert [s["args"] for s in outcome.trajectory] == [{"path": "/a", "content": "hi"}]
+        assert outcome.missing == []
 
     @pytest.mark.asyncio
-    async def test_all_attempts_fail_returns_failure_with_history(self):
+    async def test_not_getting_to_the_end_is_said(self):
         from core.liminal_rehearsal import LiminalRehearsal
 
-        class _Router(_RehearsalRouter):
-            async def chat(self, messages, **kwargs):
-                prompt = messages[-1]["content"]
-
-                class _R:
-                    content = (
-                        json.dumps({"complete": False, "feedback": "始终差一步"}, ensure_ascii=False)
-                        if "任务完成度裁判" in prompt
-                        else json.dumps({"response": {"success": True}, "state_delta": {}})
-                    )
-
-                return _R()
-
-        rl = LiminalRehearsal(router=_Router(), real_dispatch=None, tools=TOOLS, max_attempts=2, max_steps=3)
-        outcome = await rl.rehearse("难任务")
-        assert not outcome.success
-        assert outcome.attempts == 2
-        assert outcome.feedback_history == ["始终差一步", "始终差一步"]
-        assert outcome.guidance_text() == ""  # 没跑通就没有"成功轨迹"指导
+        outcome = await LiminalRehearsal(router=_RehearsalRouter(), tools=TOOLS, max_steps=1).rehearse("难任务")
+        assert outcome.missing == ["推演走了 1 步还没走完"]
 
 
 # ---------------------------------------------------------------------------

@@ -92,9 +92,7 @@ def test_nobody_reviews_the_answer_unless_asked_to():
 
 def test_with_review_on_a_failed_step_is_looked_over_and_the_first_wording_is_withdrawn(monkeypatch):
     monkeypatch.setenv("GALAXY_AGENT_REFLECTION", "1")
-    router = _Router(
-        ("tool", "weather"), "明天晴。", {"sufficient": False, "critique": "没查到就别说"}, "没查到,没有权限。"
-    )
+    router = _Router(("tool", "weather"), "明天晴。", [{"n": 0, "need": "没查到就照实说"}], "没查到,没有权限。")
     result, shown = _run(router, ok=False)
     assert router.kinds == ["work", "work", "check", "work"]
     assert result.reply == shown == "没查到,没有权限。"
@@ -115,7 +113,7 @@ def test_what_is_worth_a_second_look(answer, records, worth):
 
 
 def test_agents_whose_words_go_to_another_agent_do_not_stream():
-    router = _Router("子任务做完了", {"sufficient": True, "critique": ""})
+    router = _Router("子任务做完了", [])
     factory = AgentFactory(llm_router=router)
     agent = factory.create_from_template("doer")
     shown = []

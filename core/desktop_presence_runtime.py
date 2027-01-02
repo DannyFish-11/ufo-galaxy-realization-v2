@@ -1344,7 +1344,7 @@ class DesktopPresenceRuntime(_presence_stop.StopMixin, _presence_line.RuntimeOri
         # 冗余 TTS,违背 DELEGATE"闭嘴干活"的语义。故对 ambient 抑制自动朗读;别的设备发起的也不念。
         # 修订挂进结果;念的是改过的版本(只念实质更正);别的设备发起的拿到改过的文字
         await _live_check.attach_revisions(result, desktop=rsession.desktop_originated)
-        _live_check.late_check(result, session_id=conversation_session_id, source=source)  # 联网核在后台,事后挂勘误
+        _live_check.late_check(result, session_id=conversation_session_id, source=source, asked=message)  # 在后台核
         _live_check.close_turn(_turn_token)
         # 实时语音(voice_duplex)交过来的也不念:结果作为【回报】插回实时会话,由那个声音说
         # (core.voice_call_agent),这里再念一遍就是两个声音。

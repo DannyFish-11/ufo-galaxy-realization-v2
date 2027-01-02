@@ -10,7 +10,7 @@
   → :data:`FACTS_FIRST`:先不看意见定结论;:func:`combine`:结论由代码原样放前面,后一步只许补
 - 一站一站转述,走样会越积越多(arXiv 2502.20258)→ :data:`PASS_ON`:关键事实由代码原样带给后面每一站,不靠转述
 - 中间换一种语言会掉(arXiv 2609.15079:强制用英文交流,中文题的准确率掉约 28 个百分点)→ :data:`SPEAK`
-- 审核者不记得自己上一轮要求过什么,就查不出漏改的 → :func:`review_again`
+- 看稿子的人不记得自己上一轮指出过什么,就查不出漏改的 → :func:`review_again`
 - 传得越多不等于越好(arXiv 2505.23352)→ 往下带的只有事实,不是每一站的全文
 """
 
@@ -41,6 +41,7 @@ WEIGH = (
 FACTS_FIRST = (
     "你来拿主意。先只看事实:逐条写出哪条事实定死了什么、让哪个选项或做法不能用,把不能用的划掉;"
     "再从剩下的里面得出结论。结论不能和任何一条事实冲突,原文里没有的不要补。最后一行写明结论。"
+    "只有当剩下不止一个、原文又分不出来时,才不选:写明还剩哪几种可能、各自凭什么、要看到哪一条数据才分得清。"
 )
 #: 结论定下之后的那一步:只许补,不许改。
 _ONLY_ADD = (
@@ -53,15 +54,18 @@ _ONLY_ADD = (
 async def combine(ask: Callable[[str, str], Awaitable[str]], task: str, results: List[Any], instruction: str) -> str:
     """把几个人的结果合成一份。``ask(系统提示, 内容)`` 问一次模型;``results`` 是做成了的那些(MemberResult)。
 
-    每个人都有查到的原文时分两步:先不看意见、只凭原文定结论,再从各人的回答里挑成品补在后面。结论由代码原样放在前面 ——
+    只要有人查到了原文就分两步:先不看意见、只凭原文定结论,再从各人的回答里挑成品补在后面。结论由代码原样放在前面 ——
     只在提示里写「以它为准」挡不住,实测见 docs/eval/team_handover.md:同一批产出 12 题,一起合对 9 题,先定结论对 12 题。
-    有人没查东西、只凭自己想时,原文里没有全貌,照旧一起合。
+    没查东西、只凭自己想的那几个人,他们的话算意见,不算事实。原文分不出来的不投票、不硬选,写明还差哪条数据 ——
+    叫队的主智能体手里有工具,接着去查;查不到就把几种可能照实告诉人。
     """
     said = "\n\n".join(
-        f"--- {r.member.agent_name} ({r.member.provider}:{r.member.model}) ---\n{r.result}" for r in results
+        f"--- {r.member.agent_name} ({r.member.provider}:{r.member.model}"
+        f"{'' if r.found or not any(x.found for x in results) else ';没查东西,凭自己想的'}) ---\n{r.result}"
+        for r in results
     )
     raw = originals([(r.member.agent_name, r.found) for r in results])
-    if raw and all(r.found for r in results):
+    if raw:
         settled = (await ask(FACTS_FIRST + SPEAK, f"原始任务: {task}\n\n{raw}先按上面的原文自己判断。")).strip()
         if settled:
             what = f"原始任务: {task}\n\n【已经定了的结论】\n{settled}\n\n各方回答:\n{said}"
@@ -124,7 +128,7 @@ def review_again(asked: List[str]) -> str:
         return ""
     said = "\n\n".join(f"第 {i} 轮:\n{x}" for i, x in enumerate(asked, 1))
     return (
-        f"你前几轮提过的意见:\n{said}\n\n先逐条核对改到位没有,前面改好的有没有又改坏;没改到位的写进 feedback。"
+        f"你前几轮提过的意见:\n{said}\n\n先逐条核对改到位没有,前面改好的有没有又改坏;他说了不改的理由、理由站得住的就放下,没改到位的再列出来。"
         "新问题只提真正影响结果的,不要每轮换一批小毛病。\n\n"
     )
 

@@ -98,7 +98,7 @@ export interface PresenceHandlers {
    */
   onApprovals?(count: number): void;
   /**
-   * 一轮结束之后才核出来的修订(联网核、换一个模型裁决;core/live_check_late.py)。来自 WS 的 `revise` 帧,
+   * 一轮结束之后才核出来的修订(对着查到的原文核;core/live_check_late.py)。来自 WS 的 `revise` 帧,
    * 带会话号;面板按原句在那条会话最近的回答里找到那句,原地划掉 / 标「已核实」。
    */
   onLateRevise?(sessionId: string, revs: readonly Revision[]): void;
@@ -108,8 +108,7 @@ const REHEARSAL_KINDS: readonly RehearsalStepKind[] = [
   'attempt_start',
   'validation_reject',
   'tool_simulated',
-  'attempt_success',
-  'attempt_failed',
+  'attempt_done',
 ];
 
 /**
@@ -128,7 +127,8 @@ export function readRehearsal(raw: unknown): RehearsalStep | null {
     // 缺省按「模拟」算:把一次模拟画成真查,比反过来更误导。
     simulated: o['simulated'] !== false,
     steps: typeof o['steps'] === 'number' ? o['steps'] : 0,
-    feedback: typeof o['feedback'] === 'string' ? o['feedback'] : '',
+    real: typeof o['real'] === 'number' ? o['real'] : 0,
+    missing: typeof o['missing'] === 'string' ? o['missing'] : '',
     task: typeof o['task'] === 'string' ? o['task'] : '',
   };
 }

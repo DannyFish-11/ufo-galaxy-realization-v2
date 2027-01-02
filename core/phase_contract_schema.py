@@ -152,7 +152,11 @@ def build_render_contract_schema() -> Dict[str, Any]:
             {"name": "is_active", "ts": "boolean", "doc": "当前是否有推演在跑"},
             {"name": "simulation_kind", "ts": "SimulationKind", "doc": "none / speculative / sandbox"},
             {"name": "candidate_paths", "ts": "string[]", "doc": "正在评估的候选执行路径 —— 阈限态在权衡什么"},
-            {"name": "committed_path", "ts": "string | null", "doc": "已提交的那条；仍在推演/全失败时 null"},
+            {
+                "name": "committed_path",
+                "ts": "string | null",
+                "doc": "已提交的那条；动手前的推演不替做事的模型挑，这时是 null",
+            },
             {"name": "is_committed", "ts": "boolean", "doc": "committed_path !== null"},
             {"name": "step_count", "ts": "number", "doc": "已完成的推演步数"},
             {"name": "scenario_label", "ts": "string | null", "doc": "场景的人类可读标签"},

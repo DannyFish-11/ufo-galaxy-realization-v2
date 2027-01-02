@@ -359,6 +359,14 @@ def model_may_be_back() -> None:
         t._back.set()
 
 
+def under_way() -> List[str]:
+    """他交代了、还在做的事,一件一行。给注意力循环看:开口之前先知道手头已经在忙什么。"""
+    try:
+        return [f"后台在做 {t.progress()}" for t in _alive() if t.acting and not t.done_for]
+    except RuntimeError:  # 不在事件循环里
+        return []
+
+
 def _alive() -> List[Turn]:
     loop = asyncio.get_running_loop()
     return [t for t in _turns if t.loop is loop]

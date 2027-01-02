@@ -24,13 +24,19 @@
 一个口:对着手表说的,在手表上问;在电脑上说的,在电脑面板上问(fail-closed:只有明确点了
 "批准"才算)。批一次记「同一个动作 + 同一个设备」到这段对话结束 —— 开灯批过,再开不再问;
 关灯是另一个动作,照样问。这里只给那一问配一句人话(「打开 客厅灯」)。
+
+做完再读一次
+============
+HA 回「成功」只说明它收下了命令,不说明灯真的亮了(灯泡断电、网关掉线时照样回成功)。所以动完手再把这个设备的状态
+读回来,读到什么交什么;和要它做到的对不上就算没做成(:data:`_LANDS`)。
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("Galaxy.SmartHomeTools")
 
@@ -81,6 +87,42 @@ CONTROL_ACTIONS = ("on", "off") + tuple(
 
 #: 动作 → 一句说明(设备卡、审批那一问共用)。
 ACTION_WORDS: Dict[str, str] = {a: w for acts in DEVICE_ACTIONS.values() for a, w in acts.items()}
+
+
+#: 做完以后读到哪些状态算真到位(正在过去的也算)。不在表里的动作看不出来,只把读到的交上去,不下结论。
+_LANDS: Dict[str, tuple] = {
+    "turn_off": ("off", "standby"),
+    "open_cover": ("open", "opening"),
+    "close_cover": ("closed", "closing"),
+    "open_valve": ("open", "opening"),
+    "close_valve": ("closed", "closing"),
+    "lock": ("locked", "locking"),
+    "unlock": ("unlocked", "unlocking", "open", "opening"),
+    "media_play": ("playing", "buffering"),
+    "media_pause": ("paused", "idle"),
+    "start": ("cleaning",),
+    "return_to_base": ("returning", "docked"),
+}
+#: 隔多久再读一次:多数设备一秒内就变,慢的给到几秒。
+_LOOK_AGAIN_S = (0.3, 0.7, 1.0, 2.0)
+_SHOWN = (
+    "brightness",
+    "temperature",
+    "current_temperature",
+    "current_position",
+    "percentage",
+    "humidity",
+    "volume_level",
+)
+
+
+def landed(action: str, state: str) -> Optional[bool]:
+    """读到的状态说明它到位了没有;说明不了是 ``None``。"""
+    if state in ("", "unknown", "unavailable"):
+        return None
+    if action in ("turn_on", "set_brightness"):
+        return state != "off"
+    return state in _LANDS[action] if action in _LANDS else None
 
 
 def device_actions(entity_id: str) -> List[str]:
@@ -243,6 +285,26 @@ async def _invoke_asking(action: str, params: Dict[str, Any], what: str) -> Dict
         return _unwrap(await _invoke(action, params))
 
 
+async def _look_back(entity_id: str, name: str, action: str, word: str) -> Dict[str, Any]:
+    """动完手读回来的真实状态。对不上 → ``{success: False}``;读不到就照实说没读到。"""
+    now: Dict[str, Any] = {}
+    for wait in _LOOK_AGAIN_S:
+        await asyncio.sleep(wait)
+        out = _unwrap(await _invoke("states", {}))
+        rows = (out.get("result") or {}).get("states") or [] if out["success"] else []
+        now = next((s for s in rows if isinstance(s, dict) and s.get("entity_id") == entity_id), now)
+        if landed(action, str(now.get("state") or "")) is not False and now:
+            break
+    state = str(now.get("state") or "")
+    if state in ("", "unknown", "unavailable"):
+        return {"now": f"命令发出去了,但读不到 {name} 现在的状态({state or '没有回音'}),不能说已经做到"}
+    extra = {k: v for k, v in (now.get("attributes") or {}).items() if k in _SHOWN and v is not None}
+    if landed(action, state) is False:
+        why = f"命令收下了,但 {sum(_LOOK_AGAIN_S):.0f} 秒后读回来 {name} 还是 {state}:{word}没有做到(也可能它反应慢)"
+        return {"success": False, "error": why, "now": {"state": state, **extra}}
+    return {"now": {"state": state, **extra}}
+
+
 async def dispatch_home_tool(action: str, arguments: Dict[str, Any], *, session_id: str = "") -> Dict[str, Any]:
     """执行 ``home__<action>``。"""
     args = arguments or {}
@@ -284,6 +346,8 @@ async def dispatch_home_tool(action: str, arguments: Dict[str, Any], *, session_
         out = await _invoke_asking("control", params, f"{word} {target['name']}")
         if out["success"]:
             out["entity_id"] = target["entity_id"]
+            if not starts:  # 场景、脚本没有自己的开关状态可读
+                out.update(await _look_back(target["entity_id"], target["name"], service, word))
         return out
 
     return {"success": False, "error": f"未知的 home 工具: home__{action}"}

@@ -835,9 +835,8 @@ html[data-shell='desktop'] {
 .rh-head { margin-bottom: 4px; color: var(--ink-2); }
 .rh-list { margin: 0; padding-left: 1.3em; }
 .rh-step[data-real='true'] { color: var(--ink-2); }
-.rh-step[data-step='attempt_failed'],
 .rh-step[data-step='validation_reject'] { color: var(--warn); }
-.rh-step[data-step='attempt_success'] { color: var(--ink-2); }
+.rh-step[data-step='attempt_done'] { color: var(--ink-2); }
 
 /* ── 等你批准(core/approval_gate.py) ──
    与推演同一处、同一种底:夹在对话与输入条之间,只在有操作等人点头时出现。

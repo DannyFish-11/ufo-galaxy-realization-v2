@@ -181,11 +181,12 @@ async def test_failing_to_add_does_not_lose_the_conclusion():
 
 
 @pytest.mark.asyncio
-async def test_when_someone_looked_nothing_up_everything_is_weighed_together():
+async def test_someone_who_looked_nothing_up_is_an_opinion_not_a_fact():
     router, _ = await _two_specialists(_in_steps, looks=lambda t: t.rstrip().endswith("查合规"))
-    final = router.seen[-1]
-    assert not any(FACTS_FIRST in t for t in router.seen), "原文里没有全貌,不能只凭它定"
-    assert "数据存在境外,合同改不了" in final and "我觉得选甲" in final and WEIGH in final
+    settling, final = (next(t for t in router.seen if FACTS_FIRST in t), router.seen[-1])
+    assert "数据存在境外,合同改不了" in settling and "我觉得选甲" not in settling, "先只凭查到的定"
+    assert "没查东西,凭自己想的" in final and "我觉得选甲" in final
+    assert "还剩哪几种可能" in FACTS_FIRST, "原文不全、分不出来时照实说,不硬选"
 
 
 @pytest.mark.asyncio
@@ -248,19 +249,20 @@ async def test_the_reviewer_remembers_what_was_asked_in_every_round(monkeypatch)
     notes = iter(["漏了端口", "没写超时"])
 
     def answer(text):
-        if "独立审核者" not in text:
+        if "不说通过不通过" not in text:
             return "草稿"
         note = next(notes, "")
-        return json.dumps({"verdict": "revise" if note else "pass", "feedback": note}, ensure_ascii=False)
+        row = {"basis": "写接入说明", "says": "", "same": False, "why": note, "need": "补上"}
+        return json.dumps([row] if note else [], ensure_ascii=False)
 
     router = Router(answer)
     people = (("执行", "executor"), ("审核", "critic"))
     done = await team(TeamStrategy.CRITIC, router, *people).execute("写接入说明", {})
-    first, second, third = router.heard_by("独立审核者")
+    first, second, third = router.heard_by("不说通过不通过")
     assert "前几轮提过" not in first
     assert "漏了端口" in second and "逐条核对" in second
     assert "漏了端口" in third and "没写超时" in third, "更早几轮的也要在,改好的可能又改坏"
-    assert done.synthesized == "草稿", "通过了就不留审核备注"
+    assert done.synthesized == "草稿", "都说清了就不留尾巴"
 
 
 # ── 语言 ──────────────────────────────────────────────────────────────

@@ -97,7 +97,7 @@ export interface SimulationSummary {
   simulation_kind: SimulationKind;
   /** 正在评估的候选执行路径 —— 阈限态在权衡什么 */
   candidate_paths: string[];
-  /** 已提交的那条；仍在推演/全失败时 null */
+  /** 已提交的那条；动手前的推演不替做事的模型挑，这时是 null */
   committed_path: string | null;
   /** committed_path !== null */
   is_committed: boolean;

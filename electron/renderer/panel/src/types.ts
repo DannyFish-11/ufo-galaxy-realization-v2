@@ -107,7 +107,7 @@ export interface Turn {
 
 /**
  * 一句话核出来的结论。当场核的**只有不是「证实」的才会来** —— 证实了就不改;
- * 事后联网核实了的**猜想**会来一条 `supported`(core/live_check_late.py),画成「已核实」。
+ * 事后对着原文核实了的**猜想**会来一条 `supported`(core/live_check_late.py),画成「已核实」。
  * 面板按 `original` 在气泡里找到那句(不靠偏移:done 的全文经过边界过滤,与流出的字未必逐字对齐)。
  */
 export interface Revision {
@@ -226,21 +226,21 @@ export type RehearsalStepKind =
   | 'attempt_start'
   | 'validation_reject'
   | 'tool_simulated'
-  | 'attempt_success'
-  | 'attempt_failed';
+  | 'attempt_done';
 
 export interface RehearsalStep {
   readonly step: RehearsalStepKind;
-  /** 第几轮推演(从 1 起) */
+  /** 第几条路子(从 1 起) */
   readonly attempt: number;
-  /** 这一步涉及的工具名;轮次级的步骤是空串 */
+  /** 这一步涉及的工具名;不涉及工具的步骤是空串 */
   readonly tool: string;
   /** true = 模拟;false = 只读工具真查了一次 */
   readonly simulated: boolean;
-  /** 这一轮走了几步(只在 attempt_success 上有) */
+  /** 走了几步、其中几步是真查的(只在 attempt_done 上有) */
   readonly steps: number;
-  /** 这一轮为什么没通过(只在 attempt_failed 上有,后端已截断) */
-  readonly feedback: string;
+  readonly real: number;
+  /** 动手前还缺什么(只在 attempt_done 上有,后端已截断;空串 = 不缺) */
+  readonly missing: string;
   /** 推演的是哪件事(只在 attempt_start 上有,后端已截断) */
   readonly task: string;
 }

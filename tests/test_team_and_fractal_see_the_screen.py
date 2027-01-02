@@ -137,9 +137,9 @@ async def test_the_reviewer_sees_what_it_is_checking_against(native_mm_on):
     await _team(TeamStrategy.CRITIC, r, members).execute("看截图改设置", {}, multimodal_context=_ctx())
     users = _user_msgs(r.calls)
     assert _has_image(users[0]), "执行者没看见屏幕"
-    reviewer_msgs = [m for m in users if "待审产出" in str(m.get("content"))]
+    reviewer_msgs = [m for m in users if "【稿子】" in str(m.get("content"))]
     assert reviewer_msgs, "没有触发复审"
-    assert all(_has_image(m) for m in reviewer_msgs), "看不到图就没法核对，只能放行"
+    assert all(_has_image(m) for m in reviewer_msgs), "看不到图就没法核对"
 
 
 async def test_every_layer_sees_it(native_mm_on, monkeypatch):
