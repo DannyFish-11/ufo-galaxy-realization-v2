@@ -2558,6 +2558,7 @@ V2_ANDROID_RUNTIME_CLOSURE_AUDIT · V2_READINESS_GOVERNANCE_EVIDENCE_MATRIX · A
 - **以前点击、打字、按键在真 Windows 上全是空报成功**：`windows_client/autonomy/input_simulator.py` 交给系统的结构大小不对，
   系统一下都没收，这边照样回「成功」。翻页、移动、按名字点也都不成。放到 GitHub 的真 Windows 上、对着一个真窗口跑，旧代码 8 项全败。
   现在数系统真正收下了几下，没收下就报失败。守着它的是 `tests/test_hands_on_a_real_window.py`（`clone-start.yml` 的 `hands`）。
+- **拖动差一截**：移到头立刻松手，窗口没收到最后那一段；现在按、移、松分开做。备用的 Node_45 翻页参数名对不上，滚了 0 格还报成功，也改了。
 - **控件清单**（`core/desktop_automation.controls_in_front`）：最前面那个窗口里能动手的按钮、输入框，一次读回来，和截图一起给模型；
   它写编号，这边按那个控件去点。读不出名字的（游戏、画图类）照旧看图按坐标点。
 - **按名字点用真鼠标**，点不到（被挡住、在窗口外面）才让程序自己按：直接按一个会弹框的按钮，之后那个程序就再也读不出来了。

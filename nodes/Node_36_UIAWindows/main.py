@@ -199,7 +199,12 @@ class UIATools:
             return err
         try:
             pyautogui.moveTo(start_x, start_y)
-            pyautogui.drag(end_x - start_x, end_y - start_y, duration=duration)
+            # 分开按、移、松(每一下之后 pyautogui 会停 0.1 秒):它自带的 drag 移到头立刻就松,最后一截窗口还没收到
+            pyautogui.mouseDown()
+            try:
+                pyautogui.moveTo(end_x, end_y, duration=duration)
+            finally:
+                pyautogui.mouseUp()
             return {"success": True, "action": "drag", "from": [start_x, start_y], "to": [end_x, end_y]}
         except Exception as e:
             return {"error": str(e)}

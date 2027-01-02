@@ -256,7 +256,8 @@ async def scroll(amount: int, x: Optional[int] = None, y: Optional[int] = None):
         return {"success": False, "error": pyautogui_unavailable_reason or REASON_BROKEN}
 
     try:
-        pyautogui.scroll(amount, x=x, y=y)
+        # 单位是滚轮的格,负数向下;pyautogui 在 Windows 上收的是原始单位,120 才是一格
+        pyautogui.scroll(amount * (120 if sys.platform == "win32" else 1), x=x, y=y)
         return {"success": True, "amount": amount}
     except Exception as e:
         return _safe_error("scroll", e)
@@ -271,12 +272,12 @@ async def drag(request: DragRequest):
 
     try:
         pyautogui.moveTo(request.from_x, request.from_y)
-        pyautogui.dragTo(
-            request.to_x,
-            request.to_y,
-            duration=request.duration,
-            button=request.button,
-        )
+        # 分开按、移、松(每一下之后 pyautogui 会停 0.1 秒):它自带的 drag 移到头立刻就松,最后一截窗口还没收到
+        pyautogui.mouseDown(button=request.button)
+        try:
+            pyautogui.moveTo(request.to_x, request.to_y, duration=request.duration)
+        finally:
+            pyautogui.mouseUp(button=request.button)
         return {
             "success": True,
             "from": {"x": request.from_x, "y": request.from_y},
@@ -652,7 +653,10 @@ async def mcp_call(request: dict):
     elif tool == "move":
         return await move_mouse(MoveRequest(**params))
     elif tool == "scroll":
-        return await scroll(params.get("amount", 0), params.get("x"), params.get("y"))
+        amount = params.get("clicks", params.get("amount"))  # 操作电脑那条路叫 clicks
+        if not amount:
+            return {"success": False, "error": "没说滚几格"}
+        return await scroll(int(amount), params.get("x"), params.get("y"))
     elif tool == "screenshot":
         return await take_screenshot()
     elif tool == "position":

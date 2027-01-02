@@ -114,3 +114,23 @@ class TestItActuallyBehavesThatWay:
         """模型要能据此改变下一步,所以两类错不能长得一样。"""
         fn = self._safe_error()
         assert fn("click", ValueError("x"))["error"] != fn("click", OSError("x"))["error"]
+
+
+class TestTheHandReallyMoves:
+    """原来:翻页的格数叫 ``clicks``,它只认 ``amount``,于是滚了 0 格还报成功;拖到头立刻松手,最后一截没算进去。"""
+
+    @pytest.mark.parametrize("platform, notch", [("win32", 120), ("linux", 1)])
+    async def test_scroll_and_drag(self, monkeypatch, platform, notch):
+        from types import SimpleNamespace
+
+        import nodes.Node_45_DesktopAuto.main as m
+
+        did = []
+        hand = {n: (lambda *a, _n=n, **_k: did.append((_n, *a))) for n in ("scroll", "moveTo", "mouseDown", "mouseUp")}
+        monkeypatch.setattr(m, "pyautogui", SimpleNamespace(**hand))
+        monkeypatch.setattr(m, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.setattr(m, "_require", lambda *_a: None)
+        assert (await m.mcp_call({"tool": "scroll", "params": {"clicks": -3}}))["success"]
+        assert not (await m.mcp_call({"tool": "scroll", "params": {}}))["success"]
+        assert (await m.drag(m.DragRequest(from_x=1, from_y=2, to_x=3, to_y=4)))["success"]
+        assert did == [("scroll", -3 * notch), ("moveTo", 1, 2), ("mouseDown",), ("moveTo", 3, 4), ("mouseUp",)]
