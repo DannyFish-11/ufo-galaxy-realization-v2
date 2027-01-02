@@ -44,7 +44,7 @@ PIECES = {
             time.sleep(1)
         assert k.model_files_present(), "模型没下下来"
         for _ in range(2):
-            asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
+            asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天用 Python 写点东西。"))
     """,
     # 同上,但 Python 的包装在带中文的目录里(Windows 用户名是中文时就是这样)
     "kokoro_cn": """
@@ -56,7 +56,7 @@ PIECES = {
         import espeakng_loader
         assert "张三" in espeakng_loader.get_data_path()
         print("  espeak 的数据目录", espeakng_loader.get_data_path(), "→", k._espeak_data())
-        wav = asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天天气不错。"))
+        wav = asyncio.run(k.KokoroTTSEngine().synthesize("你好,今天用 Python 写点东西。"))
         assert pathlib.Path(wav).stat().st_size > 20000, "没念出声"
         os.environ["GALAXY_KOKORO_DIR"] = str(home / "kokoro")  # 仓库也放在带中文的目录里
         print("  →", k._espeak_data())

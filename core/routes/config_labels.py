@@ -424,7 +424,7 @@ LABELS: Dict[str, str] = {
 
 #: 下拉键 → 取值 → 中文名。取值必须和 CONFIG_SCHEMA[key]["options"] 一一对上（测试核对）。
 OPTION_LABELS: Dict[str, Dict[str, str]] = {
-    "GALAXY_AUTONOMY": {"safe": "敏感操作全问", "guided": "读放行·写审批", "autonomous": "不逐步问人"},
+    "GALAXY_AUTONOMY": {"safe": "敏感操作全问", "guided": "读放行·写审批", "autonomous": "只问危险的"},
     # ── 注册表里写成 string、但取值其实只有几个的键（auto / 1 / 0 …）：listing 时按下拉画，见 config.py::get_config ──
     "GALAXY_SPECULATIVE_DRAFT": {"auto": "自动", "0": "关"},
     "GALAXY_VOICE_DUPLEX": {"auto": "自动", "1": "强制开", "0": "强制关"},

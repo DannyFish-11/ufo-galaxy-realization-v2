@@ -214,6 +214,27 @@ class TestKokoroEngine:
         eng._voices = ["af_sarah", "zm_yunxi"]
         assert eng._pick_voice("anything") == "zm_yunxi"
 
+    def test_mandarin_keeps_its_four_tones(self):
+        """espeak 的声调是数字,Kokoro 的字表里没有,一送进去全丢:买和卖一个音,听着像外国人说中文。"""
+        pytest.importorskip("misaki", reason="Python 3.13 起还没有能用的版本")
+        from core.tts.kokoro_engine import _mandarin
+
+        def read(text):
+            return _mandarin(text, lambda en: f"<{en}>")
+
+        assert [read(c)[-1] for c in "妈麻马骂"] == ["→", "↗", "↓", "↘"]
+        assert read("买") != read("卖")
+        assert read("我用 Python 写的。").split("<")[1].startswith("Python>"), "夹着的英文交给 espeak 读"
+        assert read("有120行") == read("有一百二十行")
+
+    def test_no_pinyin_library_still_speaks(self, monkeypatch):
+        import sys
+
+        from core.tts.kokoro_engine import _mandarin
+
+        monkeypatch.setitem(sys.modules, "misaki", None)
+        assert _mandarin("你好", str) is None, "还 None:照旧交给 espeak 读,不能不出声"
+
     def test_inherits_playback_from_edge_engine(self):
         from core.tts.edge_tts_engine import EdgeTTSEngine
         from core.tts.kokoro_engine import KokoroTTSEngine

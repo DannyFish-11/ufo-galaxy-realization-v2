@@ -23,6 +23,7 @@ import asyncio
 import ctypes
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -30,7 +31,7 @@ import threading
 import time
 import wave
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .edge_tts_engine import EdgeTTSEngine
 
@@ -189,6 +190,31 @@ def _espeak_data() -> Optional[str]:
     raise RuntimeError(f"espeak 打不开它的数据目录 {bundled},抄到 {[str(p) for p in places]} 也不行")
 
 
+#: 一段中文(连同里面的数字和标点),或一段带字母的外文。
+_PIECES = re.compile(r"[A-Za-z][A-Za-z0-9 '._+#-]*|[^A-Za-z]+")
+
+
+def _mandarin(text: str, read_foreign: Callable[[str], str]) -> Optional[str]:
+    """带中文的一句话 → Kokoro 训练时用的那套普通话音标(带四声)。缺拼音库还 None。
+
+    espeak 也能读中文,但它的声调写成数字,Kokoro 的字表里没有,一送进去就全丢了:「买」和「卖」一个音,
+    听着像外国人说中文。里面夹的英文仍由 ``read_foreign``(espeak)读。
+    """
+    try:
+        from misaki import zh
+    except ImportError:
+        return None
+    logging.getLogger("jieba").setLevel(logging.WARNING)
+    import cn2an
+
+    text = zh.ZHG2P.map_punctuation(cn2an.transform(text, "an2cn"))
+    return " ".join(
+        zh.ZHG2P.legacy_call(piece) if _has_cjk(piece) else read_foreign(piece) if piece[0].isalpha() else piece
+        for piece in (m.group().strip() for m in _PIECES.finditer(text))
+        if piece
+    )
+
+
 class KokoroTTSEngine(EdgeTTSEngine):
     """Kokoro-82M ONNX 离线合成引擎(播放/打断继承 EdgeTTSEngine)。"""
 
@@ -245,10 +271,14 @@ class KokoroTTSEngine(EdgeTTSEngine):
         def _run() -> str:
             kokoro = self._ensure_loaded()
             use_voice = voice or self._pick_voice(text)
-            # 留空 = 按文本自动判定(中文 cmn / 其余 en-us)。面板上这一项的默认就是
+            # 留空 = 按文本自动判定(中文读普通话 / 其余 en-us)。面板上这一项的默认就是
             # 空串,所以空必须走自动分支而不是原样传下去(lang="" 会让 kokoro 报错)。
             lang = os.environ.get("GALAXY_KOKORO_LANG", "").strip() or ("cmn" if _has_cjk(text) else "en-us")
-            samples, sample_rate = kokoro.create(text, voice=use_voice, lang=lang)
+            spoken = _mandarin(text, lambda en: kokoro.tokenizer.phonemize(en, "en-us")) if lang == "cmn" else None
+            if spoken:
+                samples, sample_rate = kokoro.create(spoken, voice=use_voice, is_phonemes=True)
+            else:
+                samples, sample_rate = kokoro.create(text, voice=use_voice, lang=lang)
             path = output_path
             if not path:
                 tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)

@@ -79,6 +79,8 @@ sherpa-onnx>=1.10.0
 opencc-python-reimplemented>=0.1.7
 # 离线高质量 TTS(Kokoro-82M ONNX):edge-tts 云端不可达时的首选兜底,纯 CPU 快于实时
 kokoro-onnx>=0.4.0
+# 它读中文要的拼音和四声;没有就只能让 espeak 读,声调全丢(3.13 起还没有能用的版本)
+misaki[zh]>=0.9.4; python_version < '3.13'
 # 高性能事件循环:Windows 用 winloop(≈5×默认 Proactor),其它平台用 uvloop
 uvloop>=0.19; sys_platform != 'win32'
 winloop>=0.1.6; sys_platform == 'win32'

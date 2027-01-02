@@ -28,6 +28,8 @@ import io
 import sys
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -70,13 +72,32 @@ def expected() -> dict:
     return out
 
 
+def same_picture(path: Path, data: bytes) -> bool:
+    """盘上那张和现画的是不是同一张画:逐像素比。不比字节 —— Pillow 换个版本,同一张画压出来的字节就不一样。"""
+    if not path.exists():
+        return False
+    with Image.open(path) as old, Image.open(io.BytesIO(data)) as new:
+        if old.format != new.format:
+            return False
+        if new.format != "ICO":
+            return _pixels(old) == _pixels(new)
+        sizes = new.ico.sizes()
+        return old.ico.sizes() == sizes and all(
+            _pixels(old.ico.getimage(s)) == _pixels(new.ico.getimage(s)) for s in sizes
+        )
+
+
+def _pixels(image: Image.Image) -> tuple:
+    return image.size, image.convert("RGBA").tobytes()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true", help="只核对,不写")
     args = ap.parse_args(argv)
     stale = []
     for path, data in expected().items():
-        if path.exists() and path.read_bytes() == data:
+        if same_picture(path, data):
             continue
         stale.append(path)
         if not args.check:

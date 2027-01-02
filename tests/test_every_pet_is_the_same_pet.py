@@ -286,7 +286,7 @@ def test_the_taskbar_icon_is_the_same_pet_not_the_old_nebula():
     spec = importlib.util.spec_from_file_location("render_app_icons", _ROOT / "scripts" / "render_app_icons.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    stale = [str(path.relative_to(_ROOT)) for path, data in mod.expected().items() if path.read_bytes() != data]
+    stale = [str(path.relative_to(_ROOT)) for path, data in mod.expected().items() if not mod.same_picture(path, data)]
     assert not stale, f"这些应用图标不是现画的桌宠(跑一次 python scripts/render_app_icons.py): {stale}"
 
     from PIL import Image
