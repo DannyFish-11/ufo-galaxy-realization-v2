@@ -317,7 +317,10 @@ def test_another_window_in_front_stops_it_and_lets_go(window, he_agrees):
         moves=[{"at": 0, "for": 3000, "key": "shift"}, {"at": 100, "click": list(ask)}, {"at": 2000, "key": "enter"}],
     )
     assert not out["success"] and "换了别的窗口" in out["error"], out
-    assert window.now()["asked"] == 1 and read() is not None and read().app == "问"  # 那个框还在
+    assert window.until(lambda s: s["asked"])["asked"] == 1
+    time.sleep(2.5)  # 排在第 2 秒的那个回车,真按了的话框早关了
+    box = read()
+    assert box is not None and box.app == "问", what_is_in_front()
     assert not ctypes.windll.user32.GetAsyncKeyState(0x10) & 0x8000
 
 
