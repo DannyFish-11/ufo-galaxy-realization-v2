@@ -233,8 +233,10 @@ def test_a_device_that_answers_failure_is_reported_as_failure(env, monkeypatch):
     assert out["success"] is False and "屏幕锁着" in out["error"]
 
 
-def test_invoke_on_a_home_assistant_device_reaches_home_assistant(env):
-    posts = []
+@pytest.mark.parametrize("obeys", [True, False])
+def test_invoke_on_a_home_assistant_device_reaches_it_and_tells_what_really_happened(env, obeys):
+    """HA 收下命令不等于设备真动了:风扇没转起来,就不能说已经打开。"""
+    posts, fan = [], {"state": "off"}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -249,11 +251,13 @@ def test_invoke_on_a_home_assistant_device_reaches_home_assistant(env):
             self.wfile.write(b)
 
         def do_GET(self):
-            self._ok([{"entity_id": "switch.fan", "state": "off", "attributes": {"friendly_name": "风扇"}}])
+            self._ok([{"entity_id": "switch.fan", "state": fan["state"], "attributes": {"friendly_name": "风扇"}}])
 
         def do_POST(self):
             n = int(self.headers.get("Content-Length", 0))
             posts.append((self.path, json.loads(self.rfile.read(n) or b"{}")))
+            if obeys:
+                fan["state"] = "on"
             self._ok([])
 
     srv = HTTPServer(("127.0.0.1", 0), H)
@@ -271,7 +275,8 @@ def test_invoke_on_a_home_assistant_device_reaches_home_assistant(env):
         out = _agent("devices__invoke", {"device_id": "ha_switch.fan", "action": "turn_on"})
     finally:
         srv.shutdown()
-    assert out["success"], out
+    assert out["success"] is obeys, out
+    assert out["now"]["state"] == ("on" if obeys else "off")
     assert posts == [("/api/services/homeassistant/turn_on", {"entity_id": "switch.fan"})]
 
 
