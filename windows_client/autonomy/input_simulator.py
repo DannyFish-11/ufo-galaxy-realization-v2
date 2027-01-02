@@ -1,21 +1,20 @@
-"""
-Windows 输入模拟模块
+"""鼠标和键盘:用 Windows 的 SendInput 真的按下去。
 
-使用 SendInput API 模拟鼠标和键盘操作
+``SendInput`` 收下几个就返回几。结构体的样子差一点它就一个都不收,也不报错 —— 所以每次都对一下数,
+没收下的照实说没做成(:meth:`InputSimulator._send` 抛 ``OSError``),不能让上面以为做了。
 """
 
+from __future__ import annotations
+
+import ctypes
 import logging
 import time
-from typing import Tuple, List
-import win32api
-import win32con
-import win32gui
-from ctypes import windll, Structure, c_long, c_ulong, sizeof, byref
+from ctypes import Structure, Union, c_long, c_size_t, c_ulong, c_ushort, sizeof
+from typing import Any, Dict, FrozenSet, List, Optional
 
 logger = logging.getLogger(__name__)
 
 
-# 定义 SendInput 所需的结构体
 class MOUSEINPUT(Structure):
     _fields_ = [
         ("dx", c_long),
@@ -23,439 +22,197 @@ class MOUSEINPUT(Structure):
         ("mouseData", c_ulong),
         ("dwFlags", c_ulong),
         ("time", c_ulong),
-        ("dwExtraInfo", c_ulong)
+        ("dwExtraInfo", c_size_t),
     ]
 
 
 class KEYBDINPUT(Structure):
     _fields_ = [
-        ("wVk", c_ulong),
-        ("wScan", c_ulong),
+        ("wVk", c_ushort),
+        ("wScan", c_ushort),
         ("dwFlags", c_ulong),
         ("time", c_ulong),
-        ("dwExtraInfo", c_ulong)
+        ("dwExtraInfo", c_size_t),
     ]
 
 
-class HARDWAREINPUT(Structure):
-    _fields_ = [
-        ("uMsg", c_ulong),
-        ("wParamL", c_ulong),
-        ("wParamH", c_ulong)
-    ]
+class _Either(Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
 
 
 class INPUT(Structure):
-    class _INPUT(Structure):
-        _fields_ = [
-            ("mi", MOUSEINPUT),
-            ("ki", KEYBDINPUT),
-            ("hi", HARDWAREINPUT)
-        ]
-    
-    _fields_ = [
-        ("type", c_ulong),
-        ("union", _INPUT)
-    ]
+    _fields_ = [("type", c_ulong), ("union", _Either)]
 
 
-# 常量
-INPUT_MOUSE = 0
-INPUT_KEYBOARD = 1
-INPUT_HARDWARE = 2
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 
-KEYEVENTF_KEYUP = 0x0002
-KEYEVENTF_UNICODE = 0x0004
+KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x0001, 0x0002, 0x0004
 
-MOUSEEVENTF_MOVE = 0x0001
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-MOUSEEVENTF_MIDDLEDOWN = 0x0020
-MOUSEEVENTF_MIDDLEUP = 0x0040
-MOUSEEVENTF_WHEEL = 0x0800
-MOUSEEVENTF_ABSOLUTE = 0x8000
+MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL = 0x0001, 0x0800
+#: 坐标按所有显示器拼起来的那一整块算
+MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x8000, 0x4000
+#: 哪个键 → (按下, 松开)
+_BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010), "middle": (0x0020, 0x0040)}
+
+#: 滚轮滚一格,Windows 记多少
+WHEEL_NOTCH = 120
+
+#: 按键的名字(不分大小写,去掉空格、下划线、连字符)→ 虚拟键码。同一个键有几种叫法的都认。
+_KEYS: Dict[str, int] = {
+    **dict.fromkeys(("backspace", "back"), 0x08),
+    "tab": 0x09,
+    **dict.fromkeys(("enter", "return"), 0x0D),
+    "shift": 0x10,
+    **dict.fromkeys(("ctrl", "control"), 0x11),
+    "alt": 0x12,
+    "pause": 0x13,
+    "capslock": 0x14,
+    **dict.fromkeys(("esc", "escape"), 0x1B),
+    **dict.fromkeys(("space", "spacebar"), 0x20),
+    **dict.fromkeys(("pageup", "pgup", "prior"), 0x21),
+    **dict.fromkeys(("pagedown", "pgdn", "pgdown", "next"), 0x22),
+    "end": 0x23,
+    "home": 0x24,
+    **dict.fromkeys(("left", "arrowleft", "leftarrow"), 0x25),
+    **dict.fromkeys(("up", "arrowup", "uparrow"), 0x26),
+    **dict.fromkeys(("right", "arrowright", "rightarrow"), 0x27),
+    **dict.fromkeys(("down", "arrowdown", "downarrow"), 0x28),
+    **dict.fromkeys(("printscreen", "prtsc"), 0x2C),
+    **dict.fromkeys(("insert", "ins"), 0x2D),
+    **dict.fromkeys(("delete", "del"), 0x2E),
+    **dict.fromkeys(("win", "windows", "super", "meta", "cmd"), 0x5B),
+    **dict.fromkeys(("menu", "apps", "contextmenu"), 0x5D),
+    **{f"f{n}": 0x6F + n for n in range(1, 25)},
+}
+#: 键盘上「扩展」的那几个:不说明白,数字锁定开着时会被当成小键盘上的
+_EXTENDED: FrozenSet[int] = frozenset({*range(0x21, 0x29), 0x2C, 0x2D, 0x2E, 0x5B, 0x5D})
+_SHIFT = 0x10
 
 
 class InputSimulator:
-    """Windows 输入模拟器"""
-    
-    # 虚拟键码映射
-    VK_CODE = {
-        'backspace': 0x08,
-        'tab': 0x09,
-        'enter': 0x0D,
-        'shift': 0x10,
-        'ctrl': 0x11,
-        'alt': 0x12,
-        'pause': 0x13,
-        'caps_lock': 0x14,
-        'esc': 0x1B,
-        'space': 0x20,
-        'page_up': 0x21,
-        'page_down': 0x22,
-        'end': 0x23,
-        'home': 0x24,
-        'left': 0x25,
-        'up': 0x26,
-        'right': 0x27,
-        'down': 0x28,
-        'print_screen': 0x2C,
-        'insert': 0x2D,
-        'delete': 0x2E,
-        'win': 0x5B,
-        'f1': 0x70,
-        'f2': 0x71,
-        'f3': 0x72,
-        'f4': 0x73,
-        'f5': 0x74,
-        'f6': 0x75,
-        'f7': 0x76,
-        'f8': 0x77,
-        'f9': 0x78,
-        'f10': 0x79,
-        'f11': 0x7A,
-        'f12': 0x7B,
-    }
-    
-    def __init__(self):
-        """初始化输入模拟器"""
-        self.user32 = windll.user32
-        logger.info("输入模拟器初始化成功")
-    
-    def move_mouse(self, x: int, y: int, absolute: bool = True) -> bool:
-        """
-        移动鼠标
-        
-        Args:
-            x: X 坐标
-            y: Y 坐标
-            absolute: 是否使用绝对坐标
-            
-        Returns:
-            bool: 是否成功
-        """
+    """一双手。做成了返回 ``True``;系统没收下、按键认不出返回 ``False``。"""
+
+    def __init__(self) -> None:
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+
+    # ── 往系统里送 ────────────────────────────────────────────────────────
+
+    def _send(self, *events: INPUT) -> None:
+        batch = (INPUT * len(events))(*events)
+        taken = self.user32.SendInput(len(events), batch, sizeof(INPUT))
+        if taken != len(events):
+            raise OSError(f"系统只收下 {taken}/{len(events)} 个,错误码 {ctypes.get_last_error()}")  # type: ignore[attr-defined]
+
+    def _try(self, what: str, do: Any) -> bool:
         try:
-            if absolute:
-                # 转换为绝对坐标 (0-65535)
-                screen_width = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
-                screen_height = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
-                abs_x = int(x * 65535 / screen_width)
-                abs_y = int(y * 65535 / screen_height)
-                
-                mouse_input = MOUSEINPUT(
-                    dx=abs_x,
-                    dy=abs_y,
-                    mouseData=0,
-                    dwFlags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
-                    time=0,
-                    dwExtraInfo=0
-                )
-            else:
-                # 相对移动
-                mouse_input = MOUSEINPUT(
-                    dx=x,
-                    dy=y,
-                    mouseData=0,
-                    dwFlags=MOUSEEVENTF_MOVE,
-                    time=0,
-                    dwExtraInfo=0
-                )
-            
-            input_struct = INPUT(type=INPUT_MOUSE)
-            input_struct.union.mi = mouse_input
-            
-            result = self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-            
-            if result:
-                logger.debug(f"移动鼠标到 ({x}, {y})")
-                return True
-            else:
-                logger.error("移动鼠标失败")
-                return False
-        except Exception as e:
-            logger.error(f"移动鼠标异常: {e}")
+            do()
+            return True
+        except (OSError, ValueError) as exc:
+            logger.warning("%s没做成: %s", what, exc)
             return False
-    
-    def click(self, x: int = None, y: int = None, button: str = 'left', double: bool = False) -> bool:
-        """
-        点击鼠标
-        
-        Args:
-            x: X 坐标，如果为 None 则在当前位置点击
-            y: Y 坐标
-            button: 按钮类型 ('left', 'right', 'middle')
-            double: 是否双击
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            # 如果指定了坐标，先移动鼠标
+
+    @staticmethod
+    def _mouse(flags: int, data: int = 0, dx: int = 0, dy: int = 0) -> INPUT:
+        event = INPUT(type=INPUT_MOUSE)
+        event.union.mi = MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)
+        return event
+
+    @staticmethod
+    def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> INPUT:
+        event = INPUT(type=INPUT_KEYBOARD)
+        event.union.ki = KEYBDINPUT(vk, scan, flags | (KEYEVENTF_EXTENDEDKEY if vk in _EXTENDED else 0), 0, 0)
+        return event
+
+    # ── 鼠标 ──────────────────────────────────────────────────────────────
+
+    def _go_to(self, x: int, y: int) -> None:
+        left, top, width, height = (self.user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+        dx, dy = (round((v - v0) * 65535 / max(1, size - 1)) for v, v0, size in ((x, left, width), (y, top, height)))
+        self._send(self._mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx=dx, dy=dy))
+        time.sleep(0.05)
+
+    def move_mouse(self, x: int, y: int) -> bool:
+        return self._try("移动鼠标", lambda: self._go_to(x, y))
+
+    def click(
+        self, x: Optional[int] = None, y: Optional[int] = None, button: str = "left", double: bool = False
+    ) -> bool:
+        """不给坐标就在鼠标现在的地方点。"""
+
+        def do() -> None:
+            if button not in _BUTTONS:
+                raise ValueError(f"鼠标没有这个键:{button}")
             if x is not None and y is not None:
-                self.move_mouse(x, y)
-                time.sleep(0.05)  # 短暂延迟
-            
-            # 确定按钮标志
-            if button == 'left':
-                down_flag = MOUSEEVENTF_LEFTDOWN
-                up_flag = MOUSEEVENTF_LEFTUP
-            elif button == 'right':
-                down_flag = MOUSEEVENTF_RIGHTDOWN
-                up_flag = MOUSEEVENTF_RIGHTUP
-            elif button == 'middle':
-                down_flag = MOUSEEVENTF_MIDDLEDOWN
-                up_flag = MOUSEEVENTF_MIDDLEUP
-            else:
-                logger.error(f"不支持的按钮类型: {button}")
-                return False
-            
-            # 按下
-            self._send_mouse_event(down_flag)
-            time.sleep(0.05)
-            
-            # 释放
-            self._send_mouse_event(up_flag)
-            
-            # 如果是双击，再点击一次
-            if double:
+                self._go_to(x, y)
+            down, up = _BUTTONS[button]
+            for _ in range(2 if double else 1):
+                self._send(self._mouse(down))
                 time.sleep(0.05)
-                self._send_mouse_event(down_flag)
+                self._send(self._mouse(up))
                 time.sleep(0.05)
-                self._send_mouse_event(up_flag)
-            
-            logger.debug(f"点击鼠标 ({button}, double={double})")
-            return True
-        except Exception as e:
-            logger.error(f"点击鼠标异常: {e}")
-            return False
-    
-    def scroll(self, amount: int) -> bool:
-        """
-        滚动鼠标滚轮
-        
-        Args:
-            amount: 滚动量，正数向上，负数向下
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            mouse_input = MOUSEINPUT(
-                dx=0,
-                dy=0,
-                mouseData=amount,
-                dwFlags=MOUSEEVENTF_WHEEL,
-                time=0,
-                dwExtraInfo=0
-            )
-            
-            input_struct = INPUT(type=INPUT_MOUSE)
-            input_struct.union.mi = mouse_input
-            
-            result = self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-            
-            if result:
-                logger.debug(f"滚动鼠标滚轮: {amount}")
-                return True
-            else:
-                logger.error("滚动鼠标滚轮失败")
-                return False
-        except Exception as e:
-            logger.error(f"滚动鼠标滚轮异常: {e}")
-            return False
-    
-    def press_key(self, key: str) -> bool:
-        """
-        按下并释放按键
-        
-        Args:
-            key: 按键名称或字符
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            # 按下
-            self._key_down(key)
-            time.sleep(0.05)
-            
-            # 释放
-            self._key_up(key)
-            
-            logger.debug(f"按下按键: {key}")
-            return True
-        except Exception as e:
-            logger.error(f"按下按键异常: {e}")
-            return False
-    
+
+        return self._try("点击", do)
+
+    def scroll(self, amount: int, x: Optional[int] = None, y: Optional[int] = None) -> bool:
+        """滚轮。``amount`` 正数往上、负数往下,一格是 :data:`WHEEL_NOTCH`;给了坐标就先移过去(滚的是鼠标底下那块)。"""
+
+        def do() -> None:
+            if x is not None and y is not None:
+                self._go_to(x, y)
+            self._send(self._mouse(MOUSEEVENTF_WHEEL, amount))
+
+        return self._try("翻页", do)
+
+    # ── 键盘 ──────────────────────────────────────────────────────────────
+
+    def _codes(self, key: str) -> List[int]:
+        """一个键要按下哪几个键码(大写字母、上排符号带着 Shift)。"""
+        name = str(key)
+        if len(name) != 1:
+            name = name.lower().translate({ord(c): None for c in " _-"})
+            if name not in _KEYS:
+                raise ValueError(f"认不出的按键:{key}")
+            return [_KEYS[name]]
+        if name == " ":
+            return [_KEYS["space"]]
+        found = self.user32.VkKeyScanW(ord(name)) & 0xFFFF
+        if found == 0xFFFF:
+            raise ValueError(f"这个键盘布局上没有这个键:{key}")
+        return ([_SHIFT] if found & 0x100 else []) + [found & 0xFF]
+
     def press_keys(self, keys: List[str]) -> bool:
-        """
-        按下组合键
-        
-        Args:
-            keys: 按键列表，例如 ['ctrl', 'c']
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            # 按下所有键
-            for key in keys:
-                self._key_down(key)
-                time.sleep(0.05)
-            
-            # 释放所有键（逆序）
-            for key in reversed(keys):
-                self._key_up(key)
-                time.sleep(0.05)
-            
-            logger.debug(f"按下组合键: {'+'.join(keys)}")
-            return True
-        except Exception as e:
-            logger.error(f"按下组合键异常: {e}")
-            return False
-    
-    def type_text(self, text: str, interval: float = 0.05) -> bool:
-        """
-        输入文本
-        
-        Args:
-            text: 要输入的文本
-            interval: 每个字符之间的间隔（秒）
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            for char in text:
-                # 使用 Unicode 输入
-                self._type_unicode_char(char)
+        """一起按住,再倒着松开,例如 ``["ctrl", "c"]``。"""
+
+        def do() -> None:
+            codes = list(dict.fromkeys(code for key in keys for code in self._codes(key)))
+            held: List[int] = []
+            try:
+                for code in codes:
+                    self._send(self._key(code))
+                    held.append(code)
+                    time.sleep(0.02)
+            finally:  # 按到一半出了错,也不能把 Ctrl 一直按着
+                for code in reversed(held):
+                    self._send(self._key(code, flags=KEYEVENTF_KEYUP))
+
+        return self._try("按键", do)
+
+    def press_key(self, key: str) -> bool:
+        return self.press_keys([key])
+
+    def type_text(self, text: str, interval: float = 0.01) -> bool:
+        """一个字一个字打进去,什么文字都行;换行和制表符按成真的回车、Tab 键。"""
+
+        def do() -> None:
+            for char in text.replace("\r\n", "\n"):
+                if char in "\n\t":
+                    vk = _KEYS["enter" if char == "\n" else "tab"]
+                    self._send(self._key(vk), self._key(vk, flags=KEYEVENTF_KEYUP))
+                else:
+                    raw = char.encode("utf-16-le")  # 表情这类字占两个,要一起送
+                    units = [int.from_bytes(raw[i : i + 2], "little") for i in range(0, len(raw), 2)]
+                    self._send(*(self._key(scan=u, flags=KEYEVENTF_UNICODE) for u in units))
+                    self._send(*(self._key(scan=u, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP) for u in units))
                 time.sleep(interval)
-            
-            logger.debug(f"输入文本: {text[:20]}...")
-            return True
-        except Exception as e:
-            logger.error(f"输入文本异常: {e}")
-            return False
-    
-    def _send_mouse_event(self, flags: int):
-        """发送鼠标事件"""
-        mouse_input = MOUSEINPUT(
-            dx=0,
-            dy=0,
-            mouseData=0,
-            dwFlags=flags,
-            time=0,
-            dwExtraInfo=0
-        )
-        
-        input_struct = INPUT(type=INPUT_MOUSE)
-        input_struct.union.mi = mouse_input
-        
-        self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-    
-    def _key_down(self, key: str):
-        """按下按键"""
-        vk_code = self._get_vk_code(key)
-        
-        kb_input = KEYBDINPUT(
-            wVk=vk_code,
-            wScan=0,
-            dwFlags=0,
-            time=0,
-            dwExtraInfo=0
-        )
-        
-        input_struct = INPUT(type=INPUT_KEYBOARD)
-        input_struct.union.ki = kb_input
-        
-        self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-    
-    def _key_up(self, key: str):
-        """释放按键"""
-        vk_code = self._get_vk_code(key)
-        
-        kb_input = KEYBDINPUT(
-            wVk=vk_code,
-            wScan=0,
-            dwFlags=KEYEVENTF_KEYUP,
-            time=0,
-            dwExtraInfo=0
-        )
-        
-        input_struct = INPUT(type=INPUT_KEYBOARD)
-        input_struct.union.ki = kb_input
-        
-        self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-    
-    def _type_unicode_char(self, char: str):
-        """输入 Unicode 字符"""
-        # 按下
-        kb_input = KEYBDINPUT(
-            wVk=0,
-            wScan=ord(char),
-            dwFlags=KEYEVENTF_UNICODE,
-            time=0,
-            dwExtraInfo=0
-        )
-        
-        input_struct = INPUT(type=INPUT_KEYBOARD)
-        input_struct.union.ki = kb_input
-        
-        self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-        
-        # 释放
-        kb_input.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
-        input_struct.union.ki = kb_input
-        
-        self.user32.SendInput(1, byref(input_struct), sizeof(INPUT))
-    
-    def _get_vk_code(self, key: str) -> int:
-        """获取虚拟键码"""
-        # 如果是特殊键
-        if key.lower() in self.VK_CODE:
-            return self.VK_CODE[key.lower()]
-        
-        # 如果是单个字符
-        if len(key) == 1:
-            return win32api.VkKeyScan(key)
-        
-        # 默认返回 0
-        logger.warning(f"未知的按键: {key}")
-        return 0
 
-
-# 测试代码
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    
-    try:
-        simulator = InputSimulator()
-        
-        print("3 秒后开始测试...")
-        time.sleep(3)
-        
-        # 测试鼠标移动和点击
-        print("移动鼠标到屏幕中心并点击...")
-        screen_width = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
-        screen_height = win32api.GetSystemMetrics(win32con.SM_CYSCREEN)
-        simulator.click(screen_width // 2, screen_height // 2)
-        
-        time.sleep(1)
-        
-        # 测试键盘输入
-        print("输入文本...")
-        simulator.type_text("Hello, World!")
-        
-        time.sleep(1)
-        
-        # 测试组合键
-        print("按下 Ctrl+A...")
-        simulator.press_keys(['ctrl', 'a'])
-        
-        print("测试完成！")
-    
-    except Exception as e:
-        print(f"测试失败: {e}")
+        return self._try("打字", do)

@@ -21,10 +21,13 @@ WINDOW = r"""
 param($out)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $s = [ordered]@{ saved = 0; wrong = 0; asked = 0; menu = 0; text = ''; top = 0; key = ''; ready = $false }
-$below = New-Object Windows.Forms.Form -Property @{ Text = '旁边的窗口'; Left = 700; Top = 60; Width = 260; Height = 200; StartPosition = 'Manual' }
+$below = New-Object Windows.Forms.Form -Property @{
+  Text = '旁边的窗口'; Left = 700; Top = 60; Width = 260; Height = 200; StartPosition = 'Manual' }
 $b0 = New-Object Windows.Forms.Button -Property @{ Text = '保存'; Left = 20; Top = 20; Width = 100 }
 $b0.add_Click({ $s.wrong++ }); $below.Controls.Add($b0); $below.Show()
-$f = New-Object Windows.Forms.Form -Property @{ Text = '记事'; Left = 60; Top = 60; Width = 560; Height = 480; StartPosition = 'Manual'; TopMost = $true; KeyPreview = $true }
+$f = New-Object Windows.Forms.Form -Property @{
+  Text = '记事'; Left = 60; Top = 60; Width = 560; Height = 480; StartPosition = 'Manual'
+  TopMost = $true; KeyPreview = $true }
 $menu = New-Object Windows.Forms.MenuStrip
 $file = New-Object Windows.Forms.ToolStripMenuItem -ArgumentList '文件'
 $as = New-Object Windows.Forms.ToolStripMenuItem -ArgumentList '另存为'
@@ -131,3 +134,62 @@ def test_a_button_by_its_name_in_the_window_in_front(window):
     out = act("find_and_click", name="保存")
     s = window.until(lambda s: s["saved"])
     assert out["success"] and (s["saved"], s["wrong"]) == (1, 0), s
+
+
+def read():
+    from core.desktop_automation import controls_in_front
+
+    return asyncio.run(controls_in_front(10))
+
+
+def one(graph, role, name):
+    found = [n for n in graph.root.children if (n.role, n.label) == (role, name)]
+    assert len(found) == 1, graph.to_prompt()
+    return found[0]
+
+
+def test_the_list_says_what_is_there_and_only_in_front(window):
+    began = time.monotonic()
+    graph = read()
+    print(f"读一次 {time.monotonic() - began:.2f} 秒\n{graph.to_prompt()}")
+    assert graph.app == "记事"
+    save = one(graph, "button", "保存").bounds  # 旁边那个窗口的「保存」不在里面
+    assert act("click", x=save.center()[0], y=save.center()[1])["success"]  # 清单上的坐标就是屏幕坐标
+    assert window.until(lambda s: s["saved"])["saved"] == 1
+
+
+def test_by_what_the_list_gave(window):
+    title = one(read(), "edit", "标题")
+    out = act("find_and_type", ref=title.node_id, name=title.label, text="第一行")
+    assert out["success"] and window.until(lambda s: s["text"])["text"] == "第一行"
+    act("find_and_type", ref=title.node_id, name=title.label, text=",接着写")
+    assert window.until(lambda s: "写" in s["text"])["text"] == "第一行,接着写"
+
+
+def test_a_menu_that_opened_is_on_the_list(window):
+    file = one(read(), "menuitem", "文件")
+    assert act("find_and_click", ref=file.node_id, name=file.label)["success"]
+    time.sleep(0.8)
+    there = one(read(), "menuitem", "另存为")
+    assert act("find_and_click", ref=there.node_id, name=there.label)["success"]
+    assert window.until(lambda s: s["menu"])["menu"] == 1
+
+
+def test_a_button_that_asks_something_does_not_hang_the_hand(window):
+    """按下去弹出「真的吗」:要等框关了那一下才算完的程序很多,不能一直等它。"""
+    ask = one(read(), "button", "问一句")
+    began = time.monotonic()
+    assert act("find_and_click", ref=ask.node_id, name=ask.label)["success"]
+    assert time.monotonic() - began < 8 and window.until(lambda s: s["asked"])["asked"] == 1
+    time.sleep(0.5)
+    print(read().to_prompt())
+    assert act("press_key", key="enter")["success"]
+
+
+def test_what_is_gone_is_not_swapped_for_something_alike(window):
+    save = one(read(), "button", "保存")
+    window.proc.kill()
+    window.proc.wait(10)
+    time.sleep(0.5)
+    out = act("find_and_click", ref=save.node_id, name=save.label)
+    assert not out["success"] and "没有「保存」" in out["error"], out

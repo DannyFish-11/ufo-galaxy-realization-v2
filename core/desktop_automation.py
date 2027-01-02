@@ -43,6 +43,7 @@ Computer Use 是这一整体的「脑子」:它看屏幕、决定下一步;每�
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
 import logging
 import sys
@@ -51,6 +52,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+
+from core.schemas.ui_element import UIBounds, UIElementNode, UIGraph
 
 logger = logging.getLogger("Galaxy.DesktopAutomation")
 
@@ -101,7 +104,7 @@ Runner = Callable[[str, Dict[str, Any], str], Awaitable[Dict[str, Any]]]
 
 
 def _has_identity(params: Dict[str, Any]) -> bool:
-    return bool(params.get("name") or params.get("automation_id"))
+    return bool(params.get("ref") or params.get("name") or params.get("automation_id"))
 
 
 def _has_point(params: Dict[str, Any]) -> bool:
@@ -176,7 +179,6 @@ _FG_TTL_S = 1.0
 
 
 def _win32_foreground_process() -> str:
-    import ctypes
     from ctypes import wintypes
 
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -389,8 +391,51 @@ def _uia_open() -> Any:
         from windows_client.autonomy.autonomy_manager import WindowsAutonomyManager
 
         comtypes.CoInitialize()
+        try:  # 显示缩放不是 100% 时,这条线程里说的坐标也都是真像素,跟截图同一套
+            ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))  # type: ignore[attr-defined]
+        except (AttributeError, OSError):  # Windows 10 1703 之前没有
+            pass
         _uia_manager = WindowsAutonomyManager()
     return _uia_manager
+
+
+#: 正在读的那一次(对方程序太慢、还没读完就先不等它了,也不再叠一次)
+_reading: Any = None
+
+
+async def controls_in_front(wait_s: float = 1.5) -> Optional[UIGraph]:
+    """最前面那个窗口里能动手的控件(按钮、输入框、菜单……),坐标是屏幕像素。
+
+    读不到是 ``None``:不是 Windows、那个程序不往外说(游戏、自己画界面的软件)、太慢。那就照旧看图。
+    每个控件的 ``node_id`` 拿去当 ``find_and_click`` / ``find_and_type`` 的 ``ref``,动的就是这一个。
+    """
+    global _reading
+    if sys.platform != "win32" or (_reading is not None and not _reading.done()):
+        return None
+    try:
+        _reading = _uia_thread.submit(lambda: _uia_open().uia.read_controls())
+        seen = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(_reading)), wait_s)
+    except Exception as exc:  # noqa: BLE001 — 清单是帮忙看图的,没有也能做
+        logger.info("这一眼没读到控件: %s", exc or type(exc).__name__)
+        return None
+    if not seen["controls"]:
+        return None
+    nodes = [
+        UIElementNode(
+            node_id=c.ref,
+            role=c.role,
+            label=c.name,
+            bounds=UIBounds(x=c.box[0], y=c.box[1], width=c.box[2], height=c.box[3]),
+            clickable=True,
+            editable=c.role in ("edit", "document", "combobox"),
+            focused=c.focused,
+            automation_id=c.automation_id,
+        )
+        for c in seen["controls"]
+    ]
+    more = f"太多了,还有 {seen['more']} 个没列" if seen["more"] else ""
+    root = UIElementNode(role="window", label=seen["window"], value=more, children=nodes)
+    return UIGraph(root=root, app=seen["window"])
 
 
 def _make_windows_uia() -> Tuple[Optional[Runner], str]:

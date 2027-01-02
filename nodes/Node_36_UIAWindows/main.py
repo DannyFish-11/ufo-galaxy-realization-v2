@@ -206,7 +206,7 @@ class UIATools:
         if err:
             return err
         try:
-            pyautogui.scroll(clicks, x=x, y=y)
+            pyautogui.scroll(clicks * 120, x=x, y=y)  # pyautogui 在 Windows 上收的是原始单位,120 才是一格
             return {"success": True, "action": "scroll", "clicks": clicks}
         except Exception as e:
             return {"error": str(e)}

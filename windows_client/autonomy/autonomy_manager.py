@@ -5,10 +5,9 @@ Windows 自主操纵管理器
 """
 
 import logging
-import json
-from typing import Dict, Any, List, Optional
-from .ui_automation import UIAutomationWrapper, UIElement
-from .input_simulator import InputSimulator
+from typing import Dict, Any
+from .ui_automation import UIAutomationWrapper
+from .input_simulator import WHEEL_NOTCH, InputSimulator
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +129,8 @@ class WindowsAutonomyManager:
                     'success': False,
                     'error': f'不支持的操作类型: {action_type}'
                 }
+        except LookupError as e:
+            return {'success': False, 'error': str(e), 'action': action_type}
         except Exception as e:
             logger.error(f"执行操作失败: {e}")
             return {
@@ -201,9 +202,7 @@ class WindowsAutonomyManager:
     def _action_type(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """执行输入操作"""
         text = params.get('text', '')
-        interval = params.get('interval', 0.05)
-        
-        success = self.simulator.type_text(text, interval)
+        success = self.simulator.type_text(text)
         return {
             'success': success,
             'action': 'type',
@@ -232,123 +231,35 @@ class WindowsAutonomyManager:
             'params': params
         }
     
+    def _the_one(self, params: Dict[str, Any]) -> Any:
+        """这一步说的是哪个控件;没有就抛 ``LookupError``,话是给模型看的。"""
+        which = {k: str(params.get(k) or '') for k in ('ref', 'name', 'automation_id')}
+        if not any(which.values()):
+            raise LookupError('必须提供 ref、name 或 automation_id')
+        element = self.uia.find(**which)
+        if element is None:
+            what = which['name'] or which['automation_id']
+            raise LookupError(f'最前面的窗口里没有「{what}」了' if which['ref'] else f'最前面的窗口里没有叫「{what}」的')
+        return element
+
     def _action_find_and_click(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """查找元素并点击"""
-        name = params.get('name')
-        automation_id = params.get('automation_id')
-        
-        # 查找元素
-        if name:
-            element = self.uia.find_element_by_name(name)
-        elif automation_id:
-            element = self.uia.find_element_by_automation_id(automation_id)
-        else:
-            return {
-                'success': False,
-                'error': '必须提供 name 或 automation_id',
-                'action': 'find_and_click',
-                'params': params
-            }
-        
-        if not element:
-            return {
-                'success': False,
-                'error': '未找到元素',
-                'action': 'find_and_click',
-                'params': params
-            }
-        
-        # 点击元素
-        success = self.uia.click_element(element)
-        return {
-            'success': success,
-            'action': 'find_and_click',
-            'params': params
-        }
-    
+        """点这个控件:按钮、链接、菜单项直接按下去,别的用鼠标点它。"""
+        element = self._the_one(params)
+        success = self.uia.press(element) or self.simulator.click(*self.uia.point_of(element))
+        return {'success': success, 'error': '' if success else '点了没点成', 'action': 'find_and_click'}
+
     def _action_find_and_type(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """查找元素并输入文本"""
-        name = params.get('name')
-        automation_id = params.get('automation_id')
-        text = params.get('text', '')
-        
-        # 查找元素
-        if name:
-            element = self.uia.find_element_by_name(name)
-        elif automation_id:
-            element = self.uia.find_element_by_automation_id(automation_id)
-        else:
-            return {
-                'success': False,
-                'error': '必须提供 name 或 automation_id',
-                'action': 'find_and_type',
-                'params': params
-            }
-        
-        if not element:
-            return {
-                'success': False,
-                'error': '未找到元素',
-                'action': 'find_and_type',
-                'params': params
-            }
-        
-        # 设置值
-        success = self.uia.set_value(element, text)
-        return {
-            'success': success,
-            'action': 'find_and_type',
-            'params': params
-        }
-    
+        """往这个框里打字:光标不在里面就先点它一下,再像人那样打。不整个换掉里面原有的。"""
+        element = self._the_one(params)
+        ready = element.CurrentHasKeyboardFocus or self.simulator.click(*self.uia.point_of(element))
+        success = bool(ready) and self.simulator.type_text(str(params.get('text') or ''))
+        return {'success': success, 'error': '' if success else '没打进去', 'action': 'find_and_type'}
+
     def _action_scroll(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """执行滚动操作"""
-        amount = params.get('amount', 120)
-        
-        success = self.simulator.scroll(amount)
-        return {
-            'success': success,
-            'action': 'scroll',
-            'params': params
-        }
-
-
-# 测试代码
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    
-    try:
-        manager = WindowsAutonomyManager()
-        
-        # 测试获取屏幕状态
-        print("获取屏幕状态...")
-        state = manager.get_screen_state()
-        print(f"成功: {state['success']}")
-        if state['success']:
-            print(f"窗口名称: {state['window_name']}")
-        
-        # 测试执行简单任务
-        print("\n执行测试任务...")
-        task = {
-            'name': '测试任务',
-            'actions': [
-                {
-                    'type': 'press_keys',
-                    'params': {'keys': ['win', 'r']}
-                },
-                {
-                    'type': 'type',
-                    'params': {'text': 'notepad'}
-                },
-                {
-                    'type': 'press_key',
-                    'params': {'key': 'enter'}
-                }
-            ]
-        }
-        
-        result = manager.execute_task(task)
-        print(f"任务执行结果: {result['success']}")
-    
-    except Exception as e:
-        print(f"测试失败: {e}")
+        """滚轮。``clicks`` 是几格,负数往下(全仓库都这么说);``amount`` 是 Windows 的原始单位。"""
+        if params.get('clicks') is not None:
+            amount = int(params['clicks']) * WHEEL_NOTCH
+        else:
+            amount = int(params.get('amount', WHEEL_NOTCH))
+        success = self.simulator.scroll(amount, params.get('x'), params.get('y'))
+        return {'success': success, 'error': '' if success else '没滚动', 'action': 'scroll'}

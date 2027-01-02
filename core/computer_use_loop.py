@@ -234,8 +234,7 @@ async def _act_on_this_desktop(action: str, params: Dict[str, Any]) -> Optional[
 
     只有仲裁器本身用不了(载不进来 / 抛异常)才返回 ``None``,由调用方走节点派发,今天能跑的不至于跑不了。
 
-    第 4 级(视觉)靠**递归保护**排除:``ComputerUseLoop.run()`` 全程置位的那个标记,而不是这里传空 instruction
-    (仲裁器会把空 instruction 换成动作摘要,传空拦不住它)。
+    没做成就把真正的原因说出来(哪个控件没了、要先批准……),模型才知道下一步该换什么办法。
     """
     try:
         from core.windows_execution_arbiter import get_windows_arbiter
@@ -247,7 +246,7 @@ async def _act_on_this_desktop(action: str, params: Dict[str, Any]) -> Optional[
             action=action,
             params=params,
             device_id="local",
-            instruction="",  # 空 instruction：VLM 级即便没被排除也不会再起一个闭环
+            structural_only=True,  # 视觉级就是 Computer Use 闭环本身:一个动作没做成,不该就此再起一个
         )
     except Exception as exc:  # noqa: BLE001
         logger.debug("computer_use 仲裁器执行异常,回落节点派发: %s", exc)
@@ -258,7 +257,9 @@ async def _act_on_this_desktop(action: str, params: Dict[str, Any]) -> Optional[
         via += f"/{detail['backend']}"
     if getattr(result, "success", False):
         return {"success": True, "error": "", "via": via}
-    return {"success": False, "error": str(detail.get("error") or "桌面自动化各级都没做成"), "via": via}
+    tried = (a for a in getattr(result, "attempts", None) or [] if a.get("status") != "skipped")
+    whys = list(dict.fromkeys(str(a["error"]) for a in tried if a.get("error")))
+    return {"success": False, "error": ";".join(whys) or str(detail.get("error") or "各级都没做成"), "via": via}
 
 
 async def _default_act(action: str, params: Dict[str, Any], node_id: str) -> Dict[str, Any]:

@@ -1,12 +1,15 @@
-"""
-Windows UI Automation 封装模块
+"""读窗口里有哪些控件、按控件点。用的是 Windows 自己的 UI Automation。
 
-使用 Windows UI Automation API 实现屏幕元素识别和操作
+点哪儿、填哪儿只在**最前面那个窗口**(和它弹出来的菜单)里找:整个桌面上叫「保存」的不止一个,
+点到后面那个窗口去就是做错了事。我们自己的窗口(面板、覆盖层)不算最前面。
 """
 
+import functools
 import logging
-import sys
-from typing import List, Dict, Any, Optional
+import os
+from collections import deque
+from pathlib import Path
+from typing import List, Dict, Any, Deque, Optional, Tuple
 from dataclasses import dataclass
 import comtypes.client
 from comtypes import COMError
@@ -22,6 +25,46 @@ except Exception as _bootstrap_exc:
     )
 
 logger = logging.getLogger(__name__)
+
+_ROOT = str(Path(__file__).resolve().parents[2]).lower()
+#: 一次调用最多等对方程序多久(毫秒):它卡住了,不能把读控件的这条线程一起带住。
+_ANSWER_MS = 3000
+#: 对方没在时限内答(按下「删除」弹出确认框时就是这样:框关掉它才返回)
+_TIMED_OUT = -2146233083  # 0x80131505 UIA_E_TIMEOUT
+#: 清单里只列能动手的。其余的(标题、图片、分组)截图上看得到,列出来只会把有用的淹掉。
+_ACTIONABLE = {
+    50000: "button",
+    50002: "checkbox",
+    50003: "combobox",
+    50004: "edit",
+    50005: "link",
+    50007: "listitem",
+    50011: "menuitem",
+    50013: "radio",
+    50015: "slider",
+    50016: "spinner",
+    50019: "tab",
+    50024: "treeitem",
+    50029: "dataitem",
+    50030: "document",
+    50031: "button",
+}
+#: 能写字的。没有名字也列出来:输入框常常没有名字
+EDITABLE = frozenset({"edit", "document", "combobox"})
+#: 按下去就是点一下的;别的(列表项、格子)按「执行」等于双击,得真的用鼠标点
+_PRESSABLE = frozenset({50000, 50005, 50011, 50031})
+
+
+@dataclass(frozen=True)
+class Control:
+    """清单上的一项。``ref`` 是它的凭证:点的时候拿着它就是这一个,不用再按名字找。"""
+
+    ref: str
+    role: str
+    name: str
+    box: Tuple[int, int, int, int]  # 左、上、宽、高(屏幕像素)
+    automation_id: str = ""
+    focused: bool = False
 
 
 @dataclass
@@ -91,6 +134,131 @@ class UIAutomationWrapper:
         except Exception as e:
             logger.error(f"UI Automation 初始化失败: {e}")
             raise
+        self._limit_waiting()
+        #: 最近几次清单上的那些控件(凭证 → 控件)
+        self._held: Deque[Dict[str, Any]] = deque(maxlen=4)
+        self._reads = 0
+
+    def _limit_waiting(self) -> None:
+        """对方不答最多等 :data:`_ANSWER_MS`。Windows 8 起才有这一项;没有就用系统默认的。"""
+        gen = comtypes.gen.UIAutomationClient
+        try:
+            newer = comtypes.client.CreateObject(gen.CUIAutomation8, interface=gen.IUIAutomation2)
+            newer.ConnectionTimeout = newer.TransactionTimeout = _ANSWER_MS
+        except Exception as e:  # noqa: BLE001
+            logger.debug("设不了等待上限: %s", e)
+            return
+        self.uia, self.root = newer, newer.GetRootElement()
+
+    # ── 最前面是哪个窗口 ──────────────────────────────────────────────────
+
+    def front_windows(self) -> List[int]:
+        """最前面那个窗口,后面跟着它弹出来的(菜单、下拉框:同一个程序、叠在它上面)。没有就是空。"""
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        stacked: List[int] = []  # 从上到下
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def keep(hwnd: int, _: int) -> bool:
+            if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) and not _cloaked(hwnd):
+                stacked.append(hwnd)
+            return True
+
+        user32.EnumWindows(keep, 0)
+        front = user32.GetForegroundWindow()
+        if not front or _process(front)[1]:
+            titled = (h for h in stacked if user32.GetWindowTextLengthW(h) and not _process(h)[1])
+            front = next(titled, 0)
+        if not front:
+            return []
+        above = stacked[: stacked.index(front)] if front in stacked else []
+        pid = _process(front)[0]
+        return [front, *(h for h in above if _process(h)[0] == pid)]
+
+    def _front_elements(self) -> List[Any]:
+        found = []
+        for hwnd in self.front_windows():
+            try:
+                found.append(self.uia.ElementFromHandle(hwnd))
+            except (COMError, OSError) as e:
+                logger.debug("窗口 %s 读不了: %s", hwnd, e)
+        return found
+
+    # ── 清单 ──────────────────────────────────────────────────────────────
+
+    def read_controls(self, most: int = 150) -> Dict[str, Any]:
+        """最前面那个窗口里能动手的控件。一次调用全拿回来,不一个一个问。
+
+        返回 ``{"window": 标题, "controls": [Control], "more": 没列出来的有几个}``。
+        """
+        gen = comtypes.gen.UIAutomationClient
+        want = self.uia.CreateCacheRequest()
+        for prop in (
+            gen.UIA_NamePropertyId,
+            gen.UIA_ControlTypePropertyId,
+            gen.UIA_BoundingRectanglePropertyId,
+            gen.UIA_AutomationIdPropertyId,
+            gen.UIA_HasKeyboardFocusPropertyId,
+        ):
+            want.AddProperty(prop)
+        kinds = [self.uia.CreatePropertyCondition(gen.UIA_ControlTypePropertyId, kind) for kind in _ACTIONABLE]
+        usable = functools.reduce(
+            self.uia.CreateAndCondition,
+            [
+                self.uia.CreatePropertyCondition(gen.UIA_IsOffscreenPropertyId, False),
+                self.uia.CreatePropertyCondition(gen.UIA_IsEnabledPropertyId, True),
+                functools.reduce(self.uia.CreateOrCondition, kinds),
+            ],
+        )
+        self._reads += 1
+        held: Dict[str, Any] = {}
+        controls: List[Control] = []
+        more, title = 0, ""
+        for window in self._front_elements():
+            title = title or self._get_element_name(window)
+            found = window.FindAllBuildCache(gen.TreeScope_Descendants, usable, want)
+            for i in range(found.Length):
+                element = found.GetElement(i)
+                rect, name = element.CachedBoundingRectangle, (element.CachedName or "").strip()
+                role = _ACTIONABLE.get(element.CachedControlType, "")
+                width, height = rect.right - rect.left, rect.bottom - rect.top
+                if width <= 0 or height <= 0 or not (name or role in EDITABLE):
+                    continue
+                if len(controls) >= most:
+                    more += 1
+                    continue
+                ref = f"{self._reads}.{len(controls)}"
+                held[ref] = element
+                controls.append(
+                    Control(
+                        ref=ref,
+                        role=role,
+                        name=name,
+                        box=(rect.left, rect.top, width, height),
+                        automation_id=element.CachedAutomationId or "",
+                        focused=bool(element.CachedHasKeyboardFocus),
+                    )
+                )
+        self._held.append(held)
+        return {"window": title, "controls": controls, "more": more}
+
+    def find(self, *, ref: str = "", name: str = "", automation_id: str = "") -> Optional[Any]:
+        """要动手的是哪一个。给了 ``ref`` 就只认它:它不在了、换了名字,就是没有,不去找一个像的。"""
+        if ref:
+            element = next((held[ref] for held in self._held if ref in held), None)
+            try:
+                same = element is not None and (not name or (element.CurrentName or "").strip() == name)
+            except (COMError, OSError):  # 那个窗口已经关了
+                return None
+            return element if same else None
+        for window in self._front_elements():
+            look = self.find_element_by_name if name else self.find_element_by_automation_id
+            element = look(name or automation_id, window)
+            if element:
+                return element
+        return None
     
     def get_desktop_tree(self, max_depth: int = 3) -> UIElement:
         """
@@ -119,23 +287,11 @@ class UIAutomationWrapper:
             UIElement: 前台窗口 UI 树，如果没有前台窗口则返回 None
         """
         try:
-            # 获取前台窗口
-            foreground = self.uia.GetFocusedElement()
-            if not foreground:
+            windows = self._front_elements()
+            if not windows:
                 logger.warning("没有找到前台窗口")
                 return None
-            
-            # 向上遍历找到顶层窗口
-            window = foreground
-            while window:
-                try:
-                    parent = self._get_parent(window)
-                    if not parent or parent == self.root:
-                        break
-                    window = parent
-                except (COMError, OSError):
-                    break
-            
+            window = windows[0]
             return self._build_element_tree(window, max_depth)
         except Exception as e:
             logger.error(f"获取前台窗口 UI 树失败: {e}")
@@ -197,69 +353,36 @@ class UIAutomationWrapper:
             logger.error(f"查找元素失败: {e}")
             return None
     
-    def click_element(self, element: Any) -> bool:
+    def _able(self, element: Any, pattern: str) -> Optional[Any]:
+        """控件会的某一样本事(``Invoke`` 按下、``Value`` 写值、``ScrollItem`` 滚进来);不会是 ``None``。
+
+        系统给回来的是没说明类型的接口,要换成具体的那一种才调得动。
         """
-        点击元素
-        
-        Args:
-            element: UI 元素
-            
-        Returns:
-            bool: 是否成功
-        """
-        try:
-            # 尝试使用 Invoke Pattern
-            invoke_pattern = element.GetCurrentPattern(
-                comtypes.gen.UIAutomationClient.UIA_InvokePatternId
-            )
-            if invoke_pattern:
-                invoke_pattern.Invoke()
-                logger.info(f"点击元素成功: {self._get_element_name(element)}")
-                return True
-            
-            # 如果没有 Invoke Pattern，尝试使用鼠标点击
-            rect = element.CurrentBoundingRectangle
-            center_x = (rect.left + rect.right) // 2
-            center_y = (rect.top + rect.bottom) // 2
-            
-            import win32api
-            import win32con
-            win32api.SetCursorPos((center_x, center_y))
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            
-            logger.info(f"点击元素成功 (鼠标): {self._get_element_name(element)}")
-            return True
-        except Exception as e:
-            logger.error(f"点击元素失败: {e}")
+        gen = comtypes.gen.UIAutomationClient
+        found = element.GetCurrentPattern(getattr(gen, f"UIA_{pattern}PatternId"))
+        return found.QueryInterface(getattr(gen, f"IUIAutomation{pattern}Pattern")) if found else None
+
+    def point_of(self, element: Any) -> Tuple[int, int]:
+        """点它该点哪儿。滚出去了的先滚进来。"""
+        if element.CurrentIsOffscreen and (into_view := self._able(element, "ScrollItem")):
+            into_view.ScrollIntoView()
+        rect = element.CurrentBoundingRectangle
+        if rect.right <= rect.left or rect.bottom <= rect.top:
+            raise OSError("它不在屏幕上")
+        return (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+
+    def press(self, element: Any) -> bool:
+        """不动鼠标地按下去(按钮、链接、菜单项会)。它不会就返回 False,由调用方用鼠标点。"""
+        able = self._able(element, "Invoke") if element.CurrentControlType in _PRESSABLE else None
+        if able is None:
             return False
-    
-    def set_value(self, element: Any, value: str) -> bool:
-        """
-        设置元素的值（用于输入框等）
-        
-        Args:
-            element: UI 元素
-            value: 要设置的值
-            
-        Returns:
-            bool: 是否成功
-        """
         try:
-            value_pattern = element.GetCurrentPattern(
-                comtypes.gen.UIAutomationClient.UIA_ValuePatternId
-            )
-            if value_pattern:
-                value_pattern.SetValue(value)
-                logger.info(f"设置元素值成功: {self._get_element_name(element)} = {value}")
-                return True
-            else:
-                logger.warning(f"元素不支持 Value Pattern: {self._get_element_name(element)}")
-                return False
-        except Exception as e:
-            logger.error(f"设置元素值失败: {e}")
-            return False
-    
+            able.Invoke()
+        except COMError as e:
+            if e.hresult != _TIMED_OUT:
+                raise
+        return True
+
     def get_value(self, element: Any) -> Optional[str]:
         """
         获取元素的值
@@ -271,9 +394,7 @@ class UIAutomationWrapper:
             str: 元素的值，如果获取失败则返回 None
         """
         try:
-            value_pattern = element.GetCurrentPattern(
-                comtypes.gen.UIAutomationClient.UIA_ValuePatternId
-            )
+            value_pattern = self._able(element, "Value")
             if value_pattern:
                 return value_pattern.CurrentValue
             return None
@@ -424,26 +545,27 @@ class UIAutomationWrapper:
             return None
 
 
-# 测试代码
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    
+def _cloaked(hwnd: int) -> bool:
+    """系统藏起来的窗口(别的虚拟桌面上的、挂起的商店应用):算可见,其实看不见。"""
+    import ctypes
+
+    hidden = ctypes.c_int(0)
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), ctypes.sizeof(hidden))
+    return bool(hidden.value)
+
+
+def _process(hwnd: int) -> Tuple[int, bool]:
+    """窗口是哪个进程的、是不是我们自己的(程序文件就在这个仓库里:桌面外壳、启动画面)。"""
+    import ctypes
+    from ctypes import wintypes
+
+    import psutil
+
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if pid.value == os.getpid():
+        return pid.value, True
     try:
-        uia = UIAutomationWrapper()
-        
-        # 获取前台窗口的 UI 树
-        print("获取前台窗口 UI 树...")
-        tree = uia.get_foreground_window_tree(max_depth=3)
-        
-        if tree:
-            print(f"窗口名称: {tree.name}")
-            print(f"子元素数量: {len(tree.children)}")
-            
-            # 打印前几个子元素
-            for i, child in enumerate(tree.children[:5]):
-                print(f"  子元素 {i+1}: {child.name} ({child.control_type})")
-        else:
-            print("没有找到前台窗口")
-    
-    except Exception as e:
-        print(f"测试失败: {e}")
+        return pid.value, psutil.Process(pid.value).exe().lower().startswith(_ROOT + os.sep)
+    except (psutil.Error, OSError):
+        return pid.value, False

@@ -218,7 +218,7 @@ def test_computer_use_actions_go_through_the_arbiter(monkeypatch) -> None:
     hits: List[str] = []
 
     class _Arb:
-        async def execute(self, *, action, params, device_id, instruction):
+        async def execute(self, *, action, params, device_id, **_):
             hits.append(action)
 
             class _R:
