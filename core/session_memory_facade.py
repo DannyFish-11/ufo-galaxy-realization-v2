@@ -203,7 +203,10 @@ async def record_session_turn(
         # 边说边核(core/live_check.py):核出来不对的句子不当事实留在会话与记忆里 —— 写进去的是改过的文字,
         # 修订本身记在 metadata 里(面板重开时照样画得出「划掉、跟一句更正」)
         from core.live_check import corrected_text, settle_current
+        from core.side_talk import message_now
 
+        if answers := message_now():  # 答的是设备上哪一句:断过线的设备凭它认出自己那句的回答
+            merged_metadata.setdefault("in_reply_to", answers)
         revisions = await settle_current(content)
         if revisions:
             merged_metadata["revisions"] = [r.to_dict() for r in revisions]

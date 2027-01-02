@@ -731,13 +731,15 @@ async def handle_command(connection_id: Optional[str], aip_msg, *, send=None):
                     from core.conversation_mainline import window_conversation_id
                     from core.desktop_presence_runtime import get_desktop_presence_runtime
                     from core.presence_stop import answer_for_device
+                    from core.side_talk import from_message
 
-                    rt = await get_desktop_presence_runtime().handle_request(
-                        message=transcript,
-                        source="device_voice",
-                        device_id=device_id,
-                        session_id=window_conversation_id(_payload.get("session_id")),
-                    )
+                    with from_message(reply_id(aip_msg)):
+                        rt = await get_desktop_presence_runtime().handle_request(
+                            message=transcript,
+                            source="device_voice",
+                            device_id=device_id,
+                            session_id=window_conversation_id(_payload.get("session_id")),
+                        )
                     ok, reply = answer_for_device(rt)
                     result = {
                         "success": ok,

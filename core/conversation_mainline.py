@@ -145,6 +145,8 @@ def recent_lines(limit: int = RECENT_LINES) -> list:
 
     ``id`` 对同一句话永远不变(第几条是从会话开头数的,历史截短过也不变),窗口靠它去重;边说边核改过的
     句子还是同一个 ``id``,换成改过的文字。``device_id`` 是在哪台设备上说的,空 = 电脑。
+    ``in_reply_to`` 是回答对着设备上的哪一句(设备自己给那句编的号)—— 后台在做着事时,
+    紧跟在提问后面的不一定就是它的回答。
     """
     from core.session_manager import get_session_manager
 
@@ -158,6 +160,7 @@ def recent_lines(limit: int = RECENT_LINES) -> list:
             "text": m.content if len(m.content) <= RECENT_LINE_CHARS else m.content[: RECENT_LINE_CHARS - 1] + "…",
             "ts_ms": int(m.timestamp * 1000),
             "device_id": m.device_id or "",
+            "in_reply_to": str(m.metadata.get("in_reply_to") or ""),
         }
         for number, m in enumerate(session.history, start=session.trimmed)
         if m.role in ("user", "assistant") and isinstance(m.content, str) and m.content.strip()

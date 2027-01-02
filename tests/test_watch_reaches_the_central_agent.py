@@ -527,6 +527,40 @@ def test_the_watch_can_read_the_same_conversation_as_the_computer(gateway, watch
     assert rounds[0] == rounds[1]
 
 
+def test_every_answer_says_which_question_it_answers(gateway, watch_id, monkeypatch):
+    """后台先做完的那件会插在别的提问后面:断过线的手表凭 ``in_reply_to`` 认回答,不凭谁挨着谁。"""
+    import core.desktop_presence_runtime as dpr
+    from core.session_memory_facade import record_session_turn
+
+    asked: list = []
+
+    class _Runtime:
+        async def handle_request(self, *, message, session_id, **_):
+            import asyncio
+
+            asked.append(message)
+            if message == "写周报":  # 慢的那件:等后一句问完了才答
+                while len(asked) < 2:
+                    await asyncio.sleep(0.01)
+            for role, text in (("user", message), ("assistant", f"{message}:好了")):
+                await record_session_turn(
+                    conversation_session_id=session_id, role=role, content=text, device_id=watch_id
+                )
+            return {"success": True, "response": f"{message}:好了"}
+
+    monkeypatch.setattr(dpr, "get_desktop_presence_runtime", lambda: _Runtime())
+    with _connect(gateway, watch_id) as ws:
+        _register(ws, watch_id)
+        ws.send_json(_watch_command_frame(watch_id, "voice_query", {"text": "写周报"}, "say_a", 1))
+        ws.send_json(_watch_command_frame(watch_id, "voice_query", {"text": "订会议室"}, "say_b", 2))
+        assert {_recv(ws)["correlation_id"], _recv(ws)["correlation_id"]} == {"say_a", "say_b"}
+        ws.send_json(_watch_command_frame(watch_id, "conversation_recent", {}, "recent_1", 3))
+        lines = _recv(ws)["data"]["lines"]
+    answers = {line["in_reply_to"]: line["text"] for line in lines if line["in_reply_to"]}
+    assert answers == {"say_a": "写周报:好了", "say_b": "订会议室:好了"}
+    assert all(line["role"] == "assistant" for line in lines if line["in_reply_to"])
+
+
 def test_a_stranger_cannot_read_the_conversation(gateway, watch_id):
     with _connect(gateway, watch_id) as ws:
         ws.send_json(_watch_command_frame(watch_id, "conversation_recent", {}, "recent_9", 9))
