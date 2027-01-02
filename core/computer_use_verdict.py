@@ -101,7 +101,7 @@ async def independent_check(
     if not screen:
         return CHECK_UNVERIFIABLE, "没有新鲜的屏幕画面,没法独立核对"
     if did:  # 整批改名这种事,屏幕上不一定看得出来
-        instruction += f"\n\n(它跑过脚本,系统逐条记下的实际改动,不是它自己说的:{';'.join(did)})"
+        instruction += f"\n\n(它跑过脚本,系统逐条记下的,不是它自己说的:{';'.join(did)})"
     try:
         said = await asyncio.wait_for((ask or _default_ask)(instruction, screen), CHECK_TIMEOUT_S)
     except asyncio.TimeoutError:
@@ -229,7 +229,7 @@ async def settle(
 
     register_rerunner(KIND, rerun_once)
     message = {"instruction": instruction, "reason": why}
-    known = [*(result.get("notes") or ()), *(f"脚本已经做过,别重来:{d}" for d in result.get("did") or ())]
+    known = [*(result.get("notes") or ()), *(f"系统记的脚本结果,别重来:{d}" for d in result.get("did") or ())]
     if known:
         message["notes"] = known
     record = {

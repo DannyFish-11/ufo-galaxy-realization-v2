@@ -105,6 +105,7 @@ def test_making_a_spreadsheet_and_reading_it_back_just_happens(place, asked):
         ("open('a.txt', 'a').write('多了')", "改掉"),
         ("os.replace('b.txt', 'a.txt')", "改掉"),
         ("import shutil; shutil.copy('b.txt', 'a.txt')", "改掉"),
+        ("import shutil; shutil.copy2('b.txt', 'a.txt')", "改掉"),
         ("os.truncate('a.txt', 0)", "改掉"),
         ("import subprocess; subprocess.run('echo hi > a.txt', shell=True)", "起别的程序:"),
         ("os.system('echo hi > a.txt')", "起别的程序:echo hi"),
@@ -121,7 +122,7 @@ def test_what_cannot_be_taken_back_is_asked_first(place, asked, does, says):
     assert len(asked) == 1 and says in asked[0] and "整理一下" in asked[0], asked
     assert (place / "a.txt").read_text() == "甲" and (place / "b.txt").read_text() == "乙"
     assert not (Path.home() / ".galaxy-test-rc").exists()
-    assert one.did == [] and "他没点头、没有做的" in one.result()
+    assert one.did == [] and "他没点头,没有做" in one.result()
 
 
 def test_one_nod_covers_that_folder_and_nothing_else(place, asked):
@@ -139,7 +140,7 @@ def test_a_script_that_swallows_the_refusal_is_not_asked_again_and_still_told_on
     (place / "a.txt").write_text("甲")
     one = run("for _ in range(3):\n    try:\n        os.remove('a.txt')\n    except OSError:\n        pass", place)
     assert one.ok and len(asked) == 1 and (place / "a.txt").exists()
-    assert "他没点头、没有做的" in one.result()
+    assert "他没点头,没有做" in one.result()
 
 
 def test_a_program_he_nodded_for_is_asked_about_once(place, asked):
@@ -244,6 +245,16 @@ def test_what_it_printed_and_changed_goes_back_to_the_model(place, monkeypatch):
     said = model.asked[1][-1]["content"][0]["text"]
     assert "打印的:\n写了一个" in said and "新建 1 个" in said
     assert result["did"] == [f"新建 1 个:{place / '名单.txt'}"] and result["way"] == ""
+
+
+def test_what_he_said_no_to_is_on_the_record_too(place, monkeypatch):
+    """删除没批、屏幕上又看不出来:不写进记录,核对的人会以为都做完了。"""
+    monkeypatch.setenv("GALAXY_CU_MEMORY", "0")
+    (place / "a.txt").write_text("甲")
+    script = f"import os\nos.remove({str(place / 'a.txt')!r})"
+    model = Model([{"action": "run", "script": script}], [{"action": "done"}])
+    result = asyncio.run(_loop(model).run("删掉旧的"))
+    assert (place / "a.txt").exists() and "没有做:删除" in result["did"][0]
 
 
 def test_looking_things_up_with_scripts_counts_as_getting_somewhere(monkeypatch):

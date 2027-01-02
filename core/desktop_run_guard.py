@@ -160,6 +160,9 @@ class Guard:
     def _look(self, event, a):
         if event == "open":
             self._open(*a[:3])
+        elif event == "_winapi.CopyFile2":  # Windows 上 shutil.copy2 走这个,不经过 open
+            self._open(a[0], "r", 0)
+            self._open(a[1], "w", 0)
         elif event == "import":
             self._import(str(a[0]), a[1])
         elif event in ("os.remove", "os.rmdir"):

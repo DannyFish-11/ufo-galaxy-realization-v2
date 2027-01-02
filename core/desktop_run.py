@@ -101,7 +101,7 @@ class ScriptRun:
     # ── 结果 ────────────────────────────────────────────────────────────────
     @property
     def printed(self) -> str:
-        text = decode_output(bytes(self._raw))[0].strip()
+        text = decode_output(bytes(self._raw))[0].replace("\r\n", "\n").strip()
         return text if len(text) <= _HEAD + _TAIL else f"{text[:_HEAD]}\n……(中间省了)……\n{text[-_TAIL:]}"
 
     @property
@@ -244,13 +244,17 @@ class ScriptRun:
         self._refused.append(wants)
         return f"他没点头,没有做:{wants}({asked.reason})"
 
+    @property
+    def refused(self) -> List[str]:
+        return [f"他没点头,没有做:{wants}" for wants in self._refused]
+
     def result(self) -> str:
         """给模型看的:打印了什么、真的改了什么、哪些没点头。"""
         parts = [f"打印的:\n{self.printed}"] if self.printed else []
         if self.did:
             parts.append("实际的改动(系统记的):" + "。".join(self.did))
         if self._refused:
-            parts.append("他没点头、没有做的:" + "。".join(self._refused) + "。别换个办法去做")
+            parts.append("。".join(self.refused) + "。别换个办法去做")
         return "\n".join(parts)
 
 
@@ -277,7 +281,7 @@ async def run_as_step(rec: StepRecord, ear: Optional[Ear] = None) -> None:
         elif going.exception() is not None:
             run.error = f"没跑起来:{going.exception()}"
         rec.success, rec.error = run.ok, run.error
-        rec.got, rec.did = run.result(), run.did
+        rec.got, rec.did = run.result(), run.did + run.refused
         if not run.ok:
             entry.outcome, entry.error = OUTCOME_FAILED, run.error
 
