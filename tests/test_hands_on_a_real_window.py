@@ -1,0 +1,133 @@
+"""操作电脑的手,在真的 Windows 窗口上:点了真的点到、打的字真的进去、往下翻真的往下。
+
+开一个真窗口(PowerShell 画的),它每 0.1 秒把自己的样子写进一个文件 —— 成没成看那个窗口自己怎么说,
+不看动手的那一边报没报「成功」。只有真 Windows 上才跑。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+import sys
+import time
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="要真的 Windows")
+
+#: 两个窗口都有叫「保存」的按钮;后开的在上面。
+WINDOW = r"""
+param($out)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$s = [ordered]@{ saved = 0; wrong = 0; asked = 0; menu = 0; text = ''; top = 0; key = ''; ready = $false }
+$below = New-Object Windows.Forms.Form -Property @{ Text = '旁边的窗口'; Left = 700; Top = 60; Width = 260; Height = 200; StartPosition = 'Manual' }
+$b0 = New-Object Windows.Forms.Button -Property @{ Text = '保存'; Left = 20; Top = 20; Width = 100 }
+$b0.add_Click({ $s.wrong++ }); $below.Controls.Add($b0); $below.Show()
+$f = New-Object Windows.Forms.Form -Property @{ Text = '记事'; Left = 60; Top = 60; Width = 560; Height = 480; StartPosition = 'Manual'; TopMost = $true; KeyPreview = $true }
+$menu = New-Object Windows.Forms.MenuStrip
+$file = New-Object Windows.Forms.ToolStripMenuItem -ArgumentList '文件'
+$as = New-Object Windows.Forms.ToolStripMenuItem -ArgumentList '另存为'
+$as.add_Click({ $s.menu++ }); [void]$file.DropDownItems.Add($as); [void]$menu.Items.Add($file); $f.Controls.Add($menu)
+$b = New-Object Windows.Forms.Button -Property @{ Text = '保存'; Left = 20; Top = 40; Width = 100; Height = 30 }
+$b.add_Click({ $s.saved++ }); $f.Controls.Add($b)
+$q = New-Object Windows.Forms.Button -Property @{ Text = '问一句'; Left = 140; Top = 40; Width = 100; Height = 30 }
+$q.add_Click({ $s.asked++; [void][Windows.Forms.MessageBox]::Show($f, '真的吗', '问') }); $f.Controls.Add($q)
+$t = New-Object Windows.Forms.TextBox -Property @{ Left = 20; Top = 90; Width = 500; AccessibleName = '标题' }
+$f.Controls.Add($t)
+$l = New-Object Windows.Forms.ListBox -Property @{ Left = 20; Top = 130; Width = 500; Height = 280 }
+1..300 | % { [void]$l.Items.Add("第 $_ 行") }; $f.Controls.Add($l)
+$f.add_KeyDown({ $s.key = "$($_.KeyCode)" })
+$tick = New-Object Windows.Forms.Timer -Property @{ Interval = 100 }
+$tick.add_Tick({
+  $s.text = $t.Text; $s.top = $l.TopIndex; $s.ready = $true
+  try { [IO.File]::WriteAllText($out, ($s | ConvertTo-Json -Compress)) } catch {}
+})
+$tick.Start(); $f.add_Shown({ $f.Activate() }); [Windows.Forms.Application]::Run($f)
+"""
+
+
+class Window:
+    def __init__(self, folder) -> None:
+        self.out = folder / "state.json"
+        script = folder / "window.ps1"
+        script.write_text(WINDOW, encoding="utf-8-sig")
+        self.proc = subprocess.Popen(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), str(self.out)]
+        )
+        self.until(lambda s: s["ready"], 60)
+        # 让它到前台:真的点一下它空着的地方(标题栏)
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.SetCursorPos(300, 75)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        user32.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(0.5)
+
+    def now(self) -> dict:
+        try:
+            return json.loads(self.out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"ready": False}
+
+    def until(self, good, wait: float = 3.0) -> dict:
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            s = self.now()
+            if s["ready"] and good(s):
+                return s
+            time.sleep(0.05)
+        return self.now()
+
+
+@pytest.fixture()
+def window(tmp_path):
+    w = Window(tmp_path)
+    assert w.now()["ready"], "那个窗口没开起来"
+    yield w
+    w.proc.kill()
+    w.proc.wait(10)
+
+
+def act(action, **params):
+    """跟操作电脑的循环走同一条路。"""
+    from core.computer_use_loop import _act_on_this_desktop
+
+    out = asyncio.run(_act_on_this_desktop(action, params))
+    print(action, params, "→", out)
+    return out or {}
+
+
+def test_a_click_lands(window):
+    out = act("click", x=60 + 20 + 60, y=60 + 31 + 40 + 15)
+    assert out["success"] and window.until(lambda s: s["saved"])["saved"] == 1
+
+
+def test_what_is_typed_gets_in(window):
+    act("click", x=300, y=60 + 31 + 100)
+    out = act("type", text="你好 abc🙂")
+    assert out["success"] and window.until(lambda s: s["text"] == "你好 abc🙂")["text"] == "你好 abc🙂"
+
+
+@pytest.mark.parametrize(
+    "said, seen", [("enter", "Return"), ("pagedown", "Next"), ("PageUp", "Prior"), ("escape", "Escape")]
+)
+def test_a_key_by_any_of_its_names(window, said, seen):
+    out = act("press_key", key=said)
+    assert out["success"] and window.until(lambda s: s["key"] == seen)["key"] == seen
+
+
+def test_scrolling_goes_the_way_it_was_told(window):
+    at = {"x": 300, "y": 300}
+    down = act("scroll", clicks=-5, **at)
+    far = window.until(lambda s: s["top"] >= 10)["top"]
+    assert down["success"] and far >= 10, f"往下 5 格,列表停在第 {far} 行"
+    act("scroll", clicks=3, **at)
+    assert window.until(lambda s: s["top"] < far)["top"] < far
+
+
+def test_a_button_by_its_name_in_the_window_in_front(window):
+    out = act("find_and_click", name="保存")
+    s = window.until(lambda s: s["saved"])
+    assert out["success"] and (s["saved"], s["wrong"]) == (1, 0), s
