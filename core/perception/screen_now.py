@@ -38,6 +38,8 @@ _CARET_WIDE = 2
 _SPOT = (10, 4)
 _SPOT_CHANGED = 0.2
 _PAGE_CHANGED = 0.3
+#: 两眼看的是不是同一页:打几个字、弹个菜单还是那一页;变了这么多就是另一页。
+_ANOTHER_PAGE = 0.1
 #: 自己在动的地方按这么大一格记(缩小图上的点);隔半秒以上又动了记一次,几秒不动就忘掉。
 _TILE = 16
 _ALONE_EVERY_S, _ALONE_FADES_S, _ALONE, _ALONE_MOST = 0.5, 5.0, 2.2, 5.0
@@ -71,6 +73,11 @@ def news(a: Any, b: Any, counts: Any = None) -> int:
     d = ImageChops.difference(a, b)
     box = (ImageChops.multiply(d, counts) if counts is not None else d).point(lambda v: 255 if v >= 16 else 0).getbbox()
     return 1 if box is not None and box[2] - box[0] > _CARET_WIDE else 0
+
+
+def another_page(a: Any, b: Any) -> bool:
+    """两眼看的不是同一页(换了程序、翻了页)。"""
+    return moved(a, b) > _ANOTHER_PAGE * b.size[0] * b.size[1]
 
 
 def _still(a: Any, b: Any, counts: Any = None) -> bool:

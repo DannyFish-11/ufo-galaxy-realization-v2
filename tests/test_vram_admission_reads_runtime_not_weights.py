@@ -106,7 +106,9 @@ def test_recommend_never_returns_a_model_that_cannot_fit():
     for budget in (2000, 4000, 6826, 9000, 13653, 30000):
         tag = ms.recommend(budget, True)
         need = runtime[tag]
-        assert need <= budget or tag == min(runtime, key=mc.params_b), f"预算 {budget} MB 却推荐了驻留 {need} MB 的 {tag}"
+        assert need <= budget or tag == min(
+            runtime, key=mc.params_b
+        ), f"预算 {budget} MB 却推荐了驻留 {need} MB 的 {tag}"
 
 
 def test_recommend_would_have_returned_the_oversized_model_under_the_old_criterion():

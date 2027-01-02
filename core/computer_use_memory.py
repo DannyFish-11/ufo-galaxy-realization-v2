@@ -29,15 +29,18 @@
 本模块只做「策略」这一层:**写什么、什么时候写、召回什么、怎么塞回提示词**。
 它不碰后端,也不决定后端有没有配 —— 没配就整体是 no-op。
 
-写入策略:只记失败与结局,不记每一步
-====================================
+写入策略:失败的那一步、整件事的结局、做成了的走法
+==================================================
+「做成了」以核对过屏幕为准(``core.computer_use_verdict.settle``),不是模型自己说的;走法由走过的步骤直接写出
+(``core.computer_use_planner.way_of``),同一件事只留最近一次做成的 —— 软件会变,旧走法留着只会误导。
+
 逐步全记的代价是每一步一次 CLIP 编码(15 步的任务就是 15 次),而收益很低 ——
 顺利走过去的那些步骤,下次也会顺利走过去。真正值钱的是:
 
 * **失败的那一步** —— 这正是 Reflexion 那套东西存在的理由;
 * **整个任务的结局** —— 给这段情景一个结论,否则召回时只有一堆孤立的失败。
 
-于是典型一次运行写 0~3 条,而不是 15 条。
+于是典型一次运行写 0~3 条,而不是 15 条。打进去的文字不记:里面可能有密码。
 
 召回策略:每次运行召回一次,不是每步一次
 ========================================
@@ -58,6 +61,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -79,6 +83,9 @@ MAX_FAILURE_RECALL = 1
 
 #: 注入提示词的单条经验最大长度,防止一条超长记忆吃掉整个上下文。
 MAX_EXPERIENCE_CHARS = 200
+#: 做成了的走法要看得到头尾才用得上,放宽到这么长。
+MAX_WAY_CHARS = 900
+_WAY = " | 走法:"
 
 #: 记忆里给这条链路打的标签,便于与其它来源的记忆区分。
 TAG = "computer_use"
@@ -154,7 +161,7 @@ class ComputerUseEpisodicMemory:
         默认仍然只回文字:媒体回放要 ``GALAXY_MEMORY_REPLAY_MEDIA=1``,判据在
         ``core.memory.media_store.replay_enabled()`` 那里写着为什么默认关。
         """
-        if not self.available or not instruction.strip():
+        if not instruction.strip() or not await asyncio.to_thread(lambda: self.available):
             return []
         try:
             hits = await asyncio.to_thread(self._get_memory().recall, instruction, top_k=MAX_RECALL * RECALL_OVERFETCH)
@@ -193,7 +200,7 @@ class ComputerUseEpisodicMemory:
         if "success" in tags:
             return "success"
         content = getattr(hit, "content", "") or ""
-        if "结果[失败]" in content:
+        if "结果[失败]" in content or "结局:未完成" in content:
             return "failure"
         if "结果[成功]" in content:
             return "success"
@@ -241,7 +248,7 @@ class ComputerUseEpisodicMemory:
             # 把一次失败的尝试读成一条可照做的经验。
             if cls._outcome_of(hit) == "failure":
                 prefix = "[上次失败]" + prefix
-            lines.append(f"- {prefix}{content[:MAX_EXPERIENCE_CHARS]}")
+            lines.append(f"- {prefix}{content[: MAX_WAY_CHARS if _WAY in content else MAX_EXPERIENCE_CHARS]}")
         return "\n".join(lines)
 
     # ── 写入 ────────────────────────────────────────────────────────────────
@@ -262,6 +269,7 @@ class ComputerUseEpisodicMemory:
         里,反过来 import 会成环。少一个类型耦合,换一份可以被别的链路(比如安卓侧)
         复用的能力。
         """
+        params = {k: v for k, v in params.items() if k != "text"}
         caption = (
             f"[computer_use 失败] 任务:{instruction[:80]} | "
             f"步骤{index}: {action}({json.dumps(params, ensure_ascii=False)}) → 失败:{error[:80]}"
@@ -276,20 +284,32 @@ class ComputerUseEpisodicMemory:
         stop_reason: str,
         message: str,
         step_count: int,
+        way: str = "",
         screen_b64: Optional[str] = None,
     ) -> None:
         """记下整个任务的结局,给这段情景一个结论。
 
         没有它,召回出来的只会是一堆孤立的失败步骤 —— 模型看得到「上次点这里失败
         了」,却不知道那次任务最终是绕过去了还是彻底没做成。这两种情况下该采取的
-        下一步完全不同。
+        下一步完全不同。做成了而且知道怎么走的(``way``),走法跟着一起记,盖掉同一件事上一次的。
         """
         verdict = "完成" if success else "未完成"
         caption = (
             f"[computer_use 结局:{verdict}] 任务:{instruction[:80]} | "
             f"共{step_count}步 | 停止原因:{stop_reason} | {message[:80]}"
         )
-        await self._write(caption, screen_b64=screen_b64, kind="outcome", instruction=instruction)
+        same_task = ""
+        if success and way:
+            caption += _WAY + way
+            same_task = "cu_way_" + hashlib.sha256(" ".join(instruction.split()).encode()).hexdigest()[:16]
+        await self._write(
+            caption,
+            screen_b64=screen_b64,
+            kind="outcome",
+            instruction=instruction,
+            result="success" if success else "failure",
+            doc_id=same_task,
+        )
 
     async def _write(
         self,
@@ -298,16 +318,21 @@ class ComputerUseEpisodicMemory:
         screen_b64: Optional[str],
         kind: str,
         instruction: str,
+        result: str = "",
+        doc_id: str = "",
     ) -> None:
         """统一写入口。有截图走 ``remember_media``,没有则退回纯文本 ``remember``。
 
         退回纯文本而不是跳过:一步失败了但那一拍恰好没取到屏幕帧,这件事本身仍然
         值得记 —— 「在这个任务的第 N 步失败过」比什么都不记有用。
         """
-        if not self.available:
+        if not await asyncio.to_thread(lambda: self.available):
             return
         mem = self._get_memory()
+        tags = [TAG, kind] + ([result] if result else [])
         metadata = {"kind": kind, "instruction": instruction[:200], "loop": "computer_use"}
+        if doc_id:
+            metadata["id"] = doc_id
         try:
             if screen_b64:
                 await asyncio.to_thread(
@@ -315,7 +340,7 @@ class ComputerUseEpisodicMemory:
                     screen_b64,
                     modality="image",
                     mime="image/jpeg",
-                    tags=[TAG, kind],
+                    tags=tags,
                     metadata=metadata,
                     caption=caption,
                 )
@@ -333,7 +358,7 @@ class ComputerUseEpisodicMemory:
                 await asyncio.to_thread(
                     mem.remember,
                     caption,
-                    tags=[TAG, kind],
+                    tags=tags,
                     metadata=metadata,
                 )
         except Exception as exc:  # noqa: BLE001 — 写不进记忆不该中断真实操作

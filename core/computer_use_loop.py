@@ -56,17 +56,19 @@ from core.computer_use_planner import (
     _planner_system,
     _script_system_prompt,
     _sketch,
-    _so_far,
     by_control,
-    pressed_name,
     controls_text,
     on_control,
+    pressed_name,
+    way_of,
+    what_it_gets,
 )
+from core.computer_use_seen import Seen
 from core.computer_use_thought import Headway, Thought
-from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS, controls_in_front
+from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS, controls_in_front, foreground_app
 from core.desktop_simple import may_press
 from core.llm_stream import TokenStream
-from core.perception.screen_now import ScreenNow, enlarge, news
+from core.perception.screen_now import ScreenNow, news
 
 logger = logging.getLogger("Galaxy.ComputerUse")
 
@@ -336,7 +338,8 @@ class ComputerUseLoop:
         self._ear = Ear()
         self._thought: Optional[Thought] = None
         self._front: Any = None  # 看那一眼时,最前面的窗口里有哪些控件(读不到是 None)
-        self._closer: Optional[str] = None  # 模型要放大看的那一块
+        self._seen = Seen()  # 这次任务里看过的画面、随手记下的
+        self._task = ""  # 现在在做的这件事(他中途改口的话也在里面)
         self._looked_again = False  # 因为画面变了刚重看过一次,还没动手
         self._island_id = ""  # 这一轮在灵动岛上那张卡的 id(run() 里起名,dry_run 不上岛)
         # 情景记忆:失败的步骤(带截图)与任务结局写进跨模态记忆,开跑前召回一次。
@@ -379,41 +382,18 @@ class ComputerUseLoop:
         advice: str = "",
         stream: Optional[TokenStream] = None,
     ) -> List[Dict[str, Any]]:
-        """看一眼:任务 + 步骤史 + 截图 (+ 过往经验) → 接下来的几个动作。拿不到是空。
-
-        *experience* 是本次运行开跑前召回的跨模态记忆(见
-        :mod:`core.computer_use_memory`)。空串表示「没有可用记忆或没命中」——
-        此时**整段都不出现在提示词里**,而不是塞一句「过往经验:(无)」。后者会让
-        模型以为系统查过且确实没有,而实际可能是记忆层根本没配。
-        """
+        """看一眼:任务 + 步骤史 + 截图 (+ 过往经验) → 接下来的几个动作。拿不到是空。"""
         controls = controls_text(self._front, measure_screenshot(screen_b64)[0], self._eyes and self._eyes.size)
-        exp_text = f"\n\n过往经验(来自记忆,可能来自别的运行):\n{experience}" if experience else ""
-        user_content = [
-            {
-                "type": "text",
-                "text": (
-                    f"任务:{instruction}{exp_text}\n\n已执行步骤:\n{_so_far(history)}{advice}"
-                    f"{controls}\n\n当前屏幕见截图。请给出接下来的动作。"
-                ),
-            },
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"}},
-        ]
-        if self._closer:
-            user_content += [
-                {"type": "text", "text": "你刚才要放大看的那一块(坐标仍以上面整张截图为准):"},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{self._closer}"}},
-            ]
-        # 过往画面排在**当前屏幕之后**:当前这一张是「现在什么样」,是判断的主体;
-        # 召回来的是「上次什么样」,是参照。顺序反了模型容易把旧图当成现状。
-        #
-        # 这一轮的型号收不收图、这条传输装不装得下,由 core.modality 那个唯一的头
-        # 在发出前判(收不了会摘掉并留痕),这里不重复判一遍。
+        now = self._seen.notes_text() + advice + controls
+        more = self._seen.pictures(others=self._cloud_is_looking())
         if experience_media:
-            user_content.append({"type": "text", "text": "下面是记忆里与此相关的过往画面/声音(供参照,不是现状):"})
-            user_content.extend(experience_media)
+            more += [
+                {"type": "text", "text": "下面是记忆里与此相关的过往画面/声音(供参照,不是现状):"},
+                *experience_media,
+            ]
         messages = [
             {"role": "system", "content": _planner_system(self._node_id)},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": what_it_gets(instruction, experience, history, now, screen_b64, more)},
         ]
         # 厂商原生 computer 工具:默认**关**。开了才声明。
         #
@@ -437,7 +417,7 @@ class ComputerUseLoop:
         try:
             resp = await asyncio.wait_for(
                 self._get_router().chat(
-                    messages=messages, task_type="agent_control", max_tokens=1024, tools=tools, stream=stream
+                    messages=messages, task_type="agent_control", max_tokens=2048, tools=tools, stream=stream
                 ),
                 timeout=60.0,
             )
@@ -449,6 +429,11 @@ class ComputerUseLoop:
         return _parse_actions(getattr(resp, "content", "") or "") or _parse_tool_calls(
             getattr(resp, "tool_calls", None)
         )
+
+    def _cloud_is_looking(self) -> bool:
+        """看图的是不是云端。只剩本地模型时多看一张图要多等好几秒:不自动多带,它要看自己翻。"""
+        clouds = getattr(self._get_router(), "cloud_provider_names", None)
+        return clouds is None or bool(clouds())
 
     async def _not_as_seen(self, action: str, params: Dict[str, Any], *, first: bool) -> bool:
         """这一步还能不能照着模型看的那一眼做。
@@ -697,9 +682,11 @@ class ComputerUseLoop:
         # 多半是最少见、也最值得记的那条退出路径。这里收成一处。
         #
         # dry_run 不写:它没有真的操作任何东西,记进去只会污染召回。
-        if not dry_run:
-            await self._write_outcome(instruction, result)
-        return result
+        # 模型说做完了的,也先不写:那只是它自己说的,等核对过屏幕再写(core.computer_use_verdict.settle)。
+        if not dry_run and result.get("stop_reason") != "done":
+            await self._write_outcome(self._task or instruction, result)
+        # 记下的内容放在前面:交代这件事的那一边要用的往往就是它们
+        return {**({"notes": self._seen.notes} if self._seen.notes else {}), **result}
 
     async def _write_outcome(self, instruction: str, result: Dict[str, Any]) -> None:
         """把一次运行的结局写进情景记忆。
@@ -737,7 +724,7 @@ class ComputerUseLoop:
             return {"success": False, "stop_reason": "bad_request", "message": "instruction 不能为空", "steps": []}
 
         limit = max_steps or _max_steps()
-        self._ear = Ear()
+        self._ear, self._seen, self._task = Ear(), Seen(), instruction
         steps: List[StepRecord] = []
         t0 = time.monotonic()
 
@@ -777,6 +764,7 @@ class ComputerUseLoop:
                     thought.drop()
                 thought = None
                 instruction += "".join(f"\n(做到一半他又说,以这句为准:{w})" for w in self._ear.take())
+                self._task = instruction
                 headway.reset()
             if thought is None:
                 # ── 1. 感知 ────────────────────────────────────────────────
@@ -794,7 +782,10 @@ class ComputerUseLoop:
                         "steps": [s.to_dict() for s in steps],
                     }
                 picture = self._eyes.seen if self._eyes else None
-                headway.look(picture if picture is not None else _sketch(screen), len(steps) > acted)
+                picture = picture if picture is not None else _sketch(screen)
+                headway.look(picture, len(steps) > acted)
+                self._seen.add(i, screen, picture, headway.stood)
+                where = foreground_app() if self._eyes else ""
                 if steps and steps[-1].action != "zoom":
                     steps[-1].after = headway.after
                 acted = len(steps)
@@ -837,7 +828,7 @@ class ComputerUseLoop:
                 done_with_it, thought = thought.taken > 0, None
                 if planned is _LOOK_AGAIN:
                     logger.info("computer_use:模型还在想,画面已经换了,重看一眼")
-                    self._looked_again, self._closer = True, None
+                    self._looked_again, self._seen.closer = True, None
                 elif not done_with_it:
                     if blank == len(_ASK_AGAIN_S):
                         return {
@@ -850,6 +841,7 @@ class ComputerUseLoop:
                     blank += 1
                 continue
             blank = 0
+            self._seen.note(planned.pop("note", None))
             # ── 2.5 坐标归位 ───────────────────────────────────────────
             # 模型给的坐标属于**它看到的那张截图**;手最终点在**真实屏幕**上。
             # 两边尺寸一旦不同(DPI 缩放、采集端压缩),每一次点击都按同一个比例偏,
@@ -895,6 +887,8 @@ class ComputerUseLoop:
                     "success": action == "done",
                     "stop_reason": action,
                     "message": str(params.get("result", "")) or reason,
+                    "task": instruction,
+                    "way": way_of(steps),
                     "steps": [s.to_dict() for s in steps],
                     "duration_s": round(time.monotonic() - t0, 1),
                 }
@@ -902,9 +896,7 @@ class ComputerUseLoop:
             if action == "zoom" and not dry_run:
                 thought.drop()
                 thought = None
-                whole = self._eyes.whole if self._eyes else None
-                self._closer = await asyncio.to_thread(enlarge, screen, params.get("region"), whole)
-                why = "" if self._closer else "要放大的范围不对,写成 [左,上,右,下](截图上的坐标)"
+                why = await self._seen.look_closer(screen, params, self._eyes and self._eyes.whole)
                 steps.append(StepRecord(i, action, params, reason, success=not why, error=why))
                 looks += 1
                 acted = len(steps) - (looks > _LOOKS)  # 只是看得仔细一点,不算动手;一直看不动手就算
@@ -924,7 +916,10 @@ class ComputerUseLoop:
 
             if not dry_run and not await self._ear.clear_to_act():
                 continue
-            rec = StepRecord(i, action, params, reason, said=said)
+            pressed = pressed_name(action, params, self._front)
+            rec = StepRecord(
+                i, action, params, reason, said=said, on=str(params.get("name") or "") or pressed, where=where
+            )
 
             # ── 4. 执行 ────────────────────────────────────────────────
             if dry_run:
@@ -937,15 +932,15 @@ class ComputerUseLoop:
                     "steps": [s.to_dict() for s in steps],
                 }
 
-            self._looked_again, self._closer, looks = False, None, 0
+            self._looked_again, self._seen.closer, looks = False, None, 0
             self._say_what(i, action, reason)
             if action == "wait":
                 await self._wait_for_it(params.get("seconds"), headway.idle)
                 rec.dispatched = True
                 rec.success = True
             else:
-                if not why_not and (name := pressed_name(action, params, self._front)):
-                    why_not = await may_press(name, self._front.root.label)
+                if not why_not and pressed:
+                    why_not = await may_press(pressed, self._front.root.label)
                 out = {"error": why_not} if why_not else await self._journaled_act(*by_control(action, params))
                 rec.dispatched = not why_not
                 rec.success = bool(out.get("success"))

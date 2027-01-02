@@ -45,7 +45,8 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
   scroll: {"clicks": <int,负数向下>, "x": <int>, "y": <int>}
   move: {"x": <int>, "y": <int>}
   drag: {"from_x":..,"from_y":..,"to_x":..,"to_y":..}
-  zoom: {"region": [<左>,<上>,<右>,<下>]}      (字太小、看不清时把这一块放大给你看;单独给)
+  zoom: {"region": [<左>,<上>,<右>,<下>]}      (字太小、看不清时把这一块放大给你看;单独给;
+        加上 "step": <第几步> 就是翻看那一步动手之前的画面,这时 region 可以不写)
   wait: {"seconds": <float>}                 (界面还在加载、程序还在跑时;画面一变就会提前回来)
   done: {"result": "<任务完成的结果说明>"}    (任务已完成)
   fail: {"result": "<无法完成的原因>"}        (确认无法完成,如实说明)
@@ -53,6 +54,8 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
 规则:看得见的就直接点,走最短的路,不用解释;这张截图上看得到、不用再看一眼就能接着做的,一次给全
 (如:点输入框 → 输入 → 点旁边的按钮);会换页、弹窗、要加载的动作放在最后一个;
 done / fail 单独给 —— 看过做完之后的截图才能说做完了。
+换了画面,前面看到的就不在眼前了:后面还要用的(价格、编号、名单……)趁看得见原样抄下来,
+写在任何一个动作里:"note": "<要记的内容>",它会一直留在「你记下的」里;用不上的不记。
 坐标以截图像素为准;看不清就 zoom,还在加载就 wait,确实没把握就 fail,
 绝不猜坐标乱点;任务完成立即 done,不做多余动作。"""
 
@@ -154,6 +157,9 @@ class StepRecord:
     #: 模型自己说的参数(坐标属于它看的那张图)。``params`` 里的已经换成屏幕坐标,
     #: 拿去当「你刚才点了哪儿」给模型看,跟它眼前的图对不上。
     said: Optional[Dict[str, Any]] = None
+    #: 按的、填的是哪个控件,在哪个程序里(不知道是空):记做法时用
+    on: str = ""
+    where: str = ""
     #: 做完再看时发现的:画面没变 / 又回到之前的样子(空 = 有了新画面,或还没看)
     after: str = ""
 
@@ -187,6 +193,83 @@ def _so_far(history: List[StepRecord]) -> str:
         brief = " → ".join((r.reason or r.action)[:20] for r in earlier[-_EARLIER:])
         lines.insert(0, f"更早的(共 {len(earlier)} 步):{'… → ' if len(earlier) > _EARLIER else ''}{brief}")
     return "\n".join(lines)
+
+
+#: 做法里怎么称呼这一步;不在这里的(等、放大看、挪鼠标)不算走法。
+_WAY_WORDS = {
+    "open": "打开",
+    "click": "点",
+    "double_click": "双击",
+    "right_click": "右键点",
+    "middle_click": "中键点",
+    "triple_click": "三击",
+    "type": "输入到",
+    "press_key": "按",
+    "hotkey": "按",
+    "scroll": "翻页",
+    "drag": "拖",
+}
+#: 这几样做了画面不变也可能有用(复制、保存)。
+_MAY_NOT_SHOW = ("press_key", "hotkey", "type")
+
+
+def way_of(steps: List[StepRecord]) -> str:
+    """做成的这一趟是怎么走的:哪个程序里、点了什么。坐标下次就不准了,不写;输入的文字可能是密码,也不写。"""
+    parts: List[str] = []
+    where = ""
+    for r in steps:
+        word = _WAY_WORDS.get(r.action)
+        if not word or not r.success or (r.after and r.action not in _MAY_NOT_SHOW):
+            continue
+        if r.action in ("press_key", "hotkey"):
+            keys = r.params.get("keys") or r.params.get("key") or ""
+            what = f"{word} {'+'.join(map(str, keys)) if isinstance(keys, (list, tuple)) else keys}"
+        elif r.action == "open":
+            what = f"{word}「{r.params.get('target', '')}」"
+        elif r.action == "scroll":
+            what = word
+        elif r.on:
+            what = f"{word}「{r.on}」"
+        else:
+            what = "输入文字" if r.action == "type" else f"{word}({r.reason})" if r.reason else ""
+        if what and r.where != where:
+            where = r.where
+            what = f"[{where}] {what}" if where else what
+        if what and parts[-1:] != [what]:
+            parts.append(what)
+    return " → ".join(parts) if len(parts) > 1 else ""
+
+
+def what_it_gets(
+    instruction: str,
+    experience: str,
+    history: List[StepRecord],
+    now: str,
+    screen_b64: str,
+    more: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """看这一眼时给模型的:任务、过往经验、走过的步骤、此刻的情况(``now``)、当前截图,再是别的画面(``more``)。
+
+    没召回到经验时**整段都不出现**,不写「过往经验:(无)」:那会让模型以为查过而且确实没有,其实可能是没配记忆。
+    别的画面(放大的、之前的页、记忆里的)都排在**当前截图之后**、各带一句是什么:当前这一张是「现在什么样」,
+    是判断的主体。收不收得了图由 ``core.modality`` 在发出前判,这里不重复判。
+    """
+    past = (
+        f"\n\n过往经验(来自记忆,可能来自别的运行;做成过的走法可以照着走,跟眼前对不上就按眼前的来):\n{experience}"
+        if experience
+        else ""
+    )
+    return [
+        {
+            "type": "text",
+            "text": (
+                f"任务:{instruction}{past}\n\n已执行步骤:\n{_so_far(history)}{now}"
+                "\n\n当前屏幕见截图。请给出接下来的动作。"
+            ),
+        },
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"}},
+        *more,
+    ]
 
 
 def _sketch(screen_b64: str) -> Any:

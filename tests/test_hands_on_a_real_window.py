@@ -256,3 +256,44 @@ def test_double_click_shortcut_and_drag(window, monkeypatch):
     assert act("drag", from_x=at.x + 300, from_y=middle, **end)["success"]
     act("type", text="third")
     assert window.until(lambda s: s["text"] == "third")["text"] == "third"
+
+
+def test_a_whole_job_remembers_what_it_saw_and_how_it_went(window, monkeypatch):
+    """整条循环:真截图、真控件、真动手;只有模型的回答是写好的。"""
+    import base64
+    import io
+    import types
+
+    from PIL import ImageGrab
+
+    from core.computer_use_loop import ComputerUseLoop
+    from core.perception.desktop_perception_store import get_desktop_perception_store
+
+    monkeypatch.setenv("GALAXY_CU_MEMORY", "0")
+    out = io.BytesIO()
+    ImageGrab.grab().convert("RGB").save(out, "JPEG")
+    store = get_desktop_perception_store()
+    store.resume()
+    store.update_frame(base64.b64encode(out.getvalue()).decode(), mime="image/jpeg", source="screen")
+
+    replies = [
+        [{"action": "type", "on": "标题", "text": "一月", "note": "列表从第 1 行开始"}],
+        [{"action": "click", "on": "保存"}],
+        [{"action": "zoom", "step": 1}],
+        [{"action": "done", "result": "存好了"}],
+    ]
+    asked = []
+
+    class Model:
+        async def chat(self, *, messages, **_):
+            asked.append(messages[-1]["content"])
+            return types.SimpleNamespace(content=json.dumps(replies[min(len(asked), len(replies)) - 1]))
+
+    result = asyncio.run(ComputerUseLoop(router=Model()).run("填标题,存一下"))
+    print(result)
+    s = window.until(lambda s: s["saved"])
+    assert (s["text"], s["saved"], s["wrong"]) == ("一月", 1, 0), s
+    assert result["stop_reason"] == "done" and result["notes"] == ["列表从第 1 行开始"]
+    assert result["way"] == "[powershell.exe] 输入到「标题」 → 点「保存」"
+    assert "列表从第 1 行开始" in asked[1][0]["text"]
+    assert any("你要翻看的:第1步" in p.get("text", "") for p in asked[3])

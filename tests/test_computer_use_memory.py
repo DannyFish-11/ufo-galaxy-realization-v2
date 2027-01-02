@@ -178,7 +178,6 @@ def test_成功的步骤不写记忆():
 @pytest.mark.parametrize(
     "script, expect_reason",
     [
-        ([{"action": "done", "result": "好了", "reason": "r"}], "done"),
         ([{"action": "fail", "result": "做不到", "reason": "r"}], "fail"),
         ([{"action": "飞天遁地", "reason": "r"}], "action_rejected"),
         (
@@ -206,6 +205,15 @@ def test_每条退出路径都写下结局(script, expect_reason):
     assert len(mem.outcomes) == 1, f"{expect_reason} 这条路径没写结局"
     assert mem.outcomes[0]["stop_reason"] == expect_reason
     assert mem.outcomes[0]["instruction"] == "测试任务"
+
+
+def test_模型说做完了_先不写_等核对过屏幕():
+    """「做完了」只是它自己说的:由 computer_use_verdict.settle 核对过再写,免得把没做成的当成做成过的教给下一次。"""
+    mem = _FakeMemory()
+    loop, _ = _loop([{"action": "done", "result": "好了", "reason": "r"}], memory=mem)
+    out = asyncio.run(loop.run("测试任务"))
+    assert out["stop_reason"] == "done" and out["task"] == "测试任务"
+    assert mem.outcomes == []
 
 
 def test_感知拿不到画面时也写下结局():

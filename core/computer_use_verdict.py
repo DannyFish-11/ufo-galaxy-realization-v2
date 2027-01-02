@@ -32,7 +32,7 @@ import json
 import logging
 import re
 import uuid
-from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Optional, Sequence, Tuple
 
 logger = logging.getLogger("Galaxy.ComputerUse.Verdict")
 
@@ -138,8 +138,29 @@ def _someone_is_using_the_computer() -> bool:
         return True
 
 
-def _continue_instruction(instruction: str, reason: str) -> str:
-    return f"{instruction}\n\n(上一次以为做完了,但对着屏幕核对没通过:{reason}。从当前屏幕继续,只做还没完成的部分。)"
+def _continue_instruction(instruction: str, reason: str, notes: Sequence[str] = ()) -> str:
+    noted = f"上一次记下的:{';'.join(map(str, notes))}。" if notes else ""
+    return (
+        f"{instruction}\n\n(上一次以为做完了,但对着屏幕核对没通过:{reason}。{noted}"
+        "从当前屏幕继续,只做还没完成的部分。)"
+    )
+
+
+async def _remember(instruction: str, result: Dict[str, Any], success: bool, message: str) -> None:
+    """核对出了结果才记结局;核对不了的不记 —— 记成哪一样都是猜。"""
+    from core.computer_use_memory import ComputerUseEpisodicMemory
+
+    try:
+        await ComputerUseEpisodicMemory().remember_outcome(
+            instruction,
+            success=success,
+            stop_reason="核对过" if success else "核对没通过",
+            message=message,
+            step_count=len(result.get("steps") or []),
+            way=str(result.get("way") or ""),
+        )
+    except Exception as exc:  # noqa: BLE001 — 记不上不该改变任务的结论
+        logger.debug("结局没记上(不影响结论): %s", exc)
 
 
 async def rerun_once(message: Dict[str, Any], by_human: bool = False) -> Tuple[bool, str]:
@@ -155,12 +176,14 @@ async def rerun_once(message: Dict[str, Any], by_human: bool = False) -> Tuple[b
     if not instruction:
         return False, "没留下任务内容,没法再做"
     result = await run_computer_use_task(
-        _continue_instruction(instruction, str(message.get("reason") or "")), verify=False
+        _continue_instruction(instruction, str(message.get("reason") or ""), message.get("notes") or ()),
+        verify=False,
     )
     if result.get("stop_reason") != "done":
         return False, f"再做一次没做完({result.get('stop_reason')}):{str(result.get('message') or '')[:120]}"
     check, why = await independent_check(instruction)
     if classify(check) == "trusted":
+        await _remember(instruction, {**result, "way": ""}, True, why)  # 这一趟只补了后半截,不当成完整的走法
         return True, why
     return False, why
 
@@ -176,14 +199,17 @@ async def settle(
     """闭环跑完之后定结论。只处理「模型说做完了」;别的结果原样返回。"""
     if result.get("stop_reason") != "done":
         return result
+    instruction = str(result.get("task") or instruction)  # 他中途改了口的,照改过的核对
     check, why = await independent_check(instruction, perceive=perceive, ask=ask)
     level = classify(check)
-    out = {**result, "claimed_done": True, "check": check, "verdict": level, "verdict_reason": why}
+    out = {k: v for k, v in result.items() if k not in ("task", "way")}
+    out |= {"claimed_done": True, "check": check, "verdict": level, "verdict_reason": why}
     out.setdefault("task_id", f"cu_{uuid.uuid4().hex[:12]}")
     card = str(result.get("run_id") or "")
     if level == "trusted":
         out["success"] = True
         _island(card, "做完了", "对着屏幕核对过", why, "success")
+        await _remember(instruction, result, True, str(result.get("message") or ""))
         return out
     if level == "provisional":
         out["success"] = True
@@ -191,6 +217,7 @@ async def settle(
         _island(card, "做完了", "没法独立核对", why, "info")
         return out
     out["success"] = False
+    await _remember(instruction, result, False, why)
     out["message"] = f"说做完了,但对着屏幕核对没通过:{why}"
     if not schedule:
         _island(card, "核对没通过", why, why, "warning")
@@ -198,6 +225,9 @@ async def settle(
     from core.truth_chain_recovery import get_truth_chain_recovery, register_rerunner
 
     register_rerunner(KIND, rerun_once)
+    message = {"instruction": instruction, "reason": why}
+    if result.get("notes"):
+        message["notes"] = result["notes"]
     record = {
         "task_id": out["task_id"],
         "result_status": "claimed_done",
@@ -206,13 +236,11 @@ async def settle(
     }
     if _someone_is_using_the_computer():
         # 人在用电脑:不排后台重跑,直接进队列,由人决定
-        get_truth_chain_recovery().isolate(
-            out["task_id"], KIND, record, {"instruction": instruction, "reason": why}, why
-        )
+        get_truth_chain_recovery().isolate(out["task_id"], KIND, record, message, why)
         out["follow_up"] = "人正在用电脑,没有在后台再试;已进「没收口的结果」"
         _island(card, "核对没通过", "已进「没收口的结果」", why, "warning", action="panel")
         return out
-    get_truth_chain_recovery().schedule_rerun(out["task_id"], KIND, record, {"instruction": instruction, "reason": why})
+    get_truth_chain_recovery().schedule_rerun(out["task_id"], KIND, record, message)
     out["follow_up"] = "后台再做一次没完成的部分;还不行会进「没收口的结果」"
     _island(card, "核对没通过", "稍后在后台再做一次没完成的部分", why, "warning")
     return out

@@ -132,12 +132,13 @@ class Headway:
         self._seen: Deque[Any] = deque(maxlen=_REMEMBER)
         self.idle = 0  # 连着几次动手之后没有新东西
         self.after = ""  # 最近一次动手的结果:空 = 有新东西
+        self.stood = False  # 这一眼跟上一眼一样
         self._before = 0  # 最近一次动手之前,idle 是几
         self._firsts: List[str] = []  # 这几次各是从什么动作开始的
 
     def look(self, picture: Any, acted: bool) -> None:
         """又看了一眼。``acted``:上一眼之后动过手;没有的话,看到的新东西是上次动手慢半拍的结果(先出来的是「加载中」)。"""
-        stood = bool(self._seen) and self._news(self._seen[-1], picture) == 0
+        self.stood = stood = bool(self._seen) and self._news(self._seen[-1], picture) == 0
         new = 0 if stood else min((self._news(p, picture) for p in self._seen), default=2)
         if stood:
             self._seen.pop()
