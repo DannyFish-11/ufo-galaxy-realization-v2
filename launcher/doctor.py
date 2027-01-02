@@ -384,8 +384,8 @@ def _check_runtime_surfaces(report: DoctorReport) -> None:
         missing = deps.probe_missing(deps.platform_core_modules())
         report.add(
             "核心依赖（复用 deps）",
-            Status.OK if not missing else Status.FAILED,
-            "齐全" if not missing else f"缺 {len(missing)} 个：{', '.join(missing[:5])}",
+            Status.OK if not missing else Status.FAILED if set(missing) - set(deps.NICE_TO_HAVE) else Status.DEGRADED,
+            "齐全" if not missing else "用不了：" + "；".join(f"{n}({why})" for n, why in list(missing.items())[:5]),
             None if not missing else "python main.py install",
         )
         voice = deps.probe_missing(deps.VOICE_MODULES)

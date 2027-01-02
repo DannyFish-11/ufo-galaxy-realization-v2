@@ -118,7 +118,7 @@ def test_what_is_still_being_installed_is_not_called_broken(monkeypatch):
     monkeypatch.setattr(later, "installing", lambda: True)
     monkeypatch.setattr(later, "_before", ["edge-tts>=6.1", "sherpa-onnx>=1.10"])
     monkeypatch.setattr(main, "_settle_ollama_presence", lambda _env: False)
-    monkeypatch.setattr(deps, "probe_missing", lambda modules: [n for n in modules.values() if n in gone])
+    monkeypatch.setattr(deps, "probe_missing", lambda modules: {n: "坏了" for n in modules.values() if n in gone})
 
     gone = ["edge-tts", "sherpa-onnx"]
     assert main.phase2_ensure_deps({"env_exists": True}) is True
@@ -128,6 +128,42 @@ def test_what_is_still_being_installed_is_not_called_broken(monkeypatch):
     gone = ["edge-tts", "cryptography"]  # 这个装了却坏着,要说
     assert main.phase2_ensure_deps({"env_exists": True}) is False
     assert [row[2] for row in said if row[1] == "error"] == ["cryptography"]
+
+
+def test_a_speedup_that_does_not_load_is_not_an_error(monkeypatch):
+    """真 Windows:winloop 加载不了,画面报「✗ 依赖用不了」。它只管提速,系统自带的已经顶上了。"""
+    import main
+    from launcher import deps, ui
+
+    said = []
+    monkeypatch.setattr(ui, "step", lambda name, status="ok", *a, **k: said.append((name, status, k.get("more"))))
+    monkeypatch.setattr(main, "_settle_ollama_presence", lambda _env: False)
+    monkeypatch.setattr(deps.os, "name", "nt")
+    monkeypatch.setattr(
+        deps, "probe_missing", lambda modules: {n: "DLL load failed" for n in modules.values() if n == "winloop"}
+    )
+    assert main.phase2_ensure_deps({"env_exists": True}) is True
+    assert ("winloop 用不了", "info", "DLL load failed") in said
+    assert not [row for row in said if row[1] == "error"]
+
+
+def test_install_really_replaces_what_is_installed_but_unusable(monkeypatch):
+    """画面叫人 ``python main.py install``,它却只看装没装过就说「齐了」—— 照做没有任何用。"""
+    import main
+    from launcher import deps
+
+    broken, asked = {"winloop": "DLL load failed"}, []
+    monkeypatch.setattr(deps, "missing_requirements", lambda: [])
+    monkeypatch.setattr(deps, "probe_missing", lambda modules: dict(broken))
+    monkeypatch.setattr(deps, "_run_pip", lambda cmd, **how: (asked.append(cmd), broken.clear(), (0, ""))[-1])
+    assert main._run_install_command() == 0
+    assert "--force-reinstall" in asked[0] and "winloop" in asked[0][-1]
+
+    broken["winloop"], broken["cryptography"] = "被系统拦了", "坏了"
+    monkeypatch.setattr(deps, "_run_pip", lambda cmd, **how: (1, "ERROR"))
+    assert main._run_install_command() != 0  # 修不好的照实说,不说「齐了」
+    del broken["cryptography"]
+    assert main._run_install_command() == 0
 
 
 def test_every_package_the_check_imports_is_known_to_the_installer(monkeypatch):

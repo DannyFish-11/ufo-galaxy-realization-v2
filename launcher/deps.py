@@ -305,8 +305,16 @@ def distro_owned_blocker(output: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def probe_missing(modules: Dict[str, str]) -> List[str]:
-    """返回 ``modules`` 里 **import 不动**的那些包的 pip 名。
+#: 用不了也照样能跑的:系统自带的会顶上。值是给人看的一句「少了它怎样」
+NICE_TO_HAVE: Dict[str, str] = {
+    "winloop": "换成系统自带的了,功能一样,忙的时候慢些",
+    "uvloop": "换成系统自带的了,功能一样,忙的时候慢些",
+    "PyAudioWPatch": "外放时分不清哪些是自己放出来的声音",
+}
+
+
+def probe_missing(modules: Dict[str, str]) -> Dict[str, str]:
+    """返回 ``modules`` 里 **import 不动**的那些包:pip 名 → 为什么(系统给的原话)。
 
     用**真 import**（``__import__``），不用 ``importlib.util.find_spec``
     ————————————————————————————————————————————————————————————
@@ -323,13 +331,26 @@ def probe_missing(modules: Dict[str, str]) -> List[str]:
     换句话说：**能不能 import 起来**才是这里要问的问题，"文件在不在"不是。
     代价是模块顶层代码会真的执行一次，这是明知的取舍，不是疏忽。
     """
-    missing: List[str] = []
+    missing: Dict[str, str] = {}
     for mod_name, pip_name in modules.items():
         try:
             __import__(mod_name)
-        except Exception:  # noqa: BLE001 — 任何原因导致 import 不起来都算缺
-            missing.append(pip_name)
+        except Exception as exc:  # noqa: BLE001 — 任何原因导致 import 不起来都算缺
+            missing[pip_name] = " ".join(str(exc).split())[:200] or type(exc).__name__
     return missing
+
+
+def reinstall(names: Sequence[str]) -> InstallResult:
+    """装过但用不了的(装到一半被打断、文件坏了),同一个版本重新下一份盖上去。"""
+    from importlib.metadata import PackageNotFoundError, version
+
+    def pinned(name: str) -> str:
+        try:
+            return f"{name}=={version(name)}"
+        except (PackageNotFoundError, TypeError):
+            return name
+
+    return pip_install([pinned(name) for name in names], reinstall=True)
 
 
 def _run_pip(
@@ -378,6 +399,7 @@ def pip_install(
     *,
     timeout: int = 900,
     upgrade: bool = False,
+    reinstall: bool = False,
     stream: bool = True,
     on_progress: Optional[Progress] = None,
     log: Optional[Path] = None,
@@ -396,6 +418,8 @@ def pip_install(
     base += ["--disable-pip-version-check", "--no-input"]
     if upgrade:
         base.append("--upgrade")
+    if reinstall:  # 缓存里那份可能就是坏的
+        base += ["--force-reinstall", "--no-deps", "--no-cache-dir"]
     base += pkgs
 
     candidates = list(indexes) if indexes is not None else pip_index_candidates()
@@ -643,6 +667,7 @@ __all__ = [
     "quickest_first",
     "platform_core_modules",
     "probe_missing",
+    "reinstall",
     "pip_install",
     "npm_install",
     "npm_failure_reason",

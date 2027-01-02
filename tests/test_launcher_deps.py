@@ -189,18 +189,20 @@ def test_probe_detects_import_time_failure(monkeypatch):
     monkeypatch.setitem(
         __builtins__ if isinstance(__builtins__, dict) else __builtins__.__dict__, "__import__", _fake_import
     )
-    assert deps.probe_missing({"galaxy_probe_broken": "galaxy-probe-broken"}) == ["galaxy-probe-broken"]
+    assert deps.probe_missing({"galaxy_probe_broken": "galaxy-probe-broken"}) == {
+        "galaxy-probe-broken": "PortAudio library not found"
+    }
     del broken
 
 
 def test_probe_finds_nothing_missing_for_installed_modules():
-    assert deps.probe_missing({"json": "json", "os": "os"}) == []
+    assert deps.probe_missing({"json": "json", "os": "os"}) == {}
 
 
 def test_probe_reports_pip_name_not_module_name():
     """报出来的要是 **pip 名**（用户拿它去装），不是 import 名。"""
     missing = deps.probe_missing({"definitely_not_a_real_module_xyz": "some-pip-name"})
-    assert missing == ["some-pip-name"]
+    assert list(missing) == ["some-pip-name"]
 
 
 # ---------------------------------------------------------------------------
