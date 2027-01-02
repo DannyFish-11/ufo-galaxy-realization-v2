@@ -638,7 +638,7 @@ CONFIG_SCHEMA: Dict[str, Dict[str, Any]] = {
         "default": "guided",
         "type": "select",
         "category": "agent",
-        "description": "自治档位（safe=敏感操作全问 · guided=读放行写审批 · autonomous=只问危险的：删除、往外发、跑代码、操控设备）",
+        "description": "自治档位（safe=敏感操作全问 · guided=读放行写审批 · autonomous=只问危险的：删除、往外发、跑代码、开关家电和摄像头；点击输入不问）",
         "options": ["safe", "guided", "autonomous"],
     },
     "GALAXY_SPEAK": {

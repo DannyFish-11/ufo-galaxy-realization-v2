@@ -132,6 +132,7 @@ def _directory(query: str) -> Dict[str, Any]:
 
 
 async def _describe(node: str) -> Dict[str, Any]:
+    from core.autonomy_policy import would_ask
     from core.node_action_risk import current_dial, needs_human
     from core.node_actions import list_actions, node_dir
 
@@ -147,7 +148,9 @@ async def _describe(node: str) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — 载不进来:照实说
         return {"success": False, "node": found, "error": f"节点 {found} 载不进来:{exc}"}
     dial = current_dial()
-    rows = [{**a.to_dict(), "asks_first": needs_human(a.grade.level, dial)} for a in actions]
+    rows = [
+        {**a.to_dict(), "asks_first": needs_human(a.grade.level, dial) or would_ask(found, a.name)} for a in actions
+    ]
     return {"success": True, "node": found, "source": source, "autonomy": dial, "actions": rows}
 
 

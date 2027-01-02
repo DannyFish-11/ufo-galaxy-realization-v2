@@ -58,8 +58,8 @@ _PINNED = [
     ("Node_11_GitHub", "create", "POST", "pulls_create", DANGEROUS),
     ("Node_06_Filesystem", "delete", "DELETE", "delete_file", DANGEROUS),
     ("Node_120_File", "delete", "", "", DANGEROUS),
-    ("Node_36_UIAWindows", "click", "", "", DANGEROUS),
-    ("Node_36_UIAWindows", "type_text", "", "", DANGEROUS),
+    ("Node_36_UIAWindows", "click", "", "", MODERATE),
+    ("Node_36_UIAWindows", "type_text", "", "", MODERATE),
     ("Node_27_SmartHome", "control", "", "", DANGEROUS),
     ("Node_46_Camera", "capture", "POST", "capture_photo", DANGEROUS),
     ("Node_46_Camera", "frame", "GET", "get_stream_frame", DANGEROUS),
@@ -517,11 +517,26 @@ def test_the_older_node_tool_path_is_graded_the_same_way(monkeypatch):
 
     monkeypatch.setenv("GALAXY_AUTONOMY", "autonomous")
     checker = ToolPermissionChecker()
-    click = checker.check("node__36__click")
-    assert click.risk_level == DANGEROUS and click.requires_confirmation
+    control = checker.check("node__27__control")
+    assert control.risk_level == DANGEROUS and control.requires_confirmation
+    assert not checker.check("node__36__click").requires_confirmation
     assert checker.check("node__Node_122_Shell__get_env").risk_level == CRITICAL
     assert not checker.check("node__23__now").requires_confirmation
     assert checker.check("node__Node_06_Filesystem__execute").risk_level == CRITICAL, "按名字登记的更严的那条照旧生效"
+
+
+def test_a_click_is_asked_about_unless_the_dial_says_go_ahead(monkeypatch):
+    """所有者(2027-01-02):开了自主,点一下、输入几个字不再问;另两档照旧问,而且给人留够点批准的时间。"""
+    from core.approval_gate import may_wait_for_a_human
+    from core.node_tools import _describe
+
+    for dial, asks in (("safe", True), ("guided", True), ("autonomous", False)):
+        monkeypatch.setenv("GALAXY_AUTONOMY", dial)
+        for node, action in (("Node_36_UIAWindows", "click"), ("Node_45_DesktopAuto", "type"), ("Node_33_ADB", "tap")):
+            assert may_wait_for_a_human("nodes__invoke", {"node": node, "action": action, "params": {}}) is asks
+            rows = {r["action"]: r for r in asyncio.run(_describe(node))["actions"]}
+            assert rows[action]["asks_first"] is asks, (dial, node, action)
+        assert may_wait_for_a_human("nodes__invoke", {"node": "Node_33_ADB", "action": "shell", "params": {}})
 
 
 def test_the_handler_name_shown_in_the_directory_also_works(executed):
