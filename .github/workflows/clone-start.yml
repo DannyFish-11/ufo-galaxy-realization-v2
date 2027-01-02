@@ -107,4 +107,4 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: python -m pip install -q --prefer-binary -r requirements-core.txt -r requirements-dev.txt comtypes pywinauto pyautogui pygetwindow psutil Pillow
-      - run: python -X utf8 -m pytest -q --timeout-method=thread tests/test_hands_on_a_real_window.py -rA -s
+      - run: python -X utf8 -m pytest -q --timeout-method=thread tests/test_hands_on_a_real_window.py -rA -s --log-level=INFO

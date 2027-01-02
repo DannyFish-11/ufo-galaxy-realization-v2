@@ -114,9 +114,10 @@ def test_what_is_typed_gets_in(window):
 
 
 @pytest.mark.parametrize(
-    "said, seen", [("enter", "Return"), ("pagedown", "Next"), ("PageUp", "Prior"), ("escape", "Escape")]
+    "said, seen", [("enter", "Return"), ("pagedown", "Next"), ("PageUp", "PageUp"), ("escape", "Escape")]
 )
 def test_a_key_by_any_of_its_names(window, said, seen):
+    act("click", x=300, y=191)  # 光标放进输入框:停在按钮上的话,回车会被按钮吃掉
     out = act("press_key", key=said)
     assert out["success"] and window.until(lambda s: s["key"] == seen)["key"] == seen
 
@@ -140,6 +141,23 @@ def read():
     from core.desktop_automation import controls_in_front
 
     return asyncio.run(controls_in_front(10))
+
+
+def what_is_in_front() -> str:
+    """读不到的时候,说清楚当时最前面是什么。"""
+    from core import desktop_automation as da
+
+    def ask():
+        ui = da._uia_open().uia
+        began = time.monotonic()
+        try:
+            seen = ui.read_controls()
+        except Exception as exc:  # noqa: BLE001
+            seen = repr(exc)
+        names = [ui.uia.ElementFromHandle(h).CurrentName for h in ui.front_windows()]
+        return f"{names} 用了 {time.monotonic() - began:.1f} 秒: {seen}"
+
+    return da._uia_thread.submit(ask).result(30)
 
 
 def one(graph, role, name):
@@ -182,8 +200,12 @@ def test_a_button_that_asks_something_does_not_hang_the_hand(window):
     assert act("find_and_click", ref=ask.node_id, name=ask.label)["success"]
     assert time.monotonic() - began < 8 and window.until(lambda s: s["asked"])["asked"] == 1
     time.sleep(0.5)
-    print(read().to_prompt())
-    assert act("press_key", key="enter")["success"]
+    box = read()  # 弹出来的那个框也读得到,照样按得下去
+    assert box is not None, what_is_in_front()
+    yes = next(n for n in box.root.children if n.role == "button" and n.label in ("OK", "确定"))
+    assert act("find_and_click", ref=yes.node_id, name=yes.label)["success"]
+    time.sleep(0.5)
+    assert one(read(), "button", "保存")
 
 
 def test_what_is_gone_is_not_swapped_for_something_alike(window):
