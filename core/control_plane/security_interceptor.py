@@ -59,6 +59,7 @@ Usage
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging  # auto: ensure module logger is defined
 import secrets
 import uuid
@@ -182,6 +183,28 @@ class ApprovalAuditEntry(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class _Answered(asyncio.Event):
+    """「批了没有」。在哪个循环上等,就在哪个循环上叫醒 —— 节点常在工作线程自己的循环里问人,面板的回答在主循环上到。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        try:
+            self._home: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            self._home = None
+
+    def set(self) -> None:
+        try:
+            here = asyncio.get_running_loop()
+        except RuntimeError:
+            here = None
+        if self._home is not None and self._home is not here:
+            with contextlib.suppress(RuntimeError):  # 那个循环已经收了:没人在等了
+                self._home.call_soon_threadsafe(super().set)
+                return
+        super().set()
+
+
 class ApprovalRegistry:
     """In-memory store for pending and resolved approval requests.
 
@@ -213,7 +236,7 @@ class ApprovalRegistry:
 
     def _register(self, request: ApprovalRequest) -> asyncio.Event:
         """Register a new pending request and return its resolution event."""
-        event = asyncio.Event()
+        event = _Answered()
         self._pending[request.request_id] = (request, event, [False])
         # 修复无界泄漏:_resolve 只置终态、从不移除,_pending 随每次审批只增不减。
         # 登记新请求时顺手淘汰过量的已终态旧请求(dict 保持插入序,先进先淘汰)。

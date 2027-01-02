@@ -138,6 +138,7 @@ async def test_a_step_that_changes_nothing_does_not_wait_the_full_time(desk):
 async def test_a_shrunk_picture_still_clicks_the_right_spot(desk, monkeypatch):
     """给模型的图缩过,点下去要换回真实坐标;给它看的「你刚才点了哪儿」仍是它自己说的那个。"""
     monkeypatch.undo()
+    monkeypatch.setenv("GALAXY_CU_MEMORY", "0")  # 别的测试留下的经验里也有 click(,会被当成这次的
     big = lambda: desk.picture().resize((W * 4, H * 4))  # noqa: E731 — 3200x2400 的屏幕
     perceive(desk)
     clicks, told = [], []

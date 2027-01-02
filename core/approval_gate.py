@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import hashlib
 import logging
 import os
 import re
@@ -78,6 +79,8 @@ _TARGET_KEYS: Tuple[str, ...] = (
     "repo",
     "name",
 )
+#: 跑代码 / 命令的动作,「对象」就是跑的那一段:批了这一条,不等于批了下一条别的。
+_BODY_KEYS: Tuple[str, ...] = ("script", "code", "command")
 _PATH_KEYS = frozenset({"path", "file_path", "filepath", "file", "directory", "dir"})
 
 
@@ -128,7 +131,15 @@ def approval_target(params: Any) -> str:
     if not isinstance(params, dict):
         return ""
     inner = params.get("params")
-    for source in (params, inner if isinstance(inner, dict) else {}):
+    sources = (params, inner if isinstance(inner, dict) else {})
+    body = next((s[k].strip() for s in sources for k in _BODY_KEYS if isinstance(s.get(k), str) and s[k].strip()), "")
+    if len(body) > 200:  # 写不下的那一截也得算数
+        body = f"{body[:180]}…#{hashlib.sha256(body.encode()).hexdigest()[:12]}"
+    return " ".join(part for part in (_thing(sources), body) if part)
+
+
+def _thing(sources: Tuple[Dict[str, Any], ...]) -> str:
+    for source in sources:
         for k in _TARGET_KEYS:
             v = source.get(k)
             if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip():
@@ -225,6 +236,14 @@ def label(what: str) -> Iterator[None]:
         yield
     finally:
         _LABEL.reset(token)
+
+
+_NODDED: "contextvars.ContextVar[str]" = contextvars.ContextVar("galaxy_approval_nodded", default="")
+
+
+def nodded(node_id: str) -> bool:
+    """这一次调用他已经点过头了(:func:`gate_node_call` 记的):节点自己里面还有一道「问人」的,就不再问第二遍。"""
+    return _NODDED.get() == _canon_node(node_id)
 
 
 _PART_OF: "contextvars.ContextVar[Tuple[str, str]]" = contextvars.ContextVar(
@@ -730,10 +749,14 @@ async def gate_node_call(node_id: str, action: str, params: Any) -> NodeGateVerd
     key = node_key(node_id, action, params)
     target = approval_target(params)
     if take_pre_approval(key, target):
+        _NODDED.set(_canon_node(node_id))
         return NodeGateVerdict(True)
+    _NODDED.set("")
     sid = current_session_id()
     decision = evaluate_autonomy(node_id, action, params=params, target=target, session_id=sid)
     if not decision.needs_approval:
+        if decision.grant_used:
+            _NODDED.set(_canon_node(node_id))
         return NodeGateVerdict(True)
     whole, whole_what = _PART_OF.get()
     what = _LABEL.get() or whole_what or (f"{node_id}.{action}" + (f"({target})" if target else ""))
@@ -748,6 +771,7 @@ async def gate_node_call(node_id: str, action: str, params: Any) -> NodeGateVerd
         )
         if outcome.approved:
             take_pre_approval(whole or key, "" if whole else target)  # 记下的这一笔就是给这一次的,别留着
+            _NODDED.set(_canon_node(node_id))
             return NodeGateVerdict(True)
         return NodeGateVerdict(
             False,
@@ -766,6 +790,7 @@ async def gate_node_call(node_id: str, action: str, params: Any) -> NodeGateVerd
 __all__ = [
     "ApprovalOutcome",
     "DEFAULT_SCOPE",
+    "nodded",
     "NodeGateVerdict",
     "GRANT_CHOICES",
     "approval_target",

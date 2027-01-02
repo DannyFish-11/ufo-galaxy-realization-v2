@@ -54,18 +54,19 @@ from core.computer_use_planner import (
     _parse_actions,
     _parse_tool_calls,
     _planner_system,
-    _script_system_prompt,
     _sketch,
     by_control,
     controls_text,
     on_control,
     pressed_name,
+    script_messages,
     way_of,
     what_it_gets,
 )
 from core.computer_use_seen import Seen
 from core.computer_use_thought import Headway, Thought
 from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS, controls_in_front, foreground_app
+from core.desktop_run import run_as_step
 from core.desktop_simple import may_press
 from core.llm_stream import TokenStream
 from core.perception.screen_now import ScreenNow, news
@@ -98,6 +99,7 @@ ALLOWED_ACTIONS = {
     "mouse_up",
     "cursor_position",
     "zoom",
+    "run",
 }
 
 # 规范动作 → Node_36_UIAWindows 的动作名:只有一份,在桌面自动化登记表里(其它节点的别名映射
@@ -440,6 +442,8 @@ class ComputerUseLoop:
 
         那一眼之后还没动过手(``first``):明摆着变了才算变。已经动过手了:说不准、看不了现场,都得重看。
         """
+        if action == "run":  # 脚本不看屏幕
+            return False
         if not first and (self._eyes is None or action in ("done", "fail")):
             return True
         if self._eyes is None or (first and self._looked_again):
@@ -468,26 +472,7 @@ class ComputerUseLoop:
         experience: str = "",
     ) -> str:
         """问模型要一段脚本。拿不到返回空串。"""
-        hist = "\n".join(
-            f"第{r.index}段: {r.action} → {'成功' if r.success else '失败:' + r.error}" for r in history[-5:]
-        )
-        exp = f"\n\n过往经验(来自记忆):\n{experience}" if experience else ""
-        messages = [
-            {"role": "system", "content": _script_system_prompt()},
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": (
-                            f"任务:{instruction}{exp}\n\n已跑过的段落:\n{hist or '(还没有)'}"
-                            "\n\n当前屏幕见截图。写出接下来这一段。"
-                        ),
-                    },
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"}},
-                ],
-            },
-        ]
+        messages = script_messages(instruction, history, screen_b64, experience)
         try:
             resp = await asyncio.wait_for(
                 self._get_router().chat(messages=messages, task_type="agent_control", max_tokens=800),
@@ -686,7 +671,8 @@ class ComputerUseLoop:
         if not dry_run and result.get("stop_reason") != "done":
             await self._write_outcome(self._task or instruction, result)
         # 记下的内容放在前面:交代这件事的那一边要用的往往就是它们
-        return {**({"notes": self._seen.notes} if self._seen.notes else {}), **result}
+        did = [d for s in result.get("steps") or [] for d in s.get("did", ())]
+        return {**({"notes": self._seen.notes} if self._seen.notes else {}), **({"did": did} if did else {}), **result}
 
     async def _write_outcome(self, instruction: str, result: Dict[str, Any]) -> None:
         """把一次运行的结局写进情景记忆。
@@ -938,6 +924,10 @@ class ComputerUseLoop:
                 await self._wait_for_it(params.get("seconds"), headway.idle)
                 rec.dispatched = True
                 rec.success = True
+            elif action == "run" and self._node_id == DESKTOP_NODE:
+                await run_as_step(rec, self._ear)
+                thought.drop()
+                thought = None  # 后面怎么做,得看脚本打印了什么
             else:
                 if not why_not and pressed:
                     why_not = await may_press(pressed, self._front.root.label)
@@ -945,20 +935,24 @@ class ComputerUseLoop:
                 rec.dispatched = not why_not
                 rec.success = bool(out.get("success"))
                 rec.error = str(out.get("error", ""))
+            if rec.got and rec.got not in [s.got for s in steps]:  # 屏幕上看不出来,但有了新结果
+                headway.reset()
+                acted = i
             steps.append(rec)
             logger.info(
                 "computer_use 步骤%d: %s %s → %s",
                 i,
                 action,
-                params,
+                {k: v for k, v in params.items() if k != "script"},
                 "ok" if rec.success else f"失败:{rec.error}",
             )
 
             # 只记失败:顺利走过去的步骤下次也会顺利走过去,而失败那一步才是下次
             # 需要知道的。带上**当时那张截图** —— 让下次能凭「这个界面」召回,
             # 而不只是凭任务描述的字面相似。
-            if not rec.success:
-                thought.drop()  # 后面的是照着「这一步成了」想的
+            if not rec.success and not self._ear.news:
+                if thought is not None:
+                    thought.drop()  # 后面的是照着「这一步成了」想的
                 thought = None
                 try:
                     await self._memory.remember_failure(

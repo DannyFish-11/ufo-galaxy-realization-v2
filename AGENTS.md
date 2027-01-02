@@ -106,6 +106,8 @@ Galaxy 是一个 L4 级自主性智能系统，支持：
   Computer Use 在本机落手、Windows Agent 在本机都走它（后者只用结构化三级）；别再各写一份「直接调 pyautogui / 直接派节点」。
 - `core/computer_use_seen.py` - 操作电脑时看过的画面、随手记下的内容（换了页面还在手里）；做成的走法在 `core/computer_use_memory.py`，
   只记 `computer_use_verdict.settle` 核对过的，不写坐标和打进去的文字。
+- `core/desktop_run.py` + `core/desktop_run_guard.py` - 操作电脑途中跑的脚本：新建、改名直接做，收不回来的那一刻停住问人
+  （只走 `core/approval_gate.py`，别另写一份「危险命令」名单）。`docs/SYSTEM_STATUS.md` 6.83。
 - `core/computer_use_verdict.py` - Computer Use 模型说「做完了」只是自报（`claimed_done`）：另取一张当前屏幕交给只看任务与屏幕的核对请求，
   四值裁决由 `classify_execution_evidence()` 给；核对没通过 → 后台把没做完的部分再做一次 → 仍不行进「没收口的结果」（`kind="computer_use"`）。
   人正在用电脑时不在后台动键鼠；仲裁器视觉级只核对、不排后台重做

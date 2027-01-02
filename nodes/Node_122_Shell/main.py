@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import shlex
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -247,7 +248,10 @@ async def _human_approved(title: str, summary: str) -> bool:
     的第四层 —— 但全仓没有任何地方读这个字段,``_powershell_allowed`` 只返回
     ``verdict.allowed``。也就是说那一层当时并不存在,它只是个字段。这里把它接上。
 
-    **超时按拒绝处理**(``OnTimeout.CANCEL``)。一个通用解释器的调用,没人应答时默认
+    在哪儿问由 :mod:`core.approval_gate` 定(电脑面板、发起的那台设备……)。原先这里只问手机和手表:面板上刚点了头,
+    没有手机在线就又当成没人、拒绝了。
+
+    **超时按拒绝处理**。一个通用解释器的调用,没人应答时默认
     放行等于这道闸不存在;而它要防的恰恰是"没人盯着的时候执行了不该执行的东西"。
 
     没有可问的设备(无头部署)时同样是拒绝。这会让无头环境下 PowerShell 与 /script
@@ -258,44 +262,17 @@ async def _human_approved(title: str, summary: str) -> bool:
         logger.warning("GALAXY_SHELL_UNATTENDED 已设:跳过人确认 —— 这台机器上没有人把关")
         return True
     try:
-        from core.interaction.pending_decision_registry import (
-            OnTimeout,
-            _discover_target_devices,
-            request_human_decision,
-        )
+        from core.approval_gate import nodded, request_approval
+
+        if nodded(NODE_ID):  # 派它来的那一层已经问过、点过头了
+            return True
+        outcome = await request_approval(key=f"node:{NODE_ID}:run", target=summary, what=f"{title} {summary}")
     except Exception as exc:  # noqa: BLE001 — 问不到人就是拒绝
-        logger.warning("人确认通道不可用,拒绝执行: %s", exc)
-        return False
-
-    # 先看有没有人可问。没有设备在线时 request_human_decision 会**把超时等满**
-    # (实测 60 秒),而结论从第一秒起就已经确定 —— 无头部署每条命令卡一分钟,
-    # 会被当成节点坏了,然后有人去把这道闸关掉。拒绝要快。
-    try:
-        targets = await _discover_target_devices()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("查不到可问的设备,拒绝执行: %s", exc)
-        return False
-    if not targets:
-        logger.warning("没有可问的设备,拒绝执行: %s(无头环境可设 GALAXY_SHELL_UNATTENDED=1)", title)
-        return False
-
-    try:
-        outcome = await request_human_decision(
-            title=title,
-            summary=summary,
-            options=[{"id": "approve", "label": "执行"}, {"id": "deny", "label": "拒绝"}],
-            default_option="deny",
-            urgency="high",
-            on_timeout=OnTimeout.CANCEL,
-        )
-    except Exception as exc:  # noqa: BLE001
         logger.warning("人确认过程出错,拒绝执行: %s", exc)
         return False
-
-    approved = getattr(outcome, "selected_option", None) == "approve"
-    if not approved:
-        logger.warning("人确认未通过(或超时),拒绝执行: %s", title)
-    return approved
+    if not outcome.approved:
+        logger.warning("没有点头,拒绝执行: %s(%s;无头环境可设 GALAXY_SHELL_UNATTENDED=1)", title, outcome.reason)
+    return outcome.approved
 
 
 def _executable_name(command: str) -> str:
@@ -449,8 +426,7 @@ class ShellService:
                 if pattern in command:
                     logger.warning(f"Blocked shell metacharacter '{pattern}' in command: " f"{command[:80]}...")
                     return (
-                        f"不允许在一条命令里用 {pattern!r} 串接。拆成几次调用;"
-                        "只是参数里带这些字符的话传 shell=false"
+                        f"不允许在一条命令里用 {pattern!r} 串接。拆成几次调用;" "只是参数里带这些字符的话传 shell=false"
                     )
 
         return ""
@@ -615,7 +591,7 @@ class ShellService:
         # 一段任意脚本正文没法被静态判定安全。判定不了的时候问人,而不是放行。
         if verdict.needs_human and not await _human_approved(
             title="执行脚本？",
-            summary=f"解释器 {verdict.interpreter}，{len(request.script.splitlines())} 行",
+            summary=f"{verdict.interpreter}:{request.script}",
         ):
             return {"success": False, "error": "Script execution denied: human approval not granted"}
 
@@ -631,8 +607,10 @@ class ShellService:
         try:
             start_time = datetime.now()
 
+            # python 就用智能体自己那份:Windows 上没有 python3 这个命令,装好的库也在这份里
+            own = verdict.interpreter in ("python", "python3") and not os.path.dirname(request.interpreter)
             process = await asyncio.create_subprocess_exec(
-                request.interpreter,
+                sys.executable if own else request.interpreter,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -747,7 +725,12 @@ class ShellService:
     def get_env(self, key: Optional[str] = None) -> Dict[str, Any]:
         """Get environment variables. Secrets are never handed out: only whether one is set."""
         if key and is_secret(key):
-            return {"success": True, "key": key, "exists": key in os.environ, "error": "this is a secret; its value is not shown"}
+            return {
+                "success": True,
+                "key": key,
+                "exists": key in os.environ,
+                "error": "this is a secret; its value is not shown",
+            }
         if key:
             value = os.environ.get(key)
             return {"success": True, "key": key, "value": value, "exists": value is not None}

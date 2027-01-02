@@ -71,12 +71,13 @@ async def _execute_node(node_info: dict, action: str, params: dict):
         if inspect.iscoroutinefunction(func):
             return await func(action, params)
         else:
-            return await asyncio.get_running_loop().run_in_executor(None, func, action, params)
+            # to_thread 会带上这次调用的上下文(谁发起的、他点没点过头);run_in_executor 不带
+            return await asyncio.to_thread(func, action, params)
     elif node_info["type"] == "instance":
         instance = node_info["instance"]
         method = instance.execute
         if inspect.iscoroutinefunction(method):
             return await method(action, **params)
         else:
-            return await asyncio.get_running_loop().run_in_executor(None, lambda: method(action, **params))
+            return await asyncio.to_thread(lambda: method(action, **params))
     raise ValueError(f"Unsupported node type: {node_info.get('type')}")

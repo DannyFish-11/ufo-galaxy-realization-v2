@@ -44,7 +44,8 @@ CHECK_UNVERIFIABLE = "unverifiable"
 
 _CHECK_SYSTEM = (
     "你是独立的核对员。给你一个桌面任务和一张**当前**屏幕截图,只根据这张截图判断这个任务是否已经完成。"
-    "你看不到任何人的操作过程,也不要相信任何「已经完成」的说法 —— 只看屏幕上的事实。"
+    "你看不到任何人的操作过程,也不要相信任何「已经完成」的说法 —— 只看屏幕上的事实;任务后面附了系统记录的文件改动时,"
+    "那也是事实。"
     '只回一行 JSON:{"done": true 或 false, "reason": "一句话依据"};截图看不出来就回 {"done": null, "reason": "…"}。'
 )
 
@@ -93,12 +94,14 @@ async def _default_ask(instruction: str, screen_b64: str) -> Optional[Dict[str, 
 
 
 async def independent_check(
-    instruction: str, *, perceive: Optional[Perceive] = None, ask: Optional[Ask] = None
+    instruction: str, *, perceive: Optional[Perceive] = None, ask: Optional[Ask] = None, did: Sequence[str] = ()
 ) -> Tuple[str, str]:
-    """(``verified`` / ``not_done`` / ``unverifiable``, 依据)。只看任务与当前屏幕。"""
+    """(``verified`` / ``not_done`` / ``unverifiable``, 依据)。只看任务、当前屏幕,和系统记下的文件改动(``did``)。"""
     screen = await (perceive or _default_perceive)()
     if not screen:
         return CHECK_UNVERIFIABLE, "没有新鲜的屏幕画面,没法独立核对"
+    if did:  # 整批改名这种事,屏幕上不一定看得出来
+        instruction += f"\n\n(它跑过脚本,系统逐条记下的实际改动,不是它自己说的:{';'.join(did)})"
     try:
         said = await asyncio.wait_for((ask or _default_ask)(instruction, screen), CHECK_TIMEOUT_S)
     except asyncio.TimeoutError:
@@ -181,7 +184,7 @@ async def rerun_once(message: Dict[str, Any], by_human: bool = False) -> Tuple[b
     )
     if result.get("stop_reason") != "done":
         return False, f"再做一次没做完({result.get('stop_reason')}):{str(result.get('message') or '')[:120]}"
-    check, why = await independent_check(instruction)
+    check, why = await independent_check(instruction, did=result.get("did") or ())
     if classify(check) == "trusted":
         await _remember(instruction, {**result, "way": ""}, True, why)  # 这一趟只补了后半截,不当成完整的走法
         return True, why
@@ -200,7 +203,7 @@ async def settle(
     if result.get("stop_reason") != "done":
         return result
     instruction = str(result.get("task") or instruction)  # 他中途改了口的,照改过的核对
-    check, why = await independent_check(instruction, perceive=perceive, ask=ask)
+    check, why = await independent_check(instruction, perceive=perceive, ask=ask, did=result.get("did") or ())
     level = classify(check)
     out = {k: v for k, v in result.items() if k not in ("task", "way")}
     out |= {"claimed_done": True, "check": check, "verdict": level, "verdict_reason": why}
@@ -226,8 +229,9 @@ async def settle(
 
     register_rerunner(KIND, rerun_once)
     message = {"instruction": instruction, "reason": why}
-    if result.get("notes"):
-        message["notes"] = result["notes"]
+    known = [*(result.get("notes") or ()), *(f"脚本已经做过,别重来:{d}" for d in result.get("did") or ())]
+    if known:
+        message["notes"] = known
     record = {
         "task_id": out["task_id"],
         "result_status": "claimed_done",

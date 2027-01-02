@@ -269,7 +269,7 @@ class ComputerUseEpisodicMemory:
         里,反过来 import 会成环。少一个类型耦合,换一份可以被别的链路(比如安卓侧)
         复用的能力。
         """
-        params = {k: v for k, v in params.items() if k != "text"}
+        params = {k: v for k, v in params.items() if k not in ("text", "script")}
         caption = (
             f"[computer_use 失败] 任务:{instruction[:80]} | "
             f"步骤{index}: {action}({json.dumps(params, ensure_ascii=False)}) → 失败:{error[:80]}"

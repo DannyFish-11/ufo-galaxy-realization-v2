@@ -19,6 +19,7 @@ _ACTION_WORD = {
     "move": "移动",
     "drag": "拖动",
     "wait": "等一下",
+    "run": "跑一段脚本",
 }
 
 

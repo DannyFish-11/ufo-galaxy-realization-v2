@@ -18,7 +18,10 @@ on:
       - scripts/check_native_libraries.py
       - windows_client/autonomy/**
       - core/desktop_automation.py
+      - core/desktop_run.py
+      - core/desktop_run_guard.py
       - tests/test_hands_on_a_real_window.py
+      - tests/test_a_script_on_the_way.py
       - .github/workflows/clone-start.yml
   pull_request:
     paths: *start
@@ -106,5 +109,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: python -m pip install -q --prefer-binary -r requirements-core.txt -r requirements-dev.txt comtypes pywinauto pyautogui pygetwindow psutil Pillow
+      - run: python -m pip install -q --prefer-binary -r requirements-core.txt -r requirements-dev.txt comtypes pywinauto pyautogui pygetwindow psutil Pillow openpyxl
       - run: python -X utf8 -m pytest -q --timeout-method=thread tests/test_hands_on_a_real_window.py -rA -s --log-level=INFO
+      # 途中跑的脚本:真的改名、真的拦下删除(Windows 上起程序、改名走的是另一套系统接口)
+      - if: always()
+        run: python -X utf8 -m pytest -q --timeout-method=thread tests/test_a_script_on_the_way.py -rA
