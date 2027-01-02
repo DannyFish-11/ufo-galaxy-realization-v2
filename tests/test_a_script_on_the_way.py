@@ -106,6 +106,7 @@ def test_making_a_spreadsheet_and_reading_it_back_just_happens(place, asked):
         ("os.replace('b.txt', 'a.txt')", "改掉"),
         ("import shutil; shutil.copy('b.txt', 'a.txt')", "改掉"),
         ("import shutil; shutil.copy2('b.txt', 'a.txt')", "改掉"),
+        ("import sys; sys.audit('以后才有的事', 'a.txt')", "认不出来的事"),
         ("os.truncate('a.txt', 0)", "改掉"),
         ("import subprocess; subprocess.run('echo hi > a.txt', shell=True)", "起别的程序:"),
         ("os.system('echo hi > a.txt')", "起别的程序:echo hi"),
@@ -236,7 +237,7 @@ def test_what_it_printed_and_changed_goes_back_to_the_model(place, monkeypatch):
     monkeypatch.setenv("GALAXY_CU_MEMORY", "0")
     script = f"open({str(place / '名单.txt')!r}, 'w').write('张三')\nprint('写了一个')"
     model = Model(
-        [{"action": "run", "script": script, "reason": "写名单"}, {"action": "click", "x": 1, "y": 1}],
+        [{"action": "run", "script": script, "reason": "写名单"}, {"action": "run", "script": "print(2)"}],
         [{"action": "done", "result": "写好了"}],
     )
     result = asyncio.run(_loop(model).run("把名单写下来"))
