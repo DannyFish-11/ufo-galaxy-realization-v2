@@ -246,7 +246,10 @@ def test_double_click_shortcut_and_drag(window, monkeypatch):
     assert act("double_click", x=left, y=middle)["success"]
     act("type", text="first")
     assert window.until(lambda s: s["text"] == "first")["text"] == "first"
-    assert act("hotkey", keys=["ctrl", "a"])["success"]
+    # 这个老式输入框不认 Ctrl+A,只看它收没收到:收到 A 又没打出一个 a,就是两个键一起按下去的
+    assert act("hotkey", keys=["ctrl", "a"])["success"] and window.until(lambda s: s["key"] == "A")["key"] == "A"
+    assert window.now()["text"] == "first"
+    assert act("hotkey", keys=["shift", "home"])["success"]
     act("type", text="second")
     assert window.until(lambda s: s["text"] == "second")["text"] == "second"
     end = {"to_x": at.x + 2, "to_y": middle}
