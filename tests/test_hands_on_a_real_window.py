@@ -179,7 +179,7 @@ def test_the_list_says_what_is_there_and_only_in_front(window):
 def test_by_what_the_list_gave(window):
     title = one(read(), "edit", "标题")
     out = act("find_and_type", ref=title.node_id, name=title.label, text="第一行")
-    assert out["success"] and window.until(lambda s: s["text"])["text"] == "第一行"
+    assert out["success"] and window.until(lambda s: s["text"] == "第一行")["text"] == "第一行"
     act("find_and_type", ref=title.node_id, name=title.label, text=",接着写")
     assert window.until(lambda s: "写" in s["text"])["text"] == "第一行,接着写"
 
@@ -226,13 +226,19 @@ def test_the_simple_things_it_does_while_talking(window):
         return done
 
     assert do("点", "保存").ok and window.until(lambda s: s["saved"])["saved"] == 1
-    assert do("输入", "标题", "你好").ok and window.until(lambda s: s["text"])["text"] == "你好"
+    assert do("输入", "标题", "你好").ok and window.until(lambda s: s["text"] == "你好")["text"] == "你好"
     assert do("翻页", "下").ok and window.until(lambda s: s["top"])["top"] > 0
     assert not do("点", "没有这个").ok
 
 
-def test_double_click_shortcut_and_drag(window):
-    """选中了没有,看接着打的字把什么换掉了。"""
+def test_double_click_shortcut_and_drag(window, monkeypatch):
+    """选中了没有,看接着打的字把什么换掉了。这几样要人点头(整件事问一次),这里没有人,替他答应。"""
+    from core import approval_gate
+
+    async def yes(*_a):
+        return approval_gate.NodeGateVerdict(True)
+
+    monkeypatch.setattr(approval_gate, "gate_node_call", yes)
     at = one(read(), "edit", "标题").bounds
     left, middle = at.x + 12, at.center()[1]
     act("click", x=left, y=middle)
