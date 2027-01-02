@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.agent_team import AgentTeam, TeamMember, TeamStrategy
-from core.grounds import as_text, compare, lines_of, read_points, read_remarks
+from core.grounds import against, as_text, compare, lines_of, read_points, read_remarks
 
 FOUND = "合计 2580 元。餐饮 1260,交通 340,购物 980。"
 
@@ -28,6 +28,24 @@ def test_a_mismatch_needs_words_that_are_really_there():
     assert _points([{**good, "basis": "合计 9999 元"}]) == [], "原文里没有这一截"
     assert _points([{**good, "fix": "这个月花了 3000 元。"}]) == [], "改出了原文里没有的数"
     assert _points([{**good, "n": 7}]) == []
+
+
+@pytest.mark.parametrize(
+    "sentence, fix, corrected",
+    [
+        ("我猜图书馆周一闭馆。", "图书馆周一闭馆整理。", False),  # 只多了两个字,没说错
+        ("图书馆周一开门。", "图书馆周一不开门。", True),
+        ("图书馆周二闭馆。", "图书馆周一闭馆。", True),
+    ],
+)
+def test_saying_the_same_with_a_few_more_words_is_no_correction(sentence, fix, corrected):
+    source = "周一闭馆整理"
+
+    async def model(_system, _content):
+        return json.dumps({"basis": source, "relation": "冲突", "fix": fix}, ensure_ascii=False)
+
+    point, where = asyncio.run(against(model, sentence, [("官网", source)]))
+    assert bool(point.fix) is corrected and point.basis == source and where == "官网"
 
 
 def test_written_out_answers_count_the_same():

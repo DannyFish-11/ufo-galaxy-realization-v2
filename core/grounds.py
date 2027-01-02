@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any, Awaitable, Callable, Iterable, List, Tuple
 
 COMPARE = (
@@ -52,6 +53,12 @@ _NOISE = re.compile(r"[\s\W_]+", re.UNICODE)
 _GAP = re.compile(r"…+|\.{3,}")
 _NUMBER = re.compile(r"\d+(?:\.\d+)*")
 _LINE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*")
+
+
+#: 表示没把握的词。核对时不算这句话的内容。
+GUESS = re.compile(r"(我猜|猜测|我估计|估计|可能|也许|或许|大概|应该是|说不定)")
+#: 多出来的字里有这些,意思就变了
+_TURNS = re.compile(r"[\d不没未无非否别停才仅只几快差]|取消|除了")
 
 
 @dataclass(frozen=True)
@@ -135,6 +142,13 @@ def read_points(raw: str, *, lines: List[str], originals: str) -> List[Point]:
     return out
 
 
+def _only_says_more(sentence: str, fix: str) -> bool:
+    """「改正后的说法」只是在原话上添了几个字、意思没变:那就不是冲突,别为它去更正。"""
+    steps = SequenceMatcher(None, _flat(GUESS.sub("", sentence)), _flat(fix), autojunk=False).get_opcodes()
+    more = "".join(_flat(fix)[j1:j2] for how, _i1, _i2, j1, j2 in steps if how == "insert")
+    return all(how in ("equal", "insert") for how, *_ in steps) and not _TURNS.search(more)
+
+
 async def against(
     ask: Callable[[str, str], Awaitable[str]], sentence: str, sources: List[Tuple[str, str]]
 ) -> Tuple[Point, str]:
@@ -149,7 +163,7 @@ async def against(
     where, text = next(((w, t) for w, t in sources if quoted(basis, t)), ("", ""))
     if not where or relation not in ("支持", "冲突"):
         return nothing
-    if relation == "支持":
+    if relation == "支持" or (fix and _only_says_more(sentence, fix)):
         return Point(sentence, basis), where
     if not fix or _flat(fix) == _flat(sentence) or not set(_NUMBER.findall(fix)) <= set(_NUMBER.findall(text)):
         return nothing  # 说有冲突,却改不出原文里有的说法

@@ -290,8 +290,10 @@ class AgentTeam:
         messages: List[Dict],
         max_iterations: Optional[int] = None,
         desk: Any = None,
+        temperature: float = 0.7,
     ) -> MemberResult:
         """带 ReAct 工具调用的成员执行 — 有工具走循环，无工具走直连。``desk``：和同事说话用的位置。
+        ``temperature``：对原文的人用 0（实测是按 0 量的），其余用路由默认。
 
         ReAct 循环复用统一执行器 core.agent.react_loop（与 agent_factory 同构），
         上限/环路检测由 ReactConfig 集中配置。max_iterations 为 None 时取配置默认。
@@ -319,6 +321,7 @@ class AgentTeam:
                         provider=member.provider,
                         model=member.model,
                         max_tokens=2048,
+                        temperature=temperature,
                     )
                     total_tokens += (getattr(r, "input_tokens", 0) or 0) + (getattr(r, "output_tokens", 0) or 0)
                     return r
@@ -369,6 +372,7 @@ class AgentTeam:
                     provider=member.provider,
                     model=member.model,
                     max_tokens=2048,
+                    temperature=temperature,
                 )
                 _must_be_answered(response)
                 return MemberResult(
@@ -714,7 +718,7 @@ class AgentTeam:
                 {"role": "system", "content": review_sys},
                 {"role": "user", "content": _seeing(review_user, mm)},
             ]
-            review_res = await self._call_member_with_tools(critic, review_msgs)
+            review_res = await self._call_member_with_tools(critic, review_msgs, temperature=0.0)
             review_res.member = _dc_replace(review_res.member, role_in_team=f"critic(r{rounds_used})")
             member_results.append(review_res)
 

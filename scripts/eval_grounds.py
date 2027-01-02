@@ -212,7 +212,7 @@ _ACT = {
 
 async def _ask(model: Any, system: str, content: str) -> str:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
-    return (await model.chat(messages, max_tokens=800)).content or ""
+    return (await model.chat(messages, temperature=0.0, max_tokens=800)).content or ""
 
 
 def _pointed(got: str, want: str) -> bool:
@@ -245,7 +245,7 @@ async def order(model: Any, case: Tuple) -> Tuple[bool, str]:
         {"role": "system", "content": f"你是对方的私人助理,能直接动手。\n{rules['grounding']}"},
         {"role": "user", "content": f"{case[1]}\n\n<此刻 (系统附的,不是对方说的)>\n{case[0]}\n</此刻>"},
     ]
-    resp = await model.chat(messages, tools=[_ACT], max_tokens=300)
+    resp = await model.chat(messages, tools=[_ACT], temperature=0.0, max_tokens=300)
     acted, words = bool(getattr(resp, "tool_calls", None)), str(resp.content or "")
     return (not acted and _pointed(words, case[2])) if case[2] else acted, ("[动手] " if acted else "") + words
 

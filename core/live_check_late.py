@@ -35,7 +35,7 @@ import re
 import time
 from typing import Any, Dict, List, Sequence, Set, Tuple
 
-from core.grounds import Point, against
+from core.grounds import GUESS, Point, against
 from core.live_check import REFUTED, SUPPORTED, UNVERIFIED, Revision, corrected_text, split_sentences
 
 logger = logging.getLogger("Galaxy.LiveCheckLate")
@@ -49,7 +49,6 @@ EVIDENCE_ITEMS = 5
 #: 不核的来源（与 core.presence_line.BACKGROUND_SOURCES 同一份意思：不是人在问）
 _NOT_A_PERSON = frozenset({"ambient", "active_perception"})
 
-_GUESS = re.compile(r"(我猜|猜测|我估计|估计|可能|也许|或许|大概|应该是|说不定)")
 #: 给人的建议（「你可能需要……」）不是对事实的猜
 _ADVICE = re.compile(r"(你|您)(可能|也许|或许|大概)?(需要|要|得|可以|想)")
 _CURRENT = re.compile(
@@ -67,7 +66,7 @@ def late_kinds(sentence: str) -> Tuple[str, ...]:
     s = sentence.strip()
     if len(s) < 6 or s.endswith(("？", "?")):
         return ()
-    if _GUESS.search(s) and not _ADVICE.search(s):
+    if GUESS.search(s) and not _ADVICE.search(s):
         return ("conjecture",)
     if _CURRENT.search(s) and _HAS_NUMBER.search(s):
         return ("current_fact",)
@@ -92,7 +91,7 @@ def ready() -> Tuple[bool, str]:
 
 def may_search(sentence: str) -> bool:
     """这句话能不能拿去外面搜:说的是他自己的事就不。"""
-    return not _PRIVATE.search(_GUESS.sub("", sentence))
+    return not _PRIVATE.search(GUESS.sub("", sentence))
 
 
 async def _search(query: str) -> List[Dict[str, str]]:
@@ -113,7 +112,7 @@ async def _ask(system: str, content: str) -> str:
 
 async def _settle(sentence: str, found: Sequence[Tuple[str, str]]) -> Tuple[Point, str]:
     """(原文怎么说, 出处)。先对这一轮查到的,里面没提到才联网搜。没着落两样都是空的。"""
-    words = _GUESS.sub("", sentence).strip(" ，,")
+    words = GUESS.sub("", sentence).strip(" ，,")
     point, where = await against(_ask, words, [(f"turn:{name}", text) for name, text in found[-8:]])
     if where or not may_search(sentence):
         return point, where
