@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from difflib import SequenceMatcher
 from typing import Any, Awaitable, Callable, Iterable, List, Tuple
 
@@ -51,7 +52,8 @@ REVIEW = (
 MAX_LINES = 20
 _NOISE = re.compile(r"[\s\W_]+", re.UNICODE)
 _GAP = re.compile(r"…+|\.{3,}")
-_NUMBER = re.compile(r"\d+(?:\.\d+)*")
+_NUMBER = re.compile(r"(\d+(?:\.\d+)*)\s*([百千万亿]?)")
+_UNIT = {"百": 100, "千": 1000, "万": 10_000, "亿": 100_000_000}
 _LINE = re.compile(r"[^。！？!?；;\n]+[。！？!?；;]*")
 
 
@@ -73,6 +75,15 @@ class Point:
 
 def _flat(text: str) -> str:
     return _NOISE.sub("", str(text or "")).lower()
+
+
+def _numbers(text: str) -> set:
+    """里头的数,按大小认:「12 千」「1.2 万」「12,000」都是 12000。版本号(4.5.1)照原样。"""
+    got = set()
+    for digits, unit in _NUMBER.findall(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", str(text or ""))):
+        size = None if digits.count(".") > 1 else (Decimal(digits) * _UNIT.get(unit, 1)).normalize()
+        got.add(digits if size is None else f"{size:f}")
+    return got
 
 
 def quoted(piece: str, text: str) -> bool:
@@ -118,7 +129,7 @@ def read_remarks(raw: str, *, draft: str, originals: str) -> List[str]:
 
 def read_points(raw: str, *, lines: List[str], originals: str) -> List[Point]:
     """模型答回来的 → 代码对过、站得住的那几条。"""
-    numbers = set(_NUMBER.findall(originals))
+    numbers = _numbers(originals)
     out: List[Point] = []
     for row in _rows(raw):
         basis, fix, need = (str(row.get(k) or "").strip()[:300] for k in ("basis", "fix", "need"))
@@ -131,13 +142,13 @@ def read_points(raw: str, *, lines: List[str], originals: str) -> List[Point]:
             continue
         says = lines[n - 1]
         if not basis:
-            loose = [x for x in _NUMBER.findall(says) if x not in numbers]
+            loose = sorted(_numbers(says) - numbers)
             if loose:  # 说了个具体的数,原文里没有
                 out.append(Point(says, need=f"「{loose[0]}」是哪来的,原文里没有"))
         elif quoted(basis, originals):
             if str(row.get("same")).lower() != "false":
                 out.append(Point(says, basis))
-            elif fix and _flat(fix) != _flat(says) and set(_NUMBER.findall(fix)) <= numbers:
+            elif fix and _flat(fix) != _flat(says) and _numbers(fix) <= numbers:
                 out.append(Point(says, basis, fix))
     return out
 
@@ -163,10 +174,10 @@ async def against(
     where, text = next(((w, t) for w, t in sources if quoted(basis, t)), ("", ""))
     if not where or relation not in ("支持", "冲突"):
         return nothing
-    if relation == "支持" or (fix and _only_says_more(sentence, fix)):
+    if relation == "支持":
         return Point(sentence, basis), where
-    if not fix or _flat(fix) == _flat(sentence) or not set(_NUMBER.findall(fix)) <= set(_NUMBER.findall(text)):
-        return nothing  # 说有冲突,却改不出原文里有的说法
+    if not fix or _only_says_more(sentence, fix) or not _numbers(fix) <= _numbers(text):
+        return nothing  # 说有冲突,改出来的却还是那句话,或者有原文里没有的数
     return Point(sentence, basis, fix), where
 
 

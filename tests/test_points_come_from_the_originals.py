@@ -45,7 +45,19 @@ def test_saying_the_same_with_a_few_more_words_is_no_correction(sentence, fix, c
         return json.dumps({"basis": source, "relation": "冲突", "fix": fix}, ensure_ascii=False)
 
     point, where = asyncio.run(against(model, sentence, [("官网", source)]))
-    assert bool(point.fix) is corrected and point.basis == source and where == "官网"
+    assert bool(point.fix) is corrected and bool(where) is corrected
+
+
+def test_a_number_written_another_way_is_still_that_number():
+    """实测里改对了却被丢掉的那一题:原文 12000 人,改成「12 千人」。"""
+    source = "今年马拉松吸引 12,000 人报名,版本 4.5.1。"
+    for fix, known in (("今年有 12 千人报名。", True), ("今年有 1.2 万人报名。", True), ("今年有 12 人报名。", False)):
+
+        async def model(_system, _content, fix=fix):
+            return json.dumps({"basis": "12,000 人报名", "relation": "冲突", "fix": fix}, ensure_ascii=False)
+
+        point, _ = asyncio.run(against(model, "今年马拉松有 8 千人报名。", [("官网", source)]))
+        assert bool(point.fix) is known, fix
 
 
 def test_written_out_answers_count_the_same():
