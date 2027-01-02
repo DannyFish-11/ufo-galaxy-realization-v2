@@ -789,8 +789,6 @@ class ComputeScheduler:
 
         # 只加载**这一档正在跑的**那几个(每位一个),不是全部候选。
         specs = [m for m in (_get_model(t) for t in _active_tags(target_tier)) if m is not None]
-        # 常驻位先占独显,另一位用剩下的。
-        specs.sort(key=lambda s: s.tag not in _resident_tags(target_tier))
         target_ids = {s.tag for s in specs}
 
         # 1+2. 驱逐不属于目标档的
@@ -806,8 +804,8 @@ class ComputeScheduler:
                 logger.warning("换档卸载 %s 失败(继续注销记账): %s", model_id, exc)
             self.unregister(model_id)
 
-        # 3. 加载目标档
-        for spec in specs:
+        # 3. 加载目标档:常驻位先占独显,另一位用剩下的
+        for spec in sorted(specs, key=lambda s: s.tag not in _resident_tags(target_tier)):
             if spec.source not in ("local", "llama_cpp"):
                 continue
             try:
