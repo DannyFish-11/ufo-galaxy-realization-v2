@@ -57,7 +57,7 @@ class TestCatalogStructure:
     def test_size_owned_by_catalog_ssot(self):
         # 尺寸现由目录自己拥有(SSOT),不再反向依赖 LocalBrainManager
         spec = mc.get_model("gemma4:e2b")
-        assert spec.size_mb() == 1800
+        assert spec.size_mb() == 7200
 
 
 class TestCapabilityDrivenIO:

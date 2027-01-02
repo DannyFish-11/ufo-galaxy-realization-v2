@@ -118,6 +118,7 @@ class ModelSpec:
     source: str = "local"  # local(Ollama) | llama_cpp(本地 GGUF 文件) | container(vLLM) | cloud
     requires_gpu: bool = False
     size_mb_val: int = 0  # 尺寸(MB)——**本目录即 SSOT**,不再反向依赖 LocalBrainManager
+    params_b_val: float = 0.0  # 参数量(十亿),名字里写着的不用填;问 :func:`params_b`
     is_default: bool = False  # 默认主脑(LocalBrainManager.RECOMMENDED_MODELS['default'] 派生自此)
     #: MoE 架构:调度器据此尝试"注意力进显存、专家进内存"的拆分。
     #: **``None`` = 没人填过这一栏**，不是"确认不是 MoE" —— 两者的处置完全不同:
@@ -213,7 +214,7 @@ _MODELS: Dict[str, ModelSpec] = {
         ModelCapability(vision=True, audio_in=True, audio_out=False, tools=True),
         source="local",
         requires_gpu=False,
-        size_mb_val=1800,
+        size_mb_val=7200,  # Ollama 模型页列的下载量(连看和听的部分),E4B 同
         # Gemma 4 官方模型卡:E2B/E4B 上下文 128K。
         max_ctx_val=131072,
     ),
@@ -224,7 +225,7 @@ _MODELS: Dict[str, ModelSpec] = {
         ModelCapability(vision=True, audio_in=True, audio_out=False, tools=True),
         source="local",
         requires_gpu=False,
-        size_mb_val=3000,
+        size_mb_val=9600,
         max_ctx_val=131072,
     ),
     "gemma4:12b": ModelSpec(
@@ -247,6 +248,7 @@ _MODELS: Dict[str, ModelSpec] = {
         source="local",
         requires_gpu=True,
         size_mb_val=6000,
+        params_b_val=9,
         # 权重 6 GB,但视觉/音频编码器与语音解码器都要一起驻留 → 实测约 11 GB。
         runtime_mb_val=11000,
         # 全模态模型里算短的:这一批里唯一真正可能被上下文卡住的型号,不是"没人填过"的 4096。
@@ -260,6 +262,7 @@ _MODELS: Dict[str, ModelSpec] = {
         source="omni_server",  # 它的引擎只开实时对话这一个口,见 core/omni_engine.py
         requires_gpu=True,
         size_mb_val=20000,
+        params_b_val=35,
         runtime_mb_val=7000,  # 估的:专家全在内存时的驻留;真数由 scripts/setup_omni_talk.py 在本机量
         is_moe=True,
         max_ctx_val=16384,
@@ -497,25 +500,23 @@ SLOT_BOTH = "both"  # 单模型档:一个模型两只手都干
 
 @dataclass(frozen=True)
 class BrainSlot:
-    """档内一个模型槽位:它干哪只手的活、**有哪些型号可选**、落在哪、许不许被踢。
+    """档内一个模型槽位:它干哪只手的活、**有哪些型号可选**、许不许被踢。常驻位先加载、先占独显,
+    另一位由 Ollama 按剩下的显存放;要用核显得在核显上另起一台模型服务(``GALAXY_LOCAL_OPENAI_URL``)。
 
     槽位持有的是**候选表**而不是单个型号 —— 这就是"可插拔"的落点:换型号是在
-    同一个槽位里换一个候选,角色、落位、常驻策略、以及上层怎么问它,全都不变。
+    同一个槽位里换一个候选,角色、常驻策略、以及上层怎么问它,全都不变。
     """
 
     role: str  # SLOT_PERCEPTION | SLOT_REASONING | SLOT_BOTH
     #: 本位可选的型号,**第一个是默认**。单元素即"这一位没得挑"。
     candidates: List[str] = field(default_factory=list)
-    #: 落位提示:"auto" 交给调度器按硬件判;"cuda"/"intel_igpu" 是显式指定。
-    #: 双模型同时跑时靠它把两个模型分到两块加速器上,避免互相抢同一块的显存。
-    placement: str = "auto"
     #: 常驻:显存告急时最后才考虑淘汰它。
     #:
     #: **常驻的是推理位,不是感知位** —— 判据是"重载代价",不是"谁更重要":
     #:
     #: * 推理位 35B-A3B:18 GB 权重走 mmap,还要重算专家卸载拆分(``_split_moe``),
     #:   重载一次几十秒起。踢掉它等于把最贵的那步重做一遍。
-    #: * 感知位:最小的 Gemma 4 E2B 只有 1.8 GB,而且
+    #: * 感知位:由 Ollama 按需加载,而且
     #:   ``core/ambient_attention_loop.py`` 的心跳每 tick 都会再要它一次
     #:   (Ollama 的 /api/chat 按需加载)。踢掉它的代价只是下一拍重载。
     #:
@@ -576,14 +577,14 @@ class Tier:
         return None
 
 
-def _single(*candidates: str, placement: str = "auto") -> BrainSlot:
+def _single(*candidates: str) -> BrainSlot:
     """单模型档的那一位:一个模型两只手都干,候选里选一个。"""
-    return BrainSlot(SLOT_BOTH, list(candidates), placement=placement, resident=True)
+    return BrainSlot(SLOT_BOTH, list(candidates), resident=True)
 
 
 #: C 档感知位的候选。**这就是"上面那位随便换"的清单**。
 #: 换谁都跟推理位一块儿跑:``effective_io`` 按 ``any(...)`` 聚合,选 Gemma 就走 TTS 桥,选 MiniCPM-o 就自己说。
-#: 差别只在核显/内存那一侧吃多少:e2b 1.8G / e4b 3G / 12b 8G / MiniCPM-o 11G。
+#: 差别在多吃多少显存或内存:e2b 7.2G / 12b 8G / e4b 9.6G / MiniCPM-o 11G。
 _PERCEPTION_CANDIDATES: List[str] = [
     "openbmb/minicpm-o4.5",  # 默认:唯一能原生"说"的
     "gemma4:12b",
@@ -633,14 +634,13 @@ _TIERS: Dict[str, Tier] = {
     "C": Tier(
         "C",
         "C 档 · 双模型 · 35B 推理位",
-        "推理位二选一(Qwen3.6-35B-A3B 通用 / Agents-A1 智能体专精，同为 MoE，都要专家卸载)常驻独显；感知位四选一(Gemma 4 系 / MiniCPM-o)走核显，两位都可随时换",
+        "推理位二选一(Qwen3.6-35B-A3B 通用 / Agents-A1 智能体专精，同为 MoE，都要专家卸载)常驻独显；感知位四选一(Gemma 4 系 / MiniCPM-o)用剩下的显存、不够放内存；都可换",
         "composite",
         [
-            # 感知位落核显:与推理位的独显互不抢显存,这正是双模型能同时在岗的前提。
             # 可换 —— 重载便宜,且常驻心跳每拍都会再要它一次。
-            BrainSlot(SLOT_PERCEPTION, _PERCEPTION_CANDIDATES, placement="intel_igpu", resident=False),
+            BrainSlot(SLOT_PERCEPTION, _PERCEPTION_CANDIDATES, resident=False),
             # 推理位常驻:18 GB 权重 + 专家卸载拆分,重载一次几十秒起。
-            BrainSlot(SLOT_REASONING, _REASONING_CANDIDATES, placement="cuda", resident=True),
+            BrainSlot(SLOT_REASONING, _REASONING_CANDIDATES, resident=True),
         ],
     ),
     "D": Tier(
@@ -649,8 +649,8 @@ _TIERS: Dict[str, Tier] = {
         "推理位 Qwythos-9B v2(稠密，不需专家卸载)常驻独显；感知位与 C 档同一份四选一，可随时换",
         "composite",
         [
-            BrainSlot(SLOT_PERCEPTION, _PERCEPTION_CANDIDATES, placement="intel_igpu", resident=False),
-            BrainSlot(SLOT_REASONING, _REASONING_CANDIDATES_DENSE, placement="cuda", resident=True),
+            BrainSlot(SLOT_PERCEPTION, _PERCEPTION_CANDIDATES, resident=False),
+            BrainSlot(SLOT_REASONING, _REASONING_CANDIDATES_DENSE, resident=True),
         ],
     ),
 }
@@ -715,6 +715,14 @@ def resolve_is_moe(tag: str, model_path: str = "") -> bool:
     if "moe" in blob or "mixtral" in blob:
         return True
     return bool(_MOE_ACTIVATED_PARAM_RE.search(blob))
+
+
+def params_b(tag: str) -> float:
+    """这个型号多少参数(十亿):目录填了听目录的,没填看名字(``gemma4:e2b``、``qwen2:7b``);看不出来是 0。"""
+    if (spec := exact_model(tag)) is not None and spec.params_b_val:
+        return spec.params_b_val
+    said = re.search(r"(\d+(?:\.\d+)?)b\b", tag.lower())
+    return float(said.group(1)) if said else 0.0
 
 
 def get_model(tag: str) -> Optional[ModelSpec]:
@@ -1295,7 +1303,6 @@ def catalog_snapshot() -> Dict[str, object]:
                         # 面板据此高亮"这一位现在是谁",以及这一位换不换得动。
                         "selected": model_for_role(s.role, t.key),
                         "swappable": len(s.candidates) > 1,
-                        "placement": s.placement,
                         "resident": s.resident,
                     }
                     for s in t.slots
@@ -1311,11 +1318,11 @@ def catalog_snapshot() -> Dict[str, object]:
 # ---------------------------------------------------------------------------
 # 本地这一侧的"能力档" —— 按实际装的东西算，不写死
 # ---------------------------------------------------------------------------
-#: 推理位规模(权重 MB) → 能力档。阈值**按本目录里真实存在的型号定**，不是凭空取整：
+#: 推理位的参数量(十亿) → 能力档。阈值**按本目录里真实存在的型号定**，不是凭空取整：
 #:
-#:     ≥ 15000   qwen3.6:35b-a3b(18 GB) —— 35B MoE，与前沿云端同档
-#:     ≥  5000   qwythos-9b-v2(5.6 GB) / gemma4:12b(8 GB) —— 强
-#:     <  5000   gemma4:e2b(1.8 GB) / e4b(3 GB) —— 轻量
+#:     ≥ 30   qwen3.6:35b-a3b —— 35B MoE，与前沿云端同档
+#:     ≥  8   qwythos-9b-v2 / gemma4:12b / MiniCPM-o 4.5(9B) —— 强
+#:     <  8   gemma4:e2b / e4b —— 轻量
 #:
 #: 为什么用**推理位**而不是"这个 provider 装了什么"
 #: ------------------------------------------------
@@ -1323,16 +1330,9 @@ def catalog_snapshot() -> Dict[str, object]:
 #: （见 :data:`SLOT_PERCEPTION`），它的规模跟这件事无关 —— MiniCPM-o 权重 6 GB
 #: 里有一大半是视觉/音频编码器，拿它当推理能力的度量会高估。
 #:
-#: 为什么用权重而不是运行时显存
-#: ----------------------------
-#: ``runtime_mb`` 两个方向都会偏离能力：全模态模型因为驮着编码器而**大于**权重，
-#: MoE 走专家卸载后又**小于**权重（35B-A3B 权重 18 GB、显存只 7.3 GB）。
-#: 拿它排能力会把最强的那个排到最低。权重是这几个量里与"模型多大"最接近的一个。
-_LOCAL_TIER_BY_REASONING_SIZE_MB: Tuple[Tuple[int, int], ...] = (
-    (15000, 3),
-    (5000, 2),
-    (0, 1),
-)
+#: 为什么用参数量,不用文件大小或显存:E2B 的文件(7.2 GB)比 9B 的(5.6 GB)还大,35B-A3B 走专家卸载后
+#: 显存只占 7.3 GB —— 拿它们排,会把最轻的排成强的、最强的排到最低。
+_LOCAL_TIER_BY_PARAMS_B: Tuple[Tuple[float, int], ...] = ((30, 3), (8, 2), (0, 1))
 
 
 def local_reasoning_quality_tier(tier_key: str = "") -> int:
@@ -1362,8 +1362,8 @@ def local_reasoning_quality_tier(tier_key: str = "") -> int:
         spec = get_model(tag) if tag else None
         if spec is None:
             return 1
-        size = int(spec.size_mb_val or 0)
-        for floor, level in _LOCAL_TIER_BY_REASONING_SIZE_MB:
+        size = params_b(spec.tag)
+        for floor, level in _LOCAL_TIER_BY_PARAMS_B:
             if size >= floor:
                 return level
         return 1

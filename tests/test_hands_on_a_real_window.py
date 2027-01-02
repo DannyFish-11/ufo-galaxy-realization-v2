@@ -229,3 +229,21 @@ def test_the_simple_things_it_does_while_talking(window):
     assert do("输入", "标题", "你好").ok and window.until(lambda s: s["text"])["text"] == "你好"
     assert do("翻页", "下").ok and window.until(lambda s: s["top"])["top"] > 0
     assert not do("点", "没有这个").ok
+
+
+def test_double_click_shortcut_and_drag(window):
+    """选中了没有,看接着打的字把什么换掉了。"""
+    at = one(read(), "edit", "标题").bounds
+    left, middle = at.x + 12, at.center()[1]
+    act("click", x=left, y=middle)
+    act("type", text="hello")
+    assert act("double_click", x=left, y=middle)["success"]
+    act("type", text="first")
+    assert window.until(lambda s: s["text"] == "first")["text"] == "first"
+    assert act("hotkey", keys=["ctrl", "a"])["success"]
+    act("type", text="second")
+    assert window.until(lambda s: s["text"] == "second")["text"] == "second"
+    end = {"to_x": at.x + 2, "to_y": middle}
+    assert act("drag", from_x=at.x + 300, from_y=middle, **end)["success"]
+    act("type", text="third")
+    assert window.until(lambda s: s["text"] == "third")["text"] == "third"

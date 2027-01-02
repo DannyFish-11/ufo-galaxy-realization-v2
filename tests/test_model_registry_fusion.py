@@ -38,7 +38,7 @@ def _isolate(tmp_path, monkeypatch):
 def test_catalog_owns_sizes_and_default():
     assert mc.default_model() == "gemma4:12b"
     sizes = {s.tag: s.size_mb() for s in mc.all_models()}
-    assert sizes["gemma4:e2b"] == 1800
+    assert sizes["gemma4:e2b"] == 7200
     assert sizes["openbmb/minicpm-o4.5"] == 6000
     # ModelSpec.size_mb 不再反向依赖 LocalBrainManager
     assert mc.get_model("gemma4:12b").size_mb() == 8000
@@ -48,7 +48,7 @@ def test_local_brain_manager_derives_from_catalog():
     from core.local_brain_manager import LocalBrainManager as L
 
     assert L.RECOMMENDED_MODELS["default"] == mc.default_model()
-    assert L.MODEL_SIZE_ESTIMATE_MB["gemma4:e2b"] == 1800
+    assert L.MODEL_SIZE_ESTIMATE_MB["gemma4:e2b"] == 7200
 
 
 # ── 一条记录 + 派生 env ──

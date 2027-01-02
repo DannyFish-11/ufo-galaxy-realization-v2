@@ -73,8 +73,19 @@ def _side(r: MultiLLMRouter, role: str) -> str:
 class TestGroupALocalTierIsDerived:
     @pytest.mark.parametrize("tier,expected", [("A", 1), ("B", 2), ("D", 2), ("C", 3)])
     def test_a01_tier_follows_the_reasoning_slot(self, tier: str, expected: int) -> None:
-        """阈值按目录里真实存在的型号定：35B(18 GB)→3，9B/12B→2，e2b/e4b→1。"""
+        """阈值按目录里真实存在的型号定：35B→3，9B/12B→2，e2b/e4b→1(文件再大也是轻量)。"""
         assert mc.local_reasoning_quality_tier(tier) == expected
+
+    def test_a01b_a_big_file_is_not_a_big_brain(self, monkeypatch) -> None:
+        """E4B 的文件(9.6 GB)比 12B 和 9B 的都大 —— 比能力看参数量。"""
+        from core.local_brain_manager import LocalBrainManager
+
+        have = ["gemma4:e2b", "gemma4:e4b", "gemma4:12b"]
+        assert [mc.params_b(t) for t in have + ["openbmb/minicpm-o4.5", "qwen3.6:35b-a3b", "x"]] == [2, 4, 12, 9, 35, 0]
+        brain = LocalBrainManager.__new__(LocalBrainManager)
+        brain.available_models = have
+        assert brain._largest_available_model() == "gemma4:12b"
+        assert brain._smallest_available_model() == "gemma4:e2b"
 
     def test_a02_same_provider_different_answer(self) -> None:
         """同一个 provider 名字，装什么就判什么 —— 这正是"不写死"的意思。"""

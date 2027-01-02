@@ -89,13 +89,9 @@ class LocalBrainManager:
     # 模型大小估算（MB，用于 VRAM 评估）
     MODEL_SIZE_ESTIMATE_MB = {
         # Gemma 4 系列（Ollama 官方 library 真实 tag）
-        "gemma4:12b": 8000,
-        "gemma4:26b": 16000,
+        # 目录里有的型号由文件末尾从 core.model_catalog 填进来,这里只写目录外的
+        "gemma4:26b": 18000,
         "gemma4:31b": 20000,
-        "gemma4:e2b": 1800,
-        "gemma4:e4b": 3000,
-        # MiniCPM-o 4.5 全模态（9B）
-        "openbmb/minicpm-o4.5": 6000,
         # 旧模型（兼容保留）
         "qwen2:7b": 4500,
         "qwen2:1.5b": 1000,
@@ -743,10 +739,12 @@ class LocalBrainManager:
         return min(self.available_models, key=lambda m: self.model_runtime_mb(m) or float("inf"))
 
     def _largest_available_model(self) -> str:
-        """返回已安装的最大模型（VRAM 占用最大，能力最强）"""
+        """返回已安装的能力最强的模型 —— 先看参数量;文件大的不一定强(E4B 的文件比 12B 的还大)"""
         if not self.available_models:
             return self.brain_model
-        return max(self.available_models, key=lambda m: self.model_runtime_mb(m))
+        from core.model_catalog import params_b
+
+        return max(self.available_models, key=lambda m: (params_b(m), self.model_runtime_mb(m)))
 
     # ───────── 内部方法 ─────────
 

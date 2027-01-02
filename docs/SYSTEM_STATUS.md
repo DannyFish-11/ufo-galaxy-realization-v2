@@ -2550,3 +2550,23 @@ V2_ANDROID_RUNTIME_CLOSURE_AUDIT · V2_READINESS_GOVERNANCE_EVIDENCE_MATRIX · A
 
 **下次复测怎么做**：把第 2、3 节的命令重跑一遍；`scripts/check_assessment_freshness.py` 报 stale 的结论要重新推导，
 并且回头改它 `source` 指向的那份文档（`config/assessment_claims.json` 的 `_how_to_use` 里写着这条规矩）。
+
+### 6.81 2027-01-02：操作电脑的手真的动了；认控件；5.5 自己做简单的几下
+
+所有者：本地 5.5 管说话和简单直接的操作，云端管编程和复杂操作；别的档位照旧。
+
+- **以前点击、打字、按键在真 Windows 上全是空报成功**：`windows_client/autonomy/input_simulator.py` 交给系统的结构大小不对，
+  系统一下都没收，这边照样回「成功」。翻页、移动、按名字点也都不成。放到 GitHub 的真 Windows 上、对着一个真窗口跑，旧代码 8 项全败。
+  现在数系统真正收下了几下，没收下就报失败。守着它的是 `tests/test_hands_on_a_real_window.py`（`clone-start.yml` 的 `hands`）。
+- **控件清单**（`core/desktop_automation.controls_in_front`）：最前面那个窗口里能动手的按钮、输入框，一次读回来，和截图一起给模型；
+  它写编号，这边按那个控件去点。读不出名字的（游戏、画图类）照旧看图按坐标点。
+- **按名字点用真鼠标**，点不到（被挡住、在窗口外面）才让程序自己按：直接按一个会弹框的按钮，之后那个程序就再也读不出来了。
+- **看不清先放大**：从没缩过的原图上取那一块，再问一次；一件事里连着看几次没有动作就停。
+- **收不回来的先问人**（`core/node_action_risk.pressing`）：删除、付款、发送、卸载、关机这类名字的按钮，按坐标点到的也算。
+- **5.5 的 `screen_do`**（`core/desktop_simple.py`）：打开、点、输入、翻页，一次一下；认不准、没反应就连同试过什么交给智能体。
+  只在电脑旁说话、而且 `scripts/setup_omni_talk.py` 在这台机器上测到它会用时才有（`speed.json` 的 `does_simple_things`），没有开关。
+- **Gemma 的大小**：E2B 记成 1.8 GB，实际下载约 7.2 GB；E4B 记成 3 GB，实际约 9.6 GB（Ollama 模型页）。本地模型强不强原来看文件大小，
+  改看参数量，不然 E2B 会被当成强的。
+- **「感知位走核显」没有一处照做**：标签去掉，改成真的：推理位先加载、先占独显，感知位用剩下的，不够的放内存。
+  要用核显得在核显上另起一台模型服务。
+- **没验证的**：5.5 的真权重没在 5070 上跑过，它分不分得清哪些自己做、跟不跟得上，以测速脚本量到的为准。

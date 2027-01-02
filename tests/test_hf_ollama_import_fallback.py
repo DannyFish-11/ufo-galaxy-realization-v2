@@ -170,7 +170,7 @@ def test_size_budget_follows_the_model_weight_not_a_fixed_ceiling():
     """
     from core.hf_ollama_import_fallback import DEFAULT_SIZE_BUDGET_MB, _size_budget_for
 
-    assert _size_budget_for("gemma4:e2b") == DEFAULT_SIZE_BUDGET_MB, "小模型的预算不该被抬高"
+    assert 7200 <= _size_budget_for("gemma4:e2b") < 9000  # 文件 7.2 GB,固定的 6 GB 连它都放不下
     big = _size_budget_for("qwen3.6:35b-a3b")
     assert big > DEFAULT_SIZE_BUDGET_MB
     assert big >= 18000, f"18 GB 权重却只给了 {big} MB 预算 —— 每个候选都会被判超预算"

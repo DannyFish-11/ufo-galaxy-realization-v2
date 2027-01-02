@@ -105,24 +105,32 @@ class TestOneModelAndTwoModelsLookTheSameFromAbove:
         assert mc.model_for_role(SLOT_REASONING) == "qwen3.6:35b-a3b"
 
 
-class TestPlacementKeepsTheTwoModelsOffEachOthersMemory:
-    def test_composite_slots_land_on_different_accelerators(self):
-        """两个模型挤同一块卡，8 GB 显存装不下 —— 分开落位是双模型成立的前提。"""
-        tier = mc.get_tier("C")
-        placements = {s.role: s.placement for s in tier.slots}
-        assert placements[SLOT_PERCEPTION] == "intel_igpu"
-        assert placements[SLOT_REASONING] == "cuda"
-        assert placements[SLOT_PERCEPTION] != placements[SLOT_REASONING]
+class TestTheReasoningModelGetsTheCardFirst:
+    @pytest.mark.parametrize("tier", ["C", "D"])
+    def test_resident_loads_first_and_the_other_takes_what_is_left(self, monkeypatch, tier):
+        """原来感知位先加载,把独显占了,大的那个只能去挤剩下的;目录里写的「感知位走核显」没有任何一处照做。"""
+        import asyncio
 
-    def test_single_tier_leaves_placement_to_the_scheduler(self):
-        for key in ("A", "B"):
-            for slot in mc.get_tier(key).slots:
-                assert slot.placement == "auto", "单模型档写死落位等于替调度器做了它该按实测硬件做的决定"
+        from core.compute_scheduler import ComputeScheduler
+
+        order = []
+
+        class Backend:
+            async def load_model(self, tag):
+                order.append(tag)
+                return True
+
+        sched = ComputeScheduler()
+        monkeypatch.setattr(sched, "_models", {})
+        monkeypatch.setattr(sched, "_create_backend", lambda name: Backend())
+        monkeypatch.setattr(mc, "load_tier", lambda: tier)
+        asyncio.run(sched.reconcile_tier(tier))
+        assert order == [mc.model_for_role(SLOT_REASONING, tier), mc.model_for_role(SLOT_PERCEPTION, tier)]
 
 
 class TestResidency:
     def test_reasoning_slot_is_resident_and_perception_is_swappable(self):
-        """判据是重载代价：35B 重载几十秒起，感知位最小的只有 1.8 GB 且心跳会再要它。"""
+        """判据是重载代价：35B 重载几十秒起，感知位由 Ollama 按需加载,心跳会再要它。"""
         tier = mc.get_tier("C")
         assert tier.slot_for(SLOT_REASONING).resident is True, "推理位不常驻 —— 每次显存一紧就重做最贵的那步"
         assert tier.slot_for(SLOT_PERCEPTION).resident is False, "感知位钉住就换不动了，与可插拔冲突"

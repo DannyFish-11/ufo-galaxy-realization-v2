@@ -279,12 +279,12 @@ class TestTheFootprintIsReportedAsARange:
     def test_a_tag_whose_family_exists_is_not_answered_with_the_family_number(self, monkeypatch):
         """``gemma4:31b`` 不在目录里，但 ``gemma4`` 这一家在。
 
-        走 ``get_model`` 的家族兜底会拿**同家族第一条**(``gemma4:e2b``，1800 MB)
-        来回答一个 31B 型号 —— 档级门槛于是被答成 1800 MB 出头，准入必然放行，
+        走 ``get_model`` 的家族兜底会拿**同家族第一条**(``gemma4:e2b``，7200 MB)
+        来回答一个 31B 型号 —— 档级门槛于是被答成 7200 MB 出头，准入必然放行，
         加载到一半必 OOM。这条是上面那条纯结构断言的行为版：它盯的是数字。
         """
         monkeypatch.setattr(mc, "active_tags", lambda k="": ["gemma4:31b"])
-        assert mc.get_model("gemma4:31b").runtime_mb() == 1800, "家族兜底的前提变了，这条要重写"
+        assert mc.get_model("gemma4:31b").runtime_mb() == 7200, "家族兜底的前提变了，这条要重写"
         assert mc.tier_runtime_footprint_range_mb("A") == (0, 0), "档级驻留量吃了家族兜底的数字"
 
 

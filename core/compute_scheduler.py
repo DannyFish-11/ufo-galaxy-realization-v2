@@ -784,11 +784,13 @@ class ComputeScheduler:
         from core.model_catalog import active_tags as _active_tags  # noqa: PLC0415
         from core.model_catalog import backend_for_source as _backend_for_source  # noqa: PLC0415
         from core.model_catalog import get_model as _get_model  # noqa: PLC0415
+        from core.model_catalog import resident_tags as _resident_tags  # noqa: PLC0415
         from core.model_catalog import resolve_is_moe as _resolve_is_moe  # noqa: PLC0415
 
-        # 只加载**这一档正在跑的**那几个(每位一个),不是全部候选 —— 候选表里
-        # 那些没选中的型号本来就不该被拉起来占显存。
+        # 只加载**这一档正在跑的**那几个(每位一个),不是全部候选。
         specs = [m for m in (_get_model(t) for t in _active_tags(target_tier)) if m is not None]
+        # 常驻位先占独显,另一位用剩下的。
+        specs.sort(key=lambda s: s.tag not in _resident_tags(target_tier))
         target_ids = {s.tag for s in specs}
 
         # 1+2. 驱逐不属于目标档的

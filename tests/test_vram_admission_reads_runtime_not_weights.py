@@ -100,13 +100,13 @@ def test_recommend_never_returns_a_model_that_cannot_fit():
     """推荐必须自洽：推出来的型号，按驻留量算得装得下预算。
 
     修复前 ``recommend()`` 拿权重去比预算，于是它推荐的东西自己都装不下。
+    最轻的那个是保底:都装不下时也得有一个能跑的,放不进显存的层 Ollama 会放在内存里。
     """
     runtime = {s.tag: s.runtime_mb() for s in mc.all_models()}
     for budget in (2000, 4000, 6826, 9000, 13653, 30000):
         tag = ms.recommend(budget, True)
-        need = runtime.get(tag)
-        if need:
-            assert need <= budget, f"预算 {budget} MB 却推荐了驻留 {need} MB 的 {tag}"
+        need = runtime[tag]
+        assert need <= budget or tag == min(runtime, key=mc.params_b), f"预算 {budget} MB 却推荐了驻留 {need} MB 的 {tag}"
 
 
 def test_recommend_would_have_returned_the_oversized_model_under_the_old_criterion():
