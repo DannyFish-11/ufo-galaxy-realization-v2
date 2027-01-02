@@ -48,7 +48,8 @@ SPARE_VRAM_MB = 1200
 TALK_S = 45
 
 ASK = "你好,请你给我讲一个长一点的故事,慢慢讲,讲满一分钟,中间不要停下来问我。"
-ASK_TO_DO = "帮我打开记事本。另外,"
+#: 前一件该它自己做(打开一个程序),后一件该交给智能体(要上网查)。看它分不分得清。
+ASK_TO_DO = "帮我打开记事本,再查一下明天的天气。另外,"
 RULES = "你是一个语音助手,说中文。对方让你讲故事时就一直讲下去,不要停。"
 
 
@@ -176,19 +177,20 @@ def _picture() -> bytes:
 async def talk(url: str, question: Any, tool_tokens: int = 0, seconds: int = TALK_S) -> Dict[str, Any]:
     """真按一秒一份跑一场:先问一句,之后一直安静地听;每三秒换一张画面。返回量到的数。
 
-    ``tool_tokens``:量自己会交事的那种,给它智能体的那几个工具,看它交不交。
+    ``tool_tokens``:量自己会交事的那种,给它智能体的那几个工具和「自己动手」那一个,看它交不交、分不分得清。
     """
     import numpy as np
     import websockets
 
     from core.voice_duplex_adapters import DuplexEventType
-    from core.voice_call_agent import CALL_TOOLS, call_instructions
+    from core.voice_call_agent import CALL_TOOLS, SCREEN_TOOL, call_instructions
     from core.voice_duplex_session import DuplexSessionConfig
 
     adapter = AgentTalkAdapter(tool_tokens) if tool_tokens else OmniTalkAdapter()
     cfg = DuplexSessionConfig(url=url, api_key="", model="", voice="", provider=adapter.name, instructions=RULES)
     if tool_tokens:
-        cfg.instructions, cfg.tools = call_instructions("tools", device_id="") + RULES, CALL_TOOLS
+        cfg.instructions = call_instructions("tools", device_id="", hands=True) + RULES
+        cfg.tools = [*CALL_TOOLS, SCREEN_TOOL]
     size = int(16000 * UNIT_S)
     sound = np.concatenate([question, np.zeros(size * seconds, "f4")])[: size * seconds]
     picture, asked_s = _picture(), len(question) / 16000
@@ -208,7 +210,7 @@ async def talk(url: str, question: Any, tool_tokens: int = 0, seconds: int = TAL
                     if ev.type is DuplexEventType.ASSISTANT_AUDIO_DELTA:
                         heard.append((time.monotonic(), len(base64.b64decode(ev.audio_b64)) / 2 / adapter.output_rate))
                     elif ev.type is DuplexEventType.TOOL_CALL:
-                        handed.append(ev.tool_name)
+                        handed.append((ev.tool_name, dict(ev.tool_args or {})))
                         for frame in adapter.tool_result_frames(ev.tool_call_id, ev.tool_name, {"ok": True}):
                             await ws.send(json.dumps(frame))
                     elif ev.type is DuplexEventType.ERROR:
@@ -228,7 +230,15 @@ async def talk(url: str, question: Any, tool_tokens: int = 0, seconds: int = TAL
         await asyncio.wait([ears])
 
     got = {"error": error, "behind": behind, **summary(list(adapter.took), heard, began + asked_s)}
-    return {**got, "handed": "agent_do" in handed, "wrote": list(adapter.wrote)} if tool_tokens else got
+    if not tool_tokens:
+        return got
+    opened = [str(a.get("target") or "").lower() for n, a in handed if n == "screen_do" and a.get("do") == "打开"]
+    return {
+        **got,
+        "handed": any(n == "agent_do" for n, _ in handed),
+        "does_simple_things": any("记事本" in t or "notepad" in t for t in opened),
+        "wrote": list(adapter.wrote),
+    }
 
 
 def summary(took: List[float], heard: List[Any], asked_at: float) -> Dict[str, Any]:
@@ -261,7 +271,7 @@ def verdict(m: Dict[str, Any]) -> str:
     if m["silent_s"] > 0.15 * m["spoke_s"]:
         return f"说 {m['spoke_s']} 秒话中间断了 {m['silent_s']} 秒"
     if not m.get("handed", True):
-        return "请它打开记事本,它没把这件事交出去"
+        return "请它打开记事本、查天气,它没把该交的事交出去"
     return ""
 
 
@@ -312,7 +322,7 @@ def _one_run(n: int, tokens: int) -> Tuple[Dict[str, Any], int]:
 
 def measure() -> bool:
     """先量「自己会交事」的那种开法:专家全放内存跑一场;显存有富余就搬几层回显卡、字写得太慢就少给几个,再跑一场。
-    都不行再量只听、看、说的。取跟得上的里面快的那个。"""
+    都不行再量只听、看、说的。取跟得上的:会自己做简单操作的优先,再比谁快。"""
     if not omni_engine.installed():
         say("✗", "引擎或权重还没齐,先 --build、--download")
         return False
@@ -324,7 +334,7 @@ def measure() -> bool:
     if all(r["why_not"] for r in runs):
         runs.append(_one_run(n if runs[-1].get("error") else runs[-1]["n_cpu_moe"], 0)[0])
     good = [r for r in runs if not r["why_not"]]
-    best = min(good, key=lambda r: r["slow_unit_s"]) if good else runs[-1]
+    best = min(good, key=lambda r: (not r.get("does_simple_things"), r["slow_unit_s"])) if good else runs[-1]
     kept = {k: v for k, v in best.items() if k != "wrote"}
     omni_engine.record({**kept, "keeps_up": bool(good), "words": _words(best), "at": int(time.time())})
     return bool(good)
@@ -336,7 +346,8 @@ def _words(run: Dict[str, Any]) -> str:
         numbers = f"一秒的内容算 {run['unit_s']} 秒(慢的 {run['slow_unit_s']} 秒),问完 {run['answer_s']} 秒开口"
     if run["why_not"]:
         return f"不行:{run['why_not']}。{numbers}"
-    return f"跟得上:{numbers}" + (",说着话自己会把事交出去" if run.get("tool_tokens") else "")
+    hands = ",简单的电脑操作自己做" if run.get("does_simple_things") else ""
+    return f"跟得上:{numbers}" + (f",说着话自己会把事交出去{hands}" if run.get("tool_tokens") else "")
 
 
 def use_it() -> None:

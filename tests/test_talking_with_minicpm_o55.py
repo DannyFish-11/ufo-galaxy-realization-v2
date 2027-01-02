@@ -323,6 +323,57 @@ async def test_it_hands_the_work_over_itself_and_reports_in_its_own_voice(acting
     assert all(len(u["video_frames"]) == 1 for u in acting.units)
 
 
+async def test_it_does_a_simple_thing_itself_and_passes_on_what_it_cannot(acting, parts, monkeypatch):
+    """「点保存」它自己点;没点成的连同试过什么交给智能体。没测过它会用的机器上,这个工具根本不给它。"""
+    import core.voice_call_agent as vca
+    from core import desktop_simple
+
+    def tools(device_id=""):
+        cfg = types.SimpleNamespace(provider="omni_talk", url="", instructions="", tools=None)
+        vca.configure_call_session(cfg, device_id=device_id)
+        return [t["name"] for t in cfg.tools]
+
+    assert "screen_do" not in tools()
+    monkeypatch.setattr(engine, "measured", lambda: {"does_simple_things": True})
+    assert "screen_do" in tools() and "screen_do" not in tools("phone-1")  # 在手机上说的,动的不是他面前那台
+
+    asked, done = [], []
+
+    class Runtime:
+        async def handle_request(self, **req):
+            asked.append(req["message"])
+            return {"success": True, "response": "好了"}
+
+    async def do(what, target, text):
+        done.append((what, target, text))
+        return desktop_simple.Done(target == "保存", f"点了「{target}」" if target == "保存" else f"没找到「{target}」")
+
+    monkeypatch.setattr("core.desktop_presence_runtime.get_desktop_presence_runtime", Runtime)
+    monkeypatch.setattr(desktop_simple, "do", do)
+    monkeypatch.setattr(vca, "WORDS_WITHIN_S", 0.05)
+    call = lambda target: {"call": {"name": "screen_do", "arguments": {"do": "点", "target": target}}}  # noqa: E731
+    acting.plan = [call("保存"), call("保存"), call("导出")]
+    sess = await _open()
+    agent = vca.CallAgent("", "desktop", sess, source=vca.DESKTOP_SOURCE)
+
+    async def follow():
+        async for ev in sess.events():
+            if ev.type is T.TOOL_CALL and ev.tool_call_id != "tc_000001":
+                agent._spoke_at = vca.time.time()  # 后两次是他说了话的
+            await agent.on_event(ev)
+
+    ears = asyncio.ensure_future(follow())
+    await _hears(sess, 5.0, fast=0.01)
+    await asyncio.to_thread(_wait, lambda: asked)
+    await sess.close()
+    ears.cancel()
+    assert not acting.calls["tc_000001"]["ok"] and "没说话" in acting.calls["tc_000001"]["result"]
+    assert acting.calls["tc_000002"] == {"ok": True, "result": "点了「保存」"}
+    assert "交给执行部分" in acting.calls["tc_000003"]["status"]
+    assert done == [("点", "保存", ""), ("点", "导出", "")]
+    assert len(asked) == 1 and "导出" in asked[0] and "没找到" in asked[0]
+
+
 async def test_each_second_shows_the_last_picture_or_a_black_one(acting, parts):
     sess = await _open()
     await _hears(sess, 1.0)
@@ -546,13 +597,18 @@ async def test_the_speed_test_tells_fast_from_slow(backend, monkeypatch):
 async def test_the_speed_test_also_sees_whether_it_hands_work_over(acting, monkeypatch):
     monkeypatch.setattr(setup, "UNIT_S", 0.05)
     url, quiet = engine._engine.url, np.zeros(0, "f4")
-    acting.plan = [{"call": {"name": "agent_do", "arguments": {"what": "打开记事本"}}}] + ["讲"] * 59
+    open_it = {"call": {"name": "screen_do", "arguments": {"do": "打开", "target": "记事本"}}}
+    look_up = {"call": {"name": "agent_do", "arguments": {"what": "查一下明天的天气"}}}
+    acting.plan = [open_it, look_up] + ["讲"] * 58
     got = await setup.talk(url, quiet, 20, seconds=60)
+    assert got["does_simple_things"] and "自己做" in setup._words({**got, "why_not": "", "tool_tokens": 20})
     assert got["handed"] and not got["error"] and got["spoke_s"] > 5 and acting.calls["tc_000001"] == {"ok": True}
     assert (30, 900.0) in got["wrote"]
     acting.plan, acting.units = ["讲"] * 60, []
     lazy = await setup.talk(url, quiet, 20, seconds=60)
-    assert "没把这件事交出去" in setup.verdict({**lazy, "behind": 1, "slow_unit_s": 0.01, "silent_s": 0})
+    assert not lazy["does_simple_things"] and "没把该交的事交出去" in setup.verdict(
+        {**lazy, "behind": 1, "slow_unit_s": 0.01, "silent_s": 0}
+    )
 
 
 async def test_one_run_loads_the_engine_talks_and_puts_it_away(acting, monkeypatch):

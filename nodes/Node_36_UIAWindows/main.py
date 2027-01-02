@@ -57,6 +57,9 @@ if IS_WINDOWS:
         pass
 
 
+_DRAG_ENDS = (("from_x", "start_x"), ("from_y", "start_y"), ("to_x", "end_x"), ("to_y", "end_y"))
+
+
 # ============ 请求模型 ============
 class ClickRequest(BaseModel):
     x: int
@@ -525,13 +528,11 @@ class UIATools:
         elif tool == "move_mouse":
             return self.move_mouse(params.get("x", 0), params.get("y", 0), params.get("duration", 0.5))
         elif tool == "drag":
-            return self.drag(
-                params.get("start_x", 0),
-                params.get("start_y", 0),
-                params.get("end_x", 0),
-                params.get("end_y", 0),
-                params.get("duration", 0.5),
-            )
+            # 全仓库叫 from / to;start / end 是这个节点自己接口上的老叫法
+            ends = [params.get(a, params.get(b)) for a, b in _DRAG_ENDS]
+            if None in ends:
+                return {"success": False, "error": "拖动要给 from_x、from_y、to_x、to_y"}
+            return self.drag(*ends, params.get("duration", 0.5))
         elif tool == "scroll":
             return self.scroll(params.get("clicks", 0), params.get("x"), params.get("y"))
         elif tool == "screenshot":

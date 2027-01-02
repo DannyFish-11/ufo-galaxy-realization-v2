@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.desktop_automation import DESKTOP_NODE
+from core.schemas.ui_element import UIGraph
 
 logger = logging.getLogger("Galaxy.ComputerUse")
 
@@ -43,7 +44,8 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
   hotkey: {"keys": ["ctrl","s"]}
   scroll: {"clicks": <int,负数向下>, "x": <int>, "y": <int>}
   move: {"x": <int>, "y": <int>}
-  drag: {"start_x":..,"start_y":..,"end_x":..,"end_y":..}
+  drag: {"from_x":..,"from_y":..,"to_x":..,"to_y":..}
+  zoom: {"region": [<左>,<上>,<右>,<下>]}      (字太小、看不清时把这一块放大给你看;单独给)
   wait: {"seconds": <float>}                 (界面还在加载、程序还在跑时;画面一变就会提前回来)
   done: {"result": "<任务完成的结果说明>"}    (任务已完成)
   fail: {"result": "<无法完成的原因>"}        (确认无法完成,如实说明)
@@ -51,7 +53,7 @@ _PLANNER_SYSTEM = """你是桌面操作代理。根据任务、已执行步骤�
 规则:看得见的就直接点,走最短的路,不用解释;这张截图上看得到、不用再看一眼就能接着做的,一次给全
 (如:点输入框 → 输入 → 点旁边的按钮);会换页、弹窗、要加载的动作放在最后一个;
 done / fail 单独给 —— 看过做完之后的截图才能说做完了。
-坐标以截图像素为准;看不清/没把握就先 wait 或宣布 fail,
+坐标以截图像素为准;看不清就 zoom,还在加载就 wait,确实没把握就 fail,
 绝不猜坐标乱点;任务完成立即 done,不做多余动作。"""
 
 _OPEN_LINE = """  open: {"target": "<程序名 / 网址 / 本机文件或文件夹的完整路径>"}   (要打开什么就直接用它,不用去找图标)
@@ -64,6 +66,74 @@ def _planner_system(node_id: str) -> str:
 
     can_open = node_id == DESKTOP_NODE and get_system_api().is_available
     return _PLANNER_SYSTEM % {"open": _OPEN_LINE if can_open else ""}
+
+
+#: 控件名字给模型看这么长就够认了(网页上的链接能有一整段)。
+_NAME_SHOWN = 40
+
+
+def controls_text(front: Optional[UIGraph], shot: Any, screen: Any) -> str:
+    """最前面那个窗口的控件清单,跟截图一起给模型。位置换成截图上的坐标,它才对得上眼前的图。"""
+    if front is None or front.root is None or not shot or not screen:
+        return ""
+    lines = []
+    for n, node in enumerate(front.root.children, 1):
+        x, y = node.bounds.center() if node.bounds else (0, 0)
+        at = f"({round(x * shot[0] / screen[0])},{round(y * shot[1] / screen[1])})"
+        lines.append(
+            f"[{n}] {node.role} {node.label[:_NAME_SHOWN] or '(没名字)'} {at}{' 光标在这里' if node.focused else ''}"
+        )
+    return (
+        f"\n\n最前面的窗口「{front.root.label}」里能动手的控件(系统报的,名字是准的"
+        f"{';' + front.root.value if front.root.value else ''}):\n"
+        + "\n".join(lines)
+        + '\n要点、要填的在这里面,就写编号、不写坐标:{"action":"click","on":2}、{"action":"type","on":4,"text":"…"}'
+        "(会先把光标放进去,不用先点)。图上有、这里没有的,照旧按坐标。"
+    )
+
+
+def on_control(planned: Dict[str, Any], front: Optional[UIGraph]) -> Tuple[Dict[str, Any], str]:
+    """``"on"``(编号,或者控件的名字)→ 就是清单上那一个:凭证、名字、位置(屏幕坐标)。对不上返回为什么。"""
+    on = planned.pop("on", None)
+    if on is None:
+        return planned, ""
+    nodes = front.root.children if front is not None and front.root is not None else []
+    if str(on).strip("[] ").isdigit():
+        n = int(str(on).strip("[] "))
+        found = nodes[n - 1 : n] if n else []
+    else:
+        found = [node for node in nodes if node.label == str(on)]
+    if len(found) != 1 or found[0].bounds is None:
+        return planned, f"清单上叫「{on}」的不止一个,写编号" if len(found) > 1 else f"清单上没有「{on}」"
+    x, y = found[0].bounds.center()
+    return {**planned, "x": x, "y": y, "ref": found[0].node_id, "name": found[0].label}, ""
+
+
+def pressed_name(action: str, params: Dict[str, Any], front: Optional[UIGraph]) -> str:
+    """这一下会按到哪个按钮(按坐标点的,看那一点落在谁身上);不是在按按钮就是空串。"""
+    if not action.endswith("click") or front is None or front.root is None:
+        return ""
+    if params.get("name"):
+        return str(params["name"])
+    x, y = params.get("x"), params.get("y")
+    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+        return ""
+    hit = [
+        (b.width * b.height, n.label)
+        for n in front.root.children
+        if (b := n.bounds) and n.role in ("button", "menuitem", "link")
+        if b.x <= x < b.x + b.width and b.y <= y < b.y + b.height
+    ]
+    return min(hit)[1] if hit else ""
+
+
+def by_control(action: str, params: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    """认准了控件的点和填,交给「按控件做」的那一招;别的动作(右键、滚轮)用它的位置。"""
+    if "ref" not in params:
+        return action, params
+    if action in ("click", "type"):
+        return f"find_and_{action}", {k: v for k, v in params.items() if k in ("ref", "name", "text")}
+    return action, {k: v for k, v in params.items() if k not in ("ref", "name")}
 
 
 #: 给模型看的步骤史:最近几步写全,更早的只写做了什么。

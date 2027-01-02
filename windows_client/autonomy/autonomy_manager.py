@@ -243,15 +243,18 @@ class WindowsAutonomyManager:
         return element
 
     def _action_find_and_click(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """点这个控件:按钮、链接、菜单项直接按下去,别的用鼠标点它。"""
+        """点这个控件:鼠标点得到就真的去点,点不到(滚出去了、被挡着)再直接按它。"""
         element = self._the_one(params)
-        success = self.uia.press(element) or self.simulator.click(*self.uia.point_of(element))
-        return {'success': success, 'error': '' if success else '点了没点成', 'action': 'find_and_click'}
+        at = self.uia.point_of(element)
+        success = self.simulator.click(*at) if at else self.uia.press(element)
+        return {'success': success, 'error': '' if success else '它被挡着或不在屏幕上,点不到', 'action': 'find_and_click'}
 
     def _action_find_and_type(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """往这个框里打字:光标不在里面就先点它一下,再像人那样打。不整个换掉里面原有的。"""
         element = self._the_one(params)
-        ready = element.CurrentHasKeyboardFocus or self.simulator.click(*self.uia.point_of(element))
+        ready = element.CurrentHasKeyboardFocus
+        if not ready and (at := self.uia.point_of(element)):
+            ready = self.simulator.click(*at)
         success = bool(ready) and self.simulator.type_text(str(params.get('text') or ''))
         return {'success': success, 'error': '' if success else '没打进去', 'action': 'find_and_type'}
 

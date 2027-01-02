@@ -118,13 +118,17 @@ def _json_objects(text: str) -> List[Dict[str, Any]]:
     return found
 
 
+#: 拖动的起点终点,本仓叫 from / to;模型写成 start / end 的也认。
+_DRAG_SAID = {"start_x": "from_x", "start_y": "from_y", "end_x": "to_x", "end_y": "to_y"}
+
+
 def _native_all(payload: Any) -> Tuple[List[Dict[str, Any]], str]:
     objs = payload if isinstance(payload, list) else [payload] if isinstance(payload, dict) else None
     if objs is None:
         objs = _json_objects(payload) if isinstance(payload, str) else []
     if not objs or not all(isinstance(o, dict) and "action" in o and "input" not in o for o in objs):
         return [], "不是本仓约定的扁平动作 JSON"
-    return [dict(o) for o in objs], ""
+    return [{_DRAG_SAID.get(k, k) if o["action"] == "drag" else k: v for k, v in o.items()} for o in objs], ""
 
 
 def _native_detect(payload: Any) -> bool:

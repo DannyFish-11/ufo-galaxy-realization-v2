@@ -251,6 +251,11 @@ def tool_tokens() -> int:
     return int(getattr(_engine, "tool_tokens", 0) or 0)
 
 
+def does_simple_things() -> bool:
+    """简单的电脑操作能不能交给它自己做:会自己交事,而且在这台机器上真测过它分得清哪些自己做。"""
+    return tool_tokens() > 0 and bool(measured().get("does_simple_things"))
+
+
 def follow(wanted: bool, *, again: bool = False, changed: Any = None) -> None:
     """档位要它就在后台起来(载好了叫一声 ``changed``),不要就停掉。反复叫没有副作用。
 

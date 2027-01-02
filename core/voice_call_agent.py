@@ -26,6 +26,8 @@ server)—— 它负责**说**。**做**由中心智能体负责(``DesktopPresen
 **本机的 MiniCPM-o 5.5**(``core.voice_omni_talk``)在这台机器上测过会自己交事的,也走上面这一路,电脑旁说话和设备
 通话都一样。在电脑旁说的是人在当面交办,所以模型的转述后面附上**人的原话**(:func:`~core.device_onboarding.
 conversation.with_his_words`),要他点头的地方只看原话;他其实没说话、是模型自己想起来要做的,不算人说的。
+在电脑旁说话时,顺手就能做的那一下(打开、点、输入、翻页)它用 ``screen_do`` 自己做,做不成的再交给智能体;
+这也要在这台机器上测过它会用。
 
 **不会调工具,或者是本机自己的实时语音**(5.5 自己会交的除外)—— 智能体自己旁听:人说完一句(实时转写,不是模型的转述),
 快档模型(``fast_response``,本地优先)判一下这句是要做事、要停、改口、问进展,还是只是在聊;要做事就把**人的
@@ -66,6 +68,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from core import desktop_simple
 from core.change_of_mind import Course, on_course
 
 logger = logging.getLogger("Galaxy.VoiceCallAgent")
@@ -142,6 +145,22 @@ CALL_TOOLS: List[Dict[str, Any]] = [
     },
 ]
 
+#: 顺手就能做的那几下它自己做(``core.desktop_simple``),不用绕一圈智能体。只给本机的 5.5、只在电脑旁说话时给,
+#: 而且在这台机器上真测过它会用(:func:`core.omni_engine.does_simple_things`)。
+SCREEN_TOOL: Dict[str, Any] = {
+    "name": "screen_do",
+    "description": "在他面前这台电脑上做一下简单的:打开、点、输入、翻页。一次只做一下。要好几步的、要查要写的,用 agent_do。",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "do": {"type": "string", "enum": list(desktop_simple.WHAT)},
+            "target": {"type": "string", "description": "打开什么;点哪个、填哪个框(照屏幕上写的字);翻页写上或下"},
+            "text": {"type": "string", "description": "要输入的字"},
+        },
+        "required": ["do"],
+    },
+}
+
 
 _NOTES_HOWTO = (
     "有以【智能体在问】开头的系统消息时,把问题原样问他,然后等他回答 —— 他的原话系统会直接交过去,"
@@ -179,15 +198,17 @@ def describe_caller(device_id: str) -> str:
     return f"用户正在用设备「{name}」和你语音通话" if name else "用户正在用一台设备和你语音通话"
 
 
-def call_instructions(mode: str, *, device_id: str) -> str:
+def call_instructions(mode: str, *, device_id: str, hands: bool = False) -> str:
     """实时语音模型的说明。``mode``:``tools`` 自己调工具交事 / ``listen`` 智能体旁听 / ``""`` 只聊;
-    ``device_id``:打来电话的设备,空 = 本机自己的实时语音。"""
+    ``device_id``:打来电话的设备,空 = 本机自己的实时语音;``hands``:简单的电脑操作它自己做。"""
     text = f"你是用户的智能体 Galaxy,{describe_caller(device_id)}。像人说话一样自然、简短,一次一两句。"
     if mode == "tools":
         return text + (
             "他要你做事时,调用 agent_do 交给你的执行部分,同时继续和他说话(比如先答应一声);"
             "做完会有以【回报】开头的系统消息,收到后用一两句话告诉他结果;没有回报之前不要说做完了。"
-            "他对正在做的事改口就用 agent_change,他问进展就用 agent_status,他说不用了就用 agent_stop。" + _NOTES_HOWTO
+            "他对正在做的事改口就用 agent_change,他问进展就用 agent_status,他说不用了就用 agent_stop。"
+            + ("打开个东西、点一下、输几个字、翻个页,用 screen_do 自己做,看到结果再说做了没有。" if hands else "")
+            + _NOTES_HOWTO
         )
     if mode == "listen":
         return text + (
@@ -256,12 +277,13 @@ def configure_call_session(cfg: Any, *, device_id: str) -> str:
             tools_ok = flag("GALAXY_REALTIME_TOOLS", False)
         mode = "tools" if tools_ok else "listen"
     try:
-        cfg.tools = [dict(t) for t in CALL_TOOLS] if mode == "tools" else []
+        hands = mode == "tools" and provider == "omni_talk" and not device_id and omni_engine.does_simple_things()
+        cfg.tools = [dict(t) for t in CALL_TOOLS + [SCREEN_TOOL] * hands] if mode == "tools" else []
         cfg.instructions = "\n".join(
             x
             for x in (
                 getattr(cfg, "instructions", ""),
-                call_instructions(mode, device_id=device_id),
+                call_instructions(mode, device_id=device_id, hands=hands),
                 _said_before_text(),
             )
             if x
@@ -322,6 +344,7 @@ class CallAgent:
         self._quiet_from = time.time()
         #: 他最近一句的原话、什么时候说完的;他又开口了、听写还没出来时 ``_heard_out`` 是灭的
         self._said, self._said_at = "", 0.0
+        self._spoke_at = 0.0  # 他最近一次出声(不等听写)
         self._heard_out = asyncio.Event()
         self._heard_out.set()
         self._narrating: Optional["asyncio.Task[None]"] = None
@@ -344,11 +367,13 @@ class CallAgent:
             return True
         if name == "user_speech_started":
             self._user_speaking, self._gap, self._said = True, _NARRATE_S, ""
+            self._spoke_at = time.time()
             self._heard_out.clear()
             for t in self._running():  # 还不知道他要说什么:手先停住
                 t.course.hold()
         elif name == "user_speech_stopped":
             self._user_speaking, self._quiet_from = False, time.time()
+            self._spoke_at = time.time()
         elif name == "final_transcript":
             self._heard_out.set()
             if ev.text:
@@ -458,10 +483,40 @@ class CallAgent:
             out = self._status()
         elif name == "agent_stop":
             out = self._stop(str(args.get("task_id") or "").strip())
+        elif name == "screen_do" and not self.device_id:
+            self._track(self._do_it_here(ev.tool_call_id, *(str(args.get(k) or "") for k in ("do", "target", "text"))))
+            return  # 做完了再把结果给它;这期间话照说、照听
         else:
             out = {"ok": False, "error": f"没有这个工具:{name}"}
         if not await self.session.send_tool_result(ev.tool_call_id, name, out):
             logger.warning("call=%s 工具结果没交回去(%s)", self.call_id, name)
+
+    async def _do_it_here(self, call_id: str, do: str, target: str, text: str) -> None:
+        """简单的电脑操作当场做;做不成的连同试过什么一起交给智能体。"""
+        what = f"在电脑上{do}" + (f"「{target}」" if target else "") + (f",写「{text}」" if text else "")
+        if time.time() - self._spoke_at > STILL_HIS_S:
+            done = desktop_simple.Done(False, "他没说话,这不是他要的,没有做", refused=True)
+        else:
+            task = _Task(task_id=uuid.uuid4().hex[:8], what=what, started=time.time())
+            self.tasks[task.task_id], task.future = task, asyncio.current_task()
+            with on_course(task.course):
+                try:
+                    done = await desktop_simple.do(do, target, text)
+                except asyncio.CancelledError:
+                    task.state, task.result = "stopped", "被停下了"
+                    await self.session.send_tool_result(call_id, "screen_do", {"ok": False, "result": "停下了"})
+                    return
+                except Exception as exc:  # noqa: BLE001 — 出错也要有个回话
+                    logger.warning("call=%s 简单操作出错: %s", self.call_id, exc, exc_info=True)
+                    done = desktop_simple.Done(False, f"出错了:{exc}")
+            task.state, task.result = "done" if done.ok else "failed", done.words
+        logger.info("call=%s 自己动手 %s → %s", self.call_id, what, done.words)
+        out = {"ok": done.ok, "result": done.words}
+        if not done.ok and not done.refused:
+            self._start(f"{what}(刚才试过一下没成:{done.words}。先看清屏幕现在什么样)")
+            out["status"] = "已经交给执行部分接着做,做完有【回报】;先别说做好了"
+        if not await self.session.send_tool_result(call_id, "screen_do", out):
+            logger.warning("call=%s 工具结果没交回去(screen_do)", self.call_id)
 
     def _start(self, what: str) -> Dict[str, Any]:
         if not what:

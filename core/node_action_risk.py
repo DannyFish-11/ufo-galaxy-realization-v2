@@ -140,6 +140,25 @@ _DANGEROUS_WORDS: Dict[str, str] = {
     "recover": "对节点或故障做恢复动作",
 }
 
+# ── 屏幕上的按钮:按下去收不回来的 ───────────────────────────────────────────────
+#: 只认按钮上写的字。「还原 / Restore」不在里面:每个窗口右上角都有一个,说的是窗口大小。
+_PRESSING: Tuple[Tuple[str, str], ...] = (
+    (
+        r"删除|移除|清空|清除(?!格式)|抹掉|卸载|格式化|重置|\b(delete|remove|erase|wipe|empty|uninstall|reset|clear (?!format)\w+)\b",
+        "删掉就没了",
+    ),
+    (r"付款|支付|购买|下单|提交订单|转账|充值|\b(pay|buy|purchase|checkout|place order|transfer)\b", "要花钱"),
+    (r"发送|发布|发表|群发|\b(send|publish|post|tweet)\b", "发出去收不回来"),
+    (r"注销|关机|重启|重新启动|\b(sign out|log ?out|shut ?down|restart)\b", "会断开现在开着的东西"),
+)
+
+
+def pressing(name: str) -> str:
+    """按下叫这个名字的按钮,为什么要先问人;空串 = 不用问。"""
+    text = str(name or "").strip().lower()
+    return next((why for pattern, why in _PRESSING if re.search(pattern, text)), "")
+
+
 # ── 节点的类别:会改东西的动作至少是这一档 ───────────────────────────────────────
 _EXEC = (CRITICAL, "这个节点的写动作就是跑代码 / 命令 / 插件")
 _DEVICE = (DANGEROUS, "这个节点会操控真实的设备")
@@ -333,5 +352,6 @@ __all__ = [
     "grade",
     "higher",
     "needs_human",
+    "pressing",
     "node_number",
 ]

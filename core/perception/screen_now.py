@@ -77,6 +77,38 @@ def _still(a: Any, b: Any, counts: Any = None) -> bool:
     return moved(a, b, counts) <= _STILL_FRACTION * b.size[0] * b.size[1]
 
 
+def _jpeg(img: Any) -> str:
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def enlarge(screen_b64: str, region: Any, whole: Any = None) -> Optional[str]:
+    """把截图上的 ``region``(``[左, 上, 右, 下]``)放大了看。有没缩过的原图 ``whole`` 就从它上面取。范围不对返回 None。"""
+    from PIL import Image
+
+    from core.agent.multimodal_messages import MODEL_IMAGE_EDGE
+
+    try:
+        x0, y0, x1, y1 = (float(v) for v in region)
+        shot = Image.open(io.BytesIO(base64.b64decode(screen_b64))).convert("RGB")
+    except (TypeError, ValueError, OSError):
+        return None
+    source = whole if whole is not None else shot
+    fx, fy = source.width / shot.width, source.height / shot.height
+    box = (
+        max(0, int(x0 * fx)),
+        max(0, int(y0 * fy)),
+        min(source.width, int(x1 * fx)),
+        min(source.height, int(y1 * fy)),
+    )
+    if box[2] - box[0] < 8 or box[3] - box[1] < 8:
+        return None
+    part = source.crop(box)
+    times = min(4.0, MODEL_IMAGE_EDGE / max(part.size))
+    return _jpeg(part.resize((round(part.width * times), round(part.height * times)), Image.Resampling.LANCZOS))
+
+
 class Pace:
     """这台电脑反应多快:动手到画面开始变、变完静下来,各用了多久。没量够之前用出厂值。"""
 
@@ -121,6 +153,7 @@ class ScreenNow:
         self._quiet_since = 0.0  # 动了手而画面没动静:从什么时候动的手(慢半拍的反应要算在它头上)
         self._alone: Dict[int, Tuple[float, float]] = {}  # 哪一格 → (自己动过几次,上次什么时候)
         self.size: Optional[Tuple[int, int]] = None  # 屏幕原本多大(给出去的图可能缩过)
+        self.whole: Any = None  # 给模型看的那一眼,没缩过的(要放大看哪一块时从这里取)
 
     @staticmethod
     def _perceived() -> Any:
@@ -157,9 +190,9 @@ class ScreenNow:
             return None
         shot = await self._shot()
         if shot is None:
-            self.seen = None
+            self.seen = self.whole = None
             return seen
-        self.seen, self.size = shot[1], shot[0].size
+        self.whole, self.seen, self.size = shot[0], shot[1], shot[0].size
         return await asyncio.to_thread(self._encode, shot[0])
 
     # ── 比一比 ────────────────────────────────────────────────────────────
@@ -229,10 +262,9 @@ class ScreenNow:
     def _encode(img: Any) -> str:
         from core.agent.multimodal_messages import MODEL_IMAGE_EDGE
 
+        img = img.copy()
         img.thumbnail((MODEL_IMAGE_EDGE, MODEL_IMAGE_EDGE))
-        out = io.BytesIO()
-        img.save(out, "JPEG", quality=80)
-        return base64.b64encode(out.getvalue()).decode()
+        return _jpeg(img)
 
     # ── 等和盯 ────────────────────────────────────────────────────────────
 

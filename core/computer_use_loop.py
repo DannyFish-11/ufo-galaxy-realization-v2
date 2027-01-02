@@ -57,11 +57,16 @@ from core.computer_use_planner import (
     _script_system_prompt,
     _sketch,
     _so_far,
+    by_control,
+    pressed_name,
+    controls_text,
+    on_control,
 )
 from core.computer_use_thought import Headway, Thought
-from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS
+from core.desktop_automation import DESKTOP_NODE, NODE_ACTIONS, controls_in_front
+from core.desktop_simple import may_press
 from core.llm_stream import TokenStream
-from core.perception.screen_now import ScreenNow, news
+from core.perception.screen_now import ScreenNow, enlarge, news
 
 logger = logging.getLogger("Galaxy.ComputerUse")
 
@@ -128,6 +133,8 @@ def _settle_s() -> Optional[float]:
         return None
 
 
+#: 连着放大看了这么多次还没动手,就按「没有进展」算。
+_LOOKS = 3
 #: 开始操作时,最多等覆盖层收光影多久(秒)。
 _CLEAR_THE_STAGE_S = 1.5
 #: 「等一下」一次最多等这么久(秒):画面一变就提前回来,一直没变就一次比一次等得久。
@@ -328,6 +335,8 @@ class ComputerUseLoop:
         self._node_id = node_id
         self._ear = Ear()
         self._thought: Optional[Thought] = None
+        self._front: Any = None  # 看那一眼时,最前面的窗口里有哪些控件(读不到是 None)
+        self._closer: Optional[str] = None  # 模型要放大看的那一块
         self._looked_again = False  # 因为画面变了刚重看过一次,还没动手
         self._island_id = ""  # 这一轮在灵动岛上那张卡的 id(run() 里起名,dry_run 不上岛)
         # 情景记忆:失败的步骤(带截图)与任务结局写进跨模态记忆,开跑前召回一次。
@@ -344,6 +353,13 @@ class ComputerUseLoop:
     async def _real_size(self) -> Any:
         """真实屏幕多大(坐标要从截图换回去)。节点说不出来,就按自己截到的那张算。"""
         return await _screen_size_via_node(self._node_id) or (self._eyes.size if self._eyes else None)
+
+    async def _look(self) -> Optional[str]:
+        """看一眼:屏幕,和最前面那个窗口的控件清单(本机 Windows 才有)。"""
+        if self._eyes is None:
+            return await self._perceive()
+        screen, self._front = await asyncio.gather(self._perceive(), controls_in_front())
+        return screen
 
     async def _let_it_settle(self) -> None:
         """动手之后等界面反应完,下一眼看到的才是动手的结果。"""
@@ -370,17 +386,23 @@ class ComputerUseLoop:
         此时**整段都不出现在提示词里**,而不是塞一句「过往经验:(无)」。后者会让
         模型以为系统查过且确实没有,而实际可能是记忆层根本没配。
         """
+        controls = controls_text(self._front, measure_screenshot(screen_b64)[0], self._eyes and self._eyes.size)
         exp_text = f"\n\n过往经验(来自记忆,可能来自别的运行):\n{experience}" if experience else ""
         user_content = [
             {
                 "type": "text",
                 "text": (
                     f"任务:{instruction}{exp_text}\n\n已执行步骤:\n{_so_far(history)}{advice}"
-                    "\n\n当前屏幕见截图。请给出接下来的动作。"
+                    f"{controls}\n\n当前屏幕见截图。请给出接下来的动作。"
                 ),
             },
             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"}},
         ]
+        if self._closer:
+            user_content += [
+                {"type": "text", "text": "你刚才要放大看的那一块(坐标仍以上面整张截图为准):"},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{self._closer}"}},
+            ]
         # 过往画面排在**当前屏幕之后**:当前这一张是「现在什么样」,是判断的主体;
         # 召回来的是「上次什么样」,是参照。顺序反了模型容易把旧图当成现状。
         #
@@ -437,7 +459,7 @@ class ComputerUseLoop:
             return True
         if self._eyes is None or (first and self._looked_again):
             return False  # 刚为这个重看过一次了:要点的东西就是一直在动,照做
-        x, y = params.get("x", params.get("start_x")), params.get("y", params.get("start_y"))
+        x, y = params.get("x", params.get("from_x")), params.get("y", params.get("from_y"))
         spot = (x, y) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None
         return await self._eyes.moved_on(spot) if first else not await self._eyes.still_as_seen(spot)
 
@@ -745,7 +767,7 @@ class ComputerUseLoop:
             await self._eyes.settle(_CLEAR_THE_STAGE_S)
 
         headway = Headway(self._eyes.news if self._eyes else _news)
-        acted = blank = 0  # 上次看屏幕时做到第几步;模型连着几次没答上来
+        acted = blank = looks = 0  # 上次看屏幕时做到第几步;模型连着几次没答上来;连着放大看了几次
         thought: Optional[Thought] = None  # 看完那一眼模型在想的这一段
         screen: Optional[str] = None
         while not limit or len(steps) < limit:
@@ -760,7 +782,7 @@ class ComputerUseLoop:
                 # ── 1. 感知 ────────────────────────────────────────────────
                 if self._island_id and not steps:
                     island_step(self._island_id, i, "看屏幕")
-                screen = await self._perceive()
+                screen = await self._look()
                 if not screen:
                     return {
                         "success": False,
@@ -773,7 +795,7 @@ class ComputerUseLoop:
                     }
                 picture = self._eyes.seen if self._eyes else None
                 headway.look(picture if picture is not None else _sketch(screen), len(steps) > acted)
-                if steps:
+                if steps and steps[-1].action != "zoom":
                     steps[-1].after = headway.after
                 acted = len(steps)
                 if headway.stuck:
@@ -815,7 +837,7 @@ class ComputerUseLoop:
                 done_with_it, thought = thought.taken > 0, None
                 if planned is _LOOK_AGAIN:
                     logger.info("computer_use:模型还在想,画面已经换了,重看一眼")
-                    self._looked_again = True
+                    self._looked_again, self._closer = True, None
                 elif not done_with_it:
                     if blank == len(_ASK_AGAIN_S):
                         return {
@@ -841,6 +863,10 @@ class ComputerUseLoop:
             planned, _coord_why = map_action_to_screen(planned, shot_size=shot_size, screen_size=screen_size)
             if _coord_why:
                 logger.info("坐标: %s", _coord_why)
+
+            planned, why_not = on_control(planned, self._front)
+            if "on" in said:  # 编号只属于那一眼的清单,以后看步骤史得靠名字
+                said["on"] = planned.get("name") or said["on"]
 
             action = str(planned.get("action", "")).strip().lower()
             reason = str(planned.get("reason", ""))
@@ -873,8 +899,20 @@ class ComputerUseLoop:
                     "duration_s": round(time.monotonic() - t0, 1),
                 }
 
+            if action == "zoom" and not dry_run:
+                thought.drop()
+                thought = None
+                whole = self._eyes.whole if self._eyes else None
+                self._closer = await asyncio.to_thread(enlarge, screen, params.get("region"), whole)
+                why = "" if self._closer else "要放大的范围不对,写成 [左,上,右,下](截图上的坐标)"
+                steps.append(StepRecord(i, action, params, reason, success=not why, error=why))
+                looks += 1
+                acted = len(steps) - (looks > _LOOKS)  # 只是看得仔细一点,不算动手;一直看不动手就算
+                continue
+
             # 同一个动作做了两次画面都没变,还要再来一遍 → 判定原地打转
-            sig = f"{action}:{json.dumps(params, sort_keys=True, ensure_ascii=False)}"
+            what = {k: v for k, v in params.items() if k != "ref"}  # 凭证每看一眼换一次
+            sig = f"{action}:{json.dumps(what, sort_keys=True, ensure_ascii=False)}"
             if first and not headway.starts_with(sig):
                 steps.append(StepRecord(i, action, params, reason, error="重复动作循环"))
                 return {
@@ -899,15 +937,17 @@ class ComputerUseLoop:
                     "steps": [s.to_dict() for s in steps],
                 }
 
-            self._looked_again = False
+            self._looked_again, self._closer, looks = False, None, 0
             self._say_what(i, action, reason)
             if action == "wait":
                 await self._wait_for_it(params.get("seconds"), headway.idle)
                 rec.dispatched = True
                 rec.success = True
             else:
-                out = await self._journaled_act(action, params)
-                rec.dispatched = True
+                if not why_not and (name := pressed_name(action, params, self._front)):
+                    why_not = await may_press(name, self._front.root.label)
+                out = {"error": why_not} if why_not else await self._journaled_act(*by_control(action, params))
+                rec.dispatched = not why_not
                 rec.success = bool(out.get("success"))
                 rec.error = str(out.get("error", ""))
             steps.append(rec)

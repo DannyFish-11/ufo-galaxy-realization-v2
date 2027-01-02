@@ -420,12 +420,16 @@ async def controls_in_front(wait_s: float = 1.5) -> Optional[UIGraph]:
         return None
     if not seen["controls"]:
         return None
+
+    def at(box: Tuple[int, int, int, int]) -> UIBounds:
+        return UIBounds(x=box[0], y=box[1], width=box[2], height=box[3])
+
     nodes = [
         UIElementNode(
             node_id=c.ref,
             role=c.role,
             label=c.name,
-            bounds=UIBounds(x=c.box[0], y=c.box[1], width=c.box[2], height=c.box[3]),
+            bounds=at(c.box),
             clickable=True,
             editable=c.role in ("edit", "document", "combobox"),
             focused=c.focused,
@@ -434,7 +438,7 @@ async def controls_in_front(wait_s: float = 1.5) -> Optional[UIGraph]:
         for c in seen["controls"]
     ]
     more = f"太多了,还有 {seen['more']} 个没列" if seen["more"] else ""
-    root = UIElementNode(role="window", label=seen["window"], value=more, children=nodes)
+    root = UIElementNode(role="window", label=seen["window"], value=more, bounds=at(seen["box"]), children=nodes)
     return UIGraph(root=root, app=seen["window"])
 
 

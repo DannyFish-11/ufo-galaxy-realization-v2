@@ -215,3 +215,17 @@ def test_what_is_gone_is_not_swapped_for_something_alike(window):
     time.sleep(0.5)
     out = act("find_and_click", ref=save.node_id, name=save.label)
     assert not out["success"] and "没有「保存」" in out["error"], out
+
+
+def test_the_simple_things_it_does_while_talking(window):
+    from core import desktop_simple
+
+    def do(*what):
+        done = asyncio.run(desktop_simple.do(*what))
+        print(what, "→", done)
+        return done
+
+    assert do("点", "保存").ok and window.until(lambda s: s["saved"])["saved"] == 1
+    assert do("输入", "标题", "你好").ok and window.until(lambda s: s["text"])["text"] == "你好"
+    assert do("翻页", "下").ok and window.until(lambda s: s["top"])["top"] > 0
+    assert not do("点", "没有这个").ok

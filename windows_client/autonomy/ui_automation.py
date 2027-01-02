@@ -191,7 +191,7 @@ class UIAutomationWrapper:
     def read_controls(self, most: int = 150) -> Dict[str, Any]:
         """最前面那个窗口里能动手的控件。一次调用全拿回来,不一个一个问。
 
-        返回 ``{"window": 标题, "controls": [Control], "more": 没列出来的有几个}``。
+        返回 ``{"window": 标题, "box": 左上宽高, "controls": [Control], "more": 没列出来的有几个}``。
         """
         gen = comtypes.gen.UIAutomationClient
         want = self.uia.CreateCacheRequest()
@@ -215,9 +215,11 @@ class UIAutomationWrapper:
         self._reads += 1
         held: Dict[str, Any] = {}
         controls: List[Control] = []
-        more, title = 0, ""
-        for window in self._front_elements():
-            title = title or self._get_element_name(window)
+        windows = self._front_elements()
+        front = windows[0].CurrentBoundingRectangle if windows else None
+        box = (front.left, front.top, front.right - front.left, front.bottom - front.top) if front else (0, 0, 0, 0)
+        more, title = 0, self._get_element_name(windows[0]) if windows else ""
+        for window in windows:
             found = window.FindAllBuildCache(gen.TreeScope_Descendants, usable, want)
             for i in range(found.Length):
                 element = found.GetElement(i)
@@ -242,7 +244,7 @@ class UIAutomationWrapper:
                     )
                 )
         self._held.append(held)
-        return {"window": title, "controls": controls, "more": more}
+        return {"window": title, "box": box, "controls": controls, "more": more}
 
     def find(self, *, ref: str = "", name: str = "", automation_id: str = "") -> Optional[Any]:
         """要动手的是哪一个。给了 ``ref`` 就只认它:它不在了、换了名字,就是没有,不去找一个像的。"""
@@ -362,17 +364,21 @@ class UIAutomationWrapper:
         found = element.GetCurrentPattern(getattr(gen, f"UIA_{pattern}PatternId"))
         return found.QueryInterface(getattr(gen, f"IUIAutomation{pattern}Pattern")) if found else None
 
-    def point_of(self, element: Any) -> Tuple[int, int]:
-        """点它该点哪儿。滚出去了的先滚进来。"""
+    def point_of(self, element: Any) -> Optional[Tuple[int, int]]:
+        """点它该点哪儿。滚出去了的先滚进来;不在屏幕上、那一点被别的窗口盖着,就是 ``None``。"""
         if element.CurrentIsOffscreen and (into_view := self._able(element, "ScrollItem")):
             into_view.ScrollIntoView()
         rect = element.CurrentBoundingRectangle
         if rect.right <= rect.left or rect.bottom <= rect.top:
-            raise OSError("它不在屏幕上")
-        return (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+            return None
+        x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+        return (x, y) if _window_at(x, y) in self.front_windows() else None
 
     def press(self, element: Any) -> bool:
-        """不动鼠标地按下去(按钮、链接、菜单项会)。它不会就返回 False,由调用方用鼠标点。"""
+        """不用鼠标按下去(按钮、链接、菜单项会)。它不会就返回 False。
+
+        能用鼠标点到的不走这里:按下去弹出一个框的按钮,要等框关了那一下才算完,这期间那个程序别的控件一个也读不了。
+        """
         able = self._able(element, "Invoke") if element.CurrentControlType in _PRESSABLE else None
         if able is None:
             return False
@@ -552,6 +558,18 @@ def _cloaked(hwnd: int) -> bool:
     hidden = ctypes.c_int(0)
     ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), ctypes.sizeof(hidden))
     return bool(hidden.value)
+
+
+def _window_at(x: int, y: int) -> int:
+    """屏幕这一点上是哪个窗口(最外面那层)。"""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    hwnd = user32.WindowFromPoint(wintypes.POINT(x, y))
+    return int(user32.GetAncestor(hwnd, 2) or 0) if hwnd else 0
 
 
 def _process(hwnd: int) -> Tuple[int, bool]:
