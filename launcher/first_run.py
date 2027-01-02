@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import IO, Iterator, List, Optional, Sequence, Tuple
 
 from launcher import deps, keep_alive
-from launcher.record import EXIT_DEPENDENCY
+from launcher.record import EXIT_DEPENDENCY, EXIT_OK
 
 #: 横幅打过了(换进虚拟环境、崩了重来都会再走一遍这里)
 _SHOWN = "GALAXY_BANNER_SHOWN"
@@ -210,6 +210,33 @@ def install_the_rest(argv: Sequence[str]) -> None:
         for batch in ([req for req in need if req == NODE], [req for req in need if req != NODE]):  # 窗口等着 Node.js
             if batch:
                 _put_in(batch, lambda _secs, _note: None)
+
+
+def say_how_the_install_went() -> int:
+    """``python main.py install`` 的结果。装已经在 :func:`get_ready` 里做完了,和正常启动同一条路。
+
+    那一步只看装没装过;装过却用不了的(文件坏了、装到一半被打断),在这里重新下一份。
+    """
+    from launcher import ui
+
+    left = deps.missing_requirements()
+    if left:
+        ui.step("还缺", "error", "、".join(left))
+        return EXIT_DEPENDENCY
+    wanted_modules = {**deps.platform_core_modules(), **deps.VOICE_MODULES}
+    unusable = deps.probe_missing(wanted_modules)
+    if unusable:
+        ui.step("装过但用不了,重新下一份", "doing", "、".join(unusable))
+        deps.reinstall(list(unusable))
+        importlib.invalidate_caches()
+        unusable = deps.probe_missing(wanted_modules)
+    for name, why in unusable.items():
+        spare = deps.NICE_TO_HAVE.get(name)
+        ui.step(f"{name} 还是用不了", "warn" if spare else "error", f"{why}({spare})" if spare else why)
+    if set(unusable) - set(deps.NICE_TO_HAVE):
+        return EXIT_DEPENDENCY
+    ui.step("依赖齐了", "ok", "启动: python main.py")
+    return EXIT_OK
 
 
 def _put_in(need: List[str], tell: deps.Progress) -> List[str]:

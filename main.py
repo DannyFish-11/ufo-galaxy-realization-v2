@@ -701,21 +701,17 @@ def phase2_ensure_deps(env_status: dict) -> bool:
     # 2.1 Python 依赖:真 import 一遍。装了却用不了的(少系统库、装坏了),装的时候看不出来
     unusable = _deps.probe_missing(_deps.platform_core_modules())
     unusable = {name: why for name, why in unusable.items() if not _later.on_its_way(name)}
-    broken = [name for name in unusable if name not in _deps.NICE_TO_HAVE]
     # 2.6 语音这条路。import sounddevice 会一并加载 PortAudio 原生库,所以「少系统库」也认得出来
     voice_missing = _deps.probe_missing(_deps.VOICE_MODULES)
     if _later.installing():
         _ui.step("依赖", "doing", "启动要用的齐了,其余的在后台装", more="装好自动接上,你先用着")
-    elif not broken and not voice_missing:
+    elif not unusable and not voice_missing:
         _ui.step("依赖", "ok", "都能用")
-    if broken:
-        why = ";".join(f"{name}: {unusable[name]}" for name in broken)
-        _ui.step("依赖用不了", "error", "、".join(broken), hint="重装一遍: python main.py install", more=why)
-        all_ok = False
-    for name in [name for name in unusable if name not in broken]:
-        _ui.step(
-            f"{name} 用不了", "info", _deps.NICE_TO_HAVE[name], hint="想修: python main.py install", more=unusable[name]
-        )
+    for name, why in unusable.items():
+        spare = _deps.NICE_TO_HAVE.get(name)
+        title, mark, said = (f"{name} 用不了", "info", spare) if spare else ("依赖用不了", "error", name)
+        _ui.step(title, mark, said, hint="重装一遍: python main.py install", more=why)
+        all_ok = all_ok and bool(spare)
 
     # 2.2 .env auto-create
     if not env_status.get("env_exists") and ENV_EXAMPLE.exists():
@@ -953,32 +949,10 @@ def _run_nodes_command(args) -> int:
 
 
 def _run_install_command() -> int:
-    """``python main.py install``:只装依赖,不启动。
+    """``python main.py install``:只装依赖,不启动。"""
+    from launcher.first_run import say_how_the_install_went
 
-    装这一步在启动最前面就做完了(``launcher/first_run.py``,和正常启动同一条路),这里说结果。
-    那一步只看装没装过;装过却用不了的(文件坏了、装到一半被打断),在这里重新下一份。
-    """
-    import importlib
-
-    from launcher import deps as _deps
-
-    left = _deps.missing_requirements()
-    if left:
-        print_item("还缺", "error", "、".join(left))
-        return _record_module().EXIT_DEPENDENCY
-    wanted = {**_deps.platform_core_modules(), **_deps.VOICE_MODULES}
-    if unusable := _deps.probe_missing(wanted):
-        print_item("装过但用不了,重新下一份", "doing", "、".join(unusable))
-        _deps.reinstall(list(unusable))
-        importlib.invalidate_caches()
-        unusable = _deps.probe_missing(wanted)
-    for name, why in unusable.items():
-        spare = _deps.NICE_TO_HAVE.get(name, "")
-        print_item(f"{name} 还是用不了", "warn" if spare else "error", f"{why}{f'({spare})' if spare else ''}")
-    if set(unusable) - set(_deps.NICE_TO_HAVE):
-        return _record_module().EXIT_DEPENDENCY
-    print_item("依赖齐了", "ok", "启动: python main.py")
-    return _record_module().EXIT_OK
+    return say_how_the_install_went()
 
 
 def _run_services_probe(*, status_only: bool) -> int:

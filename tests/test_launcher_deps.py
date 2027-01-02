@@ -575,8 +575,8 @@ def test_main_rejects_unknown_subcommand():
 
 def test_install_command_has_no_installer_of_its_own():
     """``main.py install`` 和正常启动装依赖是同一条路(launcher/first_run.py),它自己只说结果。"""
-    src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
-    start = src.index("def _run_install_command")
+    src = (REPO_ROOT / "launcher" / "first_run.py").read_text(encoding="utf-8")
+    start = src.index("def say_how_the_install_went")
     body = src[start : src.index("\ndef ", start + 1)]
     assert "missing_requirements" in body
     assert "subprocess" not in body and "pip_install" not in body
